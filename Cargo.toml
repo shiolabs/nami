@@ -1,0 +1,36 @@
+[package]
+name = "nami"
+version = "0.22.9"
+edition = "2024"
+description = "Declarative, distro-independent package manager on top of the nixpkgs binary cache. No Nix required."
+license = "MIT"
+
+[dependencies]
+age = { version = "0.11", features = ["armor", "ssh"] }
+anyhow = "1"
+base64 = "0.23"
+clap = { version = "4", features = ["derive"] }
+ed25519-dalek = "3"
+flate2 = "1"
+libc = "0.2"
+# xz (xz2's successor, the same API), built from its own source into nami.
+liblzma = { version = "0.4", features = ["static"] }
+# An apt repository's RSA signatures, checked (openpgp.rs): nothing else of it.
+rsa = { version = "0.10", default-features = false, features = ["pkcs1v15"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+serde_yaml = "0.9"
+sha2 = "0.11"
+toml = "1"
+# The YAML parser serde_yaml uses, for where each value is written (yaml_text.rs).
+unsafe-libyaml = "0.2"
+# HTTP (net.rs): rustls, with webpki's roots; nothing decompressed by itself.
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+# Without the decoders of zstd's formats from before 2016 (v0.1 to v0.7): nothing
+# nami reads is in them, and every bundle's runtime is smaller.
+zstd = { version = "0.14", default-features = false, features = ["arrays"] }
+
+[profile.release]
+lto = true
+strip = true
+codegen-units = 1

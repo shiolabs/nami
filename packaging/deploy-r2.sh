@@ -1,0 +1,109 @@
+#!/bin/sh
+# Uploads the site packaging/publish.sh built (the installer, releases,
+# catalogs, the binary cache) to a Cloudflare R2 bucket, which the site's
+# Worker serves (site/worker.js; packaging/deploy-site.sh deploys it, with
+# the pages).
+#
+# Needs CLOUDFLARE_API_TOKEN (Workers Scripts and R2 edit, an account token)
+# and CLOUDFLARE_ACCOUNT_ID, curl, sha256sum and rclone (nix develop has them).
+# R2's S3 API takes the token too: its id as the access key, the sha256 of
+# its value as the secret.
+# A catalog alone (CATALOG_ONLY=1, as GitHub's runners upload it:
+# packaging/catalog-update.sh) needs less: an R2 token, "Object Read & Write"
+# on the one bucket alone (Workers R2 Storage Bucket Item Read and Write), and
+# for packaging/r2-budget.py (an upload of more than R2_SMALL files: a Linux
+# catalog is) Account Analytics Read, in the same token or in
+# CLOUDFLARE_ANALYTICS_TOKEN. Listing the buckets isn't allowed such a token,
+# so the bucket is taken to be there.
+# usage: [BUCKET=namios] [CATALOG_ONLY=1] [RELEASE_ONLY=1] [INSTALLER_ONLY=1] packaging/deploy-r2.sh [site-dir (default dist/site)]
+set -eu
+cd "$(dirname "$0")/.."
+: "${CLOUDFLARE_API_TOKEN:?set CLOUDFLARE_API_TOKEN}" "${CLOUDFLARE_ACCOUNT_ID:?set CLOUDFLARE_ACCOUNT_ID}"
+BUCKET=${BUCKET:-namios}
+site=${1:-dist/site}
+# CATALOG_ONLY=1: a site with just a new catalog (publish.sh's CATALOG_ONLY),
+# uploaded next to what's there; the release stays as it is. RELEASE_ONLY=1:
+# the same for a new release (publish.sh's RELEASE_ONLY), next to the catalog.
+# INSTALLER_ONLY=1: just the installer (publish.sh's INSTALLER_ONLY), one file.
+[ -e "$site/install" ] || [ -n "${CATALOG_ONLY:-}${RELEASE_ONLY:-}" ] || { echo "no site in $site; run packaging/publish.sh first"; exit 1; }
+api=https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID
+# The API sometimes answers with an HTML error page; ask again a few times.
+cf() {
+  for _ in 1 2 3 4 5; do
+    out=$(curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$@") && case $out in "{"*) printf '%s' "$out"; return 0 ;; esac
+    sleep 3
+  done
+  printf '%s' "$out"
+}
+ok() { grep -q '"success": *true' || { echo "Cloudflare API call failed: $1"; exit 1; }; }
+
+echo "== bucket $BUCKET"
+buckets=$(cf "$api/r2/buckets")
+case $buckets in
+  *"\"name\":\"$BUCKET\""*) ;;
+  *'"success":true'*) cf -X POST -H 'content-type: application/json' "$api/r2/buckets" -d "{\"name\":\"$BUCKET\"}" | ok "create bucket" ;;
+  # The management API is down at times while R2 itself works; the upload
+  # below fails clearly if the bucket really is missing.
+  *) echo "warning: couldn't list buckets (Cloudflare API); assuming $BUCKET exists" ;;
+esac
+
+echo "== upload $site"
+token_id=$(cf "$api/tokens/verify" | sed -n 's/.*"id": *"\([^"]*\)".*/\1/p')
+[ -n "$token_id" ] || token_id=$(cf https://api.cloudflare.com/client/v4/user/tokens/verify | sed -n 's/.*"id": *"\([^"]*\)".*/\1/p')
+[ -n "$token_id" ] || { echo "can't verify CLOUDFLARE_API_TOKEN"; exit 1; }
+export BUCKET RCLONE_CONFIG=/dev/null RCLONE_CONFIG_R2_TYPE=s3 RCLONE_CONFIG_R2_PROVIDER=Cloudflare RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true \
+  RCLONE_CONFIG_R2_ENDPOINT="https://$CLOUDFLARE_ACCOUNT_ID.r2.cloudflarestorage.com" \
+  RCLONE_CONFIG_R2_ACCESS_KEY_ID="$token_id" \
+  RCLONE_CONFIG_R2_SECRET_ACCESS_KEY="$(printf %s "$CLOUDFLARE_API_TOKEN" | sha256sum | cut -d' ' -f1)"
+# The catalogs' objects (packaging/catalog-objects.py) are named by their
+# content: one the bucket has is this very file. Only the ones it hasn't got
+# go up, and none is ever written again; the files they stand for
+# (menu/<rev>/versions/... in a catalog with a files.json) don't go up at all.
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+: > "$work/new-objects"
+python3 -I packaging/catalog-objects.py --rules "$site/menu" > "$work/rules" 2>/dev/null || : > "$work/rules"
+if [ -d "$site/menu/objects" ] && [ -z "${INSTALLER_ONLY:-}${RELEASE_ONLY:-}" ]; then
+  rclone lsf "r2:$BUCKET/menu/objects" --files-only --fast-list | sort > "$work/have"
+  ls "$site/menu/objects" | grep -E '^[0-9a-f]{64}$' | sort | comm -23 - "$work/have" > "$work/new-objects" || true
+fi
+# A large upload only if it stays in R2's free allowance (packaging/r2-budget.py).
+set -- $(python3 -I packaging/catalog-objects.py --count "$site" "$work/new-objects")
+files=$1 bytes=$2
+[ "$files" -le "${R2_SMALL:-1000}" ] || python3 -I packaging/r2-budget.py "$BUCKET" "$files" "$bytes" || exit 1
+
+# Content first, then what points at it (the channel, latest, latest-iso,
+# installer, page), so nobody is sent to a file that isn't there yet. Then what's
+# old goes (packaging/r2-prune.sh). releases/latest-image, which older namiOS
+# Installers read, is never uploaded (a site made before may still have one): the
+# bucket's stays as it is, naming the release with the image they write.
+# What's compared is what the listing says: comparing dates asks R2 about each
+# file, and setting them writes each again (that cost 40M reads in a month).
+copy="--checksum --no-update-modtime --s3-no-head --transfers 64 --checkers 64 --stats-one-line --stats 10s"
+if [ -n "${INSTALLER_ONLY:-}" ]; then
+  [ -e "$site/install" ] || { echo "no $site/install; run INSTALLER_ONLY=1 packaging/publish.sh first"; exit 1; }
+  rclone copyto "$site/install" "r2:$BUCKET/install" $copy
+  [ ! -e "$site/uninstall" ] || rclone copyto "$site/uninstall" "r2:$BUCKET/uninstall" $copy
+  echo "installer up (the site serves it within a minute)"
+  exit 0
+fi
+if [ -n "${RELEASE_ONLY:-}" ]; then
+  # Only the new release's folder is listed, not the whole bucket.
+  rclone copy "$site" "r2:$BUCKET" $copy --exclude 'releases/latest' --exclude 'releases/latest-iso' --exclude 'releases/latest-image'
+  rclone copy "$site" "r2:$BUCKET" $copy --include 'releases/latest' --include 'releases/latest-iso'
+  echo "release up: $(cat "$site/releases/latest")"
+  packaging/r2-prune.sh releases
+  exit 0
+fi
+if [ -s "$work/new-objects" ]; then
+  echo "$(wc -l < "$work/new-objects") new objects (of $(ls "$site/menu/objects" | wc -l))"
+  rclone copy "$site/menu/objects" "r2:$BUCKET/menu/objects" $copy --files-from "$work/new-objects" --no-traverse --ignore-existing
+fi
+rclone copy "$site" "r2:$BUCKET" $copy --fast-list --exclude-from "$work/rules" --exclude 'menu/*' --exclude 'install' --exclude 'releases/latest' --exclude 'releases/latest-iso' --exclude 'releases/latest-image'
+rclone copy "$site" "r2:$BUCKET" $copy --fast-list --exclude-from "$work/rules" --exclude 'releases/latest-image'
+packaging/r2-prune.sh catalogs
+packaging/r2-prune.sh objects
+packaging/r2-prune.sh releases
+
+[ -z "${CATALOG_ONLY:-}" ] || { echo "catalog up: $(cat "$site"/menu/nixos-unstable 2>/dev/null)"; exit 0; }
+
+echo "up: the site's Worker serves it (packaging/deploy-site.sh deploys the Worker and the pages)"

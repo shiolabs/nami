@@ -1,0 +1,11 @@
+# The public keys nami's releases are signed with (packaging/publish.sh), one
+# per line: name:base64, as `nami keygen` prints. Catalogs from before
+# packaging/catalog-keys are signed with them too. The installer knows them all
+# and has a computer trust the one its release is signed with (and the one the
+# catalog is, when it's one of these: they differ while a new key comes in).
+# publish.sh adds KEY_NAME's. Their secret halves stay on the publisher's
+# computer, never on GitHub: catalogs are signed with a key of their own
+# there (packaging/catalog-keys), which nami never trusts for a release.
+# A key goes from here once nothing published is signed with it any more.
+tray-2:uHz+KI06voKMb/xTAfd9nd4d8y008M5x5xWFy/pbpIs=
+tray-3:2mdy3XffXu9eaNi6oBseLBb0/wLipqSmsWduhkaaU84=

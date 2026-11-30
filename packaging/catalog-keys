@@ -1,0 +1,11 @@
+# The public keys that sign nami's catalogs and nothing else, one per line:
+# name:base64, as `nami keygen` prints. Every nami trusts them for catalogs
+# (the index, its JSON's signature, the version histories), built in: nothing
+# has to add them. It never trusts them for nami itself (a release's
+# SHA256SUMS: `nami self-update`, the daily update, the installer), even where
+# a computer's catalog-keys.json lists one (src/catalog.rs: ReleaseKeys).
+# Catalogs are built, signed and uploaded on GitHub's runners (the public
+# repo's .github/workflows/catalog.yml, packaging/catalog-update.sh), so this
+# key is there; the release keys (packaging/keys) never are.
+# A key goes from here once nothing published is signed with it any more.
+nami-catalog-1:CdNvq8KcSwwUjthvsdvhCV7CEE9uDrugyeo+DetSefk=

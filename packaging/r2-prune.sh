@@ -1,0 +1,70 @@
+#!/bin/sh
+# What's kept in the R2 bucket, so frequent publishing can't outgrow its free
+# storage. releases: the latest, the newest with namiOS's ISO (gigabytes,
+# and not in every release), the one releases/latest-iso names, and the one
+# releases/latest-image names (the image older namiOS Installers write:
+# kept until they're let go). catalogs: the newest two (a project's
+# nami.lock pinned to an older one still works where it's been used: nami keeps
+# a copy; a fresh clone needs `nami update`). objects: the catalogs' files
+# kept by content (menu/objects/, packaging/catalog-objects.py) that no
+# catalog in the bucket names in its files.json (or a Mac's files-<system>.json, its icons of
+# Homebrew's casks) any more, and that are over a
+# day old (a catalog being uploaded has its objects up before its files.json).
+# R2_DRY=1: only say what would go.
+# rclone's r2: remote comes from the environment, as packaging/deploy-r2.sh sets it.
+# usage: [BUCKET=namios] [R2_DRY=1] packaging/r2-prune.sh releases|catalogs|objects
+set -eu
+BUCKET=${BUCKET:-namios}
+purge() {
+  case $1 in releases/?*|menu/?*) ;; *) echo "not removing $1"; exit 1 ;; esac
+  echo "removing $1"
+  [ -n "${R2_DRY:-}" ] || rclone purge "r2:$BUCKET/$1" --fast-list
+}
+case ${1:?releases or catalogs} in
+  releases)
+    latest=$(rclone cat "r2:$BUCKET/releases/latest")
+    [ -n "$latest" ] || { echo "no releases/latest: nothing removed"; exit 1; }
+    iso=$(rclone lsf "r2:$BUCKET/releases" -R --files-only --include '*.iso' | cut -d/ -f1 | sort -V | tail -1)
+    # The one namiOS Installers and the pages offer (packaging/publish.sh
+    # writes it): kept, whatever the listing says.
+    named=$(rclone cat "r2:$BUCKET/releases/latest-iso" 2>/dev/null | tr -d '[:space:]') || named=
+    # And the image older Installers write, named by releases/latest-image (nothing
+    # writes it now): kept as it is, until those Installers are let go.
+    old=$(rclone cat "r2:$BUCKET/releases/latest-image" 2>/dev/null | tr -d '[:space:]') || old=
+    rclone lsf "r2:$BUCKET/releases" --dirs-only | tr -d / | while read -r v; do
+      [ "$v" = "$latest" ] || [ "$v" = "$iso" ] || [ "$v" = "$named" ] || [ "$v" = "$old" ] || purge "releases/$v"
+    done ;;
+  catalogs)
+    current=$(rclone cat "r2:$BUCKET/menu/nixos-unstable")
+    [ -n "$current" ] || { echo "no current catalog: nothing removed"; exit 1; }
+    # (And the release each Mac's channel names, menu/nixos-unstable.<system>: made apart.)
+    for f in $(rclone lsf "r2:$BUCKET/menu" --files-only --include '/nixos-unstable.*'); do
+      current="$current $(rclone cat "r2:$BUCKET/menu/$f" | tr -d '[:space:]')"
+    done
+    rclone lsf "r2:$BUCKET/menu" -R --files-only --include '/*/git-revision' --format tp --fast-list --use-server-modtime |
+      sort -r | sed -n '3,$p' | sed 's/.*;\(.*\)\/git-revision$/\1/' | while read -r rev; do
+        case " $current " in *" $rev "*) ;; *) purge "menu/$rev" ;; esac
+      done ;;
+  objects)
+    work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+    # Every catalog left, and what each names: if any can't be read, nothing goes.
+    rclone lsf "r2:$BUCKET/menu" -R --files-only --include '/*/files.json' --include '/*/files-*-darwin.json' --fast-list > "$work/manifests"
+    : > "$work/list"
+    while read -r m; do
+      case $m in */files.json|*/files-*-darwin.json) ;; *) continue ;; esac
+      f=$work/$(echo "$m" | tr / _)
+      { rclone cat "r2:$BUCKET/menu/$m" > "$f" && python3 -I -c 'import json, sys; json.load(open(sys.argv[1]))' "$f"; } ||
+        { echo "can't read menu/$m: no objects removed"; exit 1; }
+      echo "$f" >> "$work/list"
+    done < "$work/manifests"
+    python3 -I packaging/catalog-objects.py --referenced < "$work/list" > "$work/named"
+    # Over a day old: R2's listing gives each one's upload time.
+    day=$(date -u -d '1 day ago' '+%Y-%m-%d %H:%M:%S')
+    rclone lsf "r2:$BUCKET/menu/objects" --files-only --format tp --separator ';' --use-server-modtime --fast-list |
+      awk -F';' -v day="$day" '$1 < day { print $2 }' | { grep -E '^[0-9a-f]{64}$' || true; } | sort > "$work/old"
+    comm -23 "$work/old" "$work/named" > "$work/unnamed"
+    n=$(wc -l < "$work/unnamed")
+    echo "objects: $(wc -l < "$work/named") named by $(wc -l < "$work/list") catalogs; removing $n"
+    [ "$n" -eq 0 ] || [ -n "${R2_DRY:-}" ] || rclone delete "r2:$BUCKET/menu/objects" --files-from "$work/unnamed" --no-traverse ;;
+  *) echo "releases, catalogs or objects"; exit 1 ;;
+esac
