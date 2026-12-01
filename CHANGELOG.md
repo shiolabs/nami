@@ -3,6 +3,10 @@
 What's new in each release of nami, newest first. Each version links to its
 full notes, the ones the nami app shows in Updates.
 
+## [0.22.10](docs/releases/0.22.10.md) · 2026-12-01
+
+Settings is simpler and opens faster, and namiOS starts dark, with its menus, notifications and Dock calmer.
+
 ## [0.22.9](docs/releases/0.22.9.md) · 2026-11-30
 
 namiOS comes as one ISO: download it, or let the namiOS Installer write it to a USB drive for you.

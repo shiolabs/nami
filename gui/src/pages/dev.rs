@@ -32,6 +32,9 @@ pub struct Dev {
     pub checked: String,
     /// Save was pressed with problems: asking whether to save anyway.
     pub asking: bool,
+    /// The text checked, with what's in braces or brackets written out a line at a time, as nami
+    /// writes it now (an older nami wrote some that way); offered when there's any.
+    pub written_out: Option<String>,
 }
 
 fn remembered() -> PathBuf {
@@ -57,7 +60,7 @@ impl Dev {
         let editor = cx.new(|cx| Editor::new(cx, ""));
         cx.observe(&editor, |this, _, cx| check_soon(this, cx)).detach();
         cx.subscribe(&editor, |this, _, _: &SaveAsked, cx| save(this, cx)).detach();
-        Dev { on: setting("developer"), vim: setting("vim"), files: Vec::new(), at: 0, editor, saved: String::new(), drafts: BTreeMap::new(), problems: None, checked: String::new(), asking: false }
+        Dev { on: setting("developer"), vim: setting("vim"), files: Vec::new(), at: 0, editor, saved: String::new(), drafts: BTreeMap::new(), problems: None, checked: String::new(), asking: false, written_out: None }
     }
 
     pub fn remember(&self) {
@@ -118,6 +121,7 @@ pub fn open(g: &mut Shell, i: usize, cx: &mut Context<Shell>) {
     g.dev.problems = None;
     g.dev.checked = String::new();
     g.dev.asking = false;
+    g.dev.written_out = None;
     check_soon(g, cx);
 }
 
@@ -138,7 +142,7 @@ fn check_soon(g: &mut Shell, cx: &mut Context<Shell>) {
             return;
         }
         let words = text.clone();
-        let found = cx.background_executor().spawn(async move { nami::check(&words, &name, &base) }).await;
+        let (found, written_out) = cx.background_executor().spawn(async move { (nami::check(&words, &name, &base), crate::yaml_text::block_style(&words)) }).await;
         let _ = this.update(cx, |g, cx| {
             if g.dev.editor.read(cx).content != text {
                 return;
@@ -152,6 +156,7 @@ fn check_soon(g: &mut Shell, cx: &mut Context<Shell>) {
                 cx.notify();
             });
             g.dev.problems = Some(found);
+            g.dev.written_out = written_out;
             cx.notify();
         });
     })
@@ -252,5 +257,26 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
         })),
         Some(Err(why)) => div().text_size(px(text::CALLOUT)).text_color(rgb(color::bad())).child(format!("Couldn't run nami check: {why}")),
     });
+    // Braces and brackets (an older nami wrote some): written out as nami writes them now, a
+    // key or an item a line, comments kept; then Save.
+    let current = g.dev.editor.read(cx).content == g.dev.checked;
+    if let Some(out) = g.dev.written_out.clone().filter(|_| current) {
+        page = page.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(12.))
+                .child(div().flex_1().min_w_0().text_size(px(text::CALLOUT)).child("Some settings and lists are in braces or brackets, on one line. Write Out puts each key and item on its own line."))
+                .child(button("write-out", "Write Out", false, true).on_click(cx.listener(move |this, _, _, cx| {
+                    if this.dev.editor.read(cx).content != this.dev.checked {
+                        return;
+                    }
+                    this.dev.written_out = None;
+                    // (As an edit: Undo takes it back.)
+                    this.dev.editor.update(cx, |e, cx| e.splice(0..e.content.len(), &out, Some(0), cx));
+                    cx.notify();
+                }))),
+        );
+    }
     page
 }

@@ -30,17 +30,31 @@ const BUILT_IN: &[(&str, &str, Eight, Eight)] = &[
 /// High Contrast keeps its colours whatever accent is picked.
 pub const HIGH_CONTRAST: &str = "high-contrast";
 
-/// id, name, on light, on dark.
+/// id, name, on light, on dark; in a Mac's order, slate last where a Mac has Graphite. White
+/// words read on each one's light value at AA, and each stands out of the panel at 3:1, its
+/// light value in light and in dark (tests).
 pub const ACCENTS: &[(&str, &str, u32, u32)] = &[
-    ("slate", "Slate", 0x33394a, 0xcdd3de),
     ("blue", "Blue", 0x2f6fde, 0x7aa7f0),
-    ("teal", "Teal", 0x0f8a8a, 0x5cc8c8),
-    ("green", "Green", 0x2e7d4f, 0x7cc79a),
-    ("orange", "Orange", 0xc4621a, 0xe8a06a),
-    ("red", "Red", 0xc0392b, 0xe88a80),
-    ("pink", "Pink", 0xc23a82, 0xe88fc0),
     ("purple", "Purple", 0x7a4fc9, 0xb59af0),
+    ("pink", "Pink", 0xc23a82, 0xe88fc0),
+    ("red", "Red", 0xc0392b, 0xe88a80),
+    ("orange", "Orange", 0xb4570f, 0xe8a06a),
+    ("green", "Green", 0x2e7d4f, 0x7cc79a),
+    ("teal", "Teal", 0x0d8080, 0x5cc8c8),
+    ("slate", "Slate", 0x33394a, 0xcdd3de),
 ];
+
+/// The accent when none's picked: slate, namiOS's own (blue and the rest a pick, as on a Mac).
+pub const DEFAULT_ACCENT: &str = "slate";
+
+/// namiOS's look when none's picked (`namios.appearance.look`): dark. (The system's GSettings
+/// say the same before anyone's picked: namios-look's `color-scheme: prefer-dark`.)
+pub const DEFAULT_APPEARANCE: &str = "dark";
+
+/// The accent in use: the one picked, or slate.
+pub fn accent_or_default(accent: Option<&str>) -> &str {
+    accent.filter(|a| ACCENTS.iter().any(|x| x.0 == *a)).unwrap_or(DEFAULT_ACCENT)
+}
 
 pub fn own_folder() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(".local/share/nami/themes")
@@ -75,9 +89,11 @@ pub fn all() -> Vec<Theme> {
     themes
 }
 
-/// None when nothing is chosen.
+/// The theme's colours with the accent in use (slate, unless another's picked); None for
+/// namiOS's own colours with slate, which are the look's own (`look::color`).
 pub fn chosen(theme: Option<&str>, accent: Option<&str>) -> Option<(Eight, Eight)> {
-    let accent = ACCENTS.iter().find(|a| Some(a.0) == accent && a.0 != "slate" && theme != Some(HIGH_CONTRAST));
+    let accent = accent_or_default(accent);
+    let accent = ACCENTS.iter().find(|a| a.0 == accent && a.0 != "slate" && theme != Some(HIGH_CONTRAST));
     let theme = theme.filter(|t| *t != "nami");
     if theme.is_none() && accent.is_none() {
         return None;
@@ -94,11 +110,16 @@ pub fn chosen(theme: Option<&str>, accent: Option<&str>) -> Option<(Eight, Eight
 
 pub fn apply(theme: Option<&str>, accent: Option<&str>) {
     let colours = chosen(theme, accent);
+    // namiOS's own colours stay its own with an accent, its fill too (the neutral ink of charts
+    // and levels): only what's in the accent changes.
+    let own = theme.is_none_or(|t| t == "nami");
     for (dark, set) in [(false, colours.map(|c| c.0)), (true, colours.map(|c| c.1))] {
-        // Text, muted, faint, line, field line, soft, tile, ground, panel, fill, on text, key.
+        // Text, muted, faint, line, field line, soft, tile, ground, panel, fill, on text, accent.
         let slots: [Option<u32>; 12] = match set {
+            Some([.., accent, _]) if own => [None, None, None, None, None, None, None, None, None, None, None, Some(accent)],
             Some([panel, ground, soft, line, text, muted, fill, on_text]) => [text, muted, muted, line, line, soft, panel, ground, panel, fill, on_text, fill].map(Some),
-            None => [None; 12],
+            // (Slate with namiOS's own: the look's own colours, the accent in slate's.)
+            None => [None, None, None, None, None, None, None, None, None, None, None, Some(if dark { color::SLATE.1 } else { color::SLATE.0 })],
         };
         for (i, value) in slots.into_iter().enumerate() {
             color::set_slot(dark, i, value);
@@ -243,6 +264,38 @@ mod tests {
         assert!(night.contains("--window-bg-color: rgba(19, 22, 29, 0.66)"), "{night}");
         assert!(day.contains(".sidebar-pane { background-color: rgba(244, 244, 245, 0.68)") && night.contains(".sidebar-pane { background-color: rgba(33, 38, 52, 0.58)"));
         assert!(!gtk_css(light, dark, Glass::Off).contains("rgba("));
+    }
+
+    #[test]
+    fn the_accent_is_slate_unless_another_is_picked() {
+        assert_eq!(accent_or_default(None), "slate");
+        assert_eq!(accent_or_default(Some("neon")), "slate");
+        assert_eq!(accent_or_default(Some("teal")), "teal");
+        // None picked: namiOS's own colours, slate.
+        assert!(chosen(None, None).is_none());
+        let (light, dark) = chosen(None, Some("blue")).unwrap();
+        assert_eq!((light[6], dark[6]), (0x2f6fde, 0x7aa7f0));
+        // Slate is namiOS's own colours.
+        assert!(chosen(None, Some("slate")).is_none());
+        assert!(chosen(Some("nami"), Some("slate")).is_none());
+        // A theme keeps its own with slate.
+        assert_eq!(chosen(Some("nord"), Some("slate")).unwrap().0[6], 0x5e81ac);
+    }
+
+    #[test]
+    fn every_accent_reads() {
+        // White words on it at AA (the default button, a sidebar's pick, a menu's lit line); it
+        // stands out of the panel at 3:1 (a switch on, a checkbox): its light value in light and
+        // in dark (`accent_fill`), its pale value as words in dark at AA.
+        let (light_panel, dark_panel, light_ground) = (0xffffff, 0x191d26, 0xfafafa);
+        for (id, _, light, pale) in ACCENTS {
+            assert!(ratio(0xffffff, *light) >= 4.5, "white on {id}: {:.2}", ratio(0xffffff, *light));
+            assert!(ratio(*light, light_ground) >= 4.5, "{id} as words: {:.2}", ratio(*light, light_ground));
+            assert!(ratio(*light, dark_panel) >= 3. || *id == "slate", "{id} in dark: {:.2}", ratio(*light, dark_panel));
+            assert!(ratio(*pale, dark_panel) >= 4.5, "{id}'s pale in dark: {:.2}", ratio(*pale, dark_panel));
+            assert!(ratio(0x13161d, *pale) >= 4.5, "dark words on {id}'s pale: {:.2}", ratio(0x13161d, *pale));
+            assert!(ratio(*light, light_panel) >= 3.);
+        }
     }
 
     #[test]

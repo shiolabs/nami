@@ -886,7 +886,7 @@ pub(crate) fn runs(line: &str, base: TextRun) -> Vec<TextRun> {
             let color: Hsla = match tone {
                 Tone::Plain | Tone::Key => base.color,
                 Tone::InnerKey => rgb(color::code_inner_key()).into(),
-                Tone::Path => rgb(color::key()).into(),
+                Tone::Path => rgb(color::accent()).into(),
                 Tone::Number => rgb(color::code_number()).into(),
                 Tone::Quoted => rgb(color::code_string()).into(),
                 Tone::Secret => rgb(color::code_secret()).into(),
@@ -987,7 +987,7 @@ impl Element for EditorElement {
             let end = start + text.len();
             let top = bounds.top() + px(LINE) * i as f32;
             if editor.highlight == Some(i + 1) {
-                quads.push(fill(row(top), rgb(color::key_soft())));
+                quads.push(fill(row(top), rgb(color::accent_soft())));
             } else if !editor.plain && focused && sel.is_empty() && i == cursor_line {
                 quads.push(fill(row(top), color::current_line()));
             }
@@ -1010,7 +1010,7 @@ impl Element for EditorElement {
                 let a = sel.start.max(start) - start;
                 let b = sel.end.min(end) - start;
                 let extra = if sel.end > end { px(6.) } else { px(0.) };
-                quads.push(fill(Bounds::from_corners(point(bounds.left() + line.x_for_index(a), top), point(bounds.left() + line.x_for_index(b) + extra, top + px(LINE))), rgba((color::key() << 8) | 0x48)));
+                quads.push(fill(Bounds::from_corners(point(bounds.left() + line.x_for_index(a), top), point(bounds.left() + line.x_for_index(b) + extra, top + px(LINE))), rgba((color::accent() << 8) | 0x48)));
             }
             if sel.is_empty() && cursor_at >= start && cursor_at <= end {
                 let x = line.x_for_index(cursor_at - start);
@@ -1125,7 +1125,7 @@ impl Editor {
             .when(self.plain, |d| d.pl(px(12.)))
             .rounded(px(crate::look::shape::CONTROL))
             .border_1()
-            .border_color(rgb(if focused { crate::ui::color::key() } else { crate::ui::color::line() }))
+            .border_color(rgb(if focused { crate::ui::color::accent() } else { crate::ui::color::line() }))
             .bg(rgb(crate::ui::color::panel()))
             .font_family(if self.plain { "Geist" } else { "Geist Mono" })
             .text_size(px(if self.plain { text::BODY } else { text::CALLOUT }))

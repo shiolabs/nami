@@ -158,7 +158,7 @@ pub fn line(said: &Said, id: &str, cx: &mut Context<Shell>) -> Div {
                 .flex_none()
                 .text_size(px(text::META))
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(rgb(color::key()))
+                .text_color(rgb(color::accent()))
                 .cursor_pointer()
                 .press()
                 .hover(|s| s.underline())
@@ -261,8 +261,10 @@ pub fn watch(cx: &mut Context<Shell>) {
 pub fn mistake_in(name: String, file: &Path, said: &str) -> Mistake {
     let line = said.split(" line ").nth(1).and_then(|r| r.split(|c: char| !c.is_ascii_digit()).next()).and_then(|n| n.parse().ok());
     let message = said.split(" at line ").next().unwrap_or(said).trim();
-    // Without the path in front: the banner names the file.
+    // Without the path in front: the banner names the file. And without `line 4: ` (nami's own
+    // words for a YAML mistake have it): the banner says where.
     let message = message.rsplit_once(".nami: ").map_or(message, |(_, m)| m).trim();
+    let message = message.strip_prefix("line ").and_then(|r| r.split_once(": ")).filter(|(n, _)| n.parse::<usize>().is_ok()).map_or(message, |(_, m)| m);
     Mistake { file: file.to_path_buf(), name, line, message: message.to_string() }
 }
 
@@ -282,7 +284,7 @@ pub fn banner(g: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
             .px(px(14.))
             .py(px(10.))
             .rounded(px(crate::look::shape::CONTROL))
-            .bg(rgb(color::key_soft()))
+            .bg(rgb(color::accent_soft()))
             .child(
                 div()
                     .flex_1()
@@ -354,5 +356,11 @@ mod tests {
         assert_eq!(m.message, "did not find expected key");
         let m = mistake_in("user.nami".into(), Path::new("/u"), "unknown key `namioss`");
         assert_eq!(m.line, None);
+        // nami's strict reader's words, with what to do: the line said once.
+        let said = super::super::nami::failed(br#"{"error":{"code":"invalid_file","hint":"line it up with `on:` or with `dock:`, by where it belongs","message":"reading /home/ada/user.nami: line 4: `size:` is indented less than `on:` above it, and more than `dock:` on line 2"}}"#, b"error: can't read /home/ada/user.nami: line 4: ...");
+        let m = mistake_in("user.nami".into(), Path::new("/u"), &said);
+        assert_eq!(m.line, Some(4));
+        assert_eq!(m.message, "`size:` is indented less than `on:` above it, and more than `dock:` on line 2 (line it up with `on:` or with `dock:`, by where it belongs)");
+        assert_eq!(super::super::nami::failed(b"", b"error: no such file\n"), "error: no such file");
     }
 }

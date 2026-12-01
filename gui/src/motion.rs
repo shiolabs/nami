@@ -30,6 +30,8 @@ pub const THROWN: SpringConfig = response(0.35, 0.8);
 /// Reduce motion's fade lengths, in and out.
 pub const FADE_IN: u64 = 180;
 pub const FADE_OUT: u64 = 150;
+/// A panel from namiOS's bar comes in this fast, as a Mac's menus and Control Center: a fade alone.
+pub const PANEL_IN: u64 = 120;
 
 pub const GLIDE: SpringConfig = SpringConfig::new(170., 26., 1.);
 
@@ -274,7 +276,7 @@ impl Opening {
             }
             // Steady rate either way, so turning carries on from where it is.
             Arrival::Fades => {
-                let length = ms(if self.leaving { FADE_OUT } else { FADE_IN }).as_secs_f32().max(1e-3);
+                let length = ms(if self.leaving { FADE_OUT } else { PANEL_IN }).as_secs_f32().max(1e-3);
                 let by = dt / length;
                 self.there.now = if self.leaving { (self.there.now - by).max(0.) } else { (self.there.now + by).min(1.) };
                 self.there.speed = 0.;
@@ -505,6 +507,7 @@ pub fn fade_in<E: Styled + IntoElement + 'static>(id: impl Into<ElementId>, el: 
 
 /// Only shows if the lookup takes a while.
 pub fn looking(id: impl Into<ElementId>, text: &'static str) -> AnyElement {
+    crate::page_times::looking();
     div()
         .text_size(px(text::BODY))
         .text_color(rgb(color::muted()))
@@ -616,7 +619,7 @@ mod tests {
         assert_eq!(keyed.step_by(0.).open, 1.);
         assert!(keyed.leave());
         let mut faded = Opening::new(Arrival::Fades);
-        let a = faded.step_by(0.09).open;
+        let a = faded.step_by(0.06).open;
         assert!((a - 0.5).abs() < 0.01);
         faded.leave();
         assert!((faded.step_by(0.03).open - 0.3).abs() < 0.01);

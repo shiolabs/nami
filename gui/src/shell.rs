@@ -260,6 +260,8 @@ pub struct Shell {
     pub(crate) later: Option<(String, Vec<(Vec<String>, Option<String>)>)>,
     /// What's changed and not applied is known: an app can go on alone.
     pub ready: bool,
+    /// What was asked as the program started is taken (`take_early`).
+    took_early: bool,
     pub your_setup: pages::your_setup::YourSetup,
     pub installed: pages::installed::Installed,
     pub requests: pages::requests::Requests,
@@ -382,14 +384,6 @@ impl Shell {
         Self::later(cx, nami::nvidia, |this, gpu, _| {
             this.gpu = gpu;
         });
-        Self::later(cx, || nami::history().ok().map(Ok), |this, history, cx| {
-            // Unless looked at again since: that's newer.
-            if this.history.is_none() {
-                this.history = history;
-                let attrs = history_attrs(&this.history);
-                this.learn_names(attrs, cx);
-            }
-        });
         Shell {
             known: false,
             first,
@@ -463,6 +457,7 @@ impl Shell {
             run_details: false,
             later: None,
             ready: false,
+            took_early: false,
             history: None,
             your_setup: pages::your_setup::YourSetup::new(cx),
             installed: pages::installed::Installed::new(cx),
@@ -524,6 +519,15 @@ impl Shell {
                 self.go_asked("move-to-namios", cx);
                 None
             }
+            // (On namiOS, "apps" is Apps: User, as `app_page` has it.)
+            Some("apps") if !pages::store_mode() => {
+                self.page = Page::Installed;
+                None
+            }
+            Some("system-apps") | Some("everyone") | Some("for-everyone") | Some("system") if !pages::store_mode() => {
+                self.page = Page::Apps;
+                None
+            }
             Some("apps") | Some("discover") => {
                 self.page = Page::Discover;
                 None
@@ -540,6 +544,9 @@ impl Shell {
                 pages::uninstall_nami::ask(self, cx);
                 None
             }
+            // (Storage is nami's own page, but where Settings has a Storage of its own, that one:
+            // `first_part` opens it, rather than the first category after nami's.)
+            Some("storage") if !pages::store_mode() && Active::page_named("storage").is_some() => asked,
             Some("installed") | Some("setup") | Some("projects") | Some("sync") | Some("everyones-apps") | Some("requests") | Some("storage") => {
                 self.go_asked(asked.as_deref().unwrap_or_default(), cx);
                 None
@@ -555,10 +562,9 @@ impl Shell {
             pages::install_file::open(self, f, cx);
         }
         Active::first_part(self, asked, cx);
+        // (Otherwise what was found as the program started: `take_early`, at the first frame.)
         if self.page == Page::Updates {
             pages::updates::check(self, false, cx);
-        } else {
-            pages::updates::look(cx);
         }
         pages::projects::look(cx);
         pages::your_setup::look(cx);
@@ -571,6 +577,38 @@ impl Shell {
         }
         file_lines::watch(cx);
         cx.notify();
+    }
+
+    /// At the window's first frame: what was asked as the program started (`start_early`), in
+    /// that frame where it's there by then (gpui's start and the window's take a third of a
+    /// second, so it usually is); the rest as it comes. Once.
+    pub(super) fn take_early(&mut self, cx: &mut Context<Self>) {
+        if self.took_early {
+            return;
+        }
+        self.took_early = true;
+        match HISTORY.ready() {
+            Some(history) => self.history_found(history.ok().map(Ok), cx),
+            None => Self::later(cx, || HISTORY.take_or(|| crate::page_times::took("nami history", nami::history)), |this, history, cx| {
+                if let Some(history) = history {
+                    this.history_found(history.ok().map(Ok), cx);
+                }
+            }),
+        }
+        Active::first_look(self, cx);
+        // (Updates looks for itself as it opens.)
+        if self.page != Page::Updates {
+            pages::updates::look_first(self, cx);
+        }
+    }
+
+    fn history_found(&mut self, history: Option<Result<Vec<nami::Step>, String>>, cx: &mut Context<Self>) {
+        // Unless looked at again since: that's newer.
+        if self.history.is_none() {
+            self.history = history;
+            let attrs = history_attrs(&self.history);
+            self.learn_names(attrs, cx);
+        }
     }
 
     /// Developer mode's view follows only if it has nothing unsaved.
@@ -593,7 +631,7 @@ impl Shell {
         true
     }
 
-    fn set_dev(&mut self, on: bool, cx: &mut Context<Self>) {
+    pub(crate) fn set_dev(&mut self, on: bool, cx: &mut Context<Self>) {
         self.dev.on = on;
         self.dev.remember();
         if on {
@@ -1272,6 +1310,9 @@ impl Shell {
 /// As a package manager, updates are Installed's and there's no System Apps.
 pub(crate) fn app_page(name: &str, store: bool) -> Option<Page> {
     Some(match name {
+        // (On namiOS, Apps: User; System by its own names.)
+        "apps" if !store => Page::Installed,
+        "system-apps" | "everyone" | "for-everyone" | "system" if !store => Page::Apps,
         "apps" | "discover" => Page::Discover,
         "updates" if store => Page::Installed,
         "updates" => Page::Updates,
@@ -1296,6 +1337,17 @@ pub(super) fn look_up() -> Whose {
     let role = nami::role();
     let files = role.as_ref().ok().map(|r| read_files(r, false));
     (role, files)
+}
+
+/// The history, asked as the program starts (main): the Overview's Last Change has it as it opens.
+pub(super) static HISTORY: crate::early::Early<Result<Vec<nami::Step>, String>> = crate::early::Early::new();
+
+/// What the window's first pages show, asked beside gpui's start: nami's own (the history,
+/// updates), then the system's.
+pub(super) fn start_early() {
+    HISTORY.start(|| crate::page_times::took("nami history", nami::history));
+    pages::updates::EARLY.start(pages::updates::found);
+    Active::early();
 }
 
 /// `look_up`, started beside gpui's start, for the window's first frame.

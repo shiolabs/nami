@@ -13,18 +13,25 @@ nami, apart from the examples.
 - The bar is Apple level: consistent, quick, no rough edges. Polish comes from many small
   details done the same way everywhere, not from one big effect.
 
-## 2. Colour: one accent, and rarely
+## 2. Colour: one accent, used as a Mac uses it
 
-- **One accent colour** (slate `#45577a`; `#a9bad6` in dark mode). There's no second
-  brand colour.
-- **One filled accent button per screen**: the main action (Install, Update All, Save).
-  Every other button is grey.
-- **Selection is grey**: a soft grey fill with dark text. It's never an accent bar or
-  coloured chip.
-- **Badges, counts and filters are grey.**
+- **One accent colour**, the person's pick: namiOS's slate to start with, used as a Mac uses
+  its accent. Blue (`#2f6fde`; `#7aa7f0` for words in dark mode), purple, pink, red, orange,
+  green and teal are the others. There's no second brand colour.
+- **The accent is for what's on or picked:** a switch that's on, a ticked checkbox, a picked
+  radio, a slider's filled part, the focus ring and selected text, the default button, the
+  sidebar's pick in the window in front (grey behind another), a menu's lit line, a Control
+  Center button that's on. White words on it.
+- **One default button per screen or sheet**: the main action (Install, Update All,
+  Restart), in the accent. Every other button is grey.
+- **Segmented controls are grey**: a raised white pill on a grey track (a lighter grey in
+  dark), as a Mac's, never the accent.
+- **Badges, counts, filters and tags are grey.** Control Center's sliders are grey too.
 - **Hierarchy comes from weight and grey tones of text**, not colour.
-- **Colour only where it means something**: links, the main action, state (running,
-  changed, error). App icons and photos bring the rest of the colour.
+- **Colour only where it means something**: the accent's places above, links, state
+  (running, changed, error), the microphone in use (orange) and a camera (green), today on a
+  calendar (red). App icons and photos bring the rest of the colour. No coloured line round a
+  window.
 - **State colours are muted**, never neon: green `#4f7a5a`, yellow `#8a6a2e`, red `#a8504a`.
   Dark mode gets lighter tints of the same colours.
 - **Every colour is a token** with a light and a dark value. There are no colour literals

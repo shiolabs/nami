@@ -29,3 +29,6 @@
 "everyone's own user IDs for containers, as you (rootless podman)":
   run: cat /etc/subuid /etc/subgid | grep -c ':65536$' | sed 's/^/N=/'
   expect: "N=[1-9]"
+"Intel laptops' sound: its firmware (SOF), without which they've no speakers or microphone":
+  run: m=; for f in sof/sof-tgl.ri sof-ipc4/mtl/sof-mtl.ri sof-ipc4/ptl/sof-ptl.ri; do test -e /run/current-system/firmware/lib/firmware/intel/$f.zst || m="$m $f"; done; echo "MISSING:$m. TPLG=$(ls /run/current-system/firmware/lib/firmware/intel/sof-ace-tplg/ | grep -c tplg)"
+  expect: "^MISSING:\\. TPLG=[1-9]"

@@ -54,16 +54,41 @@ impl Updates {
 
 pub fn look(cx: &mut Context<Shell>) {
     cx.spawn(async move |this, cx| {
-        let found = cx.background_executor().spawn(async move { found() }).await;
+        let found = crate::bounded::apart(found).await.unwrap_or_default();
         let _ = this.update(cx, |g, cx| keep(g, found, cx));
     })
     .detach();
 }
 
-fn found() -> Updates {
+/// What's found as the program starts (main): the Overview's Updates has it as it opens.
+pub static EARLY: crate::early::Early<Updates> = crate::early::Early::new();
+
+/// The first look, as the window opens: what was started with the program, in its first frame
+/// if it's there.
+pub fn look_first(g: &mut Shell, cx: &mut Context<Shell>) {
+    if let Some(found) = EARLY.ready() {
+        keep(g, found, cx);
+        return;
+    }
+    cx.spawn(async move |this, cx| {
+        let Some(found) = crate::bounded::apart(|| EARLY.take_or(found)).await.flatten() else { return };
+        let _ = this.update(cx, |g, cx| keep(g, found, cx));
+    })
+    .detach();
+}
+
+/// Each asked of nami side by side: none waits for another (nami's own update check asks the
+/// internet).
+pub fn found() -> Updates {
     let (running, waiting) = nami::os_versions();
     let (started, ready) = nami::os_nami_versions();
-    Updates { apps: Some(nami::updates()), nami: Some(nami::nami_version()), catalog: nami::catalog_date(), running, waiting, started, ready, ..Default::default() }
+    let (apps, nami, catalog) = std::thread::scope(|s| {
+        let apps = s.spawn(|| crate::page_times::took("updates: nami upgrade --dry-run", nami::updates));
+        let nami = s.spawn(|| crate::page_times::took("updates: nami self-update --check", nami::nami_version));
+        let catalog = crate::page_times::took("updates: nami status", nami::catalog_date);
+        (apps.join().unwrap_or_else(|_| Err("nami didn't answer.".into())), nami.join().unwrap_or_else(|_| Err("nami didn't answer.".into())), catalog)
+    });
+    Updates { apps: Some(apps), nami: Some(nami), catalog, running, waiting, started, ready, ..Default::default() }
 }
 
 fn keep(g: &mut Shell, found: Updates, cx: &mut Context<Shell>) {
@@ -302,7 +327,7 @@ fn status(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                 .flex_col()
                 .gap(px(12.))
                 .child(row(true).child(words("Updating…".into(), line)))
-                .child(div().pl(px(58.)).child(crate::motion::bar("updates-bar", part, 4., color::key())));
+                .child(div().pl(px(58.)).child(crate::motion::bar("updates-bar", part, 4., color::accent())));
         }
         State::Failed(why) => {
             let why = why.clone();

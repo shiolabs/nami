@@ -636,7 +636,7 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                         .py(px(10.))
                         .rounded(px(crate::look::shape::CONTROL))
                         .border_1()
-                        .border_color(if on { rgb(color::key_strong()) } else { color::hairline() })
+                        .border_color(if on { rgb(color::accent_fill()) } else { color::hairline() })
                         .bg(rgb(color::panel()))
                         .cursor_pointer()
                         .press_row()

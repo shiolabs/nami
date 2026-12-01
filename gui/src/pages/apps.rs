@@ -198,6 +198,9 @@ fn own_row(g: &Shell, n: usize, attr: &str, entry: Option<Value>, system: bool, 
                 .into_any_element()
         }
     };
+    // (System's, on namiOS: said quietly if it's in User too.)
+    let also = system && !super::store_mode() && packages(&g.user).iter().any(|e| entry_name(e) == attr);
+    let action = if also { div().flex().flex_none().items_center().gap(px(8.)).child(crate::ui::tag("Also in User")).child(action).into_any_element() } else { action };
     let line = explore::line_of_app(g, id("line"), &f, false, cx);
     let found = f.clone();
     let a = attr.to_string();
@@ -210,13 +213,16 @@ pub fn render(g: &mut Shell, system: bool, cx: &mut Context<Shell>) -> Div {
     }
     let file = if system { g.system.clone() } else { g.user.clone() };
     let listed = packages(&file);
-    let mut page = div().flex().flex_col().gap(px(16.));
+    // On namiOS, Apps' System: titled as User is, with the way back to it.
+    let apps = system && !super::store_mode();
+    let mut page = div().flex().flex_col().gap(px(16.)).when(apps, |p| p.pt(px(20.)).child(div().flex().items_center().child(crate::ui::page_title("Apps", None))).child(super::whose_apps(true, cx).mt(px(4.))));
+    let heading = if apps { "Installed" } else { "System Apps" };
     // A non-admin can't read system.nami until it's unlocked; then it's theirs to change as an admin's.
     if system && !g.may_change() {
         return page
             .child(crate::ui::intro("Apps for everyone on this computer. Each person can also install their own."))
             .children(super::lock_row(g, "apps-unlock", cx))
-            .child(super::locked(true, div().flex().flex_col().gap(px(8.)).child(section("System Apps")).child(div().text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).child("Unlock to see and change the apps, add-ons and kernel for everyone on this computer."))));
+            .child(super::locked(true, div().flex().flex_col().gap(px(8.)).child(section(heading)).child(div().text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).child("Unlock to see and change the apps, add-ons and kernel for everyone on this computer."))));
     }
     page = page.child(if system {
         crate::ui::intro("Apps for everyone on this computer. Each person can also install their own.")
@@ -237,7 +243,7 @@ pub fn render(g: &mut Shell, system: bool, cx: &mut Context<Shell>) -> Div {
             own.push((j.attr.clone(), None));
         }
     }
-    page = page.child(section(if system { "System Apps" } else { "Installed" }));
+    page = page.child(section(if system { heading } else { "Installed" }));
     if own.is_empty() {
         page = page.child(div().mt(px(-8.)).text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).child("No apps yet. Find apps to install below."));
     } else {
@@ -248,7 +254,8 @@ pub fn render(g: &mut Shell, system: bool, cx: &mut Context<Shell>) -> Div {
         );
     }
 
-    if !g.install_file.apps.is_empty() {
+    // (Downloads are the person's own: User has them, on namiOS.)
+    if !g.install_file.apps.is_empty() && !apps {
         let rows = crate::pages::install_file::rows(g, cx);
         page = page
             .child(section("From Downloads").mt(px(6.)))

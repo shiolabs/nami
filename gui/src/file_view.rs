@@ -9,7 +9,7 @@ use crate::look::{color, px, text};
 
 pub fn file_view(id: &'static str, said: &str, changed: Option<&(usize, Vec<usize>)>) -> gpui::Stateful<gpui::Div> {
     let base = TextRun { len: 0, font: gpui::font("Geist Mono"), color: rgb(color::text()).into(), background_color: None, underline: None, strikethrough: None };
-    let lit = rgb(color::key());
+    let lit = rgb(color::accent());
     div()
         .id(id)
         .flex_1()

@@ -97,8 +97,8 @@ pub fn strays(text: &str) -> Vec<Stray> {
 
 /// `text` with each brace and bracket collection written out a key a line, an item a line,
 /// comments elsewhere kept. None when there's nothing to change, it isn't YAML, or one can't
-/// be written out alone (a comment inside it, a map as a key).
-#[cfg(test)]
+/// be written out alone (a comment inside it, a map as a key). nami-gui's Developer mode offers it.
+#[allow(dead_code)]
 pub fn block_style(text: &str) -> Option<String> {
     let scan = scan(text);
     if scan.mistake.is_some() || scan.flows.is_empty() {

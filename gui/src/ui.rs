@@ -13,7 +13,7 @@ pub fn button(id: &'static str, label: impl Into<gpui::SharedString>, primary: b
     push_button(id, label, primary, enabled)
 }
 
-/// A checkbox: ticked, the strong slate with a white tick, as a Mac's is in its accent.
+/// A checkbox: ticked, the accent with a white tick, as a Mac's.
 pub fn tick(id: ElementId, on: bool) -> Stateful<Div> {
     div()
         .id(id)
@@ -21,10 +21,10 @@ pub fn tick(id: ElementId, on: bool) -> Stateful<Div> {
         .flex_none()
         .rounded(px(shape::SMALL))
         .border_1()
-        .border_color(if on { rgb(color::key_strong()) } else { color::switch_off() })
-        .when(on, |d| d.bg(rgb(color::key_strong())))
+        .border_color(if on { rgb(color::accent_fill()) } else { color::switch_off() })
+        .when(on, |d| d.bg(rgb(color::accent_fill())))
         .when(!on, |d| d.bg(rgb(color::panel())))
-        .text_color(rgb(color::on_key_strong()))
+        .text_color(rgb(color::on_accent()))
         .text_size(px(text::META))
         .font_weight(FontWeight::BOLD)
         .flex()
@@ -45,7 +45,7 @@ pub fn choice(id: impl Into<ElementId>, title: impl Into<gpui::SharedString>, ab
         .p(px(shape::MODULE_INSET))
         .rounded(px(shape::MODULE))
         .border_1()
-        .border_color(if picked { rgb(color::key_strong()) } else { color::module_line() })
+        .border_color(if picked { rgb(color::accent_fill()) } else { color::module_line() })
         .bg(color::module())
         .shadow(module_edge())
         .cursor_pointer()
@@ -58,12 +58,12 @@ pub fn choice(id: impl Into<ElementId>, title: impl Into<gpui::SharedString>, ab
                 .flex_none()
                 .rounded_full()
                 .border_1()
-                .border_color(if picked { rgb(color::key_strong()) } else { color::switch_off() })
-                .when(picked, |d| d.bg(rgb(color::key_strong())))
+                .border_color(if picked { rgb(color::accent_fill()) } else { color::switch_off() })
+                .when(picked, |d| d.bg(rgb(color::accent_fill())))
                 .flex()
                 .items_center()
                 .justify_center()
-                .when(picked, |d| d.child(div().size(px(6.)).rounded_full().bg(rgb(color::on_key_strong())))),
+                .when(picked, |d| d.child(div().size(px(6.)).rounded_full().bg(rgb(color::on_accent())))),
         )
         .child(
             div()
@@ -78,13 +78,13 @@ pub fn choice(id: impl Into<ElementId>, title: impl Into<gpui::SharedString>, ab
 }
 
 /// A small grey button in a group's line ("Connect", "Forget"), a step darker while `on`.
-/// Never slate: that's for the screen's one `main_button`.
+/// Never the accent: that's for the screen's default `main_button`.
 pub fn pill(id: ElementId, label: impl Into<gpui::SharedString>, on: bool) -> Stateful<Div> {
     let b = push_button(id, label, false, true);
     if on { b.bg(color::round_off()).font_weight(FontWeight::SEMIBOLD) } else { b }
 }
 
-/// A switch's look (the caller handles the press); on, the slate fades in as the knob slides.
+/// A switch's look (the caller handles the press); on, the accent fades in as the knob slides.
 pub fn switch_look(id: impl Into<gpui::SharedString>, on: bool) -> Div {
     use gpui::AnimationExt;
     let id = id.into();
@@ -96,7 +96,7 @@ pub fn switch_look(id: impl Into<gpui::SharedString>, on: bool) -> Div {
         .flex_none()
         .rounded_full()
         .bg(color::switch_off())
-        .child(div().absolute().top_0().left_0().size_full().rounded_full().bg(rgb(color::key_strong())).with_spring(ElementId::NamedInteger(id.clone(), 1), crate::motion::spring(crate::motion::SNAP).to(t), |el, t| el.opacity(t.clamp(0., 1.))))
+        .child(div().absolute().top_0().left_0().size_full().rounded_full().bg(rgb(color::accent_fill())).with_spring(ElementId::NamedInteger(id.clone(), 1), crate::motion::spring(crate::motion::SNAP).to(t), |el, t| el.opacity(t.clamp(0., 1.))))
         .child(div().absolute().top(px(2.)).size(px(16.)).rounded_full().bg(rgb(color::level_knob())).shadow(knob_shadow()).with_spring(ElementId::NamedInteger(id, 2), crate::motion::spring(crate::motion::SNAP).to(t), |el, t| el.left(px(2. + 14. * t))))
 }
 
@@ -218,7 +218,7 @@ pub fn pick_frame(id: ElementId, on: bool) -> Stateful<Div> {
         .p(px(12.))
         .rounded(px(shape::MODULE))
         .border_1()
-        .border_color(if on { rgb(color::key_strong()) } else { color::module_line() })
+        .border_color(if on { rgb(color::accent_fill()) } else { color::module_line() })
         .bg(color::module())
         .shadow(module_edge())
         .cursor_pointer()
@@ -259,7 +259,7 @@ pub fn app_chip(id: ElementId, attr: &str, label: &str, on: bool) -> Stateful<Di
         .h(px(28.))
         .rounded_full()
         .border_1()
-        .border_color(if on { rgb(color::key_strong()) } else { color::hairline() })
+        .border_color(if on { rgb(color::accent_fill()) } else { color::hairline() })
         .bg(color::module())
         .text_size(px(text::META))
         .text_color(rgb(if on { color::text() } else { color::muted() }))
@@ -324,7 +324,7 @@ pub fn addon(id: ElementId, title: &str, line: &str, on: bool) -> Stateful<Div> 
         .p(px(12.))
         .rounded(px(shape::MODULE))
         .border_1()
-        .border_color(if on { rgb(color::key_strong()) } else { color::module_line() })
+        .border_color(if on { rgb(color::accent_fill()) } else { color::module_line() })
         .bg(color::module())
         .shadow(module_edge())
         .cursor_pointer()
@@ -492,17 +492,19 @@ pub fn level(id: impl Into<ElementId>, percent: f32) -> Stateful<Div> {
         .h(px(TRACK))
         .rounded_full()
         .cursor_pointer()
-        .child(div().absolute().top_0().left_0().size_full().rounded_full().overflow_hidden().bg(color::level_track()).child(div().h_full().w(px(knob + TRACK / 2.)).rounded_full().bg(rgb(color::level_fill()))))
+        // (Filled in the accent, as a Mac's slider in its settings; Control Center's are grey.)
+        .child(div().absolute().top_0().left_0().size_full().rounded_full().overflow_hidden().bg(color::level_track()).child(div().h_full().w(px(knob + TRACK / 2.)).rounded_full().bg(rgb(color::accent_fill()))))
         // Beside the track, not in it, so its shadow isn't clipped.
         .child(div().absolute().top_0().left(px(knob - TRACK / 2.)).size(px(TRACK)).rounded_full().bg(rgb(color::level_knob())).shadow(knob_shadow()))
 }
 
 pub fn level_glyph(icon: &str) -> Div {
-    div().absolute().top_0().left_0().w(px(GLYPH_ROOM)).h(px(TRACK)).flex().items_center().justify_center().child(crate::icons::glyph(icon, 14., color::level_ink()))
+    div().absolute().top_0().left_0().w(px(GLYPH_ROOM)).h(px(TRACK)).flex().items_center().justify_center().child(crate::icons::glyph(icon, 14., color::on_accent()))
 }
 
-// The quiet look, as a Mac's store and settings: one slate button per screen, every other one
-// grey; selection, counts and tags grey. Colour only where it means something.
+// The quiet look, as a Mac's store and settings: the accent for what's on or picked (switches,
+// checkboxes, the sidebar's pick, the default button), every other button grey; counts and
+// tags grey. Colour only where it means something.
 
 fn dark() -> bool {
     color::DARK.load(std::sync::atomic::Ordering::Relaxed)
@@ -513,7 +515,24 @@ pub fn ink(alpha: u32) -> gpui::Rgba {
     gpui::rgba((color::text() << 8) | alpha)
 }
 
-/// A sidebar line: picked, a soft grey fill (not look's slate); else its hover.
+thread_local! {
+    /// Whether the window being drawn is the one in front (`set_in_front`).
+    static IN_FRONT: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// Said by the window as it's drawn: the sidebar's pick is in the accent while it's in front,
+/// grey while another is, as on a Mac.
+pub fn set_in_front(in_front: bool) {
+    IN_FRONT.with(|f| f.set(in_front));
+}
+
+/// A sidebar line picked, in the accent (the window's in front).
+fn side_lit(picked: bool) -> bool {
+    picked && IN_FRONT.with(|f| f.get())
+}
+
+/// A sidebar line: picked, the accent with white words while the window's in front, a soft
+/// grey behind another; else its hover.
 pub fn side_row(id: impl Into<ElementId>, picked: bool) -> Stateful<Div> {
     let row = div()
         .id(id)
@@ -527,19 +546,30 @@ pub fn side_row(id: impl Into<ElementId>, picked: bool) -> Stateful<Div> {
         .text_size(px(text::BODY))
         .font_weight(FontWeight::MEDIUM)
         .text_color(rgb(color::text()));
-    if picked {
+    if side_lit(picked) {
+        row.bg(rgb(color::accent_fill())).text_color(rgb(color::on_accent())).press_row()
+    } else if picked {
         row.bg(ink(if dark() { 0x1f } else { 0x16 })).press_row()
     } else {
         row.hover(|s| s.bg(color::hover_pill())).press_row()
     }
 }
 
-/// A sidebar icon's colour: the text's when picked, quiet otherwise, faint when not `on`.
+/// A sidebar icon's colour: white on the accent, the text's when picked behind another
+/// window, quiet otherwise, faint when not `on`.
 pub fn side_icon(picked: bool, on: bool) -> u32 {
-    if !on { color::faint() } else if picked { color::text() } else { color::side_muted() }
+    if !on {
+        color::faint()
+    } else if side_lit(picked) {
+        color::on_accent()
+    } else if picked {
+        color::text()
+    } else {
+        color::side_muted()
+    }
 }
 
-/// A count at a line's end (updates waiting, files an app changed): grey, never the slate.
+/// A count at a line's end (updates waiting, files an app changed): grey, never the accent.
 pub fn badge(n: usize) -> Div {
     div()
         .flex_none()
@@ -556,6 +586,23 @@ pub fn badge(n: usize) -> Div {
         .text_size(px(text::META))
         .font_weight(FontWeight::SEMIBOLD)
         .child(n.to_string())
+}
+
+/// A sidebar line's count: `badge`, white on the accent when the line's lit.
+/// A line's value at its end (the network it's on, "On", "82%"): grey, quieter than its name,
+/// as a Mac's and an iPad's have them; on the accent, its white, a little fainter.
+pub fn side_value(said: impl Into<gpui::SharedString>, picked: bool) -> Div {
+    let colour = if side_lit(picked) { gpui::rgba((color::on_accent() << 8) | 0xcc) } else { gpui::rgba((color::side_muted() << 8) | 0xff) };
+    // (What room there is after the name, which never gives way: cut short there, at the right.)
+    div().flex_1().min_w_0().flex().justify_end().child(div().min_w_0().truncate().text_size(px(text::CALLOUT)).font_weight(FontWeight::NORMAL).text_color(colour).child(said.into()))
+}
+
+pub fn side_badge(n: usize, picked: bool) -> Div {
+    if side_lit(picked) {
+        badge(n).bg(gpui::rgba((color::on_accent() << 8) | 0x33)).text_color(rgb(color::on_accent()))
+    } else {
+        badge(n)
+    }
 }
 
 pub fn tag(said: impl Into<gpui::SharedString>) -> Div {
@@ -601,7 +648,7 @@ pub fn round_button(id: impl Into<ElementId>, glyph: &str, label: impl Into<gpui
 }
 
 pub fn link(id: impl Into<ElementId>, label: impl Into<gpui::SharedString>) -> Stateful<Div> {
-    div().id(id).flex_none().text_color(rgb(color::key())).cursor_pointer().press().hover(|s| s.underline()).child(label.into())
+    div().id(id).flex_none().text_color(rgb(color::accent())).cursor_pointer().press().hover(|s| s.underline()).child(label.into())
 }
 
 /// A segmented control: a grey track, the picked one a raised pill. `round` no longer changes

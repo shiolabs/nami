@@ -7,7 +7,7 @@ use gpui::{
     EntityInputHandler, FocusHandle, Focusable, GlobalElementId, KeyBinding, LayoutId,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point,
     ShapedLine, SharedString, Style, TextRun, UTF16Selection, UnderlineStyle, Window, actions,
-    div, fill, point, prelude::*, relative, rgb, rgba, size,
+    div, fill, point, prelude::*, relative, rgb, size,
 };
 use crate::look::{Press, px, text};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -680,7 +680,7 @@ impl Element for TextElement {
                         ),
                     ),
                     // A name to type over under an icon is picked more plainly.
-                    rgba((crate::ui::color::key() << 8) | if input.tiny { 0x9c } else { 0x5c }),
+                    crate::ui::color::selection(input.tiny),
                 )),
                 None,
             )
@@ -792,7 +792,7 @@ impl Render for TextInput {
             .when(boxed && inset, |d| d.h(px(crate::look::shape::PUSH + 2.)).px(px(9.)).text_size(px(text::BODY)).line_height(px(20.)).rounded(px(crate::look::shape::ROW)).border_1())
             .items_center()
             .border_color(match (self.focus_handle.is_focused(window), inset) {
-                (true, _) => rgb(crate::ui::color::key()),
+                (true, _) => rgb(crate::ui::color::accent()),
                 (false, false) => rgb(crate::ui::color::field_line()),
                 (false, true) => crate::ui::color::hairline(),
             })
@@ -823,7 +823,7 @@ impl TextInput {
             .cursor(CursorStyle::PointingHand)
             .press_row()
             .border_1()
-            .border_color(if on_eye { rgb(color::key()) } else { gpui::transparent_black().into() })
+            .border_color(if on_eye { rgb(color::accent()) } else { gpui::transparent_black().into() })
             .hover(|s| s.bg(rgb(color::soft())))
             .on_click(cx.listener(|this, event: &gpui::ClickEvent, window, cx| {
                 match event {
@@ -838,7 +838,7 @@ impl TextInput {
             }))
             .relative()
             .child(crate::look::placed("password-eye"))
-            .child(crate::icons::glyph(if self.revealed { "eye-off" } else { "eye" }, if large { 18. } else { 16. }, color::key()))
+            .child(crate::icons::glyph(if self.revealed { "eye-off" } else { "eye" }, if large { 18. } else { 16. }, color::accent()))
     }
 }
 

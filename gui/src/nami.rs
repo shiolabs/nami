@@ -146,7 +146,7 @@ fn under(new: &mut serde_yaml::Value, old: serde_yaml::Value) {
 pub fn json<T: for<'a> Deserialize<'a>>(args: &[&str]) -> Result<T, String> {
     let out = nami().args(args).output().map_err(|e| format!("can't run nami: {e}"))?;
     if !out.status.success() {
-        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+        return Err(without_notes(&out.stderr));
     }
     serde_json::from_slice(&out.stdout).map_err(|e| format!("nami {}: {e}", args.join(" ")))
 }
@@ -292,7 +292,7 @@ pub fn search_tools(term: &str) -> Result<Vec<Found>, String> {
 }
 
 /// A hardware package for this computer (`nami doctor --hardware`): `nvidia-legacy` for a GTX 1070.
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, serde::Serialize, Clone)]
 pub struct Hardware {
     pub hardware: String,
     pub model: Option<String>,
@@ -447,7 +447,7 @@ pub struct Role {
 fn text(args: &[&str]) -> Result<String, String> {
     let out = nami().args(args).output().map_err(|e| format!("can't run nami: {e}"))?;
     if !out.status.success() {
-        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+        return Err(without_notes(&out.stderr));
     }
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
@@ -487,9 +487,21 @@ fn soon(command: &mut Command, input: Option<&str>) -> Result<serde_json::Value,
     }
     .ok_or("nami didn't answer")?;
     if !out.status.success() {
-        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+        return Err(failed(&out.stdout, &out.stderr));
     }
     serde_json::from_slice(&out.stdout).map_err(|e| format!("nami config: {e}"))
+}
+
+/// What a `--json` command that failed said: its message with what to do (`{"error": {...}}`
+/// on stdout), or else its stderr.
+pub(crate) fn failed(stdout: &[u8], stderr: &[u8]) -> String {
+    let said: Option<serde_json::Value> = serde_json::from_slice(stdout).ok();
+    let error = said.as_ref().map(|s| &s["error"]);
+    match (error.and_then(|e| e["message"].as_str()), error.and_then(|e| e["hint"].as_str()).filter(|h| !h.is_empty())) {
+        (Some(m), Some(h)) => format!("{m} ({h})"),
+        (Some(m), None) => m.to_string(),
+        _ => without_notes(stderr),
+    }
 }
 
 pub fn get_text(text: &str) -> Result<serde_json::Value, String> {
@@ -540,7 +552,7 @@ pub fn edit_text(text: &str, ops: &[serde_json::Value]) -> Result<String, String
         child.stdin.take().map(|mut i| i.write_all(text.as_bytes()));
         let out = child.wait_with_output().map_err(|e| format!("can't run nami: {e}"))?;
         if !out.status.success() {
-            return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+            return Err(without_notes(&out.stderr));
         }
         text = String::from_utf8_lossy(&out.stdout).into_owned();
     }
@@ -629,6 +641,17 @@ fn new_user_text_from(export: &str) -> String {
     let body: Vec<&str> = export.lines().filter(|l| !l.starts_with("# Generated")).collect();
     let body = if body.iter().all(|l| l.trim().is_empty()) { "packages:".to_string() } else { body.join("\n") };
     format!("# Your apps and settings; `nami apply` makes your profile match.\n{body}\n")
+}
+
+/// What nami said as it failed, for the window to show: without its notes (`note: both
+/// package.nami and package.tray are in …/flatpak`), which aren't what went wrong, but read
+/// as if they were, first. (Only notes: they're all it said, so they stay.)
+/// What nami said on stderr, without its `note:` lines (a leftover file's, say), unless that's all.
+fn without_notes(stderr: &[u8]) -> String {
+    let text = String::from_utf8_lossy(stderr);
+    let rest: Vec<&str> = text.lines().filter(|l| !l.starts_with("note: ")).collect();
+    let rest = rest.join("\n");
+    if rest.trim().is_empty() { text.trim().to_string() } else { rest.trim().to_string() }
 }
 
 fn said(stderr: &[u8]) -> String {
@@ -792,7 +815,7 @@ pub fn check(text: &str, name: &str, base: &Path) -> Result<Vec<Problem>, String
     std::fs::write(&file, text).map_err(|e| e.to_string())?;
     let out = nami().args(["check", &file.to_string_lossy(), "--base", &base.to_string_lossy(), "--json"]).output().map_err(|e| format!("can't run nami: {e}"))?;
     // With problems found it fails, but still prints them.
-    serde_json::from_slice(&out.stdout).map_err(|_| String::from_utf8_lossy(&out.stderr).trim().to_string())
+    serde_json::from_slice(&out.stdout).map_err(|_| without_notes(&out.stderr))
 }
 
 pub fn report_preview(message: &str, files: bool) -> Result<String, String> {
@@ -859,7 +882,7 @@ pub fn nami_version() -> Result<NamiVersion, String> {
 /// Fetch the newest catalog (`nami update --refresh`; through the daemon unless root).
 pub fn refresh_catalog() -> Result<(), String> {
     let out = nami().args(["update", "--refresh"]).stdin(Stdio::null()).output().map_err(|e| format!("can't run nami: {e}"))?;
-    if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
+    if out.status.success() { Ok(()) } else { Err(without_notes(&out.stderr)) }
 }
 
 pub fn catalog_date() -> Option<String> {
@@ -926,7 +949,7 @@ fn nami_as_root() -> Command {
 pub fn install_disks_as_root() -> Result<InstallDisks, String> {
     let out = nami_as_root().args(["install-to", "--list", "--json"]).stdin(Stdio::null()).output().map_err(|e| format!("can't run nami: {e}"))?;
     if !out.status.success() {
-        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+        return Err(without_notes(&out.stderr));
     }
     serde_json::from_slice(&out.stdout).map_err(|e| format!("nami install-to --list: {e}"))
 }
@@ -1163,7 +1186,7 @@ pub fn backups() -> Result<Backups, String> {
         Err(e) => return Err(format!("can't run nami-backup: {e}")),
     };
     if !out.status.success() {
-        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+        return Err(without_notes(&out.stderr));
     }
     serde_json::from_slice(&out.stdout).map_err(|e| format!("nami-backup status: {e}"))
 }
@@ -1194,7 +1217,7 @@ pub fn usb_disks() -> Vec<UsbDisk> {
 /// Back up now (`systemctl start nami-backup-now`: an admin's password, through polkit).
 pub fn back_up_now() -> Result<(), String> {
     let out = Command::new("systemctl").args(["start", "nami-backup-now.service"]).output().map_err(|e| format!("can't run systemctl: {e}"))?;
-    if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
+    if out.status.success() { Ok(()) } else { Err(without_notes(&out.stderr)) }
 }
 
 pub fn my_backups() -> Result<serde_json::Value, String> {
@@ -1300,7 +1323,7 @@ pub fn old_disks() -> Vec<OldDisk> {
 /// Open a disk, as Files does (udisks: no password for a USB disk).
 pub fn open_disk(device: &str) -> Result<(), String> {
     let out = Command::new("udisksctl").args(["mount", "--no-user-interaction", "-b", device]).output().map_err(|e| format!("can't run udisksctl: {e}"))?;
-    if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
+    if out.status.success() { Ok(()) } else { Err(without_notes(&out.stderr)) }
 }
 
 #[derive(Deserialize, Clone)]
@@ -1454,7 +1477,7 @@ pub fn setup_sync_on(repo: Option<String>) -> UnboundedReceiver<Event> {
 pub fn setup_sync_run(args: &[&str]) -> Result<(), String> {
     let out = nami().arg("sync").args(args).stdin(Stdio::null()).output().map_err(|e| format!("can't run nami: {e}"))?;
     if !out.status.success() {
-        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+        return Err(without_notes(&out.stderr));
     }
     Ok(())
 }
@@ -1467,7 +1490,7 @@ pub fn sync_status() -> Option<Result<SyncStatus, String>> {
         Err(e) => return Some(Err(format!("can't run nami-sync: {e}"))),
     };
     if !out.status.success() {
-        return Some(Err(String::from_utf8_lossy(&out.stderr).trim().to_string()));
+        return Some(Err(without_notes(&out.stderr)));
     }
     Some(serde_json::from_slice(&out.stdout).map_err(|e| format!("nami-sync status: {e}")))
 }
@@ -1477,7 +1500,7 @@ pub fn sync_status() -> Option<Result<SyncStatus, String>> {
 pub fn about() -> Result<serde_json::Value, String> {
     let out = nami().args(["doctor", "--about", "--json"]).output().map_err(|e| format!("can't run nami: {e}"))?;
     if !out.status.success() {
-        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+        return Err(without_notes(&out.stderr));
     }
     serde_json::from_slice(&out.stdout).map_err(|e| format!("nami doctor --about: {e}"))
 }
@@ -1486,7 +1509,7 @@ pub fn suggestions() -> Vec<Hardware> {
     nami().args(["doctor", "--hardware", "--json"]).output().ok().map(|o| String::from_utf8_lossy(&o.stdout).lines().filter_map(|l| serde_json::from_str(l).ok()).collect()).unwrap_or_default()
 }
 
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, serde::Serialize, Clone, Debug, PartialEq)]
 pub struct Checked {
     pub check: String,
     pub ok: bool,
@@ -1514,6 +1537,15 @@ pub fn checks() -> UnboundedReceiver<Checked> {
 #[cfg(test)]
 mod tests {
     use super::Examples;
+
+    #[test]
+    fn what_failed_is_said_without_nami_s_notes() {
+        let said = b"note: both package.nami and package.tray are in /etc/x/packages/flatpak: nami uses package.nami (package.tray can go)\nerror: the store is busy\n";
+        assert_eq!(super::without_notes(said), "error: the store is busy");
+        // (Only notes: they're what there is.)
+        assert_eq!(super::without_notes(b"note: only this\n"), "note: only this");
+        assert_eq!(super::without_notes(b"  plain  \n"), "plain");
+    }
 
     #[test]
     fn a_new_user_file_is_what_nami_install_writes() {

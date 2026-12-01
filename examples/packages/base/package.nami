@@ -111,6 +111,10 @@ drivers:
   # The kernel's firmware, for Wi-Fi, graphics and the rest (compressed).
   firmware:
     - linux-firmware
+    # Sound on most Intel laptops since 2019 (Sound Open Firmware): where the
+    # microphones are wired to the processor, no sound card at all without it
+    # (no speakers, no microphone), as Ubuntu and Fedora have it.
+    - sof-firmware
 boot:
   microcode:
     - intel-ucode.img

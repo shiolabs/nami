@@ -72,6 +72,9 @@ pub fn apply(text: &str, op: &Op) -> Result<String> {
     }
     let got = document(&out).map_err(|e| anyhow!("edit produced invalid YAML: {e}"))?;
     ensure!(got == expected, "couldn't edit this file's layout in place safely");
+    // What nami writes is a key a line, an item a line: no braces, brackets, anchors or tags
+    // that weren't there before (the tests catch one).
+    debug_assert!(crate::yaml_text::strays(&out).len() <= crate::yaml_text::strays(text).len(), "the edit wrote YAML nami files leave out:\n{out}");
     Ok(out)
 }
 
@@ -289,6 +292,48 @@ fn block(lines: &[String], at: usize) -> (usize, Option<usize>) {
     (end, child)
 }
 
+/// Where a line's trailing comment starts (the space before its `#`), past quoted keys and
+/// values: `wallpaper: '/a #1.png'  # mine` is the value '/a #1.png' and the comment `# mine`.
+pub fn comment_start(line: &str) -> Option<usize> {
+    let b = line.as_bytes();
+    let mut i = 0;
+    // Where a quoted key or value may start: the line's start, or after `- `, `: ` or `? `.
+    let mut fresh = true;
+    while i < b.len() {
+        let c = b[i];
+        if c == b' ' || c == b'\t' {
+            i += 1;
+            continue;
+        }
+        if c == b'#' && (i == 0 || matches!(b[i - 1], b' ' | b'\t')) {
+            return Some(line[..i].trim_end().len());
+        }
+        if fresh && (c == b'\'' || c == b'"') {
+            i += 1;
+            while i < b.len() {
+                match b[i] {
+                    b'\'' if c == b'\'' && b.get(i + 1) == Some(&b'\'') => i += 1,
+                    b'\\' if c == b'"' => i += 1,
+                    q if q == c => break,
+                    _ => {}
+                }
+                i += 1;
+            }
+            i += 1;
+            fresh = false;
+            continue;
+        }
+        fresh = matches!(c, b':' | b'-' | b'?') && b.get(i + 1).is_none_or(|n| matches!(n, b' ' | b'\t'));
+        i += 1;
+    }
+    None
+}
+
+/// A line without its trailing comment.
+fn code(line: &str) -> &str {
+    &line[..comment_start(line).unwrap_or(line.len())]
+}
+
 fn inline_value(line: &str) -> &str {
     let t = line.trim_start();
     // A key may have a colon in it (`schema:/path/`): quoted, or not followed by a space.
@@ -330,15 +375,7 @@ fn render(key: &str, value: &Value, ind: usize) -> Result<Vec<String>> {
         && matches!(serde_yaml::from_str::<Value>(key), Ok(Value::String(s)) if s == key);
     let key_text = if plain { key.to_string() } else { serde_yaml::to_string(&Value::String(key.into()))?.trim().to_string() };
     match value {
-        Value::String(s) if s.contains('\n') && !s.contains('\r') => {
-            let chomp = if !s.ends_with('\n') { "-" } else if s.ends_with("\n\n") { "+" } else { "" };
-            let indicator = if s.starts_with(' ') { "2" } else { "" };
-            let mut out = vec![format!("{pad}{key_text}: |{indicator}{chomp}")];
-            for l in s.strip_suffix('\n').unwrap_or(s).split('\n') {
-                out.push(if l.is_empty() { String::new() } else { format!("{pad}  {l}") });
-            }
-            Ok(out)
-        }
+        Value::String(s) if s.contains('\n') && !s.contains('\r') => Ok(lines_of(&format!("{pad}{key_text}: "), s, ind)),
         Value::Mapping(m) if !m.is_empty() => {
             let mut out = vec![format!("{pad}{key_text}:")];
             if m.keys().all(Value::is_string) {
@@ -370,10 +407,24 @@ fn render(key: &str, value: &Value, ind: usize) -> Result<Vec<String>> {
     }
 }
 
+/// Text of more than one line, `|` after `head` and its lines under it, `ind` + 2 in.
+fn lines_of(head: &str, s: &str, ind: usize) -> Vec<String> {
+    let chomp = if !s.ends_with('\n') { "-" } else if s.ends_with("\n\n") { "+" } else { "" };
+    let indicator = if s.starts_with(' ') { "2" } else { "" };
+    let pad = " ".repeat(ind);
+    let mut out = vec![format!("{head}|{indicator}{chomp}")];
+    for l in s.strip_suffix('\n').unwrap_or(s).split('\n') {
+        out.push(if l.is_empty() { String::new() } else { format!("{pad}  {l}") });
+    }
+    out
+}
+
 /// `- name: version` on one line, or `- name:` with its setup under it: a key a line, an
 /// item a line, as nami files are written.
 fn item_lines(v: &Value, ind: usize) -> Result<Vec<String>> {
     let mut out = match v {
+        // (Not on one line: serde_yaml would write it `|-` with its lines under the item's.)
+        Value::String(s) if s.contains('\n') && !s.contains('\r') => return Ok(lines_of(&format!("{}- ", " ".repeat(ind)), s, ind)),
         Value::Mapping(m) if !m.is_empty() && m.keys().all(Value::is_string) => {
             let mut out = Vec::new();
             for (k, val) in m {
@@ -464,7 +515,7 @@ fn edit_lines(lines: &mut Vec<String>, op: &Op) -> Result<()> {
                 if !t.starts_with("- ") {
                     return None;
                 }
-                let one = crate::yaml_text::at(path, true, t[2..].split(" #").next().unwrap_or("").trim());
+                let one = crate::yaml_text::at(path, true, code(&t[2..]).trim());
                 let j = item_end(lines, i);
                 let ind = lines[i].len() - t.len() + 2;
                 let text: String = std::iter::once(t[2..].to_string()).chain(lines[i + 1..j].iter().map(|l| l.get(ind..).unwrap_or("").to_string())).collect::<Vec<_>>().join("\n");
@@ -498,7 +549,7 @@ fn same(a: &Value, b: &Value) -> bool {
 fn unfold(lines: &mut Vec<String>, path: &[String]) -> Result<()> {
     for d in 1..path.len() {
         let Some((at, ind)) = locate(lines, &path[..d])? else { return Ok(()) };
-        let v = inline_value(&lines[at]).split(" #").next().unwrap_or("").trim().to_string();
+        let v = inline_value(code(&lines[at])).to_string();
         if !v.starts_with('{') {
             continue;
         }
@@ -517,8 +568,9 @@ fn set_lines(lines: &mut Vec<String>, path: &[String], value: &Value) -> Result<
     unfold(lines, path)?;
     if let Some((at, ind)) = locate(lines, path)? {
         let (end, _) = block(lines, at);
-        let comment = if end == at + 1 && !value.is_mapping() && !value.is_sequence() {
-            lines[at].split_once(" #").map(|(_, c)| format!(" #{c}"))
+        // The key's comment stays with a value on its line (or text of more lines, `|` there).
+        let comment = if !value.is_mapping() && !value.is_sequence() {
+            comment_start(&lines[at]).map(|c| lines[at][c..].to_string())
         } else {
             None
         };
@@ -745,5 +797,30 @@ mod tests {
         assert!(t.ends_with("settings:\n  org.gnome.desktop.interface:\n    color-scheme: prefer-dark\n"), "{t}");
         let t = apply("a: 1\n", &Op::Set { path: p("b"), value: s("  indented\nno newline") }).unwrap();
         assert_eq!(serde_yaml::from_str::<Value>(&t).unwrap()["b"], s("  indented\nno newline"));
+    }
+
+    /// A `#` in quotes is the value's, not a comment: set again, the old value's end was once
+    /// kept as a comment (`wallpaper: /b.png #1.png'  # mine`), and grew each time.
+    #[test]
+    fn a_hash_in_quotes_is_the_value() {
+        let file = "namios:\n  appearance:\n    wallpaper: '/a #1.png'  # mine\n";
+        let t = apply(file, &Op::Set { path: p("namios.appearance.wallpaper"), value: s("/b.png") }).unwrap();
+        assert_eq!(t, "namios:\n  appearance:\n    wallpaper: /b.png  # mine\n");
+        let t = apply(file, &Op::Set { path: p("namios.appearance.wallpaper"), value: s("/c #2.png") }).unwrap();
+        assert_eq!(apply(&t, &Op::Set { path: p("namios.appearance.wallpaper"), value: s("/c #2.png") }).unwrap(), t);
+        for (line, comment) in [("a: 'x #y'  # z", Some("  # z")), ("a: \"x #y\\\" #\" # z", Some(" # z")), ("a: 'it''s #1'", None), ("- 'x #y' # z", Some(" # z")), ("a: it's #1", Some(" #1")), ("a: x#y", None), ("# all", Some("# all"))] {
+            assert_eq!(comment_start(line).map(|c| &line[c..]), comment, "{line}");
+        }
+    }
+
+    /// Text of more than one line in a list: `- |`, its lines under it (it was refused).
+    #[test]
+    fn text_of_lines_in_a_list() {
+        let list = Value::Sequence(vec![s("two\nlines"), s(" lead\nmore\n"), s("one")]);
+        let t = apply("history: 5\n", &Op::Set { path: p("things"), value: list.clone() }).unwrap();
+        assert_eq!(t, "history: 5\nthings:\n  - |-\n    two\n    lines\n  - |2\n     lead\n    more\n  - one\n");
+        assert_eq!(crate::yaml_text::from_str(&t).unwrap()["things"], list);
+        let t = apply("namios:\n  plugins:\n    - a\n", &Op::Add { path: p("namios.plugins"), value: s("b\nc") }).unwrap();
+        assert_eq!(t, "namios:\n  plugins:\n    - a\n    - |-\n      b\n      c\n");
     }
 }

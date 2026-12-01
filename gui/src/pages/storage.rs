@@ -353,8 +353,8 @@ pub fn shares(s: &Seen) -> [(u64, &'static str); 4] {
 
 fn tone(what: &str) -> gpui::Rgba {
     match what {
-        "nami" => rgb(color::key_strong()),
-        "freeable" => gpui::rgba((color::key_strong() << 8) | 0x8c),
+        "nami" => rgb(color::accent_fill()),
+        "freeable" => gpui::rgba((color::accent_fill() << 8) | 0x8c),
         "other" => crate::ui::ink(0x38),
         _ => color::level_track(),
     }
@@ -394,7 +394,7 @@ fn clean_sheet(g: &Shell, s: &Seen, cx: &mut Context<Shell>) -> Div {
     let body = match &g.storage.cleaning {
         Cleaning::Going { lines, step } => {
             let (said, part) = progress(lines, *step);
-            return sheet().child(row.child(words("Cleaning Up".into(), said))).child(div().px(px(18.)).pb(px(14.)).child(crate::motion::bar("storage-cleaning", part, 4., color::key_strong())));
+            return sheet().child(row.child(words("Cleaning Up".into(), said))).child(div().px(px(18.)).pb(px(14.)).child(crate::motion::bar("storage-cleaning", part, 4., color::accent_fill())));
         }
         _ => match frees_words(&s.cleanup, bytes_of(s, "unused")) {
             Some(line) => {

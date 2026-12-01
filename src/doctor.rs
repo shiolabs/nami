@@ -16,14 +16,18 @@ pub struct Outcome {
 }
 
 /// Run the checks of the computer `file` describes, plus no failed services. Checks that
-/// need the desktop run only from inside one.
+/// need the desktop run only from inside one, and only with NAMI_DESKTOP_CHECKS=1.
 pub fn run(file: &Path, mut each: impl FnMut(&Outcome)) -> Result<Vec<Outcome>> {
     let config = crate::config::load(file)?;
     let os = config.os.unwrap_or_default();
-    let in_desktop = std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var_os("DISPLAY").is_some();
+    // The desktop's own checks open windows, change how windows go and close them: the VM tests'
+    // (tests/vm-lib.sh runs them from `nami os-checks`), never someone's real desktop, so only
+    // when asked for by name.
+    let in_desktop = std::env::var("NAMI_DESKTOP_CHECKS").is_ok_and(|v| v == "1")
+        && (std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var_os("DISPLAY").is_some());
     let mut checks: Vec<(String, String, String)> = vec![
-        ("no failed services".into(), "echo FAILED=$(systemctl --failed --no-legend --plain | wc -l); systemctl --failed --no-legend --plain".into(), "^FAILED=0$".into()),
-        ("no failed services of yours".into(), "echo FAILED=$(systemctl --user --failed --no-legend --plain | wc -l); systemctl --user --failed --no-legend --plain".into(), "^FAILED=0$".into()),
+        ("no failed services".into(), "echo FAILED=$(systemctl --failed --no-legend --plain --no-pager | wc -l); systemctl --failed --no-legend --plain --no-pager".into(), "^FAILED=0$".into()),
+        ("no failed services of yours".into(), "echo FAILED=$(systemctl --user --failed --no-legend --plain --no-pager | wc -l); systemctl --user --failed --no-legend --plain --no-pager".into(), "^FAILED=0$".into()),
     ];
     checks.extend(os.checks.iter().filter(|(name, _)| in_desktop || !name.starts_with("in the desktop:")).map(|(n, c)| (n.clone(), c.run.clone(), c.expect.clone())));
     let mut out = Vec::new();
@@ -41,7 +45,8 @@ pub fn run(file: &Path, mut each: impl FnMut(&Outcome)) -> Result<Vec<Outcome>> 
 }
 
 fn output(run: &str) -> Result<String> {
-    let mut child = Command::new("sh").arg("-c").arg(format!("exec 2>&1; {run}")).stdin(Stdio::null()).stdout(Stdio::piped()).spawn()?;
+    // (Never a pager: systemctl and journalctl open one on a terminal, and wait there.)
+    let mut child = Command::new("sh").arg("-c").arg(format!("exec 2>&1; {run}")).env("SYSTEMD_PAGER", "cat").env("PAGER", "cat").stdin(Stdio::null()).stdout(Stdio::piped()).spawn()?;
     let mut stdout = child.stdout.take().expect("piped");
     let reader = std::thread::spawn(move || {
         let mut s = String::new();

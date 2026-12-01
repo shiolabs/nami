@@ -418,11 +418,10 @@ impl Shell {
             if let Some(disk) = nami::read_text(&h.file).ok().filter(|d| *d != h.written) {
                 after = match crate::desktop_part(&disk, &h.written) {
                     Some(namios) => {
-                        let op = match namios {
-                            Some(v) => json!({ "set": { "path": ["namios"], "value": v } }),
-                            None => json!({ "unset": { "path": ["namios"] } }),
-                        };
-                        nami::edit_text(&after, &[op]).unwrap_or(disk)
+                        // Setting by setting, so the comments in `namios:` stay.
+                        let had = crate::nami::yaml(&after).ok().and_then(|v| serde_json::to_value(&v["namios"]).ok()).unwrap_or_default();
+                        let ops = changes(&had, &namios.unwrap_or_default(), &mut vec!["namios".into()]);
+                        nami::edit_text(&after, &ops).unwrap_or(disk)
                     }
                     None => {
                         self.problem = Some(crate::Problem::of("Your file was changed elsewhere. Your version was kept.", h.file.display()));
@@ -496,9 +495,42 @@ impl Shell {
     }
 }
 
+/// The edits that make `from` (a part of a file, at `path`) say what `to` says: each setting
+/// that changed set, each that's gone taken out; nothing for those the same.
+fn changes(from: &Value, to: &Value, path: &mut Vec<String>) -> Vec<Value> {
+    match (from.as_object(), to.as_object()) {
+        (Some(a), Some(b)) if !b.is_empty() => {
+            let mut out: Vec<Value> = a.keys().filter(|k| !b.contains_key(*k)).map(|k| json!({ "unset": { "path": ([&path[..], &[k.clone()]].concat()) } })).collect();
+            for (k, v) in b {
+                path.push(k.clone());
+                out.extend(changes(a.get(k).unwrap_or(&Value::Null), v, path));
+                path.pop();
+            }
+            out
+        }
+        _ if from == to => Vec::new(),
+        _ if to.is_null() => vec![json!({ "unset": { "path": path } })],
+        _ => vec![json!({ "set": { "path": path, "value": to } })],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_desktops_settings_changed_setting_by_setting() {
+        let from = json!({ "dock": { "on": true, "size": "small" }, "night": { "when": "off" }, "plugins": ["a"] });
+        let to = json!({ "dock": { "on": false, "size": "small" }, "plugins": ["a", "b"], "weather": { "on": true } });
+        assert_eq!(changes(&from, &to, &mut vec!["namios".into()]), [
+            json!({ "unset": { "path": ["namios", "night"] } }),
+            json!({ "set": { "path": ["namios", "dock", "on"], "value": false } }),
+            json!({ "set": { "path": ["namios", "plugins"], "value": ["a", "b"] } }),
+            json!({ "set": { "path": ["namios", "weather"], "value": { "on": true } } }),
+        ]);
+        assert_eq!(changes(&from, &from, &mut vec!["namios".into()]), Vec::<Value>::new());
+        assert_eq!(changes(&from, &Value::Null, &mut vec!["namios".into()]), [json!({ "unset": { "path": ["namios"] } })]);
+    }
 
     fn failed(log: &str) -> Job {
         Job { state: State::Failed(log.into()), ..Job::new_for_test() }

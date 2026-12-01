@@ -1600,6 +1600,11 @@ impl Window {
             #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
             tabbing_identifier,
         } = options;
+        // namiOS: the desktop's own surfaces (the bar, its panels, the notifications, the Dock)
+        // rarely have the keyboard, and their motion is what's on screen: never held to the
+        // ~30 fps an unfocused app window gets.
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        let inactive_frame_interval = if matches!(kind, crate::WindowKind::LayerShell(_)) { None } else { inactive_frame_interval };
 
         let initial_window_title = titlebar
             .as_ref()

@@ -317,10 +317,10 @@ impl List {
                 if entry.separator {
                     return div().flex_none().h(px(GAP)).flex().items_center().child(div().w_full().h(px(1.)).mx(px(8.)).bg(color::hairline())).into_any_element();
                 }
-                // Soft grey, not slate: slate is for what's on, not what the pointer's on.
+                // Lit, the accent with white words, as a Mac's menus.
                 let lit = self.lit == Some(i);
-                let colour = if entry.enabled { color::text() } else { color::faint() };
-                let quiet = if entry.enabled { color::muted() } else { color::faint() };
+                let colour = if lit && entry.enabled { color::on_accent() } else if entry.enabled { color::text() } else { color::faint() };
+                let quiet = if lit && entry.enabled { color::on_accent() } else if entry.enabled { color::muted() } else { color::faint() };
                 let has_children = !entry.children.is_empty();
                 let (chosen, hovered) = (chosen.clone(), hovered.clone());
                 div()
@@ -336,7 +336,7 @@ impl List {
                     .text_color(rgb(colour))
                     .role(gpui::Role::MenuItem)
                     .aria_label(entry.label.clone())
-                    .when(lit, |d| d.bg(color::row_picked()))
+                    .when(lit, |d| d.bg(gpui::rgb(color::accent_fill())))
                     .when(entry.enabled, |d| d.cursor_pointer().press())
                     .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, window, cx| {
                         let list = get(this);

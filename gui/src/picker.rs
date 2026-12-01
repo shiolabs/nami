@@ -86,7 +86,7 @@ impl Render for Picker {
                         .text_size(px(text::CALLOUT))
                         .cursor_pointer()
                         .press_row()
-                        .hover(|s| s.bg(color::key_wash()))
+                        .hover(|s| s.bg(color::accent_wash()))
                         .stop(cx)
                         .on_click(cx.listener(move |this, _, _, cx| this.choose(value.clone(), cx)))
                         .child(div().min_w_0().font_weight(FontWeight::MEDIUM).child(crate::tip::cut(shown)))

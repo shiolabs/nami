@@ -22,3 +22,14 @@ files:
     }
     </run/current-system/sw/share/alsa/alsa.conf.d/50-pipewire.conf>
     </run/current-system/sw/share/alsa/alsa.conf.d/99-pipewire-default.conf>
+  # The Framework Laptop 13 with AMD Ryzen AI 300: its firmware says there's a
+  # microphone on the processor's audio part (ACP), but none is wired there (it
+  # records only silence or noise); the real one is on the Realtek codec. Seeing
+  # the ACP's, ALSA's profiles (UCM) make it the one used and hide the real one.
+  # Its driver kept off that one model, the codec's own profile has the
+  # microphone, as with NixOS's nixos-hardware (#1744). Until Framework's
+  # firmware stops listing it: FrameworkComputer/SoftwareFirmwareIssueTracker#166.
+  # (Not the Laptop 16 with the same processors: its microphone is the ACP's.)
+  # (Set before 80-drivers.rules loads the module, so it never takes the device.)
+  /etc/udev/rules.d/60-nami-framework-microphone.rules: |
+    ACTION=="add", SUBSYSTEM=="platform", ENV{MODALIAS}=="platform:acp_asoc_acp70", ATTR{[dmi/id]sys_vendor}=="Framework", ATTR{[dmi/id]product_name}=="Laptop 13 (AMD Ryzen AI 300 Series)", ATTR{driver_override}="none"

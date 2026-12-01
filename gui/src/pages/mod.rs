@@ -45,6 +45,23 @@ pub fn back(g: &mut crate::Shell, cx: &mut gpui::Context<crate::Shell>) -> bool 
     true
 }
 
+/// Apps' two sides on namiOS, one line in the sidebar: User (your user.nami: Installed's
+/// page) and System (system.nami: the computer's, for everyone on it). The white pill on grey, as a Mac's
+/// segmented control.
+pub fn whose_apps(everyone: bool, cx: &mut gpui::Context<crate::Shell>) -> gpui::Div {
+    use gpui::prelude::*;
+    let to = |page: crate::Page| move |this: &mut crate::Shell, _: &gpui::ClickEvent, window: &mut gpui::Window, cx: &mut gpui::Context<crate::Shell>| {
+        if this.page != page {
+            this.go(page, window, cx);
+        }
+    };
+    gpui::div().flex().child(
+        crate::ui::filters(true)
+            .child(crate::ui::filter("apps-user", "User", !everyone, true).role(gpui::Role::RadioButton).aria_toggled(if everyone { gpui::Toggled::False } else { gpui::Toggled::True }).on_click(cx.listener(to(crate::Page::Installed))))
+            .child(crate::ui::filter("apps-system", "System", everyone, true).role(gpui::Role::RadioButton).aria_toggled(if everyone { gpui::Toggled::True } else { gpui::Toggled::False }).on_click(cx.listener(to(crate::Page::Apps)))),
+    )
+}
+
 /// nami as a plain package manager (another distribution, or `--as-other-linux`): no namiOS Settings.
 pub fn store_mode() -> bool {
     use crate::os::Os;

@@ -571,7 +571,7 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
         list_row(id, on)
             .child(picture(f, 28.))
             .child(div().flex_1().min_w_0().child(div().text_size(px(text::CALLOUT)).font_weight(FontWeight::SEMIBOLD).truncate().child(title_of(g, f))).child(div().text_size(px(text::META)).font_family("Geist Mono").text_color(rgb(color::muted())).truncate().child(sub)))
-            .when(changed.contains(&f.path), |d| d.child(crate::ui::dot(color::key())))
+            .when(changed.contains(&f.path), |d| d.child(crate::ui::dot(color::accent())))
             .on_click(cx.listener(move |g, _, _, cx| {
                 g.your_setup.picked = Some(Picked::File(path.clone()));
                 g.your_setup.as_text = false;

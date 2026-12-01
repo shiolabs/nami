@@ -101,6 +101,8 @@ impl Shell {
             // Titled in the page, as a store's: Discover has its search there.
             Page::Discover | Page::Installed | Page::YourSetup => return None,
             Page::Projects | Page::History | Page::Storage => return None,
+            // (On namiOS it's Apps' System, titled in the page as User is.)
+            Page::Apps if !pages::store_mode() => return None,
             Page::Apps => "System Apps".into(),
             Page::Report => "Report a Problem".into(),
             Page::Requests => "Requests".into(),
@@ -120,7 +122,7 @@ impl Shell {
             _ => false,
         }).map(|(i, _)| i).collect();
         let here = stops.iter().position(|i| match lines[*i] {
-            Line::To(.., page, _) => page == self.page,
+            Line::To(.., page, _) => page == self.page || (page == Page::Installed && self.page == Page::Apps && !pages::store_mode()),
             Line::Os(l) => Active::line_lit(self, l),
             _ => false,
         });
@@ -191,14 +193,31 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // `NAMI_PAGE_END=1`, for screenshots of a long page: scrolled to its end, once it's laid out.
+        if page_end() {
+            let most = self.page_scroll.max_offset().y;
+            if most > px(0.) && self.page_scroll.offset().y != -most {
+                self.page_scroll.set_offset(gpui::point(px(0.), -most));
+                cx.notify();
+            }
+        }
         // On GNOME, KDE Plasma and the rest: framed as namiOS frames its windows.
         crate::look::frame(window, |window| self.body(window, cx).into_any_element())
     }
 }
 
+/// `NAMI_PAGE_END=1`: the page is shown scrolled to its end (for screenshots, tests/).
+fn page_end() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("NAMI_PAGE_END").is_ok_and(|v| v == "1"))
+}
+
 impl Shell {
     fn body(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::Div {
         crate::pictures::screen_scale(window.scale_factor());
+        // The first frame: with what was asked as the program started.
+        self.take_early(cx);
+        crate::ui::set_in_front(window.is_window_active());
         // Solid with Frosted glass off, Reduce transparency or high contrast.
         let glass = crate::look::vibrant();
         if self.glass != glass {
@@ -264,7 +283,7 @@ impl Shell {
                 })))
                 .when(!on, |d| d.text_color(rgb(color::faint())))
                 .child(label.to_string())
-                .when(count > 0, |d| d.child(crate::ui::badge(count)))
+                .when(count > 0, |d| d.child(crate::ui::side_badge(count, page == here)))
         };
         let n = self.updates.count();
         let updates_label = if n > 0 { format!("Updates · {n}") } else { "Updates".to_string() };
@@ -272,7 +291,8 @@ impl Shell {
         let requests_label = if waiting > 0 { format!("Requests · {waiting}") } else { "Requests".to_string() };
         let group = |t: &'static str| crate::look::side_heading(t);
         // Storage belongs to Installed, which stays lit.
-        let here = if self.page == Page::Storage { Page::Installed } else { self.page };
+        // And on namiOS, Apps' System is Apps' line, as User (Installed) is.
+        let here = if self.page == Page::Storage || (self.page == Page::Apps && !store) { Page::Installed } else { self.page };
         let sidebar_top = || div()
             .w(px(crate::look::shape::SIDEBAR))
             .flex_none()
@@ -305,7 +325,7 @@ impl Shell {
         let sidebar = sidebar_top()
             .child(buttons())
             .children(search)
-            .child(div().relative().flex().flex_col().flex_1().min_h_0().child(div().id("nav").flex().flex_col().flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.nav_scroll).children(lines)).children(crate::look::scroll_edge(&self.nav_scroll, crate::look::Edge::Bottom, crate::look::sidebar_fill(glass))));
+            .child(div().relative().flex().flex_col().flex_1().min_h_0().child(div().id("nav").flex().flex_col().flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.nav_scroll).children(lines)).children(crate::look::scroll_indicator("sidebar", &self.nav_scroll, window)));
 
         let sidebar = if self.dev.on && have_nami {
             let files = self.dev.files.clone();
@@ -370,7 +390,7 @@ impl Shell {
         let report = dev_on.then(|| item("report", "report", "Report a Problem", Page::Report, here, true, cx));
         let welcome = dev_on.then(|| Active::dev_foot(self, cx)).flatten();
         let foot = if self.dev.on && have_nami { div().flex_none().h(px(1.)).mx(px(8.)).mt(px(2.)).mb(px(4.)).bg(gpui::rgba((color::line() << 8) | 0x90)) } else { div().flex_none().h(px(7.)) };
-        let sidebar = sidebar.child(foot).children(welcome).children(report).when(have_nami, |s| {
+        let sidebar = sidebar.child(foot).children(welcome).children(report).when(have_nami && (dev_on || !Active::dev_switch_elsewhere()), |s| {
             s.child(
                 div()
                     .id("developer")
@@ -453,6 +473,7 @@ impl Shell {
                 })))
         });
         file_lines::take_written(self, cx);
+        crate::page_times::frame_begins();
         let page = match self.page {
             Page::File(_) => pages::dev::render(self, cx),
             Page::Discover => pages::discover::render(self, cx),
@@ -470,6 +491,15 @@ impl Shell {
             Page::InstallFile => pages::install_file::render(self, cx),
             Page::Os(page) => Active::render(self, page, cx),
         };
+        if crate::page_times::on() {
+            let (name, mut parts) = match self.page {
+                Page::Os(page) => Active::timed(self, page, cx),
+                page => (format!("{page:?}"), Vec::new()),
+            };
+            crate::page_times::showing(name);
+            parts.push(("content", !crate::page_times::said_looking()));
+            crate::page_times::parts(&parts);
+        }
         let in_row = self.said_file.as_ref().is_some_and(|s| Active::has_row(self, &s.path, cx));
         let mut toast = file_lines::toast(self, in_row || matches!(self.page, Page::File(_)), cx);
 
@@ -616,7 +646,7 @@ impl Shell {
                         .when(!folds, |d| d.rounded_r(round))
                         .bg(rgb(color::grouped()))
                         .children(header).children(file_lines::banner(self, cx)).children(Active::banner(self, cx))
-                        .child(div().relative().flex_1().min_h_0().flex().flex_col().child(div().id("page").flex_1().overflow_y_scroll().track_scroll(&self.page_scroll).px(px(fit::gutter())).pt(px(if have_nami { 4. } else { 24. })).pb(px(fit::gutter())).child(div().w_full().max_w(px(widest)).mx_auto().child(motion::enter(ElementId::Name(format!("page-{:?}-{}", self.page, Active::subpage(&self.os)).into()), page)))).children(crate::look::scroll_edge(&self.page_scroll, crate::look::Edge::Top, rgb(color::grouped()))).children(toast.take()))
+                        .child(div().relative().flex_1().min_h_0().flex().flex_col().child(div().id("page").flex_1().overflow_y_scroll().track_scroll(&self.page_scroll).px(px(fit::gutter())).pt(px(if have_nami { 4. } else { 24. })).pb(px(fit::gutter())).child(div().w_full().max_w(px(widest)).mx_auto().child(motion::enter(ElementId::Name(format!("page-{:?}-{}", self.page, Active::subpage(&self.os)).into()), page)))).children(crate::look::scroll_edge(&self.page_scroll, crate::look::Edge::Top, rgb(color::grouped()))).children(crate::look::scroll_indicator("page", &self.page_scroll, window)).children(toast.take()))
                         .children(run_panel.map(|p| motion::enter("run-failed", p)))
                         .children(details_panel.map(|p| motion::enter("job-failed", p)))
                         .children(line.map(|l| motion::enter("status-line", l))),
@@ -709,7 +739,7 @@ impl Shell {
                     .when(!matches!(self.page, Page::File(_)) || folds, |d| d.children(header))
                     .children(file_lines::banner(self, cx))
                     .children(Active::banner(self, cx))
-                    .child(div().relative().flex_1().min_h_0().flex().flex_col().child(div().id("page").flex_1().overflow_y_scroll().track_scroll(&self.page_scroll).px(px(fit::gutter())).pt(px(if matches!(self.page, Page::File(_)) { 24. } else { 4. })).pb(px(24.)).child(div().w_full().max_w(px(widest)).mx_auto().child(motion::enter(ElementId::Name(format!("page-{:?}-{}", self.page, Active::subpage(&self.os)).into()), page)))).children(crate::look::scroll_edge(&self.page_scroll, crate::look::Edge::Top, rgb(color::grouped()))).children(toast.take()))
+                    .child(div().relative().flex_1().min_h_0().flex().flex_col().child(div().id("page").flex_1().overflow_y_scroll().track_scroll(&self.page_scroll).px(px(fit::gutter())).pt(px(if matches!(self.page, Page::File(_)) { 24. } else { 4. })).pb(px(24.)).child(div().w_full().max_w(px(widest)).mx_auto().child(motion::enter(ElementId::Name(format!("page-{:?}-{}", self.page, Active::subpage(&self.os)).into()), page)))).children(crate::look::scroll_edge(&self.page_scroll, crate::look::Edge::Top, rgb(color::grouped()))).children(crate::look::scroll_indicator("page", &self.page_scroll, window)).children(toast.take()))
                     .children(run_panel.map(|p| motion::enter("run-failed", p)))
                     .children(details_panel.map(|p| motion::enter("job-failed", p)))
                     .when(show_footer, |d| d.child(div().flex().flex_col().flex_none().border_t_1().border_color(color::hairline()).bg(rgb(color::grouped())).rounded_br(round).child(footer).children(details))),
@@ -781,6 +811,8 @@ impl Shell {
     /// For tests/vm-quick.sh: `$XDG_RUNTIME_DIR/nami-gui-status`, written when it changes.
     fn note_status(&mut self, bar: &str, said: &str, undo: bool, cx: &App) {
         let sidebar = self.lines().into_iter().filter_map(|l| match l {
+            // (A group without a heading: "|".)
+            Line::Heading("") => Some("|".into()),
             Line::Heading(h) => Some(format!("|{h}:")),
             Line::To(_, _, label, ..) => Some(format!("{label},")),
             Line::Os(l) => Active::line_label(l).map(|label| format!("{label},")),

@@ -484,7 +484,7 @@ fn progress_view(id: &'static str, w: &Work) -> Option<Div> {
             .flex_col()
             .gap(px(8.))
             .child(div().flex().justify_between().child(div().text_size(px(text::BODY)).child(what)).children(of.map(muted)))
-            .child(crate::motion::bar(id, part.map(|p| p.min(1.)), 6., color::fill())),
+            .child(crate::motion::bar(id, part.map(|p| p.min(1.)), 6., color::accent_fill())),
     )
 }
 
@@ -649,18 +649,6 @@ fn usb_part(g: &mut Shell, linux: &str, cx: &mut Context<Shell>) -> Div {
             cx.notify();
         }))
     })))
-}
-
-pub fn home_row(cx: &mut Context<Shell>) -> impl IntoElement {
-    crate::look::group().child(
-        crate::ui::link_row("home-move-to-namios", true)
-            .justify_start()
-            .child(glyph("computer", 16., color::muted()))
-            .child(div().flex_1().text_size(px(text::BODY)).child("Move to namiOS"))
-            .child(muted("Your apps and settings come along"))
-            .child(crate::ui::chevron(""))
-            .on_click(cx.listener(|g, _, w, cx| g.go(Page::MoveToNamios, w, cx))),
-    )
 }
 
 /// Not on namiOS, or a computer nami made.

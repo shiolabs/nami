@@ -295,7 +295,7 @@ pub fn raw_lines(raw: &str) -> Div {
         .text_size(px(text::META))
         .children(raw.lines().map(|l| {
             let c = match l.chars().next() {
-                Some('+') | Some('-') if !l.starts_with("+++") && !l.starts_with("---") => color::key(),
+                Some('+') | Some('-') if !l.starts_with("+++") && !l.starts_with("---") => color::accent(),
                 Some('@') => color::faint(),
                 _ => color::muted(),
             };
@@ -340,7 +340,7 @@ fn changes(g: &Shell, n: u64, cx: &mut Context<Shell>) -> Div {
                         .flex()
                         .items_baseline()
                         .gap(px(8.))
-                        .child(div().w(px(10.)).flex_none().text_size(px(text::CALLOUT)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(color::key())).child(mark))
+                        .child(div().w(px(10.)).flex_none().text_size(px(text::CALLOUT)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(color::accent())).child(mark))
                         .child(div().flex_1().min_w_0().text_size(px(text::CALLOUT)).when(r.mark == Mark::Removed, |d| d.text_color(rgb(color::muted()))).child(row_text(g, s, r)))
                 }))
         };
@@ -357,7 +357,7 @@ fn changes(g: &Shell, n: u64, cx: &mut Context<Shell>) -> Div {
                 .id(ElementId::NamedInteger("raw".into(), n))
                 .text_size(px(text::META))
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(rgb(color::key()))
+                .text_color(rgb(color::accent()))
                 .cursor_pointer()
                 .press()
                 .hover(|s| s.underline())

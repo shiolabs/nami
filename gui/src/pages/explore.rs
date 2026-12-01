@@ -444,7 +444,7 @@ pub fn feature<V: Explorer>(g: &mut V, list: &[Found], cx: &mut Context<V>) {
 
 pub fn changing_pill(label: String) -> Div {
     div().px(px(12.)).h(px(28.)).flex().flex_none().items_center().gap(px(7.)).rounded_full().bg(color::push()).text_color(rgb(color::text())).text_size(px(text::META)).font_weight(FontWeight::MEDIUM)
-        .child(div().size(px(6.)).rounded_full().bg(rgb(color::key())))
+        .child(div().size(px(6.)).rounded_full().bg(rgb(color::accent())))
         .child(label)
 }
 
@@ -821,7 +821,7 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                 }
             })));
             let off = |b: gpui::Stateful<Div>, on: bool| if on { b } else { b.opacity(0.45).cursor_default() };
-            let me = off(filter("app-for-me", "Just me", !for_system, false).flex_1(), may_pick || !for_system).when(may_pick, |b| b.on_click(cx.listener(|this, _, _, cx| {
+            let me = off(filter("app-for-me", "User", !for_system, false).flex_1(), may_pick || !for_system).when(may_pick, |b| b.on_click(cx.listener(|this, _, _, cx| {
                 this.explore.for_system = false;
                 cx.notify();
             })));

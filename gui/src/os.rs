@@ -35,6 +35,11 @@ pub trait Os {
         false
     }
 
+    /// What its pages show, asked as the program starts, beside gpui's start (`crate::early`).
+    fn early() {}
+    /// As the window's first frame is made: what `early` started, in it if it's there.
+    fn first_look(_g: &mut Shell, _cx: &mut Context<Shell>) {}
+
     fn state(cx: &mut Context<Shell>) -> Self::State;
     /// The page the window opens at, if it's the system's (else Discover).
     fn first_page() -> Option<Page> {
@@ -101,6 +106,11 @@ pub trait Os {
     fn dev_foot(_g: &Shell, _cx: &mut Context<Shell>) -> Option<AnyElement> {
         None
     }
+    /// Whether Developer Mode's switch is on a page of its own (namiOS: Privacy & Security), so
+    /// the sidebar has it only while it's on, to leave it.
+    fn dev_switch_elsewhere() -> bool {
+        false
+    }
 
     /// Ctrl+F, where it isn't the apps' search: its own.
     fn find(_g: &mut Shell, _window: &mut Window, _cx: &mut Context<Shell>) {}
@@ -144,6 +154,11 @@ pub trait Os {
     /// For `nami-gui-status`: whether its page and the Overview's tiles are read, and its Wi-Fi password field.
     fn status(_g: &Shell, _cx: &App) -> (bool, bool, &'static str) {
         (false, false, "none")
+    }
+
+    /// `NAMI_PAGE_TIMES=1`: its page's name, and the parts it shows, each there or not yet.
+    fn timed(_g: &Shell, page: Self::Page, _cx: &App) -> (String, Vec<(&'static str, bool)>) {
+        (format!("{page:?}"), Vec::new())
     }
 
     /// What it's writing to the person's file now (a reload waits for it).

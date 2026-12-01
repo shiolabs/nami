@@ -90,6 +90,14 @@ pub enum Whose {
 }
 
 impl Whose {
+    /// On namiOS, as Apps' two sides are called.
+    pub fn on_namios(self) -> &'static str {
+        match self {
+            Whose::You => "User",
+            Whose::System => "System",
+        }
+    }
+
     pub fn said(self) -> &'static str {
         match self {
             Whose::You => "Just you",
@@ -261,7 +269,7 @@ fn updates_box(g: &Shell, cx: &mut Context<Shell>) -> Div {
             div().flex().items_center().gap(px(14.)).w_full()
                 .child(mark(g, &u.attr, 36.))
                 .child(div().flex_1().min_w_0().child(div().text_size(px(text::BODY)).font_weight(FontWeight::SEMIBOLD).when(tool, |d| d.font_family("Geist Mono")).truncate().child(name)).child(version(&u.from, &u.to)))
-                .child(tag(whose.said())),
+                .child(tag(if super::store_mode() { whose.said() } else { whose.on_namios() })),
         );
     }
     for (n, (a, newest)) in downloads.iter().enumerate() {
@@ -269,7 +277,7 @@ fn updates_box(g: &Shell, cx: &mut Context<Shell>) -> Div {
             div().flex().items_center().gap(px(14.)).w_full()
                 .child(icon(a.icon.as_deref().map(Path::new), &a.name, 36.))
                 .child(div().flex_1().min_w_0().child(div().text_size(px(text::BODY)).font_weight(FontWeight::SEMIBOLD).truncate().child(a.name.clone())).child(version(&a.version, newest)))
-                .child(tag("Just you"))
+                .child(tag(if super::store_mode() { "Just you" } else { "User" }))
                 .child(crate::pages::app_updates::button(g, ElementId::NamedInteger("dl-update".into(), n as u64), a, cx)),
         );
     }
@@ -312,7 +320,9 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
         .border_color(ink(0x24))
         .child(crate::icons::glyph("search", 14., color::muted()))
         .child(div().flex_1().min_w_0().child(g.installed.filter.clone()));
-    let mut page = div().flex().flex_col().gap(px(20.)).pt(px(20.)).child(div().flex().items_center().gap(px(12.)).child(page_title("Installed", None)).child(field)).child(updates_box(g, cx)).children(super::storage::summary(g, cx));
+    // On namiOS, Apps (one line in the sidebar): User is yours, System the computer's.
+    let apps = !super::store_mode();
+    let mut page = div().flex().flex_col().gap(px(20.)).pt(px(20.)).child(div().flex().items_center().gap(px(12.)).child(page_title(if apps { "Apps" } else { "Installed" }, None)).child(field)).when(apps, |p| p.child(super::whose_apps(false, cx))).child(updates_box(g, cx)).children(super::storage::summary(g, cx));
 
     let dir = g.file(true).and_then(|f| f.parent().map(Path::to_path_buf));
     let for_downloads: Vec<String> = g.install_file.apps.iter().flat_map(|a| a.libraries.clone()).collect();
@@ -320,7 +330,8 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     let show = g.installed.show;
     let all = items(&g.user, &g.system, dir.as_deref(), &for_downloads);
     let is_tool = |g: &Shell, attr: &str| g.catalog.get(attr).is_some_and(|f| !f.app) && !g.launchers.contains_key(attr);
-    let shown: Vec<Item> = all.into_iter().filter(|i| matches(&words, &g.app_name(&i.attr), &i.attr)).filter(|i| match show {
+    let everyones: Vec<String> = packages(&g.system).iter().map(entry_name).collect();
+    let shown: Vec<Item> = all.into_iter().filter(|i| !apps || i.whose == Whose::You).filter(|i| matches(&words, &g.app_name(&i.attr), &i.attr)).filter(|i| match show {
         Show::All => true,
         Show::Apps => !is_tool(g, &i.attr),
         Show::Tools => is_tool(g, &i.attr),
@@ -370,7 +381,9 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                         .children(version.map(|v| div().flex_none().text_size(px(text::META)).font_family("Geist Mono").text_color(rgb(color::muted())).child(v)))
                         .children(source_of(item).map(|s| div().flex_none().text_size(px(text::META)).text_color(rgb(color::muted())).child(s))),
                 )
-                .child(tag(item.whose.said()))
+                // (On namiOS, User's are all yours: said only if System has it too.)
+                .when(!apps, |d| d.child(tag(item.whose.said())))
+                .when(apps && everyones.contains(&item.attr), |d| d.child(tag("Also in System")))
                 .child(action)
                 .on_click(cx.listener(move |this, _, _, cx| explore::open(this, found.clone(), attr.clone(), cx)))
                 .into_any_element(),
@@ -425,7 +438,7 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                         .when(!a.version.is_empty(), |d| d.child(div().flex_none().text_size(px(text::META)).font_family("Geist Mono").text_color(rgb(color::muted())).child(a.version.clone())))
                         .child(div().flex_none().text_size(px(text::META)).text_color(rgb(color::muted())).child(source)),
                 )
-                .child(tag("Just you"))
+                .when(!apps, |d| d.child(tag("Just you")))
                 .child(action)
                 .into_any_element(),
         );

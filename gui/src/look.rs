@@ -214,15 +214,62 @@ pub mod color {
     pub fn on_bad() -> u32 { pick(0xffffff, 0x13161d) }
     pub fn good() -> u32 { pick(0x4f7a5a, 0x9cc4a4) }
     pub fn good_soft() -> u32 { pick(0xeef4ef, 0x1c2b23) }
+    /// The microphone in use: the bar's dot orange, as a Mac's (a camera's is `good()`'s green).
+    #[allow(dead_code)]
+    pub fn listening() -> u32 { pick(0xd9730d, 0xf5a142) }
+    /// Today on a calendar: red, as a Mac's; white on it, dark on dark's paler one (tests).
+    #[allow(dead_code)]
+    pub fn today() -> u32 { pick(0xd0342c, 0xf07c74) }
+    #[allow(dead_code)]
+    pub fn on_today() -> u32 { pick(0xffffff, 0x13161d) }
     #[allow(dead_code)]
     pub fn deep() -> u32 { pick(0x2a3650, 0xc2cfe4) }
-    pub fn key() -> u32 { themed(11, 0x45577a, 0xa9bad6) }
-    pub fn key_soft() -> u32 {
-        // A theme's accent: derive the soft tint by mixing it into the panel.
+    // The accent, as a Mac has its one: slate unless another's picked (themes::DEFAULT_ACCENT).
+    // It's for what's on or picked: a switch on, a checkbox ticked, a radio picked, a slider's
+    // filled part, the focus ring and selected text, the default button, the sidebar's pick in
+    // the window in front, a menu's lit line, a Control Center button that's on. The rest stays
+    // grey, `fill()` too (the neutral ink of charts and levels).
+
+    /// Blue: on light (white words read on it), and pale, for words on dark (themes::ACCENTS).
+    #[allow(dead_code)]
+    pub const BLUE: (u32, u32) = (0x2f6fde, 0x7aa7f0);
+    /// Slate, picked: on light, pale on dark, and deep, a fill on dark white reads on.
+    pub const SLATE: (u32, u32, u32) = (0x45577a, 0xa9bad6, 0x5a72a3);
+
+    /// The accent as lines, glyphs and words (links): in dark, its pale value, which reads on
+    /// the dark ground.
+    pub fn accent() -> u32 { themed(11, SLATE.0, SLATE.1) }
+    /// The accent as a fill with white on it (`on_accent`): in dark, its deep value, as a Mac's.
+    #[allow(dead_code)]
+    pub fn accent_fill() -> u32 {
         match THEME[0][11].load(Ordering::Relaxed) {
-            OWN => pick(0xeef2f8, 0x1f2738),
-            accent => mix(accent, panel(), if DARK.load(Ordering::Relaxed) { 0.22 } else { 0.1 }),
+            _ if !DARK.load(Ordering::Relaxed) => accent(),
+            OWN => SLATE.2,
+            accent if accent == SLATE.0 => SLATE.2,
+            accent => accent,
         }
+    }
+    /// What's on `accent_fill`.
+    #[allow(dead_code)]
+    pub fn on_accent() -> u32 { 0xffffff }
+    /// A soft tint of it, mixed into the panel.
+    pub fn accent_soft() -> u32 {
+        let accent = match THEME[0][11].load(Ordering::Relaxed) {
+            OWN => SLATE.0,
+            accent => accent,
+        };
+        mix(accent, panel(), if DARK.load(Ordering::Relaxed) { 0.22 } else { 0.1 })
+    }
+    /// See-through, under words. Light enough that text on it stays AA over the thinnest
+    /// ground (tests).
+    #[allow(dead_code)]
+    pub fn accent_wash() -> gpui::Rgba {
+        gpui::rgba((accent() << 8) | pick(0x1a, 0x1e))
+    }
+    /// Selected text's ground, as a Mac's: the accent, see-through.
+    #[allow(dead_code)]
+    pub fn selection(tiny: bool) -> gpui::Rgba {
+        gpui::rgba((accent() << 8) | if tiny { 0x9c } else { 0x5c })
     }
 
     /// `a` over `b`, `t` of it.
@@ -234,7 +281,7 @@ pub mod color {
         part(16) | part(8) | part(0)
     }
     pub fn ring() -> gpui::Rgba {
-        gpui::rgba((key() << 8) | 0xb8)
+        gpui::rgba((accent() << 8) | 0xb8)
     }
     pub fn comment() -> u32 { pick(0x8b8b93, 0x6f7686) }
     /// A nami file's syntax colours, matching the website (site/src/data/hl.js).
@@ -299,31 +346,9 @@ pub mod color {
     pub fn module_lit() -> gpui::Rgba {
         gpui::rgba(pick(0xffffffe6, 0xffffff1a))
     }
-    /// In dark, deeper than `key()`'s pale slate so white reads on it (tests).
-    #[allow(dead_code)]
-    pub fn key_strong() -> u32 {
-        // A picked accent: in dark use its light value, which white reads on, as a Mac does.
-        match THEME[0][11].load(Ordering::Relaxed) {
-            _ if !DARK.load(Ordering::Relaxed) => key(),
-            OWN => 0x5a72a3,
-            accent => accent,
-        }
-    }
-    #[allow(dead_code)]
-    pub fn on_key_strong() -> u32 { 0xffffff }
     #[allow(dead_code)]
     pub fn round_off() -> gpui::Rgba {
         gpui::rgba((text() << 8) | 0x1f)
-    }
-    /// Light enough that text on it stays AA over the thinnest ground (tests).
-    #[allow(dead_code)]
-    pub fn key_wash() -> gpui::Rgba {
-        gpui::rgba((key() << 8) | pick(0x1a, 0x1e))
-    }
-    /// In dark the strong slate, not `key()`'s pale one, which would lift the panel under white words.
-    #[allow(dead_code)]
-    pub fn key_plate() -> gpui::Rgba {
-        gpui::rgba((key_strong() << 8) | pick(0x2e, 0x40))
     }
     #[allow(dead_code)]
     pub fn hairline() -> gpui::Rgba {
@@ -354,8 +379,10 @@ pub mod color {
     pub fn segment_track() -> gpui::Rgba {
         gpui::rgba((text() << 8) | 0x12)
     }
+    /// A segmented control's pick: a raised white pill, a lighter grey in dark, as a Mac's
+    /// (never the accent; grey, not slate, in dark).
     #[allow(dead_code)]
-    pub fn segment_on() -> u32 { pick(0xffffff, 0x50566a) }
+    pub fn segment_on() -> u32 { pick(0xffffff, 0x5a5e69) }
     #[allow(dead_code)]
     pub fn push() -> gpui::Rgba {
         gpui::rgba((text() << 8) | 0x14)
@@ -385,9 +412,9 @@ pub mod color {
     pub fn island_good() -> u32 { 0x7fcf92 }
     #[allow(dead_code)]
     pub fn island_low() -> u32 { 0xe08a8a }
-    /// In light, `deep()`'s dark slate would be lost on black.
+    /// The microphone in use, orange as iOS's dot.
     #[allow(dead_code)]
-    pub fn island_listening() -> u32 { 0xc2cfe4 }
+    pub fn island_listening() -> u32 { 0xff9f0a }
 }
 
 /// One geometry for every window: a radius family, gutters, one soft shadow.
@@ -402,7 +429,8 @@ pub mod shape {
     pub const SMALL: f32 = 5.;
     pub const GUTTER: f32 = 28.;
     pub const GAP: f32 = 16.;
-    pub const SIDEBAR: f32 = 220.;
+    /// (Room for a line's name and its value at the end: "Wi-Fi & Network   Ethernet".)
+    pub const SIDEBAR: f32 = 240.;
     pub const BUTTON: f32 = 36.;
     pub const BUTTON_LARGE: f32 = 40.;
     pub const MODULE: f32 = CARD;
@@ -593,7 +621,7 @@ pub fn push_button(id: impl Into<ElementId>, label: impl Into<SharedString>, pri
         .text_size(px(text::CALLOUT))
         .font_weight(FontWeight::MEDIUM)
         .child(label.into());
-    let b = if primary { b.bg(rgb(color::key_strong())).text_color(rgb(color::on_key_strong())) } else { b.bg(color::push()).text_color(rgb(color::text())) };
+    let b = if primary { b.bg(rgb(color::accent_fill())).text_color(rgb(color::on_accent())) } else { b.bg(color::push()).text_color(rgb(color::text())) };
     match (enabled, primary) {
         (false, _) => b.opacity(0.4),
         (true, true) => b.cursor_pointer().hover(|s| s.opacity(0.88)).press(),
@@ -677,6 +705,14 @@ pub fn lens() -> Lens {
 /// A frosted surface `t` of the way in (0..1): its shadow lifts it as it arrives. The blur is
 /// niri's and there at once, so with glass it starts half opaque; gpui can't scale an element.
 #[allow(dead_code)]
+/// Faded in or out (`t` 0 to 1), its shadow where it'll be all along: nothing moves, as a Mac's
+/// menus. (Frosted, from half: the blur behind it is there at once.)
+pub fn fade<E: Styled>(el: E, t: f32, depth: Depth) -> E {
+    let t = t.clamp(0., 1.);
+    let frosted = glass().on() && in_namios();
+    el.opacity(if frosted { 0.5 + 0.5 * t } else { t }).shadow(material(depth))
+}
+
 pub fn materialize<E: Styled>(el: E, t: f32, depth: Depth) -> E {
     let t = t.clamp(0., 1.);
     let frosted = glass().on() && in_namios();
@@ -719,6 +755,62 @@ pub fn scroll_edge(scroller: &ScrollHandle, edge: Edge, fill: gpui::Rgba) -> Opt
         Edge::Top => fade.top_0().bg(gpui::linear_gradient(180., gpui::linear_color_stop(fill, 0.), gpui::linear_color_stop(clear, 1.))),
         Edge::Bottom => fade.bottom_0().bg(gpui::linear_gradient(0., gpui::linear_color_stop(fill, 0.), gpui::linear_color_stop(clear, 1.))),
     })
+}
+
+thread_local! {
+    /// Each scroll indicator's last offset and when it last moved, by name.
+    static SCROLLED: RefCell<HashMap<&'static str, (f32, std::time::Instant)>> = RefCell::new(HashMap::new());
+}
+
+/// How long an indicator stays after the scrolling stops, and how long it takes to fade.
+const INDICATOR_STAYS: f32 = 0.8;
+const INDICATOR_FADES: f32 = 0.3;
+
+/// A Mac's overlay scroll indicator for `scroller`: a thin rounded bar at its right edge, its
+/// length what's shown of all there is, there while it's being scrolled and fading out a moment
+/// after; nothing when everything fits. Place it after the scroller, in a `.relative()` parent.
+pub fn scroll_indicator(name: &'static str, scroller: &ScrollHandle, window: &mut gpui::Window) -> Option<Div> {
+    let (at, most) = (-f32::from(scroller.offset().y), f32::from(scroller.max_offset().y));
+    let seen = f32::from(scroller.bounds().size.height);
+    if most < 1. || seen < 1. {
+        return None;
+    }
+    let now = std::time::Instant::now();
+    let since = SCROLLED.with(|s| {
+        let mut s = s.borrow_mut();
+        match s.get(name) {
+            Some((was, when)) if (was - at).abs() < 0.5 => now.duration_since(*when).as_secs_f32(),
+            // (Its first frame counts as still: an indicator flashing as a page opens is noise.)
+            None => {
+                s.insert(name, (at, now - std::time::Duration::from_secs(10)));
+                f32::MAX
+            }
+            _ => {
+                s.insert(name, (at, now));
+                0.
+            }
+        }
+    });
+    let shown = if since < INDICATOR_STAYS { 1. } else { 1. - ((since - INDICATOR_STAYS) / INDICATOR_FADES).min(1.) };
+    if shown <= 0. {
+        return None;
+    }
+    window.request_animation_frame();
+    let inset = 3.;
+    let track = seen - inset * 2.;
+    let long = (track * seen / (seen + most)).clamp(28., track);
+    let top = inset + (track - long) * (at / most).clamp(0., 1.);
+    Some(
+        div()
+            .absolute()
+            .right(px(3.))
+            .top(gpui::px(top))
+            .w(px(6.))
+            .h(gpui::px(long))
+            .rounded_full()
+            .bg(gpui::rgba(if color::DARK.load(Ordering::Relaxed) { 0xffffff73 } else { 0x00000059 }))
+            .opacity(shown),
+    )
 }
 
 fn shadow_of(near: u32, near_blur: f32, far: u32, far_down: f32, far_blur: f32) -> Vec<gpui::BoxShadow> {
@@ -1022,7 +1114,7 @@ pub fn side_row(id: impl Into<ElementId>, picked: bool) -> Stateful<Div> {
         .rounded(px(shape::ROW))
         .text_size(px(text::BODY));
     if picked {
-        row.bg(rgb(color::key_strong())).text_color(rgb(color::on_key_strong())).font_weight(FontWeight::MEDIUM).press()
+        row.bg(rgb(color::accent_fill())).text_color(rgb(color::on_accent())).font_weight(FontWeight::MEDIUM).press()
     } else {
         row.hover(|s| s.bg(color::hover_pill())).press_row()
     }
@@ -1030,12 +1122,16 @@ pub fn side_row(id: impl Into<ElementId>, picked: bool) -> Stateful<Div> {
 
 #[allow(dead_code)]
 pub fn side_icon(picked: bool, on: bool) -> u32 {
-    if !on { color::faint() } else if picked { color::on_key_strong() } else { color::side_muted() }
+    if !on { color::faint() } else if picked { color::on_accent() } else { color::side_muted() }
 }
 
 /// Sentence case: "THIS COMPUTER" becomes "This computer".
 #[allow(dead_code)]
 pub fn side_heading(title: &str) -> Div {
+    // Without words: the space between two groups, as a Mac's sidebar has it.
+    if title.is_empty() {
+        return div().flex_none().h(px(14.));
+    }
     let low = title.to_lowercase();
     let said = match low.char_indices().nth(1) {
         Some((at, _)) => low[..at].to_uppercase() + &low[at..],
@@ -1410,7 +1506,7 @@ pub fn button(id: &'static str, label: impl Into<SharedString>, primary: bool, e
         .font_weight(FontWeight::MEDIUM)
         .child(label.into());
     let b = if primary {
-        b.bg(rgb(color::fill())).text_color(rgb(color::on_text()))
+        b.bg(rgb(color::accent_fill())).text_color(rgb(color::on_accent()))
     } else {
         b.border_1().border_color(rgb(color::line())).bg(rgb(color::panel())).text_color(rgb(color::text()))
     };
@@ -1513,9 +1609,9 @@ pub fn tick(id: ElementId, on: bool) -> Stateful<Div> {
         .flex_none()
         .rounded(px(crate::look::shape::SMALL))
         .border_1()
-        .border_color(rgb(if on { color::fill() } else { color::faint() }))
-        .bg(if on { rgb(color::fill()) } else { rgb(color::panel()) })
-        .text_color(rgb(color::on_text()))
+        .border_color(rgb(if on { color::accent_fill() } else { color::faint() }))
+        .bg(if on { rgb(color::accent_fill()) } else { rgb(color::panel()) })
+        .text_color(rgb(color::on_accent()))
         .text_size(px(text::CALLOUT))
         .flex()
         .items_center()
@@ -1691,8 +1787,8 @@ mod tests {
                 }
             }
         }
-        for key_strong in [0x45577a, 0x5a72a3] {
-            assert!(ratio(0xffffff, over(key_strong, 255, 0.)) >= 4.5, "{key_strong:06x}");
+        for fill in [color::SLATE.0, color::SLATE.2, color::BLUE.0] {
+            assert!(ratio(0xffffff, over(fill, 255, 0.)) >= 4.5, "{fill:06x}");
         }
         for (ink, fill) in [(0xd4d8e0, 0x323a4b), (0x5d6370, 0xe4e7ec)] {
             assert!(ratio(ink, over(fill, 255, 0.)) >= 4.5, "{ink:06x} on {fill:06x}");
@@ -1702,7 +1798,10 @@ mod tests {
     #[test]
     fn the_bar_panels_read_over_anything() {
         // The calendar, notifications and meters sit on Control Center's ground, the bar's menus on a panel.
-        for (dark, ground, panel, text, muted, key, solid) in [(false, 0xe6e8ec, 0xffffff, 0x18181b, 0x52525b, 0x45577a, 0xf8f9fa), (true, 0x161920, 0x191d26, 0xf2f3f6, 0xbcc2ce, 0xa9bad6, 0x25272e)] {
+        let cases = [(false, 0xe6e8ec, 0xffffff, 0x18181b, 0x52525b, color::BLUE.0, 0xf8f9fa), (true, 0x161920, 0x191d26, 0xf2f3f6, 0xbcc2ce, color::BLUE.1, 0x25272e)];
+        // (Slate's as blue's.)
+        let slate = cases.map(|(dark, g, p, t, m, _, s)| (dark, g, p, t, m, if dark { color::SLATE.1 } else { color::SLATE.0 }, s));
+        for (dark, ground, panel, text, muted, key, solid) in cases.into_iter().chain(slate) {
             let wash = if dark { 0x1e } else { 0x1a };
             let tint = |under: [f64; 3], colour: u32, alpha: u32| {
                 let a = f64::from(alpha) / 255.;
@@ -1737,7 +1836,7 @@ mod tests {
     fn the_launcher_switcher_and_level_read_over_anything() {
         // An app's name on the slate plate (launcher, switcher), and the level's fill against its track:
         // the fill is a mark, not words, so 3:1 over greys.
-        for (dark, panel, text, key, plate, fill) in [(false, 0xffffff, 0x18181b, 0x45577a, 0x2e, 0x323a4b), (true, 0x191d26, 0xf2f3f6, 0x5a72a3, 0x40, 0xe4e7ec)] {
+        for (dark, panel, text, key, plate, fill) in [(false, 0xffffff, 0x18181b, color::SLATE.0, 0x2e, 0x323a4b), (true, 0x191d26, 0xf2f3f6, color::SLATE.2, 0x40, 0xe4e7ec)] {
             let track = if dark { 0x24 } else { 0x17 };
             let tint = |under: [f64; 3], colour: u32, alpha: u32| {
                 let a = f64::from(alpha) / 255.;
@@ -1790,7 +1889,7 @@ mod tests {
             let c = [colour >> 16, (colour >> 8) & 255, colour & 255].map(f64::from);
             [0, 1, 2].map(|i| c[i] * a + under[i] * (1. - a))
         };
-        for (dark, grouped, module, text, muted, heading, segment, strong) in [(false, 0xf0f1f4, 0xb8, 0x18181b, 0x71717a, 0x5f5f68, 0xffffff, 0x45577a), (true, 0x161920, 0x10, 0xf2f3f6, 0x9aa2b2, 0x9aa2b2, 0x50566a, 0x5a72a3)] {
+        for (dark, grouped, module, text, muted, heading, segment, strong) in [(false, 0xf0f1f4, 0xb8, 0x18181b, 0x71717a, 0x5f5f68, 0xffffff, color::BLUE.0), (true, 0x161920, 0x10, 0xf2f3f6, 0x9aa2b2, 0x9aa2b2, 0x5a5e69, color::BLUE.0)] {
             let ground = over(grouped, 255, 0.);
             let group = tint(ground, 0xffffff, module);
             assert!(ratio(text, ground) >= 7. && ratio(text, group) >= 7., "dark={dark}");

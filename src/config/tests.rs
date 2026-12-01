@@ -1346,3 +1346,4 @@ mod edits {
         assert_eq!(apply("# just this\n", &Op::Add { path: p("packages"), value: s("jq") }).unwrap(), "# just this\npackages:\n  - jq\n");
     }
 }
+

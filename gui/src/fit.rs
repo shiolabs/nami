@@ -133,7 +133,7 @@ mod tests {
         assert!(sidebar_folds_at(719.));
         assert!(!sidebar_folds_at(720.));
         assert_eq!(page_at(530.), 530. - 32.);
-        assert_eq!(page_at(1200.), 1200. - 220. - 56.);
+        assert_eq!(page_at(1200.), 1200. - crate::look::shape::SIDEBAR - 56.);
     }
 
     #[test]

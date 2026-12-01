@@ -9,9 +9,23 @@ mod bounded;
 #[cfg(unix)]
 #[allow(dead_code)]
 mod clock;
+mod early;
 mod editor;
 #[path = "../../src/file_diff.rs"]
 mod file_diff;
+// nami's strict reader of nami files (Developer mode writes out what it leaves out), and for
+// the tests its writer, as `nami config json` changes a file: what Settings writes is checked
+// with both.
+#[path = "../../src/yaml_text.rs"]
+#[allow(dead_code)]
+mod yaml_text;
+#[cfg(test)]
+#[path = "../../src/config_edit.rs"]
+mod config_edit;
+#[cfg(test)]
+#[path = "../../src/format.rs"]
+#[allow(dead_code)]
+mod format;
 mod file_lines;
 mod icons;
 #[allow(dead_code)]
@@ -34,6 +48,7 @@ mod nami;
 mod mac;
 mod fit;
 mod motion;
+mod page_times;
 mod levels;
 mod picker;
 mod progress;
@@ -147,7 +162,8 @@ fn the_only_settings() -> bool {
     } else if std::env::args().any(|a| a == "--install") {
         Some("install".into())
     } else if std::env::args().any(|a| a == "--apps") {
-        Some("apps".into())
+        // (The welcome's Find Apps: Discover.)
+        Some("discover".into())
     } else {
         std::env::args().skip_while(|a| a != "--page").nth(1)
     };
@@ -222,6 +238,8 @@ fn open_window(shell: Entity<Shell>, cx: &mut App) {
                     if window.is_window_active() {
                         this.look_again(cx);
                     }
+                    // (The sidebar's pick: the accent in front, grey behind.)
+                    cx.notify();
                 })
                 .detach();
             });
@@ -233,6 +251,7 @@ fn open_window(shell: Entity<Shell>, cx: &mut App) {
 }
 
 fn main() {
+    page_times::started();
     // On a Mac, nami's programs on PATH first: started from Finder, it only has launchd's.
     #[cfg(target_os = "macos")]
     mac::prepare();
@@ -265,9 +284,13 @@ fn main() {
     std::thread::spawn(|| *DESKTOP_DARK);
     if !own_window {
         let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || tx.send(look_up()));
+        std::thread::spawn(move || tx.send(crate::page_times::took("first look (role, files)", look_up)));
         if let Ok(mut f) = FIRST_LOOK.lock() {
             *f = Some(rx);
+        }
+        // (Not for an app installed from the launcher: no window.)
+        if install_app().is_none() {
+            shell::start_early();
         }
     }
     let app = gpui_platform::application().with_assets(icons::Assets);
