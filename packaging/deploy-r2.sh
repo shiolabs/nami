@@ -19,6 +19,9 @@
 set -eu
 cd "$(dirname "$0")/.."
 : "${CLOUDFLARE_API_TOKEN:?set CLOUDFLARE_API_TOKEN}" "${CLOUDFLARE_ACCOUNT_ID:?set CLOUDFLARE_ACCOUNT_ID}"
+# A value pasted with a space or a line break around it is the same value.
+CLOUDFLARE_API_TOKEN=$(printf %s "$CLOUDFLARE_API_TOKEN" | tr -d '[:space:]')
+CLOUDFLARE_ACCOUNT_ID=$(printf %s "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]')
 BUCKET=${BUCKET:-namios}
 site=${1:-dist/site}
 # CATALOG_ONLY=1: a site with just a new catalog (publish.sh's CATALOG_ONLY),
@@ -48,9 +51,19 @@ case $buckets in
 esac
 
 echo "== upload $site"
-token_id=$(cf "$api/tokens/verify" | sed -n 's/.*"id": *"\([^"]*\)".*/\1/p')
-[ -n "$token_id" ] || token_id=$(cf https://api.cloudflare.com/client/v4/user/tokens/verify | sed -n 's/.*"id": *"\([^"]*\)".*/\1/p')
-[ -n "$token_id" ] || { echo "can't verify CLOUDFLARE_API_TOKEN"; exit 1; }
+verify=$(cf "$api/tokens/verify")
+token_id=$(printf %s "$verify" | sed -n 's/.*"id": *"\([^"]*\)".*/\1/p')
+[ -n "$token_id" ] || { user=$(cf https://api.cloudflare.com/client/v4/user/tokens/verify)
+  token_id=$(printf %s "$user" | sed -n 's/.*"id": *"\([^"]*\)".*/\1/p'); }
+if [ -z "$token_id" ]; then
+  # Cloudflare's answer says which is wrong: 6111 a value that isn't a token at all
+  # (an R2 token's Access Key ID, say), 1000 a token it doesn't know (its Secret Access
+  # Key, say: the token value is the one to set), 7003 or 9109 an account ID it doesn't
+  # take with this token.
+  errors() { printf %s "$1" | grep -o '"code": *[0-9]*, *"message": *"[^"]*"' | head -3 | tr '\n' ' '; }
+  echo "can't verify CLOUDFLARE_API_TOKEN: as an account's token: $(errors "$verify")as a user's: $(errors "$user")"
+  exit 1
+fi
 export BUCKET RCLONE_CONFIG=/dev/null RCLONE_CONFIG_R2_TYPE=s3 RCLONE_CONFIG_R2_PROVIDER=Cloudflare RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true \
   RCLONE_CONFIG_R2_ENDPOINT="https://$CLOUDFLARE_ACCOUNT_ID.r2.cloudflarestorage.com" \
   RCLONE_CONFIG_R2_ACCESS_KEY_ID="$token_id" \
