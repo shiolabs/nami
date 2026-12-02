@@ -240,6 +240,9 @@ fn run(cli: Parsed) -> Result<()> {
     if let Command::Catalog { command: CatalogCommand::Verify { path, key } } = &cli.command {
         return cmd::catalog::verify(path, key);
     }
+    if let Command::Catalog { command: CatalogCommand::Patch { old, new, out } } = &cli.command {
+        return cmd::catalog::patch(old.clone(), new.clone(), out.clone());
+    }
     match &cli.command {
         Command::Apply { locked: true, .. } | Command::SystemUse { locked: true, .. } | Command::OsUpdate { .. } | Command::OsUpdateCasks => layers::set_mode(layers::Mode::Locked),
         Command::Apply { upgrade: true, .. } | Command::SystemUse { upgrade: true, .. } | Command::Layers { update: true, .. } => layers::set_mode(layers::Mode::Update),

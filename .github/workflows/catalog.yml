@@ -121,6 +121,13 @@ jobs:
           fi
           mkdir -p "$work" && echo "WORK=$work" >> "$GITHUB_ENV"
           df -h / "$work"
+          # 16 GB of memory isn't always enough for Linux's catalog (its histories and icons
+          # too): swap on the bigger disk, so a peak slows the run instead of ending it.
+          if [ -d /mnt ] && [ "$(df --output=avail /mnt | tail -1)" -gt 25000000 ]; then
+            sudo swapoff -a || true
+            sudo fallocate -l 16G /mnt/nami-swap && sudo chmod 600 /mnt/nami-swap && sudo mkswap -q /mnt/nami-swap && sudo swapon /mnt/nami-swap
+          fi
+          free -g
       - uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b # v31.11.3
         if: steps.check.outputs.build == 'true'
         with:
@@ -140,6 +147,8 @@ jobs:
         env:
           CHECKOUT: ${{ github.workspace }}
           NO_UPLOAD: "1"
+          # Three of the four cores: evaluation workers grow past 2 GB before they restart.
+          WORKERS: "3"
         run: sh packaging/catalog-update.sh
       - name: Keep the version histories
         if: steps.check.outputs.build == 'true' && matrix.system == 'x86_64-linux'
