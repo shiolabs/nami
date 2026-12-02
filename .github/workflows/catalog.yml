@@ -21,9 +21,10 @@ name: Catalogs
 #                          wrote it (the key packaging/catalog-keys names; never a release key)
 #   CLOUDFLARE_API_TOKEN   an R2 token: Object Read & Write, on the one bucket alone
 #   CLOUDFLARE_ACCOUNT_ID  the Cloudflare account it's in
-#   CLOUDFLARE_ANALYTICS_TOKEN  a token with Account Analytics Read alone, for the check that
-#                          an upload stays in R2's free allowance (packaging/r2-budget.py);
-#                          not needed if CLOUDFLARE_API_TOKEN has that permission too
+#   CLOUDFLARE_ANALYTICS_TOKEN  optional: a token with Account Analytics Read alone, for the
+#                          check that an upload stays in R2's free allowance
+#                          (packaging/r2-budget.py); without it, an upload of a catalog's
+#                          size alone goes
 # Nothing that runs on a pull request or a branch other than main can reach them: this
 # workflow has no pull_request trigger, publish runs on main alone, and the environment
 # allows main alone.

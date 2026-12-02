@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """May this upload go? It must leave R2's free allowance unspent: what this
 billing cycle has used (Cloudflare's analytics), plus the upload, stays under
-the limits below. Any doubt (no answer, a token without Analytics read): no.
+the limits below. Without the analytics (no answer, a token without Analytics
+read), an upload of a day's catalog alone may go: BLIND_MAX files at most.
 usage: r2-budget.py <bucket> <files to upload> <bytes to upload>
 Needs CLOUDFLARE_API_TOKEN (or CLOUDFLARE_ANALYTICS_TOKEN, a token with Account
 Analytics Read alone, where the upload's token is R2's for one bucket) and
@@ -11,6 +12,9 @@ import datetime, json, os, sys, urllib.request
 
 # A little under R2's free 1M, 10M and 10 GB: the analytics lag behind.
 LIMIT_A, LIMIT_B, LIMIT_BYTES = 900_000, 9_000_000, 9_000_000_000
+# Unseen, an upload no larger than a catalog (about 14,500 files): one a day for a month is
+# some 450,000 writes, half the free allowance.
+BLIND_MAX = 20_000
 CLASS_A = {"PutObject", "CopyObject", "ListObjects", "ListBuckets", "PutBucket", "CreateMultipartUpload",
            "UploadPart", "UploadPartCopy", "CompleteMultipartUpload", "ListMultipartUploads", "ListParts"}
 CLASS_B = {"GetObject", "HeadObject", "HeadBucket"}
@@ -40,6 +44,13 @@ def verdict(a, b, stored, files, size):
     return "; ".join(why) or None
 
 
+def blind(files, why):
+    """No analytics to go by: a catalog's size may go, more may not."""
+    if files > BLIND_MAX:
+        sys.exit(f"can't read R2's usage ({why}), and {files:,} files is more than a catalog ({BLIND_MAX:,}): not uploading")
+    print(f"can't read R2's usage; {files:,} files is no more than a catalog ({BLIND_MAX:,}), so it goes")
+
+
 def main():
     bucket, files, size = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
     today = datetime.datetime.now(datetime.timezone.utc).date()
@@ -51,9 +62,13 @@ def main():
     }}}}}}"""
     req = urllib.request.Request("https://api.cloudflare.com/client/v4/graphql", json.dumps({"query": query}).encode(),
                                  {"authorization": f"Bearer {os.environ.get('CLOUDFLARE_ANALYTICS_TOKEN') or os.environ['CLOUDFLARE_API_TOKEN']}", "content-type": "application/json"})
-    data = json.load(urllib.request.urlopen(req, timeout=60))
+    try:
+        data = json.load(urllib.request.urlopen(req, timeout=60))
+    except (OSError, ValueError) as e:
+        data = {"errors": str(e)}
     if data.get("errors") or not data.get("data"):
-        sys.exit(f"can't read R2's usage, so no large upload: {data.get('errors')}")
+        blind(files, data.get("errors"))
+        return
     account = data["data"]["viewer"]["accounts"][0]
     used = lambda names: sum(o["sum"]["requests"] for o in account["ops"] if o["dimensions"]["actionType"] in names)
     a, b = used(CLASS_A), used(CLASS_B)
