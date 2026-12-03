@@ -15,6 +15,10 @@ again for a new catalog), a line per package in the same order, best first
                          after Linux), only for the lines whose
                          versions differ; empty where it's the
                          line's own, or the platform hasn't it
+  search/<v>/apps.json   {attr: [version, older line, its newest]} for
+                         the apps with a page (or [version], with no older
+                         line): what an app page loads, to say the live
+                         catalog's version rather than its build's
   search/live            {"v": <v>, "platforms": "x86_64-linux ...", "count": N}:
                          what the page loads, written last
 
@@ -51,7 +55,9 @@ import json
 import lzma
 import os
 import sys
-import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from catalog_versions import get, histories, older, version_of  # noqa: E402
 
 if len(sys.argv) < 3:
     sys.exit(__doc__.split("usage: ")[1])
@@ -63,16 +69,6 @@ channel = os.environ.get("CHANNEL", "nixos-unstable")
 # Each platform's bit, in the order platforms.json has their versions;
 # site/src/components/PackageSearch.astro has the same.
 PLATFORMS = [("x86_64-linux", 1), ("aarch64-darwin", 2), ("x86_64-darwin", 4), ("aarch64-linux", 8)]
-
-
-def get(where):
-    """A file of the site: from its address, or from the folder."""
-    if where.startswith(("https://", "http://")):
-        req = urllib.request.Request(where, headers={"user-agent": "nami-search"})
-        with urllib.request.urlopen(req, timeout=300) as r:
-            return r.read()
-    with open(where, "rb") as f:
-        return f.read()
 
 
 def read_catalog(rev, system):
@@ -105,17 +101,6 @@ try:
 except (OSError, ValueError) as e:
     print(f"package search: no app pages' titles ({e})")
     pages = {}
-
-
-def version_of(name):
-    """firefox-150.0.1 -> 150.0.1 (as nami's query::version_of)."""
-    for i, c in enumerate(name):
-        if c == "-" and name[i + 1:i + 2].isdigit():
-            v = name[i + 1:]
-            for s in ("-wrapped", "-unwrapped"):
-                v = v.removesuffix(s)
-            return v
-    return ""
 
 
 def clean(s):
@@ -172,6 +157,15 @@ def write(f, text):
 write(os.path.join(folder, "names.json"), json.dumps("\n".join(names)))
 write(os.path.join(folder, "about.json"), json.dumps("\n".join(about)))
 write(os.path.join(folder, "platforms.json"), json.dumps("\n".join(versions)))
+# The app pages' versions, Linux's (the pages are of Linux's apps).
+linux = catalogs[0][3]
+paged = [a for a in pages if a in linux]
+earlier = histories(f"{source}/menu/{linux_rev}", paged)
+app_versions = {}
+for a in paged:
+    version = version_of(linux[a].get("name", ""))
+    app_versions[a] = [version] + (older(earlier[a], version) or [])
+write(os.path.join(folder, "apps.json"), json.dumps(app_versions, separators=(",", ":")))
 write(os.path.join(out, "live"), json.dumps({"v": v, "platforms": " ".join(system for system, _, _, _ in catalogs), "count": len(names)}))
 counts = ", ".join(f"{sum(1 for a in attrs if where[a] & bit):,} on {system}" for system, bit, _, _ in catalogs)
 print(f"package search {v}: {len(names):,} packages ({counts}), {len(pages)} with an app page")
