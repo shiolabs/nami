@@ -13,8 +13,9 @@
 # on the one bucket alone (Workers R2 Storage Bucket Item Read and Write), and
 # for packaging/r2-budget.py (an upload of more than R2_SMALL files: a Linux
 # catalog is) Account Analytics Read, in the same token or in
-# CLOUDFLARE_ANALYTICS_TOKEN. Listing the buckets isn't allowed such a token,
-# so the bucket is taken to be there.
+# CLOUDFLARE_ANALYTICS_TOKEN; without it, an upload of a catalog's size alone
+# goes. Listing the buckets isn't allowed such a token, so the bucket is taken
+# to be there.
 # usage: [BUCKET=namios] [CATALOG_ONLY=1] [RELEASE_ONLY=1] [INSTALLER_ONLY=1] packaging/deploy-r2.sh [site-dir (default dist/site)]
 set -eu
 cd "$(dirname "$0")/.."
@@ -28,7 +29,8 @@ site=${1:-dist/site}
 # uploaded next to what's there; the release stays as it is. RELEASE_ONLY=1:
 # the same for a new release (publish.sh's RELEASE_ONLY), next to the catalog.
 # INSTALLER_ONLY=1: just the installer (publish.sh's INSTALLER_ONLY), one file.
-[ -e "$site/install" ] || [ -n "${CATALOG_ONLY:-}${RELEASE_ONLY:-}" ] || { echo "no site in $site; run packaging/publish.sh first"; exit 1; }
+# SEARCH_ONLY=1: just the package search (search/, packaging/search-update.sh).
+[ -e "$site/install" ] || [ -n "${CATALOG_ONLY:-}${RELEASE_ONLY:-}${SEARCH_ONLY:-}" ] || { echo "no site in $site; run packaging/publish.sh first"; exit 1; }
 api=https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID
 # The API sometimes answers with an HTML error page; ask again a few times.
 cf() {
@@ -92,6 +94,15 @@ files=$1 bytes=$2
 # What's compared is what the listing says: comparing dates asks R2 about each
 # file, and setting them writes each again (that cost 40M reads in a month).
 copy="--checksum --no-update-modtime --s3-no-head --transfers 64 --checkers 64 --stats-one-line --stats 10s"
+if [ -n "${SEARCH_ONLY:-}" ]; then
+  # The new search's folder, then search/live that names it; then the old ones go.
+  [ -e "$site/search/live" ] || { echo "no $site/search/live; run packaging/search-update.sh"; exit 1; }
+  rclone copy "$site/search" "r2:$BUCKET/search" $copy --exclude /live
+  rclone copyto "$site/search/live" "r2:$BUCKET/search/live" $copy
+  echo "package search up: $(cat "$site/search/live")"
+  packaging/r2-prune.sh search
+  exit 0
+fi
 if [ -n "${INSTALLER_ONLY:-}" ]; then
   [ -e "$site/install" ] || { echo "no $site/install; run INSTALLER_ONLY=1 packaging/publish.sh first"; exit 1; }
   rclone copyto "$site/install" "r2:$BUCKET/install" $copy

@@ -12,7 +12,8 @@ name: Catalogs
 #   publish  in the `catalog` environment, from main only: each catalog signed with the
 #            catalog key (packaging/catalog-keys: nami takes it for catalogs, never for a
 #            nami release), checked with the nami built from this checkout, then uploaded
-#            to namios.dev's R2 bucket, one after another (BUILT=1). A dry run signs and
+#            to namios.dev's R2 bucket, one after another (BUILT=1); then the site's package
+#            search, made again from them (packaging/search-update.sh). A dry run signs and
 #            checks, and uploads nothing.
 #
 # The `catalog` environment (Settings, Environments): no required reviewers; deployment
@@ -243,7 +244,7 @@ jobs:
               "$CLOUDFLARE_API_TOKEN" "$CLOUDFLARE_ACCOUNT_ID" "$CLOUDFLARE_ANALYTICS_TOKEN" > "$secrets/cloudflare.env")
           unset NAMI_CATALOG_KEY CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_ANALYTICS_TOKEN
           work=$RUNNER_TEMP/work && mkdir -p "$work"
-          failed=
+          failed= published=
           for system in x86_64-linux aarch64-linux aarch64-darwin x86_64-darwin; do
             case " $SYSTEMS " in *" $system "*) ;; *) continue ;; esac
             echo "::group::$system"
@@ -251,10 +252,18 @@ jobs:
                env WORK="$work" SYSTEM="$system" CHECKOUT="$GITHUB_WORKSPACE" BUILT=1 KEY_FILE="$secrets/catalog.key" \
                  ENV_FILE="$secrets/cloudflare.env" SIGNED_ONLY="$DRY_RUN" sh packaging/catalog-update.sh; then
               echo "::endgroup::"
+              published="$published $system"
             else
               echo "::endgroup::"
               echo "::error::$system's catalog wasn't published"
               failed="$failed $system"
             fi
           done
+          # The package search, from the catalogs the site serves now (the ones just
+          # published, and the others as they were).
+          if [ -z "$DRY_RUN" ] && [ -n "$published" ]; then
+            echo "::group::package search"
+            ENV_FILE="$secrets/cloudflare.env" nix develop -c sh packaging/search-update.sh || { echo "::error::the package search wasn't updated"; failed="$failed search"; }
+            echo "::endgroup::"
+          fi
           [ -z "$failed" ] || exit 1

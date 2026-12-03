@@ -10,13 +10,16 @@
 # catalog in the bucket names in its files.json (or a Mac's files-<system>.json, its icons of
 # Homebrew's casks) any more, and that are over a
 # day old (a catalog being uploaded has its objects up before its files.json).
+# search: the package search's folders (packaging/packages-data.py), but the one
+# search/live names and the newest other (a page open since still asks it for
+# descriptions).
 # R2_DRY=1: only say what would go.
 # rclone's r2: remote comes from the environment, as packaging/deploy-r2.sh sets it.
-# usage: [BUCKET=namios] [R2_DRY=1] packaging/r2-prune.sh releases|catalogs|objects
+# usage: [BUCKET=namios] [R2_DRY=1] packaging/r2-prune.sh releases|catalogs|objects|search
 set -eu
 BUCKET=${BUCKET:-namios}
 purge() {
-  case $1 in releases/?*|menu/?*) ;; *) echo "not removing $1"; exit 1 ;; esac
+  case $1 in releases/?*|menu/?*|search/?*) ;; *) echo "not removing $1"; exit 1 ;; esac
   echo "removing $1"
   [ -n "${R2_DRY:-}" ] || rclone purge "r2:$BUCKET/$1" --fast-list
 }
@@ -66,5 +69,12 @@ case ${1:?releases or catalogs} in
     n=$(wc -l < "$work/unnamed")
     echo "objects: $(wc -l < "$work/named") named by $(wc -l < "$work/list") catalogs; removing $n"
     [ "$n" -eq 0 ] || [ -n "${R2_DRY:-}" ] || rclone delete "r2:$BUCKET/menu/objects" --files-from "$work/unnamed" --no-traverse ;;
-  *) echo "releases, catalogs or objects"; exit 1 ;;
+  search)
+    live=$(rclone cat "r2:$BUCKET/search/live" | sed -n 's/.*"v": *"\([^"]*\)".*/\1/p')
+    [ -n "$live" ] || { echo "no search/live: nothing removed"; exit 1; }
+    rclone lsf "r2:$BUCKET/search" -R --files-only --include '/*/names.json' --format tp --separator ';' --use-server-modtime --fast-list |
+      sort -r | sed 's/.*;\(.*\)\/names.json$/\1/' | grep -vx "$live" | sed -n '2,$p' | while read -r v; do
+        purge "search/$v"
+      done ;;
+  *) echo "releases, catalogs, objects or search"; exit 1 ;;
 esac
