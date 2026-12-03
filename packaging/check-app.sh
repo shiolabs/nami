@@ -28,8 +28,8 @@ status=0
 for recipe; do
   recipe=${recipe%/}
   app=$(basename "$recipe")
-  if [ ! -e "$recipe/package.nami" ]; then
-    printf '### %s\n\n**Not added:** no package.nami\n\n' "$app"; status=1; continue
+  if [ ! -e "$recipe/package.nami.yaml" ] && [ ! -e "$recipe/package.nami" ]; then
+    printf '### %s\n\n**Not added:** no package.nami.yaml\n\n' "$app"; status=1; continue
   fi
   if ! out=$(t build "$recipe" 2>"$log"); then
     printf '### %s\n\n**Build failed:**\n\n```\n%s\n```\n\n' "$app" "$(tail -n 30 "$log")"; status=1; continue

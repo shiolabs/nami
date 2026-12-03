@@ -75,12 +75,12 @@ mkdir -p "$P" "$W/other"
 procs() { awk '{ print $1, $4 }' .nami/*.pid | tr "\n" " "; }
 # Ports of their own: the host may have a postgres or redis of its own.
 # Their files copied in from nami's examples, as a project of yours does.
-copy_services() { mkdir -p "$1/services" && cp examples/services/postgres.nami examples/services/redis.nami "$1/services/"; }
+copy_services() { mkdir -p "$1/services" && cp examples/services/postgres.nami.yaml examples/services/redis.nami.yaml "$1/services/"; }
 (cd "$REPO" && copy_services "$P")
 cat > "$P/project.nami" <<'EOF'
 services:
-  - ./services/postgres.nami: { port: 15432 }
-  - ./services/redis.nami: { port: 16379 }
+  - ./services/postgres.nami.yaml: { port: 15432 }
+  - ./services/redis.nami.yaml: { port: 16379 }
 tasks:
   one: psql -tAc 'select 1'
 EOF
@@ -161,7 +161,7 @@ mkdir -p "$D"
 (cd "$REPO" && copy_services "$D")
 cat > "$D/project.nami" <<'EOF'
 services:
-  - ./services/postgres.nami: { port: 15434 }
+  - ./services/postgres.nami.yaml: { port: 15434 }
 EOF
 cd "$D"
 check "its socket goes somewhere short, and PGHOST says where" "$U env | grep '^export PGHOST=' | grep -v '$D' | grep -q /nami"
@@ -174,7 +174,7 @@ mkdir -p "$A"
 (cd "$REPO" && copy_services "$A")
 cat > "$A/project.nami" <<'EOF'
 services:
-  - ./services/postgres.nami: { port: 15435 }
+  - ./services/postgres.nami.yaml: { port: 15435 }
 EOF
 cd "$A"
 check "nami up -d as root" "$RT up -d"

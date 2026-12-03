@@ -85,9 +85,9 @@ if [ -z "$yes" ]; then
   fi
   echo "It keeps:"
   if [ -n "$mac" ]; then
-    echo "  - your nami files: your user.nami and ~/.config/nami"
+    echo "  - your nami files: your user.nami.yaml and ~/.config/nami"
   else
-    echo "  - your nami files: your user.nami, ~/.config/nami, and the system's in /etc/nami"
+    echo "  - your nami files: your user.nami.yaml, ~/.config/nami, and the system's in /etc/nami"
   fi
   echo "  - your home folder and everything in it"
   [ -n "$mac" ] && [ -n "$own" ] && [ -z "$nix" ] || echo "  - anything in /nix/store that isn't nami's"

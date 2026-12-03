@@ -104,7 +104,7 @@ impl Reader {
                 }
                 _ => self.found.skip(what, "refers to values only Nix knows"),
             },
-            ("zsh" | "bash" | "fish", _) => self.found.skip(what, format!("{name} set up for every user: put it in each person's user.nami, under shell.{name}")),
+            ("zsh" | "bash" | "fish", _) => self.found.skip(what, format!("{name} set up for every user: put it in each person's user.nami.yaml, under shell.{name}")),
             _ => return false,
         }
         true

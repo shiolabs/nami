@@ -19,7 +19,7 @@ export RESTIC_CACHE_DIR=${NAMI_BACKUP_CACHE:-/var/cache/nami-backup}
 # What's backed up, and where a restore goes (nami doctor's check: a folder of its own).
 paths=${NAMI_BACKUP_PATHS:-/home /var/lib /etc/nami}
 target=${NAMI_BACKUP_TARGET:-/}
-# A cloud bucket's keys (AWS_ACCESS_KEY_ID=..., B2_ACCOUNT_ID=...), sealed in system.nami.
+# A cloud bucket's keys (AWS_ACCESS_KEY_ID=..., B2_ACCOUNT_ID=...), sealed in system.nami.yaml.
 if [ -r /run/nami/secrets/backup-env ]; then set -a; . /run/nami/secrets/backup-env; set +a; fi
 
 # A setting before any [section]; a list is a line each.

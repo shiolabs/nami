@@ -347,7 +347,7 @@ fn changes(g: &Shell, n: u64, cx: &mut Context<Shell>) -> Div {
         out = out.child(div().font_family("Geist Mono").text_size(px(text::META)).text_color(rgb(color::faint())).child(f.file.clone()));
         out = out.children(goes.into_iter().map(|s| section(s, false)));
         if !stays.is_empty() {
-            out = out.child(div().mt(px(4.)).text_size(px(text::META)).text_color(rgb(color::muted())).child("These differ, but won't change because they're set in system.nami:"));
+            out = out.child(div().mt(px(4.)).text_size(px(text::META)).text_color(rgb(color::muted())).child("These differ, but won't change because they're set in system.nami.yaml:"));
             out = out.children(stays.into_iter().map(|s| section(s, true)));
         }
     }

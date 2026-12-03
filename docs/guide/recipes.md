@@ -1,13 +1,13 @@
 ---
 title: "Your own packages"
-description: "Build a program the catalog doesn't have, or your own version of one it has, from a short package.nami recipe."
+description: "Build a program the catalog doesn't have, or your own version of one it has, from a short package.nami.yaml recipe."
 ---
 
 ## Build a program from source
 
-A recipe is a `package.nami` in a folder of its own. nami builds it the way nixpkgs builds its packages, in a sandbox, and you don't need Nix.
+A recipe is a `package.nami.yaml` in a folder of its own. nami builds it the way nixpkgs builds its packages, in a sandbox, and you don't need Nix.
 
-```yaml file="packages/hello/package.nami"
+```yaml file="packages/hello/package.nami.yaml"
 name: hello
 version: 2.12.1
 source:
@@ -37,7 +37,7 @@ nami build ./hexyl
 ```text
 hexyl 0.17.0: https://github.com/sharkdp/hexyl/archive/refs/tags/v0.17.0.tar.gz
 a Rust project, built with Cargo; its crates come as its Cargo.lock pins them
-✓ Wrote hexyl/package.nami
+✓ Wrote hexyl/package.nami.yaml
   Check it, then build it: nami build ./hexyl
 ```
 
@@ -51,7 +51,7 @@ Install it by its folder. It's built if needed, then installed.
 nami install ./packages/hello
 ```
 
-```yaml file="~/.config/nami/user.nami" diff
+```yaml file="~/.config/nami/user.nami.yaml" diff
   packages:
     - ripgrep
 +   - ./packages/hello
@@ -73,7 +73,7 @@ A `path: ./src` source uses a folder next to the recipe instead, and needs no ha
 
 Libraries go in `deps`, and tools needed only for the build go in `build-deps`. Listing `cmake` or `meson` there makes the build use it.
 
-```yaml file="packages/zcat-lite/package.nami"
+```yaml file="packages/zcat-lite/package.nami.yaml"
 name: zcat-lite
 version: "0.1.0"           # quote a version YAML would read as a number
 source:
@@ -92,7 +92,7 @@ An entry can be a catalog name, one output of a package (`libgcc.lib`; `nami inf
 
 The standard build runs unpack, patch, configure, build, check, install and fixup. You replace a step only when it doesn't fit.
 
-```yaml file="packages/greet/package.nami"
+```yaml file="packages/greet/package.nami.yaml"
 name: greet
 version: "1.0"
 source:
@@ -111,7 +111,7 @@ install: |                            # replaces the install step
 
 Many apps come only as a finished program that looks for its libraries in `/usr/lib`. `autoPatchelfHook` points it at the libraries in `deps` instead.
 
-```yaml file="packages/bat-bin/package.nami"
+```yaml file="packages/bat-bin/package.nami.yaml"
 name: bat-bin
 version: 0.24.0
 source:
@@ -148,7 +148,7 @@ nami recipe from-deb dctrl-tools                  # Ubuntu's package, by name
 nami recipe from-deb ./vendor-app_2.1_amd64.deb   # a file you have
 ```
 
-```yaml file="dctrl-tools/package.nami"
+```yaml file="dctrl-tools/package.nami.yaml"
 # dctrl-tools: Command-line tools to process Debian package information
 # Ubuntu noble's package, by `nami recipe from-deb dctrl-tools`.
 # Check it, then: nami build ./dctrl-tools
@@ -169,7 +169,7 @@ It turns each library the app needs into a package in `deps`, and marks what it 
 
 `extends:` rebuilds one of nixpkgs' packages with your changes. Everything it depends on still comes ready-built.
 
-```yaml file="packages/jq-patched/package.nami"
+```yaml file="packages/jq-patched/package.nami.yaml"
 extends: jq
 name: jq-patched
 patches:  # added to nixpkgs' own patches
@@ -182,7 +182,7 @@ Lists such as `patches` and `deps` are added to nixpkgs' own, and `source:` and 
 
 When a library has a security fix the catalog doesn't have yet, `replace:` puts your fixed library into every package that uses it, and builds only the library.
 
-```yaml file="~/.config/nami/user.nami"
+```yaml file="~/.config/nami/user.nami.yaml"
 replace:
   libpng: ./packages/libpng-fix     # an extends: recipe with the patch, and no name:
 packages:
@@ -197,10 +197,10 @@ The two libraries' versions must be the same length (`1.6.43` to `1.6.44`, not `
 
 ## Set up the program with its package
 
-A `package.nami` can also say how its program is set up, with the keys every nami file has, such as `services:` and `files:`.
+A `package.nami.yaml` can also say how its program is set up, with the keys every nami file has, such as `services:` and `files:`.
 
 ```yaml
-# packages/htop/package.nami: the catalog's htop, set up your way
+# packages/htop/package.nami.yaml: the catalog's htop, set up your way
 files:
   /etc/htoprc: |
     hide_threads=1
@@ -221,4 +221,4 @@ Here zlib is missing from `deps`. `nami build -K` keeps the build folder so you 
 
 ## Keep your recipes
 
-Put recipes in your [config repo](config-repos.md) under `packages/`, in a project next to its project.nami, or in a public repository that [shares them](projects.md#share-a-tool-from-a-project). `nami upgrade` builds them again. To build once and install everywhere, see [Share builds](share-builds.md).
+Put recipes in your [config repo](config-repos.md) under `packages/`, in a project next to its project.nami.yaml, or in a public repository that [shares them](projects.md#share-a-tool-from-a-project). `nami upgrade` builds them again. To build once and install everywhere, see [Share builds](share-builds.md).

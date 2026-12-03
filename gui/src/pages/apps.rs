@@ -1,4 +1,4 @@
-//! Apps: yours (your user.nami) or, for admins, everyone's (system.nami, with nami's add-ons):
+//! Apps: yours (your user.nami.yaml) or, for admins, everyone's (system.nami.yaml, with nami's add-ons):
 //! what the file lists, and the catalog to search and add from.
 
 use std::time::Duration;
@@ -85,16 +85,16 @@ fn toggle_addon(g: &mut Shell, name: &str, entry: Option<Value>, cx: &mut Contex
     g.apply_now(cx);
 }
 
-/// A new own pick: packages/<name>/package.nami, listed in system.nami; the search adds to it.
+/// A new own pick: packages/<name>/package.nami.yaml, listed in system.nami.yaml; the search adds to it.
 fn make_pick(g: &mut Shell, cx: &mut Context<Shell>) {
     let name = g.own_name.read(cx).content.trim().to_string();
     let ok = !name.is_empty() && name.len() <= 32 && name.starts_with(|c: char| c.is_ascii_lowercase()) && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
     let taken = g.examples.as_ref().is_ok_and(|e| e.has(&name));
     let Some(dir) = g.file(true).and_then(|f| f.parent().map(|p| p.to_path_buf())) else { return };
-    let file = dir.join("../packages").join(&name).join("package.nami");
+    let file = dir.join("../packages").join(&name).join("package.nami.yaml");
     g.problem = if !ok {
         Some("Use lowercase letters, numbers and hyphens.".into())
-    } else if taken || file.exists() {
+    } else if taken || crate::nami::existing(file.clone()).exists() {
         Some(format!("A package named {name} already exists. Choose another name.").into())
     } else {
         None
@@ -103,7 +103,7 @@ fn make_pick(g: &mut Shell, cx: &mut Context<Shell>) {
         cx.notify();
         return;
     }
-    let text = format!("# {name}: my own pick of apps (made with nami-gui). List it in any\n# system.nami of this repo: `- {name}`.\npackages: []\n");
+    let text = format!("# {name}: my own pick of apps (made with nami-gui). List it in any\n# system.nami.yaml of this repo: `- {name}`.\npackages: []\n");
     if let Err(e) = std::fs::create_dir_all(file.parent().unwrap()).and_then(|_| std::fs::write(&file, text)) {
         g.problem = Some(crate::Problem::of("Couldn't create the package.", format!("{}: {e}", file.display())));
         cx.notify();
@@ -217,7 +217,7 @@ pub fn render(g: &mut Shell, system: bool, cx: &mut Context<Shell>) -> Div {
     let apps = system && !super::store_mode();
     let mut page = div().flex().flex_col().gap(px(16.)).when(apps, |p| p.pt(px(20.)).child(div().flex().items_center().child(crate::ui::page_title("Apps", None))).child(super::whose_apps(true, cx).mt(px(4.))));
     let heading = if apps { "Installed" } else { "System Apps" };
-    // A non-admin can't read system.nami until it's unlocked; then it's theirs to change as an admin's.
+    // A non-admin can't read system.nami.yaml until it's unlocked; then it's theirs to change as an admin's.
     if system && !g.may_change() {
         return page
             .child(crate::ui::intro("Apps for everyone on this computer. Each person can also install their own."))
@@ -278,7 +278,7 @@ pub fn render(g: &mut Shell, system: bool, cx: &mut Context<Shell>) -> Div {
         );
     }
     let have: Vec<String> = packages(&file).iter().map(entry_name).collect();
-    let pick_file = |name: &str| dir.as_ref().map(|d| d.join("../packages").join(name).join("package.nami"));
+    let pick_file = |name: &str| dir.as_ref().map(|d| crate::nami::existing(d.join("../packages").join(name).join("package.nami.yaml")));
     match &g.found {
         Some((q, Ok(found))) if found.is_empty() => page = page.child(div().text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).child(format!("No results for “{q}”. Try a different search."))),
         Some((_, Ok(found))) => {

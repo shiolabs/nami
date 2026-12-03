@@ -93,7 +93,7 @@ echo "exported $(ls $OUT/drvs | wc -l) derivations"
 # Unfree packages: Hydra doesn't build them, so nami builds them on the
 # user's machine from a closure of build definitions (index/closures.py).
 # The kernels' unfree modules are left out, but for NVIDIA's driver for the
-# system's kernel (packages/nvidia/package.nami): its libraries are the same
+# system's kernel (packages/nvidia/package.nami.yaml): its libraries are the same
 # for every kernel, and its kernel modules are free (open). (CUDA's take
 # seconds: NVIDIA's own downloads, unpacked.)
 PY=$(command -v python3 || echo "$(nix build --no-link --print-out-paths nixpkgs#python3 2>/dev/null)/bin/python3")

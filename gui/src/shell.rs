@@ -97,7 +97,7 @@ pub enum Undoing {
     Reinstall { file: PathBuf, attr: String, entry: Value },
 }
 
-/// Changes to system.nami wait for an admin's password, asked by the desktop's box; then they
+/// Changes to system.nami.yaml wait for an admin's password, asked by the desktop's box; then they
 /// go on in order.
 ///
 /// As on a Mac, a non-admin unlocks Settings with an admin's name and password until it's
@@ -1473,9 +1473,9 @@ fn the_desktops_part_alone() {
 #[cfg(test)]
 #[test]
 fn a_problem_is_a_sentence_and_what_was_said_of_it() {
-    let told: Result<(), String> = Err("  couldn't parse user.nami: line 3\n".into());
+    let told: Result<(), String> = Err("  couldn't parse user.nami.yaml: line 3\n".into());
     let p = told.map_err(Problem::under("Couldn't change the setting.")).unwrap_err();
-    assert_eq!(p, Problem { said: "Couldn't change the setting.".into(), detail: "couldn't parse user.nami: line 3".into() });
+    assert_eq!(p, Problem { said: "Couldn't change the setting.".into(), detail: "couldn't parse user.nami.yaml: line 3".into() });
     // A sentence that says it all has nothing behind it.
     assert_eq!(Problem::from("The two passwords aren't the same.").detail, "");
     assert_eq!(Problem::of("The disk couldn't be opened.", std::path::Path::new("/dev/sdb1").display()).detail, "/dev/sdb1");

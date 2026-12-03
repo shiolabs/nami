@@ -1,6 +1,6 @@
 # PostgreSQL for a project: copy this file to its services/ folder and list
-# it under services: in its project.nami, `- ./services/postgres.nami`
-# (`- ./services/postgres.nami: { version: 16 }` for a version). Its data and
+# it under services: in its project.nami.yaml, `- ./services/postgres.nami.yaml`
+# (`- ./services/postgres.nami.yaml: { version: 16 }` for a version). Its data and
 # socket are in the project's .nami/postgres ({sockets}: a short folder elsewhere
 # when that path is too long for a socket). The database is named after
 # the project's folder; anyone on this computer may log in as postgres,

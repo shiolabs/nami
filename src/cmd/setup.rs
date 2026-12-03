@@ -56,7 +56,7 @@ pub(crate) fn share_with_admins(p: &std::path::Path, mode: u32) -> Result<()> {
     Ok(())
 }
 
-/// The computer's config, the admins' to edit. system.nami holds people's passwords and
+/// The computer's config, the admins' to edit. system.nami.yaml holds people's passwords and
 /// secrets: root writes it, admins read it, nobody else; its folder is root's to write so
 /// nobody else can put the file back. Each person's folder is theirs and the admins'.
 /// What came before is fixed at the next update or start.
@@ -125,11 +125,13 @@ pub(crate) fn system_use(from: &std::path::Path) -> Result<PathBuf> {
         let _ = std::fs::remove_file(&dir);
         std::os::unix::fs::symlink(&target, &dir).with_context(|| format!("linking {} to {}", dir.display(), target.display()))?;
     }
-    let file = oldnames::find_in(&dir, config::SYSTEM_FILE);
+    // The repo's file, under the name it has there (copied in below): a repo from before
+    // .nami.yaml still has system.nami, where the computer may have system.nami.yaml.
+    let file = dir.join(src.file_name().context("the repo's system file has no name")?);
     if ours.exists() && std::fs::read_to_string(&ours).is_ok_and(|o| o != theirs) {
         let before = dir.join(format!("{}.before", config::SYSTEM_FILE));
         std::fs::rename(&ours, &before)?;
-        eprintln!("system.nami was {}: kept as {}", ours.display(), before.display());
+        eprintln!("system.nami.yaml was {}: kept as {}", ours.display(), before.display());
     }
     // `private`: someone's folder, root's alone until it's made theirs below.
     fn copy(from: &std::path::Path, to: &std::path::Path, private: bool) -> Result<()> {
@@ -165,7 +167,12 @@ pub(crate) fn system_use(from: &std::path::Path) -> Result<PathBuf> {
         make(&to)?;
         copy(f, &to, config::person_of(f).is_some())?;
     }
-    // Remember the checkout: nami's edits to system.nami go there too, and the repo's is the truth.
+    // The computer's file under the other name, the same as the repo's: it would be read
+    // before the repo's.
+    if ours != file && std::fs::read_to_string(&ours).is_ok_and(|o| o == theirs) {
+        std::fs::remove_file(&ours)?;
+    }
+    // Remember the checkout: nami's edits to system.nami.yaml go there too, and the repo's is the truth.
     if let Ok(src) = std::fs::canonicalize(from) {
         let note = dir.join(REPO_NOTE);
         std::fs::write(&note, format!("{}\n{}\n", src.display(), sha256_hex(theirs.as_bytes())))?;
@@ -179,14 +186,14 @@ pub(crate) fn sha256_hex(data: &[u8]) -> String {
     crate::catalog::sha256_hex(data)
 }
 
-/// system.nami's sha256 when it and the repo's were last the same, to tell which changed.
+/// system.nami.yaml's sha256 when it and the repo's were last the same, to tell which changed.
 pub(crate) fn repo_note_seen() -> Option<String> {
     let note = std::fs::read_to_string(system_config().parent()?.join(REPO_NOTE)).ok()?;
     note.lines().nth(1).map(str::to_string).filter(|h| !h.is_empty())
 }
 
 pub(crate) fn repo_note_set_seen(text: &str) -> Result<()> {
-    let path = system_config().parent().context("no folder for system.nami")?.join(REPO_NOTE);
+    let path = system_config().parent().context("no folder for system.nami.yaml")?.join(REPO_NOTE);
     let Ok(note) = std::fs::read_to_string(&path) else { return Ok(()) };
     let from = note.lines().next().unwrap_or_default().to_string();
     std::fs::write(&path, format!("{from}\n{}\n", sha256_hex(text.as_bytes())))?;
@@ -199,7 +206,7 @@ pub(crate) fn repo_note_set_seen(text: &str) -> Result<()> {
 /// In /etc/nami: names the config repo checkout the computer's file came from.
 const REPO_NOTE: &str = ".from";
 
-/// system.nami in its checkout, if still there.
+/// system.nami.yaml in its checkout, if still there.
 pub(crate) fn repo_system_file() -> Option<PathBuf> {
     let dir = system_config().parent()?.to_path_buf();
     let from = std::fs::read_to_string(dir.join(REPO_NOTE)).ok()?;

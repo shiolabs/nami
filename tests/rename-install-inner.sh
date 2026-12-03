@@ -38,7 +38,7 @@ check "root's apps: from computer.tray" "nami list 2>&1 | grep -q jq"
 check "alice's app, and her folders moved as she runs nami" "su - alice -c 'nami list | grep -q hello && hello' && [ \"\$(readlink /home/alice/.local/state/tray)\" = nami ] && [ \"\$(readlink /home/alice/.config/tray)\" = nami ]"
 check "her login shell finds her apps (the new profile.d)" "su - alice -c 'command -v hello' | grep -q 'state/nami/profile'"
 check "eval \$(tray hook bash) still works" "su - alice -c 'eval \"\$(tray hook bash)\" && echo HOOKED' | grep -q HOOKED"
-check "a change renames computer.tray (not in git)" "nami remove jq 2>&1 | grep -q 'renamed' && [ -f /etc/nami/system.nami ] && [ \"\$(readlink /etc/nami/computer.tray)\" = system.nami ]"
+check "a change renames computer.tray (not in git)" "nami remove jq 2>&1 | grep -q 'renamed' && [ -f /etc/nami/system.nami.yaml ] && [ \"\$(readlink /etc/nami/computer.tray)\" = system.nami.yaml ]"
 check "the older tray still finds it all (its state through the links)" "/old-tray list 2>&1 | head -5; su - alice -c '/old-tray list' | grep -q hello"
 kill %1 2>/dev/null
 

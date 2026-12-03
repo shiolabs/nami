@@ -1,4 +1,4 @@
-//! Your setup on all your computers (`nami sync`): your user.nami kept the same on each through a
+//! Your setup on all your computers (`nami sync`): your user.nami.yaml kept the same on each through a
 //! private git repo of your own. Nothing of ours in between, and no password in any file: git's
 //! own sign-in (gh's, SSH keys, a credential helper) does that.
 //!
@@ -46,7 +46,7 @@ pub struct Merged {
 fn said(v: &Option<&Value>) -> Option<String> {
     v.map(|v| match v {
         Value::String(s) => s.clone(),
-        Value::Tagged(t) if t.tag == "!secret" => "(a secret)".into(),
+        v if crate::secrets::written(v).is_some() => "(a secret)".into(),
         other => serde_yaml::to_string(other).unwrap_or_default().trim().replace('\n', " "),
     })
 }
@@ -646,13 +646,14 @@ fn once(place: &Place, git: &Git, system: &str, apply: &dyn Fn(&Path) -> Result<
     let head = git.out(&dir, &["rev-parse", "--verify", "--quiet", &format!("{remote}^{{commit}}")]).map(|h| h.trim().to_string());
 
     let ours_text = match std::fs::read(&place.user_file) {
-        Ok(b) => String::from_utf8(b).context("your user.nami isn't text")?,
+        Ok(b) => String::from_utf8(b).context("your user.nami.yaml isn't text")?,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(e).context("reading your user.nami"),
+        Err(e) => return Err(e).context("reading your user.nami.yaml"),
     };
     let ours = doc(&ours_text).with_context(|| format!("{} can't be read, so it isn't synced until it's fixed", place.user_file.display()))?;
-    // A repo that tray made has user.tray: it keeps that name for computers that still have tray.
-    let theirs_text = head.as_ref().and_then(|_| git.out(&dir, &["show", &format!("{remote}:user.nami")]).or_else(|| git.out(&dir, &["show", &format!("{remote}:user.tray")])));
+    // The repo's file keeps the name it has (user.nami from an older nami, tray's user.tray), for
+    // computers that still read that one.
+    let theirs_text = head.as_ref().and_then(|_| crate::oldnames::spellings(crate::config::USER_FILE).iter().find_map(|n| git.out(&dir, &["show", &format!("{remote}:{n}")])));
     let base_text = std::fs::read_to_string(place.base()).ok();
     let base = base_text.as_deref().and_then(|t| doc(t).ok());
 
@@ -661,7 +662,7 @@ fn once(place: &Place, git: &Git, system: &str, apply: &dyn Fn(&Path) -> Result<
     let merged_text = match &theirs_text {
         None => ours_text.clone(),
         Some(tt) => {
-            let theirs = doc(tt).context("the repo's user.nami can't be read")?;
+            let theirs = doc(tt).context("the repo's user.nami.yaml can't be read")?;
             let ours_time = std::fs::metadata(&place.user_file).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
             let theirs_time: u64 = git.out(&dir, &["log", "-1", "--format=%ct", &remote]).and_then(|t| t.trim().parse().ok()).unwrap_or(0);
             let prefer_theirs = base.is_none() || theirs_time >= ours_time;
@@ -675,7 +676,7 @@ fn once(place: &Place, git: &Git, system: &str, apply: &dyn Fn(&Path) -> Result<
                 let unchanged_here = base_text.as_deref().is_none_or(|b| doc(b).is_ok_and(|b| same(&strip_local(&b), &strip_local(&ours))));
                 let text = if unchanged_here { rewrite(tt, &m.value) } else { rewrite(&ours_text, &m.value) };
                 if let Ok(found) = crate::secrets::find(tt) {
-                    ensure!(found.iter().all(|f| f.sealed), "a secret in the repo's user.nami isn't sealed, so nothing was taken from it: seal it there (`nami secret seal`)");
+                    ensure!(found.iter().all(|f| f.sealed), "a secret in the repo's user.nami.yaml isn't sealed, so nothing was taken from it: seal it there (`nami secret seal`)");
                 }
                 write_file(&place.user_file, text.as_bytes())?;
                 let from = computers_since(git, &dir, s.synced.as_deref(), &remote, &s.computer);
@@ -711,7 +712,7 @@ fn once(place: &Place, git: &Git, system: &str, apply: &dyn Fn(&Path) -> Result<
         }
         git.run(&dir, &["reset", "--quiet", "--hard"]).ok();
         if differs {
-            std::fs::write(crate::oldnames::find(&dir.join("user.nami")), &shared_text)?;
+            std::fs::write(crate::oldnames::find(&dir.join(crate::config::USER_FILE)), &shared_text)?;
         }
         if !dir.join("README.md").exists() {
             std::fs::write(dir.join("README.md"), README)?;
@@ -737,7 +738,7 @@ fn once(place: &Place, git: &Git, system: &str, apply: &dyn Fn(&Path) -> Result<
     Ok((done, apply_error))
 }
 
-const README: &str = "# Your setup\n\nYour apps and settings (user.nami), kept the same on each of your computers by nami\n(Settings → Sync → Keep This Setup on All Your Computers, or `nami sync`).\nKeep this repository private. Secrets in it are sealed (`nami secret seal`).\n";
+const README: &str = "# Your setup\n\nYour apps and settings (user.nami.yaml), kept the same on each of your computers by nami\n(Settings → Sync → Keep This Setup on All Your Computers, or `nami sync`).\nKeep this repository private. Secrets in it are sealed (`nami secret seal`).\n";
 
 fn yaml_word(s: &str) -> String {
     serde_yaml::to_string(&Value::from(s)).unwrap_or_default().trim().to_string()
@@ -921,7 +922,7 @@ fn old_units_off() {
     }
 }
 
-/// Your user.nami as the path unit names it: in your home, by %h, so the unit doesn't
+/// Your user.nami.yaml as the path unit names it: in your home, by %h, so the unit doesn't
 /// depend on where the home is.
 fn watched(file: &Path) -> String {
     let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
@@ -973,7 +974,7 @@ pub fn units_off() {
 
 #[derive(clap::Subcommand)]
 pub enum SyncCommand {
-    /// Turn it on: your user.nami kept in a private git repo of yours, and the same on each
+    /// Turn it on: your user.nami.yaml kept in a private git repo of yours, and the same on each
     /// computer you turn it on on. No repo: your GitHub account's nami-setup (made private,
     /// signed in to in your browser, if need be)
     On {
@@ -1324,7 +1325,7 @@ mod tests {
         fn home(&self, name: &str) -> Place {
             let home = self.tmp.join(name);
             std::fs::create_dir_all(&home).unwrap();
-            Place { user_file: home.join("user.nami"), state: home.join(".local/state/nami/setup-sync") }
+            Place { user_file: home.join("user.nami.yaml"), state: home.join(".local/state/nami/setup-sync") }
         }
     }
 

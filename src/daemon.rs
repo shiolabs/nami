@@ -4,7 +4,7 @@
 //! checked; added files and build outputs get paths computed here from their
 //! content (see `build::Job`). `run` lets admins, checked by the socket's
 //! peer credentials, run a nami command that changes the system as root;
-//! what changes system.nami or a password asks polkit first.
+//! what changes system.nami.yaml or a password asks polkit first.
 //!
 //! Protocol: one JSON request line per connection; `{"log"}` lines while it
 //! works, then one `{"ok"}` or `{"error"}`. Store requests are served one at
@@ -259,11 +259,11 @@ fn peer(conn: &UnixStream) -> Result<(u32, u32)> {
     Ok((pid.max(0) as u32, uid))
 }
 
-/// An admin may only `nami config` system.nami, nothing else.
+/// An admin may only `nami config` system.nami.yaml, nothing else.
 fn config_args_ok(args: &[String]) -> Result<()> {
-    ensure!(args.get(1).is_some_and(|a| ["set", "unset", "add", "remove", "json", "write", "unlock", "get"].contains(&a.as_str())), "nami config changes system.nami this way, nothing else");
+    ensure!(args.get(1).is_some_and(|a| ["set", "unset", "add", "remove", "json", "write", "unlock", "get"].contains(&a.as_str())), "nami config changes system.nami.yaml this way, nothing else");
     let files: Vec<usize> = args.iter().enumerate().filter(|(_, a)| a.starts_with("--file")).map(|(i, _)| i).collect();
-    ensure!(files.len() == 1 && args[files[0]] == "--file" && files[0] + 2 == args.len(), "nami config changes system.nami this way, nothing else");
+    ensure!(files.len() == 1 && args[files[0]] == "--file" && files[0] + 2 == args.len(), "nami config changes system.nami.yaml this way, nothing else");
     let canon = |p: &Path| fs::canonicalize(p).ok();
     let system = crate::config::system_file();
     ensure!(canon(Path::new(&args[files[0] + 1])).is_some_and(|f| Some(f) == canon(&system)), "only {} is changed this way", system.display());
@@ -340,7 +340,7 @@ fn same_as_computers(args: &[String]) -> bool {
 
 /// Who polkit is asked about: the program that started nami (Settings, a
 /// shell), as sudo goes by the terminal. One password then does for a whole
-/// change, which may run several namis writing system.nami.
+/// change, which may run several namis writing system.nami.yaml.
 pub fn asker(pid: u32, uid: u32) -> u32 {
     use std::os::unix::fs::MetadataExt;
     let stat = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
@@ -701,9 +701,9 @@ mod tests {
         use super::asks_password;
         assert_eq!(asks_password(&args("install gimp vlc")).as_deref(), Some("gimp and vlc are being installed on the system, for everyone on this computer."));
         assert!(asks_password(&args("remove gimp")).unwrap().starts_with("gimp is being removed"));
-        assert!(asks_password(&args("config json - --file /etc/nami/system.nami")).is_some());
-        assert_eq!(asks_password(&args("config unlock --file /etc/nami/system.nami")).as_deref(), Some("A setting for everyone on this computer is changing."));
-        let said = vec!["config".to_string(), "unlock".into(), "The firewall is turning off, for everyone on this computer.".into(), "--file".into(), "/etc/nami/system.nami".into()];
+        assert!(asks_password(&args("config json - --file /etc/nami/system.nami.yaml")).is_some());
+        assert_eq!(asks_password(&args("config unlock --file /etc/nami/system.nami.yaml")).as_deref(), Some("A setting for everyone on this computer is changing."));
+        let said = vec!["config".to_string(), "unlock".into(), "The firewall is turning off, for everyone on this computer.".into(), "--file".into(), "/etc/nami/system.nami.yaml".into()];
         assert_eq!(asks_password(&said).as_deref(), Some("The firewall is turning off, for everyone on this computer."));
         assert!(asks_password(&args("undo 3")).is_some());
         assert!(asks_password(&args("rollback")).is_some());
@@ -717,11 +717,11 @@ mod tests {
     fn someone_not_an_admin_is_asked_for_every_command_and_never_for_a_read() {
         use super::unlocked;
         assert_eq!(unlocked(&args("install gimp")), ("gimp is being installed on the system, for everyone on this computer.".into(), true));
-        for cmd in ["apply /etc/nami/system.nami", "upgrade", "gc --keep 5", "config json - --file /etc/nami/system.nami"] {
+        for cmd in ["apply /etc/nami/system.nami.yaml", "upgrade", "gc --keep 5", "config json - --file /etc/nami/system.nami.yaml"] {
             let (about, asks) = unlocked(&args(cmd));
             assert!(asks && !about.is_empty(), "{cmd}");
         }
-        assert!(!unlocked(&args("config get --json --file /etc/nami/system.nami")).1);
+        assert!(!unlocked(&args("config get --json --file /etc/nami/system.nami.yaml")).1);
     }
 
     #[test]
@@ -730,9 +730,9 @@ mod tests {
         assert!(super::new_args_ok(&args("new /tmp --from docker")).is_err());
         assert!(super::new_args_ok(&args("new /etc/nami --from no-such-package-here")).is_err());
         assert!(super::new_args_ok(&args("new /etc/nami --from docker --force")).is_err());
-        assert!(config_args_ok(&args("config path --file /etc/nami/system.nami")).is_err());
+        assert!(config_args_ok(&args("config path --file /etc/nami/system.nami.yaml")).is_err());
         assert!(config_args_ok(&args("config json - --file /etc/shadow")).is_err());
-        assert!(config_args_ok(&args("config json - --file /etc/nami/system.nami --file /etc/shadow")).is_err());
+        assert!(config_args_ok(&args("config json - --file /etc/nami/system.nami.yaml --file /etc/shadow")).is_err());
         assert!(config_args_ok(&args("config json - --file=/etc/shadow")).is_err());
         assert!(config_args_ok(&args("config json -")).is_err());
     }

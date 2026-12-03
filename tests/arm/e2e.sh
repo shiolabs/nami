@@ -237,7 +237,7 @@ if [ -n "$gui" ]; then
   # yet. nami keeps a download by its sha256 and its file's name, so fetching the same file from
   # this site once, for a recipe of its own, is what the app's recipe finds (and checks) then.
   sum=$(sha256sum "$gui" | cut -d' ' -f1)
-  grep -q "sha256: $sum" "$repo/examples/packages/nami-gui/package.nami" || fail "the app's recipe doesn't have this nami-gui's checksum ($sum)"
+  grep -q "sha256: $sum" "$repo/examples/packages/nami-gui/package.nami.yaml" || fail "the app's recipe doesn't have this nami-gui's checksum ($sum)"
   mkdir -p "$work/fetch-gui"
   printf 'name: fetch-nami-gui\nversion: "1"\nsource:\n  url: %s\n  sha256: %s\ninstall: mkdir -p $out && cp nami-gui.desktop $out/\n' \
     "$base/releases/$version/nami-gui-$version-$system.tar.gz" "$sum" > "$work/fetch-gui/package.nami"
@@ -248,8 +248,8 @@ if [ -n "$gui" ]; then
   grep -q "nami's app is in your app menu" "$work/app.log" || fail "the installer didn't install nami's app"
   grep -q "Remove it with: sudo nami remove nami-gui" "$work/app.log" || fail "the installer didn't say how to remove the app"
   gui_listed || fail "system.nami doesn't list nami-gui"
-  sudo cmp "$repo/examples/packages/nami-gui/package.nami" /etc/nami/packages/nami-gui/package.nami || fail "/etc/nami/packages/nami-gui isn't this nami's recipe"
-  sudo sed -n '/^source:/,/^build-deps:/p' /etc/nami/packages/nami-gui/package.nami
+  sudo cmp "$repo/examples/packages/nami-gui/package.nami.yaml" /etc/nami/packages/nami-gui/package.nami.yaml || fail "/etc/nami/packages/nami-gui isn't this nami's recipe"
+  sudo sed -n '/^source:/,/^build-deps:/p' /etc/nami/packages/nami-gui/package.nami.yaml
   ours nami-gui
   prog=$(readlink -f "$(command -v nami-gui)")
   file "$prog"

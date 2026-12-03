@@ -72,8 +72,8 @@ check "a project of plain tools stays a plain shell" "! as_alice 'cd ~/app && na
 
 echo "== starters and tasks"
 check "nami new lists the starters" "as_alice 'nami new' | grep -q '^  rust '"
-check "nami new --from rust writes a project" "as_alice 'mkdir -p ~/r && cd ~/r && nami new --from rust' && grep -q cargo /home/alice/r/project.nami"
-check "and won't overwrite one" "! as_alice 'cd ~/r && nami new --from go' 2>/dev/null && grep -q cargo /home/alice/r/project.nami"
+check "nami new --from rust writes a project" "as_alice 'mkdir -p ~/r && cd ~/r && nami new --from rust' && grep -q cargo /home/alice/r/project.nami.yaml"
+check "and won't overwrite one" "! as_alice 'cd ~/r && nami new --from go' 2>/dev/null && grep -q cargo /home/alice/r/project.nami.yaml"
 as_alice 'mkdir -p ~/t && cd ~/t && cat > project.nami' <<'YAML'
 packages:
   - hello
@@ -134,7 +134,7 @@ check "--upgrade follows the tag" "as_alice '$G nami apply --upgrade ~/spec/user
 
 echo "== dotfiles repos, and nami apply"
 as_alice 'mkdir -p ~/dots && printf "packages:\n  - hello\naliases:\n  gs: git status\n" > ~/dots/user.nami'
-check "a dotfiles repo's user.nami isn't a project" "as_alice 'cd ~/dots && nami run -- true' 2>&1 | grep -q 'no project.nami in /home/alice/dots or above'"
+check "a dotfiles repo's user.nami isn't a project" "as_alice 'cd ~/dots && nami run -- true' 2>&1 | grep -q 'no project.nami.yaml in /home/alice/dots or above'"
 check "naming it says what it is" "as_alice 'nami shell ~/dots/user.nami </dev/null' 2>&1 | grep -q 'is a system or user file, not a project'"
 as_alice 'cat > dots-hook.sh' <<'SH'
 eval "$(nami hook bash)"

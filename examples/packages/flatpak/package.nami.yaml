@@ -1,6 +1,6 @@
 # Flatpak, with Flathub: the thousands of apps their makers put there
 # (commercial ones too: Spotify, Zoom, Slack...), each in a sandbox of
-# its own. Each person's are their own, as the rest of their user.nami is:
+# its own. Each person's are their own, as the rest of their user.nami.yaml is:
 # `- flathub:com.spotify.Client` under their packages, or Install on one
 # from Flathub in Your Apps (Settings). nami installs it with `flatpak
 # --user` into ~/.local/share/flatpak (no admin's password, and nobody

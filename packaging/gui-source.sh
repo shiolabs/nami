@@ -13,7 +13,7 @@ sum=${2:?the sha256 of its tarball}
 case $system in x86_64-linux|aarch64-linux) ;; *) echo "nami-gui is made for x86_64-linux and aarch64-linux, not $system"; exit 1 ;; esac
 echo "$sum" | grep -Eq '^[0-9a-f]{64}$' || { echo "\"$sum\" isn't a sha256"; exit 1; }
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-recipe=examples/packages/nami-gui/package.nami
+recipe=examples/packages/nami-gui/package.nami.yaml
 url=$BASE_URL/releases/$version/nami-gui-$version-$system.tar.gz
 awk -v sys="$system" -v url="$url" -v sum="$sum" -v ver="$version" '
   function add() { print "  " sys ":"; print "    url: " url; print "    sha256: " sum; done = 1 }

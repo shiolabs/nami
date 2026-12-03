@@ -203,7 +203,7 @@ fn card(g: &Shell, r: &Request, running: bool, cx: &mut Context<Shell>) -> Div {
                         cx.notify();
                     }
                 }))
-                .child(if showing_lines { "Hide Lines in system.nami" } else { "Show Lines in system.nami" });
+                .child(if showing_lines { "Hide Lines in system.nami.yaml" } else { "Show Lines in system.nami.yaml" });
             body = body.child(toggle);
             if showing_lines {
                 // Not diff's headers, which mean nothing to a person here.

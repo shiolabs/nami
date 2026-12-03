@@ -212,7 +212,7 @@ echo
 ok "${B}nami $version is installed.${N}"
 # nami's app (nami's window), where there's a desktop to show it on, unless
 # you said --no-app: `nami install nami-gui` puts its recipe (from nami's
-# examples) in /etc/nami/packages and lists it in /etc/nami/system.nami. Once
+# examples) in /etc/nami/packages and lists it in /etc/nami/system.nami.yaml. Once
 # taken out (`sudo nami remove nami-gui`, which leaves the recipe), it stays
 # out, here and in updates.
 # A desktop: one in use, or one to log in to (Wayland's or X11's: either is enough).
@@ -235,7 +235,7 @@ elif [ "$system" != x86_64-linux ] && ! grep -q " nami-gui-$version-$system.tar.
   # (An ARM release made without ARM's app has nothing to offer. x86_64's always has it:
   # packaging/publish.sh makes none without it.)
   :
-elif grep -qE '^[[:space:]]*-[[:space:]]*["'"'"']?(\./packages/|/etc/nami/packages/)?nami-gui["'"'"']?[[:space:]]*(#.*)?$' /etc/nami/system.nami 2>/dev/null; then
+elif grep -qE '^[[:space:]]*-[[:space:]]*["'"'"']?(\./packages/|/etc/nami/packages/)?nami-gui["'"'"']?[[:space:]]*(#.*)?$' /etc/nami/system.nami.yaml /etc/nami/system.nami 2>/dev/null; then
   gui=installed   # (setup.sh brought it up to date)
 elif [ -z "$app" ] || [ -d /etc/nami/packages/nami-gui ]; then
   gui=skipped

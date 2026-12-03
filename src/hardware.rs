@@ -1,4 +1,4 @@
-//! What hardware a package is for (`hardware:` in its package.nami, PCI and
+//! What hardware a package is for (`hardware:` in its package.nami.yaml, PCI and
 //! USB `vendor:device` ids, `*` for any of a vendor's), and which packages
 //! this computer's devices are for: `nami doctor` suggests them, `nami check`
 //! notes a listed one with nothing to drive.
@@ -326,7 +326,7 @@ fn packages(base: Option<&Path>) -> Vec<(String, String)> {
     if let Some(dir) = base.and_then(crate::config::packages_dir) {
         for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
-            if let Ok(text) = std::fs::read_to_string(crate::oldnames::find_in(&e.path(), "package.nami")) {
+            if let Ok(text) = std::fs::read_to_string(crate::oldnames::find_in(&e.path(), "package.nami.yaml")) {
                 all.retain(|(n, _)| *n != name);
                 all.push((name, text));
             }
@@ -348,7 +348,7 @@ fn wanting(base: Option<&Path>) -> Vec<(String, Wants)> {
 
 /// A flat view names each folder a line came from.
 fn uses(flat: &str, name: &str) -> bool {
-    let file = format!("packages/{name}/package.nami");
+    let file = format!("packages/{name}/package.nami.yaml");
     flat.contains(&format!("# {file}")) || flat.contains(&format!("/{file}"))
 }
 

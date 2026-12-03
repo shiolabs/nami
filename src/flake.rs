@@ -26,7 +26,7 @@ pub fn build(builder: &Builder, dir: &Path, name: Option<&str>, label: &str) -> 
     // derivation's paths are its own; an admin's can.
     ensure!(
         builder.store().daemon().is_none(),
-        "github:{label} comes from its flake.nix, and only an administrator can install from a flake, for everyone (in system.nami, or `nami install --system`): a person's own apps come from nami recipes"
+        "github:{label} comes from its flake.nix, and only an administrator can install from a flake, for everyone (in system.nami.yaml, or `nami install --system`): a person's own apps come from nami recipes"
     );
     let nix = nixtool::get().with_context(|| format!("github:{label} comes from its flake.nix, which takes Nix to read, and nami couldn't get it"))?;
     let attr = format!("packages.{SYSTEM}.{}", name.unwrap_or("default"));

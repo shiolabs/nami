@@ -39,14 +39,14 @@ pub struct Options {
     pub update_url: Option<String>,
     pub publish_dir: Option<PathBuf>,
     pub previous: Option<String>,
-    /// Shown with the key that signs it; else project.nami's `bundle: developer:`.
+    /// Shown with the key that signs it; else project.nami.yaml's `bundle: developer:`.
     pub developer: Option<String>,
-    /// Else project.nami's `bundle: sandbox:` (src/bundle_sandbox.rs).
+    /// Else project.nami.yaml's `bundle: sandbox:` (src/bundle_sandbox.rs).
     pub sandbox: Option<format::Sandbox>,
     pub arch: String,
 }
 
-/// project.nami's `bundle: developer:` and `bundle: sandbox:`; the rest of `bundle:` is
+/// project.nami.yaml's `bundle: developer:` and `bundle: sandbox:`; the rest of `bundle:` is
 /// bundle_project.rs's.
 fn developer_and_sandbox(what: &str) -> Result<(Option<String>, Option<format::Sandbox>)> {
     let dir = Path::new(what);

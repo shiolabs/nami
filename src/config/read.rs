@@ -1,5 +1,5 @@
 //! How a file's keys are read: old names and formats, a computer's file and a
-//! package.nami into nami's own keys, names looked up in packages/, login screens.
+//! package.nami.yaml into nami's own keys, names looked up in packages/, login screens.
 
 use super::*;
 
@@ -191,10 +191,10 @@ pub fn unknown_key_hint(close: Option<&str>) -> String {
 }
 
 pub(super) fn is_package_nami(name: &str) -> bool {
-    Path::new(name).file_name().is_some_and(|f| crate::oldnames::is_named(f, "package.nami"))
+    Path::new(name).file_name().is_some_and(|f| crate::oldnames::is_named(f, "package.nami.yaml"))
 }
 
-/// What's not for a computer's file or a package.nami: old format keys, a package's keys
+/// What's not for a computer's file or a package.nami.yaml: old format keys, a package's keys
 /// in a computer's file, and `desktop:` in a package, since listing a login screen makes one.
 pub(super) fn check_keys(own: &Value, name: &str, scope: Scope) -> anyhow::Result<()> {
     if scope == Scope::User {
@@ -207,16 +207,16 @@ pub(super) fn check_keys(own: &Value, name: &str, scope: Scope) -> anyhow::Resul
     if is_package_nami(name) {
         anyhow::ensure!(
             !m.contains_key("desktop"),
-            "{name}: desktop: a package that lists a login screen (gdm, namios-greeter) is a desktop by itself; which desktops a computer has is its system.nami's desktop:"
+            "{name}: desktop: a package that lists a login screen (gdm, namios-greeter) is a desktop by itself; which desktops a computer has is its system.nami.yaml's desktop:"
         );
     } else if let Some(k) = PACKAGE_KEYS.iter().find(|k| m.contains_key(**k)) {
-        anyhow::bail!("{name}: {k}: is a package's, for the parts of Linux many packages add to: put it in a package.nami of your own (packages/<name>/package.nami) and list that");
+        anyhow::bail!("{name}: {k}: is a package's, for the parts of Linux many packages add to: put it in a package.nami.yaml of your own (packages/<name>/package.nami.yaml) and list that");
     }
     Ok(())
 }
 
-/// A computer's file or a package.nami in nami's own keys ([`COMPUTER_KEYS`]). A package
-/// also brings its checks.nami, and one that lists a login screen is a desktop.
+/// A computer's file or a package.nami.yaml in nami's own keys ([`COMPUTER_KEYS`]). A package
+/// also brings its checks.nami.yaml, and one that lists a login screen is a desktop.
 pub(super) fn read_keys(mut own: Value, name: &str, base: &Path, scope: Scope) -> anyhow::Result<Value> {
     if scope == Scope::User {
         return Ok(own);
@@ -307,8 +307,13 @@ pub(super) fn read_keys(mut own: Value, name: &str, base: &Path, scope: Scope) -
                 put.insert("build-tools".into(), Value::Sequence(tools));
             }
         }
-        if let Ok(text) = std::fs::read_to_string(crate::oldnames::find_in(base, "checks.nami")) {
-            let checks = name.replace("package.nami", "checks.nami").replace("package.tray", "checks.tray");
+        let found = crate::oldnames::find_in(base, "checks.nami.yaml");
+        if let Ok(text) = std::fs::read_to_string(&found) {
+            let file = found.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+            let checks = match name.rsplit_once('/') {
+                Some((dir, _)) => format!("{dir}/{file}"),
+                None => file,
+            };
             let mut value: Value = serde_yaml::from_str(&text).map_err(|e| anyhow::anyhow!("{checks}: {e}"))?;
             // Its keys are checks' names: a number `format:` is its format, a check called format is a map.
             if let Some(m) = value.as_mapping_mut().filter(|m| m.get("format").is_some_and(Value::is_number)) {
@@ -431,7 +436,7 @@ pub(super) fn inside(mut value: Value, mine: &Value, name: &str) -> anyhow::Resu
         }
         Scope::User => {
             if let Some(k) = COMPUTER_KEYS.iter().find(|k| m.contains_key(**k)) {
-                anyhow::bail!("{name}: {k}: is the computer's, in system.nami");
+                anyhow::bail!("{name}: {k}: is the computer's, in system.nami.yaml");
             }
             // namiOS's desktop reads it from the file itself.
             m.remove("namios");
@@ -445,7 +450,7 @@ pub(super) fn inside(mut value: Value, mine: &Value, name: &str) -> anyhow::Resu
                 let mut mine = serde_yaml::Mapping::new();
                 for (path, v) in files.as_mapping().cloned().unwrap_or_default() {
                     let p = path.as_str().unwrap_or_default();
-                    let rel = p.strip_prefix("~/").ok_or_else(|| anyhow::anyhow!("{name}: files: {p}: a person's files are in their home, ~/...; the computer's are in system.nami"))?;
+                    let rel = p.strip_prefix("~/").ok_or_else(|| anyhow::anyhow!("{name}: files: {p}: a person's files are in their home, ~/...; the computer's are in system.nami.yaml"))?;
                     mine.insert(rel.into(), v);
                 }
                 home.insert("files".into(), Value::Mapping(mine));
@@ -477,7 +482,7 @@ pub fn packages_dir(base: &Path) -> Option<std::path::PathBuf> {
 
 /// A bare name in `packages:` is the catalog's package, set up by the folder of its name
 /// in the nearest packages/ when there is one. Rewritten here into that folder's path, so
-/// the rest of nami sees it written so. A package.nami's own name is the catalog's program.
+/// the rest of nami sees it written so. A package.nami.yaml's own name is the catalog's program.
 pub(crate) fn resolve_names(value: &mut Value, base: &Path) {
     let Some(dir) = packages_dir(base) else {
         for p in value.get_mut("packages").and_then(Value::as_sequence_mut).into_iter().flatten() {
@@ -503,9 +508,9 @@ pub(crate) fn resolve_names(value: &mut Value, base: &Path) {
         }
         let Some(n) = p.as_str().filter(|n| is_bare_name(n)) else { continue };
         // tray's name for one of its own, like `- trayos`: the package it is now, when that's there.
-        if let Some(now) = crate::oldnames::package(n).filter(|now| crate::oldnames::is_file(&dir.join(now).join("package.nami"))) {
+        if let Some(now) = crate::oldnames::package(n).filter(|now| crate::oldnames::is_file(&dir.join(now).join("package.nami.yaml"))) {
             *p = Value::String(format!("{rel}/{now}"));
-        } else if crate::oldnames::is_file(&dir.join(n).join("package.nami")) && dir.join(n) != here {
+        } else if crate::oldnames::is_file(&dir.join(n).join("package.nami.yaml")) && dir.join(n) != here {
             *p = Value::String(format!("{rel}/{n}"));
         }
     }
@@ -621,7 +626,7 @@ fn kernel_options(name: &str, v: &Value) -> anyhow::Result<()> {
 }
 
 /// A package folder in a person's file: its packages and their part of its setup. The
-/// computer's part comes when system.nami lists it.
+/// computer's part comes when system.nami.yaml lists it.
 pub(super) fn personal_part(mut value: Value, label: &str) -> Value {
     let Some(m) = value.as_mapping_mut() else { return value };
     let mut left: Vec<String> = Vec::new();
@@ -666,7 +671,7 @@ pub(super) fn personal_part(mut value: Value, label: &str) -> Value {
     }
     if !left.is_empty() {
         let folder = Path::new(label).parent().and_then(|p| p.file_name()).map_or_else(|| label.to_string(), |f| f.to_string_lossy().into_owned());
-        crate::say!("{folder}: {} {} the computer's, set up when system.nami lists {folder}", left.join(", "), if left.len() == 1 { "is" } else { "are" });
+        crate::say!("{folder}: {} {} the computer's, set up when system.nami.yaml lists {folder}", left.join(", "), if left.len() == 1 { "is" } else { "are" });
     }
     value
 }

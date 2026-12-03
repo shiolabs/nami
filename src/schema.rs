@@ -55,7 +55,7 @@ const PROJECT: &[(&str, &str)] = &[
 ];
 
 const SERVICE: &[(&str, &str)] = &[
-    ("version", "Which version of its packages: `16` is postgresql@16. A project changes it with `version: 16` under `- ./services/postgres.nami:`."),
+    ("version", "Which version of its packages: `16` is postgresql@16. A project changes it with `version: 16` under `- ./services/postgres.nami.yaml:`."),
     ("about", "What it is, in a few words: `nami up` shows it."),
     ("packages", "What it runs with, from the catalog: on the project's PATH and in its nami.lock like its other tools."),
     ("port", "Its port, `{port}` in its commands and variables."),
@@ -75,12 +75,12 @@ const SERVICE: &[(&str, &str)] = &[
 
 pub fn schema(kind: &str) -> Option<Value> {
     let (title, keys): (&str, Vec<&str>) = match kind {
-        "computer" => ("system.nami: a computer", system_keys()),
-        "user" => ("user.nami: a person's own", user_keys()),
-        "package" => ("package.nami: a package, how it's built or set up", package_keys()),
-        "project" => ("project.nami: a project's tools, tasks and services", crate::project::KEYS.iter().copied().filter(|k| *k != "replace-in").collect()),
-        "set" => ("A set: packages and settings another nami file lists (`- ./work.nami`)", set_keys()),
-        "service" => ("A project's service (services/postgres.nami)", ["format"].into_iter().chain(crate::up::KEYS.iter().copied()).collect()),
+        "computer" => ("system.nami.yaml: a computer", system_keys()),
+        "user" => ("user.nami.yaml: a person's own", user_keys()),
+        "package" => ("package.nami.yaml: a package, how it's built or set up", package_keys()),
+        "project" => ("project.nami.yaml: a project's tools, tasks and services", crate::project::KEYS.iter().copied().filter(|k| *k != "replace-in").collect()),
+        "set" => ("A set: packages and settings another nami file lists (`- ./work.nami.yaml`)", set_keys()),
+        "service" => ("A project's service (services/postgres.nami.yaml)", ["format"].into_iter().chain(crate::up::KEYS.iter().copied()).collect()),
         "checks" => return Some(checks()),
         _ => return None,
     };
@@ -156,15 +156,15 @@ fn package_keys() -> Vec<&'static str> {
     keys
 }
 
-/// From `files (user.nami: text)`: the keys it's about, and its file kind (None: any).
+/// From `files (user.nami.yaml: text)`: the keys it's about, and its file kind (None: any).
 fn about(option: &str) -> (Vec<&str>, Option<&'static str>) {
     let (names, scope) = match option.split_once(" (") {
         Some((n, s)) => (n, s),
         None => (option, ""),
     };
-    let kind = if scope.starts_with("user.nami") {
+    let kind = if scope.starts_with("user.nami.yaml") {
         Some("user")
-    } else if scope.starts_with("package.nami") || scope.starts_with("next to a package.nami") {
+    } else if scope.starts_with("package.nami.yaml") || scope.starts_with("next to a package.nami.yaml") {
         Some("package")
     } else if scope.starts_with("project") {
         Some("project")
@@ -221,6 +221,30 @@ fn entries() -> Value {
     ] } })
 }
 
+/// A secret written plainly, `{ "!secret": ... }`: what editors read without nami's `!secret` tag.
+fn secret() -> Value {
+    json!({
+        "type": "object",
+        "properties": { "!secret": { "type": ["string", "number", "boolean"], "description": "A secret: sealed (`nami secret seal`), or plain until it is." } },
+        "required": ["!secret"],
+        "additionalProperties": false,
+    })
+}
+
+/// A value that may be a secret: as written, or written plainly ([`secret`]).
+fn scalar_or_secret() -> Value {
+    json!({ "anyOf": [{ "type": ["string", "number", "boolean"] }, secret()] })
+}
+
+/// A set's first line, as nami writes a new one: sets have any name, so an editor learns from
+/// it which schema is theirs. None for the files with names of their own.
+pub fn first_line(file: &std::path::Path) -> Option<String> {
+    let name = crate::oldnames::current(&file.file_name()?.to_string_lossy());
+    let own = ["user.nami.yaml", "system.nami.yaml", "project.nami.yaml", "package.nami.yaml", "checks.nami.yaml"];
+    let service = file.parent().and_then(|p| p.file_name()).is_some_and(|d| d == "services");
+    (crate::oldnames::has_nami_extension(file) && !own.contains(&name.as_str()) && !service).then(|| format!("# yaml-language-server: $schema={}\n", crate::site::schema_url("set")))
+}
+
 fn strings() -> Value {
     json!({ "type": "array", "items": { "type": "string" } })
 }
@@ -233,7 +257,6 @@ fn obj(v: Value) -> Map<String, Value> {
 }
 
 fn value_type(kind: &str, k: &str) -> Map<String, Value> {
-    let scalar = json!({ "type": ["string", "number", "boolean"] });
     obj(match (kind, k) {
         (_, "packages") => entries(),
         (_, "services") => json!({ "type": ["array", "object"] }),
@@ -246,7 +269,7 @@ fn value_type(kind: &str, k: &str) -> Map<String, Value> {
             }, "additionalProperties": false },
         ] } }),
         (_, "files" | "namios" | "settings" | "replace" | "aliases" | "login" | "groups" | "provides" | "build-env" | "bundle") => json!({ "type": "object" }),
-        (_, "env") => json!({ "type": "object", "additionalProperties": scalar }),
+        (_, "env") => json!({ "type": "object", "additionalProperties": scalar_or_secret() }),
         (_, "unfree" | "develop") => json!({ "type": "boolean" }),
         (_, "history") => json!({ "type": "integer", "minimum": 0 }),
         (_, "cleanup") => {
@@ -286,7 +309,6 @@ fn value_type(kind: &str, k: &str) -> Map<String, Value> {
 }
 
 fn service_type(k: &str) -> Map<String, Value> {
-    let scalar = json!({ "type": ["string", "number", "boolean"] });
     let port = json!({ "type": "integer", "minimum": 1, "maximum": 65535 });
     obj(match k {
         "packages" => entries(),
@@ -294,7 +316,7 @@ fn service_type(k: &str) -> Map<String, Value> {
         "ports" => json!({ "type": "object", "additionalProperties": port }),
         "version" => json!({ "type": ["string", "number"] }),
         "ready-timeout" => json!({ "type": ["string", "integer"] }),
-        "env" | "exports" => json!({ "type": "object", "additionalProperties": scalar }),
+        "env" | "exports" => json!({ "type": "object", "additionalProperties": scalar_or_secret() }),
         "about" | "init" | "run" | "args" | "ready" | "stop-signal" | "dir" => json!({ "type": "string" }),
         "format" => json!({ "type": "integer", "minimum": 1, "maximum": crate::config::FORMAT, "description": "The nami file format it's written in: 1. A newer nami may know a higher one." }),
         "as-root" => json!({ "type": "boolean" }),
@@ -309,11 +331,11 @@ fn parts(names: &[&str], scalars: &[&str]) -> Value {
 }
 
 fn checks() -> Value {
-    let o = crate::config::OPTIONS.iter().find(|o| o.key.starts_with("checks.nami"));
+    let o = crate::config::OPTIONS.iter().find(|o| o.key.starts_with("checks.nami.yaml"));
     json!({
         "$schema": "http://json-schema.org/draft-07/schema#",
         "$id": crate::site::schema_url("checks"),
-        "title": "checks.nami: how to tell a package works",
+        "title": "checks.nami.yaml: how to tell a package works",
         "description": o.map(|o| o.summary).unwrap_or_default(),
         "type": ["object", "null"],
         "additionalProperties": {
@@ -411,12 +433,12 @@ mod tests {
     }
 
     fn kind_of(file: &Path) -> Option<&'static str> {
-        match file.file_name()?.to_str()? {
-            "system.nami" | "computer.nami" => Some("computer"),
-            "user.nami" => Some("user"),
-            "package.nami" => Some("package"),
-            "project.nami" => Some("project"),
-            "checks.nami" => Some("checks"),
+        match crate::oldnames::current(file.file_name()?.to_str()?).as_str() {
+            "system.nami.yaml" => Some("computer"),
+            "user.nami.yaml" => Some("user"),
+            "package.nami.yaml" => Some("package"),
+            "project.nami.yaml" => Some("project"),
+            "checks.nami.yaml" => Some("checks"),
             _ if file.parent()?.file_name()? == "services" => Some("service"),
             _ => None,
         }
@@ -427,7 +449,7 @@ mod tests {
             let p = e.path();
             if p.is_dir() {
                 walk(&p, out);
-            } else if p.extension().is_some_and(|x| x == "nami") {
+            } else if crate::oldnames::has_nami_extension(&p) {
                 out.push(p);
             }
         }
@@ -440,7 +462,7 @@ mod tests {
         for o in crate::config::OPTIONS {
             let (names, scope) = about(o.key);
             // tailscale is a package and a file, not a key of its own.
-            if names == ["tailscale"] || o.key.starts_with("checks.nami") {
+            if names == ["tailscale"] || o.key.starts_with("checks.nami.yaml") {
                 continue;
             }
             let kinds: Vec<&str> = KINDS.iter().copied().filter(|k| *k != "checks" && for_file(scope, k)).collect();

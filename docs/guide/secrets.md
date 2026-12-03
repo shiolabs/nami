@@ -5,50 +5,61 @@ description: "Put passwords and tokens in your nami files, encrypted, so the fil
 
 ## Add a secret
 
-Write the value where it's used and tag it `!secret`.
+Write the value where it's used, as a map with the one key `"!secret"`. It's plain YAML, so any editor reads it, and nami's [schemas](editor.md) know it.
 
-```yaml file="~/.config/nami/user.nami"
+```yaml file="~/.config/nami/user.nami.yaml"
 env:
-  GITHUB_TOKEN: !secret ghp_abc123
+  GITHUB_TOKEN: { "!secret": ghp_abc123 }
 ```
 
 ```sh
 nami secret seal
 ```
 
-```yaml file="~/.config/nami/user.nami" diff
+```yaml file="~/.config/nami/user.nami.yaml" diff
   env:
--   GITHUB_TOKEN: !secret ghp_abc123
-+   GITHUB_TOKEN: !secret YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBrUnZ1T2pMcXNh…
+-   GITHUB_TOKEN: { "!secret": ghp_abc123 }
++   GITHUB_TOKEN: { "!secret": "YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBrUnZ1T2pMcXNh…" }
 ```
 
 The sealed line is safe to commit. Your comments and layout stay. A file with a secret that isn't sealed yet can't be applied.
 
 Secrets are encrypted with [age](https://age-encryption.org) for everyone in the repo's `.nami-recipients`. nami opens one only where it's used, never into `/nix/store`.
 
+## Use the tag instead
+
+A secret can also be written with the YAML tag `!secret`. nami reads both spellings the same way, and seals each one as it's written.
+
+```yaml file="~/.config/nami/user.nami.yaml"
+env:
+  GITHUB_TOKEN: !secret ghp_abc123
+```
+
+An editor has to be told about the tag before it accepts it ([Your editor](editor.md)). When nami adds a secret to a file for you, such as a password you enter in Settings, it writes `{ "!secret": … }`, unless every secret already in that file uses the tag.
+
 ## Know where secrets can go
 
 A secret is one value, text or a number. In a settings file, seal just the setting that's secret.
 
-```yaml file="~/.config/nami/user.nami"
+```yaml file="~/.config/nami/user.nami.yaml"
 env:
-  API_KEY: !secret sk_live_123
+  API_KEY: { "!secret": sk_live_123 }
 files:
   ~/.config/rclone/rclone.conf:
     s3:
       type: s3
-      secret_access_key: !secret "has # and: in it"   # quote YAML's characters
+      secret_access_key: { "!secret": "has # and: in it" }   # quote YAML's characters
   ~/.netrc:
-    content: !secret "machine example.org login ada password hunter2"
+    content: { "!secret": "machine example.org login ada password hunter2" }
     mode: "0400"
 ```
 
 | File | Where |
 |---|---|
-| your user.nami | `env:` values and `files:` |
-| `project.nami` | `env:` values, and a service's `env:` and `exports:` |
+| your user.nami.yaml | `env:` values and `files:` |
+| `project.nami.yaml` | `env:` values, and a service's `env:` and `exports:` |
 
-In user.nami, secret variables and files are written for you alone each time you apply. A project's secrets go only into the environment of `nami shell`, `nami run` and `nami up` ([Projects](projects.md)).
+In user.nami.yaml, secret variables and files are written for you alone each time you apply. A project's secrets go only into the environment of `nami shell`, `nami run` and `nami up` ([Projects](projects.md)).
 
 ## Get your key
 
@@ -85,9 +96,9 @@ git commit -am "sam can open the secrets" && git push
 ## Edit or read a secret
 
 ```sh
-nami secret edit user.nami                     # opens with secrets shown, seals on save
-nami secret show user.nami                     # list them
-nami secret show user.nami env.GITHUB_TOKEN    # print one
+nami secret edit user.nami.yaml                # opens with secrets shown, seals on save
+nami secret show user.nami.yaml                # list them
+nami secret show user.nami.yaml env.GITHUB_TOKEN  # print one
 ```
 
 A secret you didn't change keeps its sealed text, so `git diff` shows only your edit.

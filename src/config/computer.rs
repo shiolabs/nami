@@ -1,4 +1,4 @@
-//! A computer's own keys in system.nami, read on any distribution into `Config.os`.
+//! A computer's own keys in system.nami.yaml, read on any distribution into `Config.os`.
 //! namiOS makes the computer from them; elsewhere check and apply say which only work on namiOS.
 
 use std::collections::BTreeMap;
@@ -306,7 +306,7 @@ pub(crate) mod tests {
     /// Someone's own desktop next to namiOS's: `desk`, with GDM, in `dir`.
     pub(crate) fn a_desk(dir: &Path) {
         std::fs::create_dir_all(dir.join("desk")).unwrap();
-        std::fs::write(dir.join("desk/package.nami"), listing("packages: [base, gdm, foot]\n")).unwrap();
+        std::fs::write(dir.join("desk/package.nami.yaml"), listing("packages: [base, gdm, foot]\n")).unwrap();
     }
 
     #[test]

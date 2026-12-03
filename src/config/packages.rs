@@ -243,7 +243,7 @@ fn package_folder(entry: &str, base: &Path) -> Option<PathBuf> {
     } else {
         return None;
     };
-    crate::oldnames::is_file(&dir.join("package.nami")).then(|| dir.canonicalize().ok()).flatten()
+    crate::oldnames::is_file(&dir.join("package.nami.yaml")).then(|| dir.canonicalize().ok()).flatten()
 }
 
 /// Whether entry `have` is `name`: same name and version, or the same package folder by

@@ -8,8 +8,8 @@
 # nami computer has no use for).
 #
 #   packages:
-#     - claude-desktop     # in system.nami (or a person's user.nami)
-#     - kvm                # system.nami: for Cowork
+#     - claude-desktop     # in system.nami.yaml (or a person's user.nami.yaml)
+#     - kvm                # system.nami.yaml: for Cowork
 #
 # (or `nami install ./claude-desktop`, this folder).
 #
@@ -25,7 +25,7 @@
 # a /usr of its own; the rest of the computer as it is), and the app finds
 # them there too (debian-paths.so, below: its look for them, access(), and
 # nothing else). It also needs /dev/kvm and /dev/vhost-vsock: on namiOS,
-# the kvm package (`- kvm` in system.nami).
+# the kvm package (`- kvm` in system.nami.yaml).
 #
 # A new version: the newest in Anthropic's signed index,
 #   https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-amd64/Packages

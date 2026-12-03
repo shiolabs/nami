@@ -24,7 +24,7 @@ pub fn prepare() {
     }
 }
 
-/// No Settings… item: nami's settings are its file, your user.nami, on Your Setup.
+/// No Settings… item: nami's settings are its file, your user.nami.yaml, on Your Setup.
 pub fn menus(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("cmd-q", Quit, None),

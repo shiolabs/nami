@@ -63,8 +63,8 @@ pub fn from_source(store: &Store, index: &Index, what: &str, opts: &Options) -> 
     });
     let version = if origin.version.is_empty() { w.version.clone().unwrap_or_else(|| "0.1.0".into()) } else { origin.version.clone() };
     let dir = opts.out.clone().unwrap_or_else(|| PathBuf::from(&name));
-    let file = dir.join("package.nami");
-    ensure!(!file.exists(), "{} is there already: remove it, or pass --out <dir>", file.display());
+    let file = dir.join("package.nami.yaml");
+    ensure!(!crate::oldnames::exists(&file), "{} is there already: remove it, or pass --out <dir>", crate::oldnames::find(&file).display());
 
     let mut m = Mapper::new(store, index);
     let found = map(&mut m, &w, &tree, index);

@@ -1,5 +1,5 @@
 //! `nami import /`: moving from an old computer (Ubuntu or Debian, or Windows' disk from a
-//! nami USB drive). Writes a config repo with system.nami and your <login>/user.nami;
+//! nami USB drive). Writes a config repo with system.nami.yaml and your <login>/user.nami.yaml;
 //! `--home` moves your files, which stay out of the repo.
 //!
 //! Nothing is applied and nothing on the old computer changes. Secrets are sealed
@@ -253,8 +253,9 @@ pub fn top(found: &mut Found, path: &[&str], v: Value) {
     found.top.push((path.iter().map(|s| s.to_string()).collect(), v));
 }
 
+/// A secret, plain until it's sealed, written as the file it goes in writes them (config_edit.rs).
 pub fn secret(plain: &str) -> Value {
-    Value::Tagged(Box::new(serde_yaml::value::TaggedValue { tag: serde_yaml::value::Tag::new("secret"), value: Value::String(plain.to_string()) }))
+    Value::Mapping([(Value::from(crate::secrets::KEY), Value::String(plain.to_string()))].into_iter().collect())
 }
 
 /// A name that's for a secret: `GITHUB_TOKEN`, `db_password`, `psk`.
@@ -288,7 +289,7 @@ pub fn secret_text(text: &str) -> bool {
     })
 }
 
-/// A Wi-Fi network for system.nami's `wifi:`. Its password is sealed before anything is written.
+/// A Wi-Fi network for system.nami.yaml's `wifi:`. Its password is sealed before anything is written.
 pub fn add_wifi(found: &mut Found, name: &str, entry: Mapping) {
     top(found, &["wifi", name], Value::Mapping(entry));
 }
@@ -835,7 +836,7 @@ fn write_new(file: &Path, text: &str) -> Result<()> {
     crate::store::write_atomic(file, text.as_bytes()).with_context(|| format!("writing {}", file.display()))
 }
 
-/// Names checked against the catalog, recipes for the rest, the person's entry in system.nami.
+/// Names checked against the catalog, recipes for the rest, the person's entry in system.nami.yaml.
 fn finish(moved: &mut Moved, _root: &Path, out: &Path, repo: Option<&str>, recipe: Option<RecipeMaker>, catalog: Option<&Catalog>, asked_recipes: bool) {
     check_packages(&mut moved.system, catalog);
     check_packages(&mut moved.user, catalog);
@@ -848,7 +849,7 @@ fn finish(moved: &mut Moved, _root: &Path, out: &Path, repo: Option<&str>, recip
     for (name, deb) in std::mem::take(&mut moved.unmatched_debs) {
         let dir = out.join(&host).join("packages").join(&name);
         let rel = format!("./packages/{name}");
-        if crate::oldnames::is_file(&dir.join("package.nami")) {
+        if crate::oldnames::is_file(&dir.join("package.nami.yaml")) {
             moved.system.package(&rel, "your recipe");
             continue;
         }
@@ -877,10 +878,10 @@ fn finish(moved: &mut Moved, _root: &Path, out: &Path, repo: Option<&str>, recip
     if let Some(n) = &p.name {
         me.insert("name".into(), n.clone().into());
     }
-    // The USB drive is made from the repo: each person's <login>/user.nami comes at their first login.
+    // The USB drive is made from the repo: each person's <login>/user.nami.yaml comes at their first login.
     moved.note(match &repo {
-        Some(r) => format!("after you push the repo, `nami usb {r} --to /dev/sdX` makes the new computer; your {}/user.nami comes at your first login", p.login),
-        None => format!("after you push the repo, `nami usb <its address> --to /dev/sdX` (or this folder, once it's a clone of it) makes the new computer; your {}/user.nami comes at your first login", p.login),
+        Some(r) => format!("after you push the repo, `nami usb {r} --to /dev/sdX` makes the new computer; your {}/user.nami.yaml comes at your first login", p.login),
+        None => format!("after you push the repo, `nami usb <its address> --to /dev/sdX` (or this folder, once it's a clone of it) makes the new computer; your {}/user.nami.yaml comes at your first login", p.login),
     });
     top(&mut moved.system, &["users", &p.login], Value::Mapping(me));
     super::features(&mut moved.system, true);

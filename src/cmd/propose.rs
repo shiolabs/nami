@@ -1,4 +1,4 @@
-//! `nami propose` and `nami proposals`: changes to system.nami for an administrator to
+//! `nami propose` and `nami proposals`: changes to system.nami.yaml for an administrator to
 //! approve. `nami mcp` proposes through these.
 
 use std::path::PathBuf;
@@ -94,7 +94,7 @@ fn print_review(r: &proposals::Review) {
         println!("  {m}");
     }
     if p.status == proposals::Status::Pending && r.stale {
-        println!("{}", paint.line("  ⚠ system.nami changed since it was proposed, so it can't be applied · ask for it again"));
+        println!("{}", paint.line("  ⚠ system.nami.yaml changed since it was proposed, so it can't be applied · ask for it again"));
     }
     if let Some(d) = &r.diff {
         let mut out = String::new();
@@ -125,7 +125,7 @@ pub(crate) fn proposals_command(root: &std::path::Path, command: ProposalsComman
             } else {
                 for r in &reviews {
                     let p = &r.proposal;
-                    let what = if r.stale && p.status == proposals::Status::Pending { "stale: system.nami changed since".to_string() } else { r.summary.clone() };
+                    let what = if r.stale && p.status == proposals::Status::Pending { "stale: system.nami.yaml changed since".to_string() } else { r.summary.clone() };
                     let paint = style::out();
                     let word = format!("{:<8}", p.status.word());
                     let word = match p.status {
@@ -146,7 +146,7 @@ pub(crate) fn proposals_command(root: &std::path::Path, command: ProposalsComman
             }
         }
         ProposalsCommand::Reject { id } => {
-            let p = proposals::decide(&dir, &id, proposals::Status::Rejected, Some("Not allowed: system.nami wasn't changed.".into()))?;
+            let p = proposals::decide(&dir, &id, proposals::Status::Rejected, Some("Not allowed: system.nami.yaml wasn't changed.".into()))?;
             eprintln!("{}", style::err().line(&format!("✓ Proposal {} discarded · {} is told it wasn't allowed", p.id, p.by)));
         }
         ProposalsCommand::Apply { id, expect } => return apply_proposal(root, &dir, &id, expect.as_deref()),
@@ -155,7 +155,7 @@ pub(crate) fn proposals_command(root: &std::path::Path, command: ProposalsComman
     Ok(())
 }
 
-/// Approve proposal `id`: an administrator's password, then system.nami as the proposal
+/// Approve proposal `id`: an administrator's password, then system.nami.yaml as the proposal
 /// makes it, then applied.
 fn apply_proposal(root: &std::path::Path, dir: &std::path::Path, id: &str, expect: Option<&str>) -> Result<()> {
     let p = proposals::load(dir, id)?;
@@ -176,20 +176,20 @@ fn apply_proposal(root: &std::path::Path, dir: &std::path::Path, id: &str, expec
         if code != 0 {
             // If the file changed in between, the proposal is stale; else it stays to try again.
             if std::fs::read_to_string(&file).map(|t| proposals::digest(&t)).ok().as_deref() != Some(p.base.as_str()) {
-                let _ = proposals::decide(dir, id, proposals::Status::Stale, Some(format!("system.nami changed since {} asked: nothing was changed. Ask for the change again.", p.by)));
+                let _ = proposals::decide(dir, id, proposals::Status::Stale, Some(format!("system.nami.yaml changed since {} asked: nothing was changed. Ask for the change again.", p.by)));
             }
-            anyhow::bail!("system.nami wasn't changed");
+            anyhow::bail!("system.nami.yaml wasn't changed");
         }
     } else {
         let now = std::fs::read_to_string(&file)?;
-        anyhow::ensure!(proposals::digest(&now) == p.base, "system.nami changed since {} asked: nothing was changed", p.by);
+        anyhow::ensure!(proposals::digest(&now) == p.base, "system.nami.yaml changed since {} asked: nothing was changed", p.by);
         std::fs::write(&file, &after)?;
         if profile::is_root() {
             crate::nami_os::system_file_changed(&now, &after);
         }
     }
     eprintln!("updated {}", file.display());
-    // A config repo's system.nami: change the repo's copy too, as `nami config` does.
+    // A config repo's system.nami.yaml: change the repo's copy too, as `nami config` does.
     if let Some(r) = repo_system_file() {
         match std::fs::read_to_string(&r).map_err(anyhow::Error::from).and_then(|theirs| proposals::edited(&theirs, &p.edits)).and_then(|theirs_new| Ok(std::fs::write(&r, &theirs_new)?)) {
             Ok(()) => eprintln!("updated {} (your config repo's: commit and push there)", r.display()),
@@ -202,11 +202,11 @@ fn apply_proposal(root: &std::path::Path, dir: &std::path::Path, id: &str, expec
         std::process::Command::new(daemon_program()).arg("apply").arg(&file).status().map(|s| s.code().unwrap_or(1)).unwrap_or(1)
     };
     if code == 0 {
-        proposals::decide(dir, id, proposals::Status::Applied, Some("system.nami was changed and applied.".into()))?;
+        proposals::decide(dir, id, proposals::Status::Applied, Some("system.nami.yaml was changed and applied.".into()))?;
         eprintln!("applied proposal {id}");
         Ok(())
     } else {
-        proposals::decide(dir, id, proposals::Status::Failed, Some("system.nami was changed, but applying it failed: `sudo nami apply` says why.".into()))?;
+        proposals::decide(dir, id, proposals::Status::Failed, Some("system.nami.yaml was changed, but applying it failed: `sudo nami apply` says why.".into()))?;
         std::process::exit(code);
     }
 }

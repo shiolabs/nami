@@ -125,11 +125,14 @@ fn main() {
     unsafe { libc::signal(libc::SIGPIPE, libc::SIG_DFL) };
     // Tab completion comes first, so it stays quick.
     if std::env::args().nth(1).as_deref() == Some("__complete") {
+        // (Nothing said of a file to rename while a word is being completed.)
+        oldnames::quiet();
         let args: Vec<String> = std::env::args().skip(2).collect();
         complete::main(cli::command(), &args);
         return;
     }
     if std::env::args().nth(1).as_deref() == Some("__complete-fetch") {
+        oldnames::quiet();
         complete::fetch(&std::env::args().skip(2).collect::<Vec<_>>());
         return;
     }
@@ -248,8 +251,12 @@ fn run(cli: Parsed) -> Result<()> {
         Command::Apply { upgrade: true, .. } | Command::SystemUse { upgrade: true, .. } | Command::Layers { update: true, .. } => layers::set_mode(layers::Mode::Update),
         Command::Shell { locked: true, .. } | Command::Run { locked: true, .. } | Command::Env { locked: true, .. } | Command::Up { locked: true, .. } => layers::set_mode(layers::Mode::Locked),
         Command::Shell { upgrade: true, .. } => layers::set_mode(layers::Mode::Update),
-        // Runs at every prompt, so never the network.
-        Command::HookEnv { .. } | Command::Project { command: ProjectCommand::List { .. } } => layers::set_mode(layers::Mode::Offline),
+        // Runs at every prompt, so never the network, and says nothing of a file to rename
+        // (nami shell, run and the rest do).
+        Command::HookEnv { .. } | Command::Project { command: ProjectCommand::List { .. } } => {
+            layers::set_mode(layers::Mode::Offline);
+            oldnames::quiet();
+        }
         _ => {}
     }
     // The person's own old changes, cleaned once a day as their `cleanup:` says.
@@ -257,14 +264,17 @@ fn run(cli: Parsed) -> Result<()> {
         clean_up_mine_daily(&root);
     }
     if says_user(&cli.command) && profile::is_root() {
-        anyhow::bail!("--user is your own user.nami: run it without sudo");
+        anyhow::bail!("--user is your own user.nami.yaml: run it without sudo");
     }
     let cli = match cli.command {
         // Arms that return here run without the daemon or the store's lock.
         // Migrating already ran above; the installers also need nami's folder made.
-        Command::Migrate => {
+        Command::Migrate { files, places } => {
             if root == std::path::Path::new("/") && profile::is_root() {
                 migrate::make(&root).map_err(|e| anyhow::anyhow!("making nami's folder: {e}"))?;
+            }
+            if !places {
+                cmd::misc::migrate_files(&root, files)?;
             }
             return Ok(());
         }
@@ -429,7 +439,7 @@ fn run(cli: Parsed) -> Result<()> {
         Command::Diff { from, to, raw, json, .. } => cmd::generations::diff(&profiles, from, to, raw, json)?,
         Command::Rollback { generation, .. } if profiles.is_system() && nami_os::here() => return nami_os::require()?.undo(&store, &profiles, generation),
         Command::Rollback { generation, .. } => cmd::generations::rollback(&profiles, generation)?,
-        Command::SelfUpdate { .. } | Command::SelfUninstall { .. } | Command::New { .. } | Command::Report { .. } | Command::Migrate => unreachable!("handled before the store is locked"),
+        Command::SelfUpdate { .. } | Command::SelfUninstall { .. } | Command::New { .. } | Command::Report { .. } | Command::Migrate { .. } => unreachable!("handled before the store is locked"),
         Command::Layers { file, update, json } => layers_command(file, update, json)?,
         Command::SystemUse { from, locked, upgrade, dry_run } => cmd::setup::system_use_command(&store, &profiles, from, locked, upgrade, dry_run)?,
         Command::SystemInit { from } => cmd::setup::system_init(&store, &profiles, from)?,
@@ -441,7 +451,7 @@ fn run(cli: Parsed) -> Result<()> {
 }
 
 
-/// --user: your own user.nami (the default without sudo).
+/// --user: your own user.nami.yaml (the default without sudo).
 fn says_user(command: &Command) -> bool {
     matches!(command, Command::Apply { user: true, .. } | Command::Config { user: true, .. } | Command::Diff { user: true, .. }
         | Command::Upgrade { mine: true, .. } | Command::Generations { mine: true, .. } | Command::Rollback { mine: true, .. } | Command::Gc { mine: true, .. })
@@ -452,7 +462,7 @@ mod tests {
     fn network_errors_are_for_later() {
         assert!(crate::errors::offline("fetching https://x/menu: Dns Failed: resolve dns name 'x:443'"));
         assert!(crate::errors::offline("cloning http://10.0.2.2/cfg.git: fatal: unable to access: Failed to connect to 10.0.2.2 port 80"));
-        assert!(!crate::errors::offline("user.nami:3: unknown key `pakages` (did you mean `packages`?)"));
+        assert!(!crate::errors::offline("user.nami.yaml:3: unknown key `pakages` (did you mean `packages`?)"));
     }
 
     use super::*;
@@ -499,7 +509,7 @@ mod tests {
         let (everyone, mine) = install_split(strings(&["gimp", "flathub:org.gimp.GIMP", "docker"]), true);
         assert_eq!(everyone, ["gimp", "docker"]);
         assert_eq!(mine, ["flathub:org.gimp.GIMP"]);
-        // nami-gui always goes in system.nami.
+        // nami-gui always goes in system.nami.yaml.
         let (everyone, mine) = install_split(strings(&["nami-gui", "gimp"]), false);
         assert_eq!((everyone, mine), (strings(&["nami-gui"]), strings(&["gimp"])));
     }
@@ -518,12 +528,12 @@ mod tests {
         let deep = dir.join("app/src/bin");
         std::fs::create_dir_all(&deep).unwrap();
         assert_eq!(check_default(&deep), None);
-        std::fs::write(dir.join("app/project.nami"), "packages:\n  - ripgrep\n").unwrap();
-        assert_eq!(check_default(&dir.join("app")), Some(PathBuf::from("project.nami")));
-        assert_eq!(check_default(&deep), Some(PathBuf::from("../../project.nami")));
+        std::fs::write(dir.join("app/project.nami.yaml"), "packages:\n  - ripgrep\n").unwrap();
+        assert_eq!(check_default(&dir.join("app")), Some(PathBuf::from("project.nami.yaml")));
+        assert_eq!(check_default(&deep), Some(PathBuf::from("../../project.nami.yaml")));
         // A computer's or a person's file is no project's.
-        std::fs::remove_file(dir.join("app/project.nami")).unwrap();
-        std::fs::write(dir.join("app/user.nami"), "packages:\n  - ripgrep\n").unwrap();
+        std::fs::remove_file(dir.join("app/project.nami.yaml")).unwrap();
+        std::fs::write(dir.join("app/user.nami.yaml"), "packages:\n  - ripgrep\n").unwrap();
         assert_eq!(check_default(&deep), None);
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -555,7 +565,7 @@ mod tests {
         let apply = |file: Option<&str>, system: bool| Command::Apply { file: file.map(std::path::PathBuf::from), locked: false, upgrade: false, dry_run: false, password_stdin: false, json: false, system, user: false };
         assert!(!changes_system(&apply(None, false)));
         assert!(changes_system(&apply(None, true)));
-        assert!(!changes_system(&apply(Some("/home/ada/user.nami"), false)));
+        assert!(!changes_system(&apply(Some("/home/ada/user.nami.yaml"), false)));
         assert!(changes_system(&apply(Some(&system_config().display().to_string()), false)));
         assert!(!changes_system(&Command::Rollback { generation: None, json: false, system: false, mine: false }));
         assert!(!changes_system(&Command::Rollback { generation: Some(3), json: false, system: false, mine: true }));
@@ -565,7 +575,7 @@ mod tests {
 
     #[test]
     fn apply_defaults_to_the_system_or_user_file_never_a_project() {
-        // Never ./project.nami. Sudo decides: root's is the system's, anyone else's their own.
+        // Never ./project.nami.yaml. Sudo decides: root's is the system's, anyone else's their own.
         let file = default_config();
         assert_eq!(file, if crate::profile::is_root() { system_config() } else { personal_config() }, "{}", file.display());
         assert!(file.is_absolute() || std::env::var_os("HOME").is_none());

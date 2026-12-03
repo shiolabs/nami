@@ -1,6 +1,6 @@
 # GameMode (Feral Interactive's): while a game runs, the computer is set
 # for it, with the processor's fast governor and the screensaver held
-# back. `- gamemode` in system.nami, then in Steam a game's launch
+# back. `- gamemode` in system.nami.yaml, then in Steam a game's launch
 # options: `gamemoderun %command%`.
 #
 # gamemoded starts by itself, for whoever asks (D-Bus starts it). It

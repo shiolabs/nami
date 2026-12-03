@@ -1,6 +1,6 @@
-# An example user.nami: what one person has. As ~/.config/nami/user.nami, `nami apply`
+# An example user.nami.yaml: what one person has. As ~/.config/nami/user.nami.yaml, `nami apply`
 # makes it so, as a new generation; anywhere else (a dotfiles repo),
-# `nami apply ./user.nami`. `nami undo` undoes it.
+# `nami apply ./user.nami.yaml`. `nami undo` undoes it.
 packages:
   - ripgrep
   - jq

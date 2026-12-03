@@ -372,7 +372,7 @@ main() {
   say "$by."
   [ -z "$trust" ] || "$tmp" --nami-bundle-trust </dev/null >/dev/null || fail "Couldn't trust its key."
 
-  # With nami (namiOS, or nami on this distribution), it's kept in your user.nami too.
+  # With nami (namiOS, or nami on this distribution), it's kept in your user.nami.yaml too.
   if command -v nami >/dev/null 2>&1 && nami install "$tmp" </dev/null; then
     say "$shown is installed."
     exit 0

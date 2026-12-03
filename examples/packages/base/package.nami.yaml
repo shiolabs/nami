@@ -1,6 +1,6 @@
 # What every computer nami makes has, with a desktop or without one:
-# desktop lists it first (a server's system.nami: `- base`).
-# Leave one out with `without: [name]` in your system.nami.
+# desktop lists it first (a server's system.nami.yaml: `- base`).
+# Leave one out with `without: [name]` in your system.nami.yaml.
 # Sound and graphics devices, for everyone.
 groups:
   audio: everyone

@@ -27,7 +27,7 @@ nami runs on 64-bit ARM computers with Linux: a Raspberry Pi 4 or 5 with a 64-bi
 curl -fsSL https://namios.dev/install | sh
 ```
 
-Everything nami does on Linux works on ARM too: apps from the catalog, your user.nami with services and settings, projects, Flathub apps that have an ARM version, programs built for other distributions (their arm64 downloads), and bundles. Packages come ready-built for ARM from the binary cache.
+Everything nami does on Linux works on ARM too: apps from the catalog, your user.nami.yaml with services and settings, projects, Flathub apps that have an ARM version, programs built for other distributions (their arm64 downloads), and bundles. Packages come ready-built for ARM from the binary cache.
 
 On a computer with a desktop, the installer adds [the nami app](nami-app.md) on ARM too. `--no-app`, `sudo nami remove nami-gui` and `sudo nami install nami-gui` work as they do on x86_64.
 
@@ -48,15 +48,15 @@ nami runs on Macs with Apple silicon and on Intel Macs, with macOS 14 (Sonoma) o
 curl -fsSL https://namios.dev/install | sh
 ```
 
-Open a new Terminal window and try `nami install ripgrep`. Your apps, your user.nami and your projects work as they do on Linux:
+Open a new Terminal window and try `nami install ripgrep`. Your apps, your user.nami.yaml and your projects work as they do on Linux:
 
 | Works on a Mac | What to run |
 |---|---|
 | Apps from the catalog | `nami install`, `remove`, `search`, `info`, `list`, `upgrade`, `update` |
-| Your user.nami | `nami apply`, `history`, `diff`, `undo`, with `packages:`, `env:`, `aliases:` and files in your home folder |
-| Projects | `project.nami`, `nami shell`, `nami run` and its tasks, `nami env`, `nami hook` |
+| Your user.nami.yaml | `nami apply`, `history`, `diff`, `undo`, with `packages:`, `env:`, `aliases:` and files in your home folder |
+| Projects | `project.nami.yaml`, `nami shell`, `nami run` and its tasks, `nami env`, `nami hook` |
 | Apps with a window | In Applications, in a folder named nami Apps |
-| Mac apps from Homebrew's casks | `nami install cask:rectangle`, or `- cask:rectangle` in your user.nami |
+| Mac apps from Homebrew's casks | `nami install cask:rectangle`, or `- cask:rectangle` in your user.nami.yaml |
 | Everything else | Tab completion in zsh and bash, `nami self-update` |
 
 Apps with a window, like Alacritty or IINA, go in your Applications folder, in a folder named **nami Apps**, so you can open them from Spotlight, the Dock or Finder like any other app. Apps you install for everyone with `sudo nami install --system` go in nami Apps in the Mac's Applications folder. When you remove an app, or undo the change that added it, nami takes it out of Applications too, and it leaves anything else you put in nami Apps alone. Each app is a full copy, so it takes its size again on your disk.
@@ -70,7 +70,7 @@ nami search rectangle            # apps from Homebrew's casks come after the cat
 nami install cask:rectangle
 ```
 
-In your user.nami, write `- cask:rectangle` under `packages:`, as you'd write `- flathub:<app id>` on Linux. A plain name works too: `- iterm2` is nixpkgs' iTerm2 when the Mac catalog has it ready-built, and otherwise the cask of that name, and nami says which one it used. On Linux, nami leaves casks out and says so, so one user.nami works on both.
+In your user.nami.yaml, write `- cask:rectangle` under `packages:`, as you'd write `- flathub:<app id>` on Linux. A plain name works too: `- iterm2` is nixpkgs' iTerm2 when the Mac catalog has it ready-built, and otherwise the cask of that name, and nami says which one it used. On Linux, nami leaves casks out and says so, so one user.nami.yaml works on both.
 
 nami downloads each app from its developer and checks it against the checksum in Homebrew's cask. A few casks have no checksum, because the developer's link always has the newest version, like Google Chrome's. nami installs those only if Apple has notarized the app. The app goes in nami Apps, and macOS asks before you open it the first time, as it does for any app you download. nami keeps a copy of each app it installs, so undoing a removal doesn't download it again.
 
@@ -84,13 +84,13 @@ The installer also puts [the nami app](nami-app.md) in your Applications folder,
 Some things work differently on a Mac, or aren't there yet:
 
 - Every package comes ready-built from the binary cache. nami doesn't build packages on a Mac, so a package without a Mac build, an app that isn't free software, or your own recipe says it isn't ready-built for Mac. For many Mac apps, Homebrew's casks have one.
-- `services:`, desktop `settings:`, Flathub apps and bundles are Linux features. nami leaves them out and says so, so one user.nami works on both.
+- `services:`, desktop `settings:`, Flathub apps and bundles are Linux features. nami leaves them out and says so, so one user.nami.yaml works on both.
 - The nami app shows what nami does on a Mac: Discover, Installed, Your Setup, Projects and History. Sync and a project's services aren't on a Mac yet.
 - The nami app isn't notarized by Apple yet. Installed with the installer, it opens without a warning. A copy downloaded with a browser is stopped the first time: open **System Settings > Privacy & Security** and click **Open Anyway** under the message about nami.
 - Earlier versions, like `nami install nodejs@22`, aren't in the Mac catalog yet.
 - Apps for everyone on the Mac need `sudo`: `sudo nami install --system vlc`. Everything for you works without it.
 
-nami updates itself once a day on a Mac too, with the apps you installed for everyone and each person's apps from Homebrew's casks, and tells you in a notification when something changed. An app that's open at that time is updated at the next update after you quit it. If your Mac is asleep at that time, the update runs when it wakes. To update only when you ask, add `updates: manual` to /etc/nami/system.nami and run `sudo nami apply`. [Update nami](#update-nami) has more.
+nami updates itself once a day on a Mac too, with the apps you installed for everyone and each person's apps from Homebrew's casks, and tells you in a notification when something changed. An app that's open at that time is updated at the next update after you quit it. If your Mac is asleep at that time, the update runs when it wakes. To update only when you ask, add `updates: manual` to /etc/nami/system.nami.yaml and run `sudo nami apply`. [Update nami](#update-nami) has more.
 
 On an Intel Mac, packages come from nixpkgs 26.05, the last release that builds for Intel Macs. It's supported until the end of 2026.
 
@@ -158,16 +158,16 @@ nami completions fish | source      # in ~/.config/fish/config.fish
 nami uses your distribution's admin group: anyone in `wheel`, `sudo` or `admin` is an admin.
 
 ```sh
-nami install vlc                   # anyone: just for you, in your user.nami
-nami install --system vlc    # admins: for everyone, in /etc/nami/system.nami
+nami install vlc                   # anyone: just for you, in your user.nami.yaml
+nami install --system vlc    # admins: for everyone, in /etc/nami/system.nami.yaml
 nami status                        # says which you are
 ```
 
 Admins install for everyone without `sudo`: a small service, `nami-daemon`, makes the change as root after checking who's asking. `sudo` decides which file `nami apply` and `nami undo` mean: yours without it, the computer's with it.
 
 ```sh
-nami apply          # your user.nami
-sudo nami apply     # the computer's, /etc/nami/system.nami
+nami apply          # your user.nami.yaml
+sudo nami apply     # the computer's, /etc/nami/system.nami.yaml
 sudo nami undo      # the computer's last change
 ```
 
@@ -179,7 +179,7 @@ Everything nami installs lives under `/nix`. On a read-only system like Fedora S
 
 ## Update nami
 
-nami updates itself once a day, with the apps in /etc/nami/system.nami, and says so in a notification. It checks each new release's signature before it installs it. Your files stay as they are.
+nami updates itself once a day, with the apps in /etc/nami/system.nami.yaml, and says so in a notification. It checks each new release's signature before it installs it. Your files stay as they are.
 
 To update now, open nami and click **Updates**, then **Update Now**. Or run:
 
@@ -189,9 +189,9 @@ sudo nami self-update       # anyone else
 nami self-update --check    # only say whether there's a newer version
 ```
 
-To update only when you ask, turn off **Install updates automatically** in **Updates**, or add one line to system.nami:
+To update only when you ask, turn off **Install updates automatically** in **Updates**, or add one line to system.nami.yaml:
 
-```yaml file="/etc/nami/system.nami" diff
+```yaml file="/etc/nami/system.nami.yaml" diff
   packages:
     - vlc
 + updates: manual
@@ -207,7 +207,7 @@ nami installs from nixpkgs and the same binary cache as Nix, so the packages are
 nami import ~/.config/home-manager/home.nix
 ```
 
-```yaml file="~/.config/nami/user.nami" diff
+```yaml file="~/.config/nami/user.nami.yaml" diff
   packages:
     - firefox
 +   - ripgrep
@@ -224,8 +224,8 @@ nami import ~/.config/home-manager/home.nix
 ```
 
 ```sh
-nami import .                                    # a flake's dev shell or shell.nix → project.nami
-sudo nami import /etc/nixos/configuration.nix    # NixOS → /etc/nami/system.nami
+nami import .                                    # a flake's dev shell or shell.nix → project.nami.yaml
+sudo nami import /etc/nixos/configuration.nix    # NixOS → /etc/nami/system.nami.yaml
 nami import ~/dotfiles --to user --dry-run       # show what it would write
 ```
 
@@ -233,8 +233,8 @@ Import merges into the file and applies nothing, so run `nami apply` next. What 
 
 | Nix | nami |
 |---|---|
-| `configuration.nix`, home-manager | `system.nami`, your user.nami |
-| a flake's dev shell, `flake.lock` | `project.nami`, `nami.lock` |
+| `configuration.nix`, home-manager | `system.nami.yaml`, your user.nami.yaml |
+| a flake's dev shell, `flake.lock` | `project.nami.yaml`, `nami.lock` |
 | `nixos-rebuild switch`, `home-manager switch` | `nami apply` |
 | `nix develop`, direnv's `use flake` | `nami shell`, `nami hook` |
 | generations, `--rollback` | `nami history`, `nami undo` |
@@ -274,7 +274,7 @@ In a script, run it with `sh -s -- --yes`.
 
 ### What stays
 
-- Your nami files: your user.nami and `~/.config/nami`, and on Linux the system's files in `/etc/nami`. Install nami again and they set your computer up as it was.
+- Your nami files: your user.nami.yaml and `~/.config/nami`, and on Linux the system's files in `/etc/nami`. Install nami again and they set your computer up as it was.
 - Your home folder and everything in it.
 - Anything in `/nix/store` that isn't nami's, like the packages of a Nix you installed yourself.
 

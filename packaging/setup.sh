@@ -15,7 +15,7 @@ NAMI_CHANNEL=${NAMI_CHANNEL:-${TRAY_CHANNEL:-}}; NAMI_KEY=${NAMI_KEY:-${TRAY_KEY
 # (A Mac's / is read-only: before install-mac.sh has made the /nix volume, there's nothing to move.)
 if [ "$(id -u)" -eq 0 ] && { [ "$(uname -s)" != Darwin ] || [ -d /nix/var ]; }; then
   mkdir -p /nix/var 2>/dev/null || true
-  ./nami migrate || echo "warning: nami's files weren't moved to their places; nami moves them when it next runs as root"
+  ./nami migrate --places || echo "warning: nami's files weren't moved to their places; nami moves them when it next runs as root"
 fi
 # A .deb or .rpm of tray's: removing it runs /opt/tray/uninstall.sh, which would
 # take the store and every app with it, nami's now. It does nothing from here on.
@@ -124,7 +124,7 @@ fi
 # the window's version that goes with it, not only the command's. Once it's
 # taken out (`sudo nami remove nami-gui`), an update leaves it out.
 if [ -d /etc/nami/packages/nami-gui ] &&
-   grep -qE '^[[:space:]]*-[[:space:]]*["'"'"']?(\./packages/|/etc/nami/packages/)?nami-gui["'"'"']?[[:space:]]*(#.*)?$' /etc/nami/system.nami 2>/dev/null; then
+   grep -qE '^[[:space:]]*-[[:space:]]*["'"'"']?(\./packages/|/etc/nami/packages/)?nami-gui["'"'"']?[[:space:]]*(#.*)?$' /etc/nami/system.nami.yaml /etc/nami/system.nami 2>/dev/null; then
   "$T" install nami-gui >/dev/null 2>&1 && echo "nami's window updated" || echo "nami's window: not updated (sudo nami install nami-gui tries again)"
 fi
 

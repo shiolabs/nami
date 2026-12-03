@@ -1,5 +1,5 @@
 # Redis for a project: copy this file to its services/ folder and list it,
-# `- ./services/redis.nami`, under services: in its project.nami.
+# `- ./services/redis.nami.yaml`, under services: in its project.nami.yaml.
 # Its socket and saved data are in the project's .nami/redis ({sockets}: a
 # short folder elsewhere when that path is too long for a socket).
 about: Redis, the in-memory store

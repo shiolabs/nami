@@ -35,7 +35,7 @@ nami build ./dctrl-tools
 nami install ./dctrl-tools
 ```
 
-```yaml file="~/.config/nami/user.nami" diff
+```yaml file="~/.config/nami/user.nami.yaml" diff
   packages:
     - firefox
 +   - ./dctrl-tools

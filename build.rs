@@ -18,6 +18,14 @@ fn walk(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
     }
 }
 
+/// A nami file as nami writes it: `.nami.yaml`, whichever ending the example has.
+fn current(rel: String) -> String {
+    match rel.strip_suffix(".nami") {
+        Some(stem) => format!("{stem}.nami.yaml"),
+        None => rel,
+    }
+}
+
 fn main() {
     // namiOS's part of nami (namios/, src/nami_os.rs): built in when it's here, as the
     // examples are. The public repo hasn't it; NAMI_WITHOUT_NAMIOS=1 builds what it builds.
@@ -44,7 +52,7 @@ fn main() {
     files.sort();
     let mut code = String::from("pub(crate) const EXAMPLES: &[(&str, &[u8])] = &[\n");
     for f in files {
-        let rel = f.strip_prefix("examples").unwrap().display().to_string();
+        let rel = current(f.strip_prefix("examples").unwrap().display().to_string());
         writeln!(code, "    ({rel:?}, include_bytes!({:?})),", f.canonicalize().unwrap().display().to_string()).unwrap();
     }
     code.push_str("];\n");

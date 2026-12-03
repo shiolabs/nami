@@ -120,7 +120,7 @@ impl Kind {
             Kind::Flutter => "Flutter (pubspec.yaml)",
             Kind::DotNet => ".NET (.csproj)",
             Kind::Prebuilt => "programs already built",
-            Kind::Custom => "its own build (bundle: build: in project.nami)",
+            Kind::Custom => "its own build (bundle: build: in project.nami.yaml)",
         }
     }
 
@@ -219,8 +219,8 @@ pub(super) fn plan(store: &Store, index: &Index, opts: &super::Options) -> Resul
     let Some(kind) = detect(&dir, &settings, program.as_deref()) else {
         bail!(
             "{} isn't a project nami knows how to build: it looked for Cargo.toml (Rust), go.mod (Go), meson.build or CMakeLists.txt (C/C++), pyproject.toml (Python), package.json (Node.js, Electron), build.zig (Zig), pubspec.yaml (Flutter), a .csproj (.NET), and programs already built.\n\
-             Say how it's built in its project.nami:\n\n  bundle:\n    build: make && make install PREFIX=$PREFIX DESTDIR=$DESTDIR\n\n\
-             (or `output: path/to/the/program` instead of installing), or write a recipe (package.nami): {}",
+             Say how it's built in its project.nami.yaml:\n\n  bundle:\n    build: make && make install PREFIX=$PREFIX DESTDIR=$DESTDIR\n\n\
+             (or `output: path/to/the/program` instead of installing), or write a recipe (package.nami.yaml): {}",
             dir.display(),
             crate::site::docs_url("nami/recipes")
         );
@@ -326,7 +326,7 @@ impl Project<'_> {
             Kind::Prebuilt | Kind::Custom => self.prebuilt_meta(),
         };
         let pick = |flag: &Option<String>, set: &Option<String>, own: &Option<(String, String)>| -> Option<(String, String)> {
-            flag.clone().map(|v| (v, "--flag".to_string())).or_else(|| set.clone().map(|v| (v, "project.nami".to_string()))).or_else(|| own.clone())
+            flag.clone().map(|v| (v, "--flag".to_string())).or_else(|| set.clone().map(|v| (v, "project.nami.yaml".to_string()))).or_else(|| own.clone())
         };
         let name = pick(&self.hints.name, &self.settings.name, &own.name);
         let name = match name {
@@ -337,7 +337,7 @@ impl Project<'_> {
             None => {
                 let n = self.dir.file_name().unwrap_or_default().to_string_lossy().into_owned();
                 found.add("name", &n, "the folder's name");
-                found.missing.push("no name found: the folder's is used. Say it with --name, or `bundle: name:` in project.nami".into());
+                found.missing.push("no name found: the folder's is used. Say it with --name, or `bundle: name:` in project.nami.yaml".into());
                 n
             }
         };
@@ -351,7 +351,7 @@ impl Project<'_> {
                 Some(v)
             }
             None => {
-                found.missing.push("no version found (none in its files, and no git tag): it has none. Say it with --app-version, or `bundle: version:` in project.nami".into());
+                found.missing.push("no version found (none in its files, and no git tag): it has none. Say it with --app-version, or `bundle: version:` in project.nami.yaml".into());
                 None
             }
         };
@@ -513,7 +513,7 @@ impl Project<'_> {
             found.add("needs", &mods.join(", "), if self.kind == Kind::Meson { "meson.build's dependency()" } else { "CMakeLists.txt" });
         }
         for u in unknown {
-            found.missing.push(format!("it asks for {u}, which nami doesn't know a package for: if the build fails for it, list its package under packages: in project.nami (nami search {})", u.to_lowercase()));
+            found.missing.push(format!("it asks for {u}, which nami doesn't know a package for: if the build fails for it, list its package under packages: in project.nami.yaml (nami search {})", u.to_lowercase()));
         }
         let env = self.env(&mods)?;
         let build = work.join("build");
@@ -538,7 +538,7 @@ impl Project<'_> {
         if programs_in(tree, None).is_empty() {
             let progs = built_programs(&build);
             if progs.is_empty() {
-                bail!("the build installed no program, and made none nami could find in {}: give it install() rules, or say where it is with `bundle: output:` in project.nami", build.display());
+                bail!("the build installed no program, and made none nami could find in {}: give it install() rules, or say where it is with `bundle: output:` in project.nami.yaml", build.display());
             }
             fs::create_dir_all(tree.join("bin"))?;
             for p in &progs {
@@ -593,14 +593,14 @@ impl Project<'_> {
             .desktop
             .clone()
             .map(|d| (d, "--desktop-file"))
-            .or_else(|| self.settings.desktop.as_ref().map(|d| (self.dir.join(d), "project.nami")))
+            .or_else(|| self.settings.desktop.as_ref().map(|d| (self.dir.join(d), "project.nami.yaml")))
             .or_else(|| cargo.desktop.as_ref().map(|d| (self.dir.join(d), cargo.file.as_str())));
         let given_icon = self
             .hints
             .icon
             .clone()
             .map(|i| (i, "--icon"))
-            .or_else(|| self.settings.icon.as_ref().map(|i| (self.dir.join(i), "project.nami")))
+            .or_else(|| self.settings.icon.as_ref().map(|i| (self.dir.join(i), "project.nami.yaml")))
             .or_else(|| cargo.icon.as_ref().map(|i| (self.dir.join(i), cargo.file.as_str())));
         let mut desktop: Option<PathBuf> = None;
         if let Some((d, from)) = &given_desktop {
@@ -638,7 +638,7 @@ impl Project<'_> {
         let Some(desktop) = desktop else {
             found.add("desktop", "none", "");
             found.missing.push(
-                "no .desktop file found, so no app menu entry (fine for a command-line tool). For an app with a window: put one in the repo, or say where with --desktop-file, or `bundle: desktop:` in project.nami".into(),
+                "no .desktop file found, so no app menu entry (fine for a command-line tool). For an app with a window: put one in the repo, or say where with --desktop-file, or `bundle: desktop:` in project.nami.yaml".into(),
             );
             if given_icon.is_none() {
                 found.add("icon", "none", "");
@@ -672,7 +672,7 @@ impl Project<'_> {
             found.add("icon", &icon.strip_prefix(&self.dir).unwrap_or(&icon).display().to_string(), "in the repo");
         } else {
             found.add("icon", "none", "");
-            found.missing.push(format!("no icon named {icon_name} (.png or .svg) found in the repo: say which with --icon, or `bundle: icon:` in project.nami"));
+            found.missing.push(format!("no icon named {icon_name} (.png or .svg) found in the repo: say which with --icon, or `bundle: icon:` in project.nami.yaml"));
         }
         Ok(())
     }
@@ -788,12 +788,12 @@ fn pick_cargo_bin(m: &serde_json::Value, dir: &Path, program: Option<&str>) -> R
             let pick = p["default_run"].as_str().map(String::from).or_else(|| b.iter().find(|x| **x == name).cloned()).or_else(|| (b.len() == 1).then(|| b[0].clone()));
             match pick {
                 Some(bin) => Ok((name, bin)),
-                None => bail!("{name} has several programs: say which runs with --program, or `bundle: program:` in project.nami (one of: {})", b.join(", ")),
+                None => bail!("{name} has several programs: say which runs with --program, or `bundle: program:` in project.nami.yaml (one of: {})", b.join(", ")),
             }
         }
         several => {
             let all: Vec<String> = several.iter().flat_map(|p| bins(p)).collect();
-            bail!("the workspace has several programs: say which runs with --program, or `bundle: program:` in project.nami (one of: {})", all.join(", "))
+            bail!("the workspace has several programs: say which runs with --program, or `bundle: program:` in project.nami.yaml (one of: {})", all.join(", "))
         }
     }
 }
@@ -847,7 +847,7 @@ fn pick_go_main(dir: &Path, program: Option<&str>, name: &str) -> Result<(String
         [] => bail!("no Go program here (no package main in the folder, or under cmd/): say which folder with --program"),
         [one] => Ok((format!("./cmd/{one}"), one.clone())),
         _ if cmds.iter().any(|c| c == name) => Ok((format!("./cmd/{name}"), name.to_string())),
-        _ => bail!("several Go programs under cmd/: say which with --program, or `bundle: program:` in project.nami (one of: {})", cmds.join(", ")),
+        _ => bail!("several Go programs under cmd/: say which with --program, or `bundle: program:` in project.nami.yaml (one of: {})", cmds.join(", ")),
     }
 }
 
@@ -1281,7 +1281,7 @@ fn choose_program(tree: &Path, program: Option<&str>, name: &str) -> Result<Stri
         [] => bail!("no program found (in bin/ or the top folder)"),
         [one] => Ok(one.clone()),
         _ => progs.iter().find(|p| base(p) == name || base(p).to_lowercase() == name.to_lowercase()).cloned().with_context(|| {
-            format!("several programs: say which runs with --program, or `bundle: program:` in project.nami (one of: {})", progs.iter().map(base).collect::<Vec<_>>().join(", "))
+            format!("several programs: say which runs with --program, or `bundle: program:` in project.nami.yaml (one of: {})", progs.iter().map(base).collect::<Vec<_>>().join(", "))
         }),
     }
 }
@@ -1535,11 +1535,11 @@ mod tests {
     #[test]
     fn bundle_settings() {
         let v: Value = serde_yaml::from_str("name: hello\nversion: 1.10\nprogram: hi\n").unwrap();
-        let s = Settings::from_value(&v, "project.nami").unwrap();
+        let s = Settings::from_value(&v, "project.nami.yaml").unwrap();
         assert_eq!(s.name.as_deref(), Some("hello"));
         assert_eq!(s.program.as_deref(), Some("hi"));
         let bad: Value = serde_yaml::from_str("nmae: x\n").unwrap();
-        assert!(Settings::from_value(&bad, "project.nami").unwrap_err().to_string().contains("did you mean `name`"));
+        assert!(Settings::from_value(&bad, "project.nami.yaml").unwrap_err().to_string().contains("did you mean `name`"));
     }
 
     #[test]

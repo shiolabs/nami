@@ -103,7 +103,7 @@ class Package(unittest.TestCase):
 
         recipe = os.path.join(self.dir, "recipe", "wordcraft")
         os.makedirs(recipe)
-        open(os.path.join(recipe, "package.nami"), "w").write(
+        open(os.path.join(recipe, "package.nami.yaml"), "w").write(
             "name: wordcraft\nsource:\n  url: https://example.org/wc.tar.gz\n  sha256: abc\n")
         index = os.path.join(self.dir, "index.json")
         json.dump({"hello": {"name": "hello-2.12", "outputs": {}}}, open(index, "w"))

@@ -1,9 +1,11 @@
 //! Layers from git repos: `include: [github:alice/os, github:alice/os/gaming]`.
 //!
 //! A repo of nami files is a set of layers: `github:owner/repo[/path][@ref]` or
-//! `git+<url>[@ref][#path]` (gitref.rs). The path names `<path>.nami` or
-//! `<path>/default.nami`, else the repo's `default.nami`. Inside a layer, a name is the repo's
-//! own `<name>.nami` first, then nami's, and `./paths` stay inside the repo.
+//! `git+<url>[@ref][#path]` (gitref.rs). The path names `<path>.nami.yaml` or
+//! `<path>/default.nami.yaml`, else the repo's `default.nami.yaml`, each under any of its names
+//! (`gaming.nami`, from before `.nami.yaml`, is the same layer: either spelling finds either).
+//! Inside a layer, a name is the repo's own `<name>.nami.yaml` first, then nami's, and
+//! `./paths` stay inside the repo.
 //!
 //! A layer is as good as code on the computer, so it's pinned: the first time, the commit is
 //! said and written to nami.lock's `layers:`. Only `nami layers --update` or
@@ -71,7 +73,7 @@ pub struct Source {
 
 pub const DEFAULT_LAYER: &str = "default";
 
-const FORMS: &str = "github:owner/repo[/layer.nami][@ref], or git+<url>[@ref][#layer.nami]";
+const FORMS: &str = "github:owner/repo[/layer.nami.yaml][@ref], or git+<url>[@ref][#layer.nami.yaml]";
 
 fn layer_path(path: &str) -> Result<String> {
     let path = path.trim_matches('/');
@@ -219,11 +221,11 @@ fn files_at(src: &Source, rev: &str) -> Result<PathBuf> {
 
 pub fn layer_file(root: &Path, layer: &str) -> Option<PathBuf> {
     let layer = if layer.is_empty() { DEFAULT_LAYER } else { layer };
-    let f = crate::oldnames::find(&root.join(format!("{layer}.nami")));
+    let f = crate::oldnames::find(&root.join(format!("{layer}.nami.yaml")));
     if f.is_file() {
         return Some(f);
     }
-    Some(crate::oldnames::find(&root.join(layer).join(format!("{DEFAULT_LAYER}.nami")))).filter(|f| f.is_file())
+    Some(crate::oldnames::find(&root.join(layer).join(format!("{DEFAULT_LAYER}.nami.yaml")))).filter(|f| f.is_file())
 }
 
 fn layers_in(root: &Path) -> Vec<String> {
@@ -231,6 +233,8 @@ fn layers_in(root: &Path) -> Vec<String> {
         .map(|d| d.flatten().filter_map(|e| crate::oldnames::strip_extension(e.file_name().to_str()?).map(String::from)).collect())
         .unwrap_or_default();
     names.sort();
+    // (One a name: gaming.nami and gaming.nami.yaml are one layer.)
+    names.dedup();
     names
 }
 
@@ -314,7 +318,7 @@ impl Session {
         let file = layer_file(&root, &src.layer).ok_or_else(|| {
             let name = if src.layer.is_empty() { DEFAULT_LAYER } else { &src.layer };
             let has = layers_in(&root);
-            anyhow!("{} has no {name}.nami (at {}); its layers: {}", src.key, &rev[..12], if has.is_empty() { "none (no .nami files at its top)".into() } else { has.join(", ") })
+            anyhow!("{} has no {name}.nami.yaml (at {}); its layers: {}", src.key, &rev[..12], if has.is_empty() { "none (no nami files at its top)".into() } else { has.join(", ") })
         })?;
         let pin = Pin { url: src.url.clone(), git_ref: src.git_ref.clone(), rev };
         let pins = self.pins()?;
@@ -363,10 +367,12 @@ mod tests {
         assert_eq!((s.key.as_str(), s.url.as_str(), s.git_ref, s.layer.as_str()), ("github:alice/os", "https://github.com/alice/os.git", None, ""));
         let s = parse("github:alice/os/gaming@v2").unwrap();
         assert_eq!((s.key.as_str(), s.git_ref.as_deref(), s.layer.as_str()), ("github:alice/os@v2", Some("v2"), "gaming"));
+        assert_eq!(parse("github:alice/os/layers/dev.nami.yaml").unwrap().layer, "layers/dev");
         assert_eq!(parse("github:alice/os/layers/dev.nami").unwrap().layer, "layers/dev");
+        assert_eq!(parse("github:alice/os/layers/dev.nami.yml@v1").unwrap().layer, "layers/dev");
         let s = parse("git+https://codeberg.org/bob/os@v2#dev").unwrap();
         assert_eq!((s.key.as_str(), s.url.as_str(), s.git_ref.as_deref(), s.layer.as_str()), ("git+https://codeberg.org/bob/os@v2", "https://codeberg.org/bob/os", Some("v2"), "dev"));
-        assert_eq!(parse("github:alice/os@v2#gaming.nami").unwrap(), parse("github:alice/os/gaming.nami@v2").unwrap());
+        assert_eq!(parse("github:alice/os@v2#gaming.nami.yaml").unwrap(), parse("github:alice/os/gaming.nami.yaml@v2").unwrap());
         // The earlier spelling: the same layer.
         assert_eq!(parse("git+https://codeberg.org/bob/os#dev@v2").unwrap(), s);
         let s = parse("git+file:///srv/os.git#@main").unwrap();
@@ -375,7 +381,7 @@ mod tests {
         for bad in ["github:alice", "github:../x", "github:alice/os/../etc", "github:alice/os@-x", "github:alice/os@", "git+/etc/os", "git+https://x/os#a@--upload-pack=x", "gitlab:a/b"] {
             assert!(parse(bad).is_err(), "{bad}");
         }
-        assert!(is_remote("github:a/b") && is_remote("git+file:///x") && !is_remote("./x.nami") && !is_remote("ubuntu"));
+        assert!(is_remote("github:a/b") && is_remote("git+file:///x") && !is_remote("./x.nami.yaml") && !is_remote("ubuntu"));
     }
 
     #[test]
@@ -383,14 +389,26 @@ mod tests {
         let d = std::env::temp_dir().join(format!("nami-layers-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("dev")).unwrap();
-        std::fs::write(d.join("default.nami"), "").unwrap();
-        std::fs::write(d.join("gaming.nami"), "").unwrap();
-        std::fs::write(d.join("dev/default.nami"), "").unwrap();
-        assert_eq!(layer_file(&d, ""), Some(d.join("default.nami")));
-        assert_eq!(layer_file(&d, "gaming"), Some(d.join("gaming.nami")));
-        assert_eq!(layer_file(&d, "dev"), Some(d.join("dev/default.nami")));
+        std::fs::write(d.join("default.nami.yaml"), "").unwrap();
+        std::fs::write(d.join("gaming.nami.yaml"), "").unwrap();
+        std::fs::write(d.join("dev/default.nami.yaml"), "").unwrap();
+        assert_eq!(layer_file(&d, ""), Some(d.join("default.nami.yaml")));
+        assert_eq!(layer_file(&d, "gaming"), Some(d.join("gaming.nami.yaml")));
+        assert_eq!(layer_file(&d, "dev"), Some(d.join("dev/default.nami.yaml")));
         assert_eq!(layer_file(&d, "nope"), None);
         assert_eq!(layers_in(&d), ["default", "gaming"]);
+        // A repo from before `.nami.yaml`, and either spelling in the address: the same layer.
+        std::fs::write(d.join("old.nami"), "").unwrap();
+        std::fs::create_dir_all(d.join("tools")).unwrap();
+        std::fs::write(d.join("tools/default.nami"), "").unwrap();
+        for written in ["github:alice/os/old.nami", "github:alice/os/old.nami.yaml@v2", "github:alice/os@v2#old.nami.yaml", "github:alice/os#old", "git+https://x/os.git#old.nami"] {
+            assert_eq!(layer_file(&d, &parse(written).unwrap().layer), Some(d.join("old.nami")), "{written}");
+        }
+        assert_eq!(layer_file(&d, &parse("github:alice/os/gaming.nami").unwrap().layer), Some(d.join("gaming.nami.yaml")), "a reference to gaming.nami finds gaming.nami.yaml");
+        assert_eq!(layer_file(&d, "tools"), Some(d.join("tools/default.nami")));
+        std::fs::write(d.join("gaming.nami"), "").unwrap();
+        assert_eq!(layers_in(&d), ["default", "gaming", "old"], "once each");
+        assert_eq!(layer_file(&d, "gaming"), Some(d.join("gaming.nami.yaml")), "both: the new name");
         assert_eq!(dir_name("https://github.com/alice/os.git", &"a".repeat(40)), "github.com_alice_os-aaaaaaaaaaaa");
         std::fs::remove_dir_all(&d).unwrap();
     }

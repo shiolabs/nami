@@ -44,7 +44,7 @@ use crate::store::{base_name, remove_tree, store_path, valid_store_name, Store, 
 
 const SYSTEM: &str = crate::index::SYSTEM;
 const BUILDER_VERSION: u32 = 1;
-pub const RECIPE_FILE: &str = "package.nami";
+pub const RECIPE_FILE: &str = "package.nami.yaml";
 
 pub const RECIPE_KEYS: &[&str] = &[
     "extends", "name", "version", "source", "bundle", "build-system", "deps", "build-deps", "runtime-deps", "patches",
@@ -57,7 +57,7 @@ const BUILD_KEYS: &[&str] = &["extends", "source", "bundle", "unpack", "configur
 /// How it's built (None: it's the catalog's package of its name) and its setup.
 pub fn split_package(text: &str) -> Result<(Option<serde_yaml::Mapping>, serde_yaml::Mapping)> {
     let mut value: serde_yaml::Value = crate::yaml_text::from_str(text)?;
-    crate::config::modern_quietly(&mut value, "package.nami")?;
+    crate::config::modern_quietly(&mut value, "package.nami.yaml")?;
     let mut recipe = serde_yaml::Mapping::new();
     let mut setup = serde_yaml::Mapping::new();
     for (k, v) in value.as_mapping().cloned().unwrap_or_default() {
@@ -1723,7 +1723,7 @@ mod tests {
         let bin = tmp.join("work/pkg/bin/tool");
         fs::write(&bin, "one").unwrap();
         let text = "name: pkg\nversion: 0.1.0\nsource:\n  path: ../../work/pkg\ninstall: cp -r . $out\n";
-        fs::write(recipe_dir.join("package.nami"), text).unwrap();
+        fs::write(recipe_dir.join("package.nami.yaml"), text).unwrap();
         let dir = recipe_dir.canonicalize().unwrap();
         let key = || {
             let recipe: Recipe = serde_yaml::from_value(serde_yaml::Value::Mapping(split_package(text).unwrap().0.unwrap())).unwrap();

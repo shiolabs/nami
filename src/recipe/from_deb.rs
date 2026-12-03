@@ -1,4 +1,4 @@
-//! `nami recipe from-deb`: a package.nami written from a Debian package.
+//! `nami recipe from-deb`: a package.nami.yaml written from a Debian package.
 //! Its Ubuntu dependencies become nixpkgs ones by the libraries its programs
 //! link to (deb_names.yaml, else the binary cache), and by its control file.
 
@@ -49,8 +49,8 @@ pub fn from_deb(store: &Store, index: &Index, what: &str, out: Option<&Path>, re
     } else {
         ensure!(!what.contains('/') && !what.ends_with(".deb"), "no file {what}");
         ensure!(what.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"+-.".contains(&b)), "{what:?} isn't a Debian package name");
-        let file = out.map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(what)).join("package.nami");
-        ensure!(!file.exists(), "{} is there already: remove it, or pass --out <dir>", file.display());
+        let file = out.map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(what)).join("package.nami.yaml");
+        ensure!(!crate::oldnames::exists(&file), "{} is there already: remove it, or pass --out <dir>", crate::oldnames::find(&file).display());
         let stanza = archive.find(what, false)?.ok_or_else(|| anyhow!("no package {what} for {} in Ubuntu {release} (main, universe)", crate::arch::DEB))?;
         let (data, url, sha256) = archive.fetch(&stanza)?;
         (data, From::Url { url, sha256 })
@@ -61,8 +61,8 @@ pub fn from_deb(store: &Store, index: &Index, what: &str, out: Option<&Path>, re
     ensure!(!name.is_empty(), "the package has no name in its control file");
     let version = clean_version(&field("Version"));
     let dir = out.map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(&name));
-    let file = dir.join("package.nami");
-    ensure!(!file.exists(), "{} is there already: remove it, or pass --out <dir>", file.display());
+    let file = dir.join("package.nami.yaml");
+    ensure!(!crate::oldnames::exists(&file), "{} is there already: remove it, or pass --out <dir>", crate::oldnames::find(&file).display());
     let source_package = source_of(&control);
 
     let mut parts = vec![Part { name: name.clone(), deb, from, only_libs: false, why: String::new(), control: control.clone() }];

@@ -1,4 +1,4 @@
-/// NAMI_DUMP_CONFIGS="a.nami b.nami" NAMI_DUMP_OUT=dir cargo test dump_configs -- --ignored
+/// NAMI_DUMP_CONFIGS="a.nami.yaml b.nami.yaml" NAMI_DUMP_OUT=dir cargo test dump_configs -- --ignored
 /// writes each computer file as nami reads it, to compare before and after a format change.
 #[test]
 fn keys_only_a_computer_nami_made_acts_on() {
@@ -27,7 +27,7 @@ fn what_another_distro_keeps_its_own() {
     let tmp = std::env::temp_dir().join(format!("nami-distro-{}", std::process::id()));
     std::fs::create_dir_all(tmp.join("nix/var/nami")).unwrap();
     std::fs::create_dir_all(tmp.join("packages/desk")).unwrap();
-    std::fs::write(tmp.join("packages/desk/package.nami"), "packages: [htop]\n").unwrap();
+    std::fs::write(tmp.join("packages/desk/package.nami.yaml"), "packages: [htop]\n").unwrap();
     std::fs::write(tmp.join("nix/var/nami/index.json"), "{\"htop\":{\"name\":\"htop-1\",\"outputs\":{\"out\":\"/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-htop-1\"}}}").unwrap();
     let store = crate::store::Store::open_direct_readonly(&tmp).unwrap();
     let index = crate::index::Index::load(&store).unwrap();
@@ -60,8 +60,8 @@ fn own_package_folders() {
     for p in ["packages/mytool", "packages/htop"] {
         std::fs::create_dir_all(d.join(p)).unwrap();
     }
-    std::fs::write(d.join("packages/mytool/package.nami"), "name: mytool\ninstall: mkdir $out\nservices:\n  - mytool:\n      run: mytool serve\n      /etc/mytool.conf: x\n").unwrap();
-    std::fs::write(d.join("packages/htop/package.nami"), "files:\n  /etc/htoprc: y\n").unwrap();
+    std::fs::write(d.join("packages/mytool/package.nami.yaml"), "name: mytool\ninstall: mkdir $out\nservices:\n  - mytool:\n      run: mytool serve\n      /etc/mytool.conf: x\n").unwrap();
+    std::fs::write(d.join("packages/htop/package.nami.yaml"), "files:\n  /etc/htoprc: y\n").unwrap();
     let c = load_text("packages:\n  - ./packages/mytool\n  - ./packages/htop\nhostname: x\n", SYSTEM_FILE, &d).unwrap();
     assert!(c.packages.contains(&"./packages/mytool".to_string()) && c.packages.contains(&"htop".to_string()), "{:?}", c.packages);
     let os = c.os.as_ref().unwrap();
@@ -77,11 +77,16 @@ fn own_package_folders() {
 pub(crate) fn examples() -> Vec<(String, String, String)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/packages");
     let mut out: Vec<_> = std::fs::read_dir(&root).unwrap().flatten().filter_map(|e| {
-        let text = std::fs::read_to_string(e.path().join("package.nami")).ok()?;
+        let text = std::fs::read_to_string(e.path().join("package.nami.yaml")).ok()?;
         Some((e.file_name().to_string_lossy().into_owned(), e.path().display().to_string(), text))
     }).collect();
     out.sort();
     out
+}
+
+/// nami's example service `name`, under the name it has in examples/.
+fn example_service(name: &str) -> std::path::PathBuf {
+    crate::oldnames::find(&Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/services").join(format!("{name}.nami.yaml")))
 }
 
 pub(crate) fn ex(name: &str) -> String {
@@ -103,7 +108,7 @@ fn packages_only_add() {
     for (name, _, text) in examples() {
         let v: Value = serde_yaml::from_str(&text).unwrap();
         for k in SINGLE_KEYS {
-            assert!(v.get(*k).is_none(), "packages/{name}/package.nami sets {k}");
+            assert!(v.get(*k).is_none(), "packages/{name}/package.nami.yaml sets {k}");
         }
     }
 }
@@ -119,9 +124,9 @@ fn a_folder_per_computer() {
     assert_eq!(computer_dir(&d, None, None).unwrap(), d);
     std::fs::remove_file(d.join(SYSTEM_FILE)).unwrap();
     std::fs::create_dir_all(d.join(SHARED_DIR)).unwrap();
-    std::fs::write(d.join(SHARED_DIR).join("me.nami"), "packages:\n  - jq\n").unwrap();
+    std::fs::write(d.join(SHARED_DIR).join("me.nami.yaml"), "packages:\n  - jq\n").unwrap();
     std::fs::create_dir_all(d.join("laptop/ada")).unwrap();
-    std::fs::write(person_file(&d.join("laptop"), "ada"), "packages:\n  - ../../shared/me.nami\n").unwrap();
+    std::fs::write(person_file(&d.join("laptop"), "ada"), "packages:\n  - ../../shared/me.nami.yaml\n").unwrap();
     std::fs::write(d.join("laptop").join(SYSTEM_FILE), "hostname: laptop\n").unwrap();
     assert_eq!(people(&d.join("laptop")), ["ada"]);
     assert_eq!(computers(&d), ["laptop"]);
@@ -138,11 +143,11 @@ fn a_folder_per_computer() {
     assert!(e.contains("several computers (desktop, laptop, work): none is named after this one (other)"), "{e}");
     let e = computer_dir(&d, Some("server"), None).unwrap_err().to_string();
     assert!(e.contains("no computer server there"), "{e}");
-    let user = check("packages:\n  - ../../shared/me.nami\n", USER_FILE, &d.join("laptop/ada"), None);
+    let user = check("packages:\n  - ../../shared/me.nami.yaml\n", USER_FILE, &d.join("laptop/ada"), None);
     assert!(user.iter().all(|x| x.severity != Severity::Error), "{user:?}");
     let at = |c: &str| check(&std::fs::read_to_string(d.join(c).join(SYSTEM_FILE)).unwrap(), SYSTEM_FILE, &d.join(c), None);
     assert!(at("laptop").iter().all(|x| x.severity != Severity::Error), "{:?}", at("laptop"));
-    assert!(at("desktop").iter().any(|x| x.message.contains("desktop/system.nami says hostname: pc: a computer's folder is named after it")), "{:?}", at("desktop"));
+    assert!(at("desktop").iter().any(|x| x.message.contains("desktop/system.nami.yaml says hostname: pc: a computer's folder is named after it")), "{:?}", at("desktop"));
     let used = used(&d.join("laptop").join(SYSTEM_FILE)).unwrap();
     assert!(used.folders.contains(&d.join(SHARED_DIR).canonicalize().unwrap()), "{:?}", used.folders);
     std::fs::remove_dir_all(&d).unwrap();
@@ -175,7 +180,7 @@ fn the_checks_say_how_yaml_is_written() {
     assert_eq!(d.len(), 1, "{d:?}");
     assert_eq!((d[0].line, d[0].severity), (1, Severity::Warning));
     assert_eq!(d[0].hint.as_deref(), Some("write it as:\npackages:\n  - jq"));
-    assert_eq!(d[0].shown(USER_FILE, crate::style::Paint(false)), "user.nami:1: warning: brackets write a list on one line, and nami files write an item a line; write it as:\n    packages:\n      - jq");
+    assert_eq!(d[0].shown(USER_FILE, crate::style::Paint(false)), "user.nami.yaml:1: warning: brackets write a list on one line, and nami files write an item a line; write it as:\n    packages:\n      - jq");
     let d = super::check_project("packages: [jq]\ntasks:\n  t: echo\n", Path::new("."), None);
     assert_eq!(d.len(), 1, "{d:?}");
     // A mistake is said at its line, and the file isn't read.
@@ -183,7 +188,7 @@ fn the_checks_say_how_yaml_is_written() {
     assert_eq!((d.len(), d[0].line, d[0].severity), (1, 3, Severity::Error), "{d:?}");
     assert!(d[0].message.starts_with("`- ripgrep` is indented further than `- git` above it"), "{d:?}");
     let e = load_text("packages:\n\t- git\n", USER_FILE, Path::new(".")).unwrap_err();
-    assert_eq!(e.to_string(), "user.nami:2: this line is indented with a tab, and nami files indent with spaces");
+    assert_eq!(e.to_string(), "user.nami.yaml:2: this line is indented with a tab, and nami files indent with spaces");
     assert_eq!(crate::errors::classify(&e), (crate::errors::Code::InvalidFile, Some("replace the tab with spaces, lined up with the lines around it".into())));
 }
 
@@ -243,7 +248,7 @@ fn a_package_folder_by_its_path_or_its_name() {
     let edit = |t: &str, ops: Vec<crate::config_edit::Op>| ops.iter().fold(t.to_string(), |t, op| crate::config_edit::apply(&t, op).unwrap());
     let dir = std::env::temp_dir().join(format!("nami-same-package-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("packages/nami-gui")).unwrap();
-    std::fs::write(dir.join("packages/nami-gui/package.nami"), "name: nami-gui\n").unwrap();
+    std::fs::write(dir.join("packages/nami-gui/package.nami.yaml"), "name: nami-gui\n").unwrap();
     let by_path = "packages:\n  - jq\n  - ./packages/nami-gui\n";
     assert!(same_package("./packages/nami-gui", "nami-gui", &dir));
     assert!(same_package("nami-gui", "./packages/nami-gui", &dir));
@@ -270,10 +275,10 @@ fn versions_are_the_text_written_however_written() {
         "files:\n  ~/notes: { python3: 3.12 }\npackages:\n  - python3: 3.10\n",
         "packages:\n  - python3:\n      version: 3.10\n",
     ] {
-        let c = load_text(text, "user.nami", here).unwrap();
+        let c = load_text(text, "user.nami.yaml", here).unwrap();
         assert_eq!(c.packages, ["python3@3.10"], "{text}");
     }
-    let said = check("packages:\n  - python3: 3.10\n  - python3: 3.12\n", "user.nami", here, None);
+    let said = check("packages:\n  - python3: 3.10\n  - python3: 3.12\n", "user.nami.yaml", here, None);
     assert_eq!(said.len(), 1, "{:?}", said.iter().map(|d| &d.message).collect::<Vec<_>>());
     assert!(said[0].message.contains("two versions, 3.10 and 3.12"), "{}", said[0].message);
 }
@@ -284,7 +289,7 @@ fn a_recipes_version_is_the_text_written() {
     let (recipe, _) = crate::build::split_package(text).unwrap();
     let recipe: crate::build::Recipe = serde_yaml::from_value(Value::Mapping(recipe.unwrap())).unwrap();
     assert_eq!(recipe.version, "1.10");
-    assert!(check(text, "packages/hello/package.nami", Path::new("."), None).is_empty());
+    assert!(check(text, "packages/hello/package.nami.yaml", Path::new("."), None).is_empty());
 }
 
 #[test]
@@ -293,19 +298,19 @@ fn env_is_the_text_written_in_every_file() {
     let want = [("DEBUG", "true"), ("PORT", "8080"), ("V", "3.10")];
     let pairs = |m: &std::collections::BTreeMap<String, String>| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect::<Vec<_>>();
     let want: Vec<(String, String)> = want.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
-    let user = load_text(env, "user.nami", Path::new(".")).unwrap();
+    let user = load_text(env, "user.nami.yaml", Path::new(".")).unwrap();
     assert_eq!(pairs(&user.home.unwrap().env), want);
-    let computer = load_text(env, "system.nami", Path::new(".")).unwrap();
+    let computer = load_text(env, "system.nami.yaml", Path::new(".")).unwrap();
     assert_eq!(pairs(&computer.os.unwrap().environment), want);
     let dir = std::env::temp_dir().join(format!("nami-env-text-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("project.nami"), format!("packages: [jq]\n{env}")).unwrap();
-    let project = crate::project::read(&dir.join("project.nami")).unwrap();
+    std::fs::write(dir.join("project.nami.yaml"), format!("packages: [jq]\n{env}")).unwrap();
+    let project = crate::project::read(&dir.join("project.nami.yaml")).unwrap();
     assert_eq!(pairs(&project.env), want);
-    for name in ["user.nami", "system.nami"] {
+    for name in ["user.nami.yaml", "system.nami.yaml"] {
         assert!(check(env, name, Path::new("."), None).is_empty(), "{name}");
     }
-    assert!(check(&format!("packages: [jq]\n{env}tasks: {{ t: echo }}\n"), "project.nami", &dir, None).is_empty());
+    assert!(check(&format!("packages: [jq]\n{env}tasks: {{ t: echo }}\n"), "project.nami.yaml", &dir, None).is_empty());
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -315,12 +320,12 @@ fn config_edits_keep_versions_and_env_as_text() {
     let p = |s: &str| s.split('.').map(String::from).collect::<Vec<_>>();
     let v = |path: &str, item: bool, t: &str| crate::yaml_text::at(&p(path), item, t).unwrap();
     let t = apply("env:\n  A: b\n", &Op::Set { path: p("env.V"), value: v("env.V", false, "3.10") }).unwrap();
-    assert_eq!(load_text(&t, "user.nami", Path::new(".")).unwrap().home.unwrap().env["V"], "3.10");
+    assert_eq!(load_text(&t, "user.nami.yaml", Path::new(".")).unwrap().home.unwrap().env["V"], "3.10");
     let t = apply("env:\n  A: b\n", &Op::Set { path: p("env.PORT"), value: v("env.PORT", false, "8080") }).unwrap();
     assert!(t.contains("PORT:"), "{t}");
     let flow = "packages: [jq, {python3: 3.10}]\n";
     let t = apply(flow, &Op::Add { path: p("packages"), value: Value::from("git") }).unwrap();
-    assert_eq!(load_text(&t, "user.nami", Path::new(".")).unwrap().packages, ["jq", "python3@3.10", "git"]);
+    assert_eq!(load_text(&t, "user.nami.yaml", Path::new(".")).unwrap().packages, ["jq", "python3@3.10", "git"]);
     let t = apply("packages:\n  - jq\n  - python3: 3.10\n", &Op::Remove { path: p("packages"), value: v("packages", true, "python3: 3.10") }).unwrap();
     assert_eq!(t, "packages:\n  - jq\n");
 }
@@ -353,7 +358,7 @@ fn a_python_with_its_packages() {
     std::fs::write(tmp.join("nix/var/nami/index.json"), format!("{{{json}}}")).unwrap();
     let store = crate::store::Store::open_direct_readonly(&tmp).unwrap();
     let index = crate::index::Index::load(&store).unwrap();
-    let said = |text: &str| check(text, "user.nami", &tmp, Some(&index)).into_iter().map(|d| (d.line, d.message, d.hint.unwrap_or_default())).collect::<Vec<_>>();
+    let said = |text: &str| check(text, "user.nami.yaml", &tmp, Some(&index)).into_iter().map(|d| (d.line, d.message, d.hint.unwrap_or_default())).collect::<Vec<_>>();
     assert!(said("packages:\n  - python3:\n      version: 3.13\n      with: [numpy, requests]\n").is_empty());
     let d = said("packages:\n  - jq\n  - python3:\n      version: 3.13\n      with: [numpyy, ripgrep, nothing-like-it]\n");
     assert!(d.contains(&(3, "numpyy isn't in python313Packages".into(), "did you mean `numpy`?".into())), "{d:?}");
@@ -373,26 +378,26 @@ fn check_catches_the_typos_a_file_can_have() {
     let store = crate::store::Store::open_direct_readonly(&tmp).unwrap();
     let index = crate::index::Index::load(&store).unwrap();
     let said = |text: &str, name: &str| check(text, name, &tmp, Some(&index)).into_iter().map(|d| (d.line, d.message)).collect::<Vec<_>>();
-    let d = said("unfree: false\npackages: [htop, steam]\n", "system.nami");
+    let d = said("unfree: false\npackages: [htop, steam]\n", "system.nami.yaml");
     assert!(d.iter().any(|(l, m)| *l == 2 && m == "steam isn't free software, and this file says unfree: false"), "{d:?}");
-    let d = said("packages: [htop]\nwithout: [plymuth]\n", "system.nami");
+    let d = said("packages: [htop]\nwithout: [plymuth]\n", "system.nami.yaml");
     assert!(d.iter().any(|(l, m)| *l == 2 && m == "without: plymuth isn't a package here"), "{d:?}");
-    let d = said("services:\n  - backup:\n      run: restic backup\n      user: root\n", "user.nami");
+    let d = said("services:\n  - backup:\n      run: restic backup\n      user: root\n", "user.nami.yaml");
     assert!(d.iter().any(|(_, m)| m.contains("your services run as you")), "{d:?}");
-    let d = said("namios:\n  dok: { size: small }\n", "user.nami");
+    let d = said("namios:\n  dok: { size: small }\n", "user.nami.yaml");
     assert!(d.iter().any(|(l, m)| *l == 2 && m == "namios: dok: not a setting namiOS's desktop has"), "{d:?}");
-    let d = said("language: dansk\n", "system.nami");
+    let d = said("language: dansk\n", "system.nami.yaml");
     assert!(d.iter().any(|(l, m)| *l == 1 && m.starts_with("language: dansk isn't")), "{d:?}");
     if time_zones().is_some() {
-        let d = said("timezone: Europe/Copenhagn\n", "system.nami");
+        let d = said("timezone: Europe/Copenhagn\n", "system.nami.yaml");
         assert!(d.iter().any(|(l, m)| *l == 1 && m == "timezone: Europe/Copenhagn isn't a time zone"), "{d:?}");
-        assert!(said("timezone: Europe/Copenhagen\n", "system.nami").iter().all(|(_, m)| !m.starts_with("timezone")));
-        assert!(said("timezone: auto\n", "system.nami").iter().all(|(_, m)| !m.starts_with("timezone")));
+        assert!(said("timezone: Europe/Copenhagen\n", "system.nami.yaml").iter().all(|(_, m)| !m.starts_with("timezone")));
+        assert!(said("timezone: auto\n", "system.nami.yaml").iter().all(|(_, m)| !m.starts_with("timezone")));
     }
     if keyboard_layouts().is_some() {
-        let d = said("keyboard: dkk\n", "system.nami");
+        let d = said("keyboard: dkk\n", "system.nami.yaml");
         assert!(d.iter().any(|(_, m)| m == "keyboard: dkk isn't a keyboard layout"), "{d:?}");
-        assert!(said("keyboard: us(dvorak)\n", "system.nami").iter().all(|(_, m)| !m.starts_with("keyboard")));
+        assert!(said("keyboard: us(dvorak)\n", "system.nami.yaml").iter().all(|(_, m)| !m.starts_with("keyboard")));
     }
     std::fs::remove_dir_all(&tmp).unwrap();
 }
@@ -401,19 +406,19 @@ fn check_catches_the_typos_a_file_can_have() {
 fn messages_are_in_the_files_words() {
     assert_eq!(plain_message("os.users.ada.hours: x"), "users.ada.hours: x");
     assert_eq!(plain_message("home.env.TOKEN: can't open"), "env.TOKEN: can't open");
-    assert_eq!(plain_message("user.nami: home: invalid type: boolean `true`, expected a string"), "user.nami: text, not true");
+    assert_eq!(plain_message("user.nami.yaml: home: invalid type: boolean `true`, expected a string"), "user.nami.yaml: text, not true");
     assert_eq!(plain_message("history: invalid type: string \"ten\", expected usize"), "history: a whole number, not the text \"ten\"");
     assert_eq!(plain_message("unknown variant `sometimes`, expected one of `no`, `always`"), "sometimes isn't one of no, always");
     assert_eq!(plain_message("missing field `run`"), "run: is needed");
     assert_eq!(plain_message("unfree: invalid type: string \"no\", expected a boolean"), "unfree: true or false: write false (in YAML, no is text)");
-    let d = check("unfree: no\n", "system.nami", Path::new("."), None);
+    let d = check("unfree: no\n", "system.nami.yaml", Path::new("."), None);
     assert_eq!((d.len(), d[0].line), (1, 1), "{:?}", d.iter().map(|d| &d.message).collect::<Vec<_>>());
     assert!(d[0].message.contains("write false"), "{}", d[0].message);
-    let d = check("namios:\n  dock:\n    on: yes\n", "user.nami", Path::new("."), None);
+    let d = check("namios:\n  dock:\n    on: yes\n", "user.nami.yaml", Path::new("."), None);
     assert!(d.iter().any(|d| d.message == "namios: dock.on: yes is text, not true or false"), "{:?}", d.iter().map(|d| &d.message).collect::<Vec<_>>());
     assert_eq!(plain_message("namios.local and photos.app"), "namios.local and photos.app");
     let d = Diagnostic { line: 0, column: 0, severity: Severity::Note, message: String::new(), hint: None };
-    assert_eq!(d.at("user.nami"), "user.nami");
+    assert_eq!(d.at("user.nami.yaml"), "user.nami.yaml");
 }
 
 #[test]
@@ -451,21 +456,21 @@ fn package_nami_keys() {
     let pkg = dir.join("packages/mydesk");
     std::fs::create_dir_all(&pkg).unwrap();
     std::fs::write(
-        pkg.join("package.nami"),
+        pkg.join("package.nami.yaml"),
         "packages: [gdm, htop]\nenv: { A: b }\nwithout: [systemd-networkd.service, nano]\nlogin:\n  mytool: su\n  all: [auth optional pam_x.so]\nsetuid: [bin/mytool]\n\
              boot:\n  microcode: [intel-ucode.img]\n  initrd-modules: [dm_crypt]\n  kernel-options: [pcie_aspm=off]\ndrivers:\n  firmware: [linux-firmware]\n  graphics-32bit: [pkgsi686Linux.mesa]\n\
              files:\n  /etc/mytool.conf: x\n  /etc/systemd/system/mytool.service: |\n    [Service]\n  /etc/systemd/user/me.path: p\n  /etc/mytool/made:\n    tools: [glib.dev]\n    script: mkdir $out\n",
     )
     .unwrap();
-    std::fs::write(pkg.join("checks.nami"), "\"it runs\":\n  run: mytool --version\n  expect: mytool\n").unwrap();
+    std::fs::write(pkg.join("checks.nami.yaml"), "\"it runs\":\n  run: mytool --version\n  expect: mytool\n").unwrap();
     std::fs::create_dir_all(dir.join("packages/nvme-fix")).unwrap();
-    std::fs::write(dir.join("packages/nvme-fix/package.nami"), "boot:\n  kernel-options: [nvme_core.default_ps_max_latency_us=0, pcie_aspm=off]\n").unwrap();
+    std::fs::write(dir.join("packages/nvme-fix/package.nami.yaml"), "boot:\n  kernel-options: [nvme_core.default_ps_max_latency_us=0, pcie_aspm=off]\n").unwrap();
     let c = load_text("packages: [./packages/mydesk, ./packages/nvme-fix]\nusers: { a: { admin: true } }\n", SYSTEM_FILE, &dir).unwrap();
     let os = c.os.unwrap();
     assert!(os.kernel_options.contains(&"pcie_aspm=off".to_string()) && os.kernel_options.contains(&"nvme_core.default_ps_max_latency_us=0".to_string()), "{:?}", os.kernel_options);
     assert_eq!(os.graphics_32bit, ["pkgsi686Linux.mesa"]);
     for bad in ["tray.root=UUID=x", "root=/dev/sda1", "\"a b\""] {
-        std::fs::write(dir.join("packages/nvme-fix/package.nami"), format!("boot:\n  kernel-options: [{bad}]\n")).unwrap();
+        std::fs::write(dir.join("packages/nvme-fix/package.nami.yaml"), format!("boot:\n  kernel-options: [{bad}]\n")).unwrap();
         let e = load_text("packages: [./packages/nvme-fix]\n", SYSTEM_FILE, &dir).unwrap_err();
         assert!(format!("{e:#}").contains("kernel-options"), "{bad}: {e:#}");
     }
@@ -487,7 +492,7 @@ fn package_nami_keys() {
     let e = |text: &str, name: &str| load_text(text, name, &dir).unwrap_err().to_string();
     assert!(e("units: { a.service: x }\n", SYSTEM_FILE).contains("files: /etc/systemd/system/<name>"));
     assert!(e("setuid: [bin/sudo]\n", SYSTEM_FILE).contains("is a package's"));
-    assert!(e("desktop: [x]\n", "packages/x/package.nami").contains("is a desktop by itself"));
+    assert!(e("desktop: [x]\n", "packages/x/package.nami.yaml").contains("is a desktop by itself"));
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -500,35 +505,35 @@ fn option_examples_are_valid() {
     crate::new::copy_packages(&dir, &copied).unwrap();
     std::fs::create_dir_all(dir.join("recipes/my-tool")).unwrap();
     std::fs::create_dir_all(dir.join("dotfiles/nvim")).unwrap();
-    std::fs::write(dir.join("recipes/my-tool/package.nami"), "name: my-tool\ninstall: mkdir $out\n").unwrap();
-    std::fs::write(dir.join("work.nami"), "packages: [jq]\n").unwrap();
-    std::fs::write(dir.join("nami/common.nami"), "env: { A: b }\n").unwrap();
+    std::fs::write(dir.join("recipes/my-tool/package.nami.yaml"), "name: my-tool\ninstall: mkdir $out\n").unwrap();
+    std::fs::write(dir.join("work.nami.yaml"), "packages: [jq]\n").unwrap();
+    std::fs::write(dir.join("nami/common.nami.yaml"), "env: { A: b }\n").unwrap();
     std::fs::create_dir_all(dir.join("services")).unwrap();
     for s in ["postgres", "redis", "mailpit"] {
-        std::fs::copy(format!("{}/examples/services/postgres.nami", env!("CARGO_MANIFEST_DIR")), dir.join("services/testdb.nami")).unwrap();
-        std::fs::copy(format!("{}/examples/services/{s}.nami", env!("CARGO_MANIFEST_DIR")), dir.join(format!("services/{s}.nami"))).unwrap();
+        std::fs::copy(example_service("postgres"), dir.join("services/testdb.nami.yaml")).unwrap();
+        std::fs::copy(example_service(s), dir.join(format!("services/{s}.nami.yaml"))).unwrap();
     }
     for o in OPTIONS {
         if !namios_examples() && o.example.contains("namios") {
             continue;
         }
         if o.key.contains("project") {
-            let example = o.example.replace("  - github:acme/dev/node-service.nami\n", "");
+            let example = o.example.replace("  - github:acme/dev/node-service.nami.yaml\n", "");
             let d = check_project(&example, &dir, None);
             assert!(d.is_empty(), "{}: {:?}", o.key, d.iter().map(|d| &d.message).collect::<Vec<_>>());
             continue;
         }
         if o.key.contains("a recipe") {
-            let d = check(o.example, "packages/example/package.nami", &dir, None);
+            let d = check(o.example, "packages/example/package.nami.yaml", &dir, None);
             assert!(d.is_empty(), "{}: {:?}", o.key, d.iter().map(|d| &d.message).collect::<Vec<_>>());
             continue;
         }
-        if o.key.starts_with("checks.nami") {
+        if o.key.starts_with("checks.nami.yaml") {
             let checks: std::collections::BTreeMap<String, crate::config::computer::Check> = serde_yaml::from_str(o.example).unwrap();
             assert!(!checks.is_empty(), "{}", o.key);
             continue;
         }
-        let name = if o.key.contains("user.nami") { USER_FILE } else if o.key.contains("package.nami") { "packages/example/package.nami" } else { SYSTEM_FILE };
+        let name = if o.key.contains("user.nami.yaml") { USER_FILE } else if o.key.contains("package.nami.yaml") { "packages/example/package.nami.yaml" } else { SYSTEM_FILE };
         if let Err(e) = load_text(o.example, name, &dir) {
             panic!("{}: {e}", o.key);
         }
@@ -543,8 +548,8 @@ fn option_examples_are_valid() {
 #[test]
 fn without_leaves_out_a_folder_and_its_setup() {
     let ex = |p: &str| format!("{}/examples/packages/{p}", env!("CARGO_MANIFEST_DIR"));
-    let without = load_text(&format!("packages: [{}]\nhostname: x\nwithout: [plymouth, printing]\n", ex(a_computer())), "system.nami", Path::new(".")).unwrap();
-    let with = load_text(&format!("packages: [{}]\nhostname: x\n", ex(a_computer())), "system.nami", Path::new(".")).unwrap();
+    let without = load_text(&format!("packages: [{}]\nhostname: x\nwithout: [plymouth, printing]\n", ex(a_computer())), "system.nami.yaml", Path::new(".")).unwrap();
+    let with = load_text(&format!("packages: [{}]\nhostname: x\n", ex(a_computer())), "system.nami.yaml", Path::new(".")).unwrap();
     let (a, b) = (with.os.unwrap(), without.os.unwrap());
     assert!(a.packages.iter().any(|p| p == "plymouth") && a.packages.iter().any(|p| p == "cups"));
     // printing's folder isn't loaded, cups being its; the names go at build time.
@@ -554,7 +559,7 @@ fn without_leaves_out_a_folder_and_its_setup() {
 
 #[test]
 fn a_missing_package_folder_is_said() {
-    let e = format!("{:#}", load_text("packages: [../nowhere/namios, htop]\nhostname: x\n", "system.nami", Path::new(".")).unwrap_err());
+    let e = format!("{:#}", load_text("packages: [../nowhere/namios, htop]\nhostname: x\n", "system.nami.yaml", Path::new(".")).unwrap_err());
     assert!(e.contains("no package at ../nowhere/namios"), "{e}");
 }
 
@@ -579,7 +584,7 @@ fn flathub_apps_are_a_persons() {
     assert_eq!(out.iter().map(|d| (d.line, d.severity)).collect::<Vec<_>>(), [(2, Severity::Error)], "{out:?}");
     let p = check_project("packages:\n  - flathub:org.gnome.Calculator\n", Path::new("."), None);
     assert!(p.iter().any(|d| d.severity == Severity::Error && d.message.contains("not a project's tool")), "{p:?}");
-    let c = load_text(text, "user.nami", Path::new(".")).unwrap();
+    let c = load_text(text, "user.nami.yaml", Path::new(".")).unwrap();
     assert_eq!(c.packages, ["htop", "flathub:org.gnome.Calculator"]);
 }
 
@@ -599,7 +604,7 @@ fn casks_are_a_macs_and_never_a_projects() {
     assert_eq!(out.iter().map(|d| (d.line, d.severity)).collect::<Vec<_>>(), [(2, Severity::Error)], "{out:?}");
     let p = check_project("packages:\n  - cask:rectangle\n", Path::new("."), None);
     assert!(p.iter().any(|d| d.severity == Severity::Error && d.message.contains("not a project's tool")), "{p:?}");
-    let c = load_text(text, "user.nami", Path::new(".")).unwrap();
+    let c = load_text(text, "user.nami.yaml", Path::new(".")).unwrap();
     assert_eq!(c.packages, ["htop", "cask:rectangle"]);
     assert!(!is_plain_entry("cask:rectangle"));
 }
@@ -650,41 +655,41 @@ fn layers_from_a_repo() {
     git(&d, &["init", "-q", "--bare", "os.git"]);
     git(&d, &["clone", "-q", "os.git", "work"]);
     let work = d.join("work");
-    std::fs::write(work.join("default.nami"), "packages: [./extra.nami, jq]\n").unwrap();
-    std::fs::write(work.join("extra.nami"), "packages: [./gaming.nami, ripgrep]\n").unwrap();
-    std::fs::write(work.join("gaming.nami"), "packages: [./packages/printing, steam]\n").unwrap();
+    std::fs::write(work.join("default.nami.yaml"), "packages: [./extra.nami.yaml, jq]\n").unwrap();
+    std::fs::write(work.join("extra.nami.yaml"), "packages: [./gaming.nami.yaml, ripgrep]\n").unwrap();
+    std::fs::write(work.join("gaming.nami.yaml"), "packages: [./packages/printing, steam]\n").unwrap();
     std::fs::create_dir_all(work.join("packages/printing")).unwrap();
-    std::fs::write(work.join("packages/printing/package.nami"), "packages: [cups]\n").unwrap();
+    std::fs::write(work.join("packages/printing/package.nami.yaml"), "packages: [cups]\n").unwrap();
     std::fs::create_dir_all(work.join("packages/tailscale")).unwrap();
-    std::fs::copy(format!("{}/package.nami", ex("tailscale")), work.join("packages/tailscale/package.nami")).unwrap();
-    std::fs::write(work.join("escape.nami"), "packages: [../../me/secret.nami]\n").unwrap();
-    std::fs::write(work.join("net.nami"), "packages: [./packages/tailscale]\n").unwrap();
+    std::fs::copy(crate::oldnames::find(&Path::new(&ex("tailscale")).join("package.nami.yaml")), work.join("packages/tailscale/package.nami.yaml")).unwrap();
+    std::fs::write(work.join("escape.nami.yaml"), "packages: [../../me/secret.nami.yaml]\n").unwrap();
+    std::fs::write(work.join("net.nami.yaml"), "packages: [./packages/tailscale]\n").unwrap();
     git(&work, &["add", "-A"]);
     git(&work, &["commit", "-qm", "one"]);
     git(&work, &["push", "-q", "origin", "HEAD:main"]);
     let first = git(&work, &["rev-parse", "HEAD"]);
     let url = format!("git+file://{}", d.join("os.git").display());
     let me = d.join("me");
-    let file = format!("packages: [{url}#default.nami, git]\n");
-    let two = load_text(&format!("packages: [{url}#default.nami, {url}#gaming.nami]\n"), "system.nami", &d.join("me")).unwrap_err().to_string();
+    let file = format!("packages: [{url}#default.nami.yaml, git]\n");
+    let two = load_text(&format!("packages: [{url}#default.nami.yaml, {url}#gaming.nami.yaml]\n"), "system.nami.yaml", &d.join("me")).unwrap_err().to_string();
     assert!(two.contains("it builds on one file"), "{two}");
-    let load = |text: &str| load_text(text, "system.nami", &me);
+    let load = |text: &str| load_text(text, "system.nami.yaml", &me);
     let c = load(&file).unwrap();
     assert_eq!(c.packages, ["printing", "steam", "ripgrep", "jq", "git"]);
     assert!(c.os.is_some_and(|o| o.packages.iter().any(|p| p == "cups")), "printing is the repo's own package");
     let lock = crate::lock::load(&me.join("nami.lock")).unwrap();
     assert_eq!(lock.layers.len(), 1, "{:?}", lock.layers);
     assert_eq!(lock.layers[&url].rev, first);
-    let flat = flat_text(&file, "system.nami", &me).unwrap();
-    assert!(flat.contains("  - git  # system.nami\n"), "{flat}");
-    assert!(flat.contains(&format!("  - ripgrep  # {url}/extra.nami at {}\n", &first[..12])), "{flat}");
-    assert!(flat.contains(&format!("  - steam  # {url}/gaming.nami at {}\n", &first[..12])), "{flat}");
-    std::fs::write(work.join("default.nami"), "packages: [./gaming.nami, fd]\n").unwrap();
+    let flat = flat_text(&file, "system.nami.yaml", &me).unwrap();
+    assert!(flat.contains("  - git  # system.nami.yaml\n"), "{flat}");
+    assert!(flat.contains(&format!("  - ripgrep  # {url}/extra.nami.yaml at {}\n", &first[..12])), "{flat}");
+    assert!(flat.contains(&format!("  - steam  # {url}/gaming.nami.yaml at {}\n", &first[..12])), "{flat}");
+    std::fs::write(work.join("default.nami.yaml"), "packages: [./gaming.nami.yaml, fd]\n").unwrap();
     git(&work, &["commit", "-qam", "two"]);
     git(&work, &["push", "-q", "origin", "HEAD:main"]);
     assert_eq!(load(&file).unwrap().packages, ["printing", "steam", "ripgrep", "jq", "git"]);
     set_mode(Mode::Locked);
-    let err = load(&format!("packages: [{url}#default.nami@main]\n")).unwrap_err().to_string();
+    let err = load(&format!("packages: [{url}#default.nami.yaml@main]\n")).unwrap_err().to_string();
     assert!(err.contains("isn't pinned"), "{err}");
     assert_eq!(load(&file).unwrap().packages, ["printing", "steam", "ripgrep", "jq", "git"], "pinned ones still work, offline too");
     set_mode(Mode::Update);
@@ -692,40 +697,40 @@ fn layers_from_a_repo() {
     set_mode(Mode::Pin);
     assert_eq!(crate::lock::load(&me.join("nami.lock")).unwrap().layers[&url].rev, git(&work, &["rev-parse", "HEAD"]));
     // A layer with nami's tailscale, and the file's own wifi and Tailscale secrets: no mistakes.
-    let text = format!(concat!("packages: [{}#net.nami]\nhostname: x\nwifi:\n  home: {{ password: !secret \"", sealed_example!(), "\" }}\nfiles:\n  /etc/tailscale/up.conf: {{ set: {{ ssh: true }} }}\n  /run/nami/secrets/tailscale-auth-key: !secret \"", sealed_example!(), "\"\n"), url);
+    let text = format!(concat!("packages: [{}#net.nami.yaml]\nhostname: x\nwifi:\n  home: {{ password: !secret \"", sealed_example!(), "\" }}\nfiles:\n  /etc/tailscale/up.conf: {{ set: {{ ssh: true }} }}\n  /run/nami/secrets/tailscale-auth-key: !secret \"", sealed_example!(), "\"\n"), url);
     let errs: Vec<_> = check_tier(&text, &me, None, Tier::System).into_iter().filter(|d| d.severity == Severity::Error).collect();
     assert!(errs.is_empty(), "{errs:?}");
-    let err = format!("{:#}", load(&format!("packages: [{url}#nope.nami]\n")).unwrap_err());
-    assert!(err.contains("has no nope.nami") && err.contains("default, escape, extra, gaming, net"), "{err}");
-    let err = format!("{:#}", load(&format!("packages: [git+file://{}/missing.git#default.nami]\n", d.display())).unwrap_err());
+    let err = format!("{:#}", load(&format!("packages: [{url}#nope.nami.yaml]\n")).unwrap_err());
+    assert!(err.contains("has no nope.nami.yaml") && err.contains("default, escape, extra, gaming, net"), "{err}");
+    let err = format!("{:#}", load(&format!("packages: [git+file://{}/missing.git#default.nami.yaml]\n", d.display())).unwrap_err());
     assert!(err.contains("can't reach"), "{err}");
-    std::fs::write(me.join("secret.nami"), "packages: [x]\n").unwrap();
-    let err = format!("{:#}", load(&format!("packages: [{url}#escape.nami]\n")).unwrap_err());
+    std::fs::write(me.join("secret.nami.yaml"), "packages: [x]\n").unwrap();
+    let err = format!("{:#}", load(&format!("packages: [{url}#escape.nami.yaml]\n")).unwrap_err());
     assert!(err.contains("files of that repo"), "{err}");
 
     // Projects are in the same test because the pinning mode is global.
     std::fs::write(
-        work.join("node.nami"),
-        "packages: [./svc.nami, jq, ./tools/lint]\nenv: { MODE: layer, FROM_LAYER: \"yes\" }\ntasks: { test: layer-test, lint: lint . }\nservices:\n  - ./services/redis.nami: { version: 7 }\n  - worker: { run: sleep 1000, port: 9000 }\n",
+        work.join("node.nami.yaml"),
+        "packages: [./svc.nami.yaml, jq, ./tools/lint]\nenv: { MODE: layer, FROM_LAYER: \"yes\" }\ntasks: { test: layer-test, lint: lint . }\nservices:\n  - ./services/redis.nami.yaml: { version: 7 }\n  - worker: { run: sleep 1000, port: 9000 }\n",
     )
     .unwrap();
-    std::fs::write(work.join("svc.nami"), "services:\n  - ./services/postgres.nami\n").unwrap();
+    std::fs::write(work.join("svc.nami.yaml"), "services:\n  - ./services/postgres.nami.yaml\n").unwrap();
     std::fs::create_dir_all(work.join("services")).unwrap();
     for s in ["postgres", "redis"] {
-        std::fs::copy(format!("{}/examples/services/{s}.nami", env!("CARGO_MANIFEST_DIR")), work.join(format!("services/{s}.nami"))).unwrap();
+        std::fs::copy(example_service(s), work.join(format!("services/{s}.nami.yaml"))).unwrap();
     }
     std::fs::create_dir_all(work.join("tools/lint")).unwrap();
-    std::fs::write(work.join("tools/lint/package.nami"), "name: lint\ninstall: mkdir $out\n").unwrap();
-    std::fs::write(work.join("sealed.nami"), concat!("env:\n  TOKEN: !secret \"", sealed_example!(), "\"\n")).unwrap();
+    std::fs::write(work.join("tools/lint/package.nami.yaml"), "name: lint\ninstall: mkdir $out\n").unwrap();
+    std::fs::write(work.join("sealed.nami.yaml"), concat!("env:\n  TOKEN: !secret \"", sealed_example!(), "\"\n")).unwrap();
     git(&work, &["add", "-A"]);
     git(&work, &["commit", "-qm", "three"]);
     git(&work, &["push", "-q", "origin", "HEAD:main"]);
     let third = git(&work, &["rev-parse", "HEAD"]);
     let proj = d.join("proj");
     std::fs::create_dir_all(&proj).unwrap();
-    std::fs::write(proj.join("common.nami"), format!(concat!("packages: [{}#node.nami]\nenv:\n  COMMON: \"1\"\n  SHARED: !secret \"", sealed_example!(), "\"\n"), url)).unwrap();
-    let pfile = proj.join("project.nami");
-    std::fs::write(&pfile, format!("packages: [./common.nami, nodejs]\nenv: {{ MODE: mine }}\ntasks: {{ test: own-test }}\nservices:\n  - worker: {{ port: 9001 }}\n")).unwrap();
+    std::fs::write(proj.join("common.nami.yaml"), format!(concat!("packages: [{}#node.nami.yaml]\nenv:\n  COMMON: \"1\"\n  SHARED: !secret \"", sealed_example!(), "\"\n"), url)).unwrap();
+    let pfile = proj.join("project.nami.yaml");
+    std::fs::write(&pfile, format!("packages: [./common.nami.yaml, nodejs]\nenv: {{ MODE: mine }}\ntasks: {{ test: own-test }}\nservices:\n  - worker: {{ port: 9001 }}\n")).unwrap();
     set_mode(Mode::Pin);
     let (p, used) = crate::project::read_with_layers(&pfile).unwrap();
     assert_eq!(used.len(), 1);
@@ -745,17 +750,17 @@ fn layers_from_a_repo() {
     // The hook never touches the network.
     set_mode(Mode::Offline);
     assert_eq!(crate::project::read(&pfile).unwrap().tasks["lint"].run.as_deref(), Some("lint ."));
-    std::fs::write(proj.join("other.nami"), format!("packages: [{url}#default.nami@main]\n")).unwrap();
-    std::fs::write(&pfile, format!("packages: [{url}#svc.nami@main]\n")).unwrap();
+    std::fs::write(proj.join("other.nami.yaml"), format!("packages: [{url}#default.nami.yaml@main]\n")).unwrap();
+    std::fs::write(&pfile, format!("packages: [{url}#svc.nami.yaml@main]\n")).unwrap();
     let err = format!("{:#}", crate::project::read(&pfile).unwrap_err());
     assert!(err.contains("isn't pinned") && err.contains("`nami layers` (or `nami shell`)"), "{err}");
-    std::fs::write(&pfile, format!("packages: [{url}#node.nami]\n")).unwrap();
+    std::fs::write(&pfile, format!("packages: [{url}#node.nami.yaml]\n")).unwrap();
     std::fs::rename(d.join("cache"), d.join("cache.away")).unwrap();
     let err = format!("{:#}", crate::project::read(&pfile).unwrap_err());
     assert!(err.contains("isn't fetched here yet"), "{err}");
     std::fs::rename(d.join("cache.away"), d.join("cache")).unwrap();
     set_mode(Mode::Pin);
-    std::fs::write(&pfile, format!("packages: [{url}#sealed.nami]\n")).unwrap();
+    std::fs::write(&pfile, format!("packages: [{url}#sealed.nami.yaml]\n")).unwrap();
     let err = format!("{:#}", crate::project::read(&pfile).unwrap_err());
     assert!(err.contains("can't bring secrets into a project"), "{err}");
     std::fs::remove_dir_all(&d).unwrap();
@@ -763,7 +768,7 @@ fn layers_from_a_repo() {
 
 #[test]
 fn a_value_of_the_wrong_kind_says_where() {
-    let d = check("hostname: pc\nusers:\n  - ada\npackages:\n  - htop\n", "system.nami", Path::new("."), None);
+    let d = check("hostname: pc\nusers:\n  - ada\npackages:\n  - htop\n", "system.nami.yaml", Path::new("."), None);
     assert!(d.len() == 1 && d[0].line == 2 && d[0].message == "users: a map, not a list", "{:?}", d.iter().map(|d| (d.line, &d.message)).collect::<Vec<_>>());
 }
 
@@ -773,7 +778,7 @@ fn known_formats_are_settings() {
     assert!(d.len() == 1 && d[0].message.contains("written as text") && d[0].hint.as_deref().is_some_and(|h| h.contains("source")), "{:?}", d.iter().map(|d| &d.message).collect::<Vec<_>>());
     assert!(check("files:\n  ~/.vimrc: |\n    set number\n  ~/.config/app.conf: |\n    a b\n", USER_FILE, Path::new("."), None).is_empty());
     for (name, dir, text) in examples() {
-        let d: Vec<_> = check(&text, &format!("{dir}/package.nami"), Path::new(&dir), None).into_iter().filter(|d| d.message.contains("written as text")).collect();
+        let d: Vec<_> = check(&text, &format!("{dir}/package.nami.yaml"), Path::new(&dir), None).into_iter().filter(|d| d.message.contains("written as text")).collect();
         assert!(d.is_empty(), "{name}: {:?}", d.iter().map(|d| &d.message).collect::<Vec<_>>());
     }
 }
@@ -810,11 +815,11 @@ fn everything_is_a_package() {
     let d = std::env::temp_dir().join(format!("nami-sets-{}", std::process::id()));
     std::fs::create_dir_all(&d).unwrap();
     std::fs::create_dir_all(d.join("desk")).unwrap();
-    std::fs::write(d.join("desk/package.nami"), format!("packages: [{}, {}, nautilus]\n", ex("desktop"), ex("gdm"))).unwrap();
-    std::fs::write(d.join("mine.nami"), "packages: [./desk, ./more.nami, htop]\nsettings:\n  a.b: { x: 1 }\n").unwrap();
-    std::fs::write(d.join("more.nami"), "packages: [jq]\n").unwrap();
+    std::fs::write(d.join("desk/package.nami.yaml"), format!("packages: [{}, {}, nautilus]\n", ex("desktop"), ex("gdm"))).unwrap();
+    std::fs::write(d.join("mine.nami.yaml"), "packages: [./desk, ./more.nami.yaml, htop]\nsettings:\n  a.b: { x: 1 }\n").unwrap();
+    std::fs::write(d.join("more.nami.yaml"), "packages: [jq]\n").unwrap();
     // Sets bring their sets: desk, a desktop of someone's own, brings desktop, which brings base.
-    let c = load_text("packages: [./mine.nami, git]\nhostname: x\n", "system.nami", &d).unwrap();
+    let c = load_text("packages: [./mine.nami.yaml, git]\nhostname: x\n", "system.nami.yaml", &d).unwrap();
     let os = c.os.unwrap();
     for p in ["systemd", "pipewire", "gdm", "nautilus", "jq", "htop", "git"] {
         assert!(os.packages.iter().any(|x| x == p), "no {p}");
@@ -825,12 +830,12 @@ fn everything_is_a_package() {
     assert_eq!(os.settings.unwrap()["a.b"]["x"], Value::from(1));
     // The file's own apps, which a computer nami didn't make installs: its sets', not nami's.
     assert_eq!(c.packages, ["jq", "desk", "htop", "git"]);
-    let c = load_text("hostname: x\n", "system.nami", &d).unwrap();
+    let c = load_text("hostname: x\n", "system.nami.yaml", &d).unwrap();
     assert!(c.os.unwrap().packages.is_empty());
     let e = load_text("hostname: x\n", USER_FILE, &d).unwrap_err().to_string();
-    assert!(e.contains("hostname: is the computer's, in system.nami"), "{e}");
+    assert!(e.contains("hostname: is the computer's, in system.nami.yaml"), "{e}");
     let e = load_text("aliases: { ll: ls -l }\n", SYSTEM_FILE, &d).unwrap_err().to_string();
-    assert!(e.contains("aliases: is a person's, in their user.nami"), "{e}");
+    assert!(e.contains("aliases: is a person's, in their user.nami.yaml"), "{e}");
     let e = load_text("files: { /etc/x: hi }\n", USER_FILE, &d).unwrap_err().to_string();
     assert!(e.contains("a person's files are in their home, ~/"), "{e}");
     let c = load_text("files: { ~/.gitconfig: { user: { name: A } } }\nenv: { EDITOR: vi }\n", USER_FILE, &d).unwrap();
@@ -912,17 +917,26 @@ fn a_set_is_the_including_files() {
     let d = std::env::temp_dir().join(format!("nami-personal-set-{}", std::process::id()));
     std::fs::create_dir_all(&d).unwrap();
     let work = "env:\n  WORK: yes\naliases:\n  w: echo work\nfiles:\n  ~/.work: hi\n";
-    std::fs::write(d.join("work.nami"), work).unwrap();
-    let c = load_text("packages: [./work.nami, git]\n", USER_FILE, &d).unwrap();
+    std::fs::write(d.join("work.nami.yaml"), work).unwrap();
+    let c = load_text("packages: [./work.nami.yaml, git]\n", USER_FILE, &d).unwrap();
     let home = format!("{:?}", c.home.unwrap());
     assert!(home.contains("WORK") && home.contains("echo work") && home.contains(".work"), "{home}");
-    assert!(check(work, "work.nami", &d, None).is_empty(), "checked alone, it's a person's by what it says");
-    std::fs::write(d.join("office.nami"), "env:\n  OFFICE: yes\n").unwrap();
-    let c = load_text("packages: [./office.nami, git]\n", SYSTEM_FILE, &d).unwrap();
+    assert!(check(work, "work.nami.yaml", &d, None).is_empty(), "checked alone, it's a person's by what it says");
+    std::fs::write(d.join("office.nami.yaml"), "env:\n  OFFICE: yes\n").unwrap();
+    let c = load_text("packages: [./office.nami.yaml, git]\n", SYSTEM_FILE, &d).unwrap();
     assert_eq!(c.os.unwrap().environment["OFFICE"], "yes");
     // Whatever its name, a set takes the scope of the file that lists it.
+    let c = load_text("packages: [./office.nami.yaml]\n", USER_FILE, &d).unwrap();
+    assert_eq!(c.home.unwrap().env["OFFICE"], "yes");
+    // Listed by either spelling, found by either: ./office.nami is office.nami.yaml, and a set
+    // from before .nami.yaml (home.nami) is still read, by either.
     let c = load_text("packages: [./office.nami]\n", USER_FILE, &d).unwrap();
     assert_eq!(c.home.unwrap().env["OFFICE"], "yes");
+    std::fs::write(d.join("home.nami"), "env:\n  HOME_SET: yes\n").unwrap();
+    for listed in ["./home.nami", "./home.nami.yaml"] {
+        let c = load_text(&format!("packages: [{listed}]\n"), USER_FILE, &d).unwrap();
+        assert_eq!(c.home.unwrap().env["HOME_SET"], "yes", "{listed}");
+    }
     std::fs::remove_dir_all(&d).unwrap();
 }
 
@@ -933,9 +947,9 @@ fn a_sets_paths_are_from_its_folder() {
     assert_eq!(tidy(Path::new("/a/b/../c/./d")), Path::new("/a/c/d"));
     let d = std::env::temp_dir().join(format!("nami-set-paths-{}", std::process::id()));
     std::fs::create_dir_all(d.join("parts/deeper")).unwrap();
-    std::fs::write(d.join("parts/work.nami"), "packages: [./deeper/more.nami]\nfiles:\n  ~/.note: { source: ./note.txt }\n").unwrap();
-    std::fs::write(d.join("parts/deeper/more.nami"), "files:\n  ~/.more: { source: ../../top.txt }\n").unwrap();
-    let c = load_text("packages: [./parts/work.nami]\n", USER_FILE, &d).unwrap();
+    std::fs::write(d.join("parts/work.nami.yaml"), "packages: [./deeper/more.nami.yaml]\nfiles:\n  ~/.note: { source: ./note.txt }\n").unwrap();
+    std::fs::write(d.join("parts/deeper/more.nami.yaml"), "files:\n  ~/.more: { source: ../../top.txt }\n").unwrap();
+    let c = load_text("packages: [./parts/work.nami.yaml]\n", USER_FILE, &d).unwrap();
     let files = &c.home.unwrap().files;
     assert_eq!(files[".note"]["source"], "./parts/note.txt");
     assert_eq!(files[".more"]["source"], "./top.txt");
@@ -946,15 +960,15 @@ fn a_sets_paths_are_from_its_folder() {
 fn includes_merge() {
     let d = std::env::temp_dir().join(format!("nami-include-{}", std::process::id()));
     std::fs::create_dir_all(&d).unwrap();
-    std::fs::write(d.join("work.nami"), "packages: [slack, git]\nsettings:\n  a.b: { x: [1], y: 2 }\n").unwrap();
-    let c = load_text("packages: [./work.nami, git, vim]\nsettings:\n  a.b: { x: [3] }\n", USER_FILE, &d).unwrap();
+    std::fs::write(d.join("work.nami.yaml"), "packages: [slack, git]\nsettings:\n  a.b: { x: [1], y: 2 }\n").unwrap();
+    let c = load_text("packages: [./work.nami.yaml, git, vim]\nsettings:\n  a.b: { x: [3] }\n", USER_FILE, &d).unwrap();
     assert_eq!(c.packages, ["slack", "git", "vim"]);
     let ab = &c.settings.unwrap()["a.b"];
     assert_eq!(ab["x"], serde_yaml::from_str::<Value>("[3]").unwrap(), "a setting is replaced, not joined");
     assert_eq!(ab["y"], Value::from(2));
-    assert!(load_text("packages: [./nope.nami]\n", "t", &d).is_err());
-    std::fs::write(d.join("loop.nami"), "packages: [./loop.nami]\n").unwrap();
-    assert!(load_text("packages: [./loop.nami]\n", "t", &d).is_err());
+    assert!(load_text("packages: [./nope.nami.yaml]\n", "t", &d).is_err());
+    std::fs::write(d.join("loop.nami.yaml"), "packages: [./loop.nami.yaml]\n").unwrap();
+    assert!(load_text("packages: [./loop.nami.yaml]\n", "t", &d).is_err());
     std::fs::remove_dir_all(&d).unwrap();
 }
 
@@ -1028,7 +1042,7 @@ fn an_output_written_with_a_caret_is_a_notice_not_an_error() {
     let mut v: Value = serde_yaml::from_str("packages: [util-linux^bin, jq]").unwrap();
     old_outputs(&mut v, "t");
     assert_eq!(v["packages"][0].as_str(), Some("util-linux.bin"));
-    let d = check("name: x\nversion: \"1\"\nsource: { path: . }\ndeps: [libgcc^lib]\n", "package.nami", Path::new("/nowhere"), None);
+    let d = check("name: x\nversion: \"1\"\nsource: { path: . }\ndeps: [libgcc^lib]\n", "package.nami.yaml", Path::new("/nowhere"), None);
     assert!(d.iter().any(|d| d.severity == Severity::Warning && d.line == 4 && d.message.contains("libgcc.lib")), "{d:?}");
 }
 
@@ -1055,19 +1069,19 @@ fn a_task_of_the_wrong_kind_is_said_at_its_line_and_doesnt_hang() {
 
 #[test]
 fn project_services_are_checked() {
-    let ex = |s: &str| format!("{}/examples/services/{s}.nami", env!("CARGO_MANIFEST_DIR"));
+    let ex = |s: &str| example_service(s).display().to_string();
     let ok = &format!("packages: [nodejs]\ntasks: {{ dev: npm run dev }}\nservices:\n  - {}\n  - {}: {{ version: 7 }}\n  - worker: {{ run: npm run worker }}\n", ex("postgres"), ex("redis"));
     assert!(check(ok, "t", Path::new("/p"), None).is_empty(), "{:?}", check(ok, "t", Path::new("/p"), None).iter().map(|d| &d.message).collect::<Vec<_>>());
     let d = check(&format!("tasks: {{ dev: x }}\nservices:\n  - {}\n  - {}: {{ prot: 7 }}\n", ex("postgres"), ex("redis")), "t", Path::new("/p"), None);
     assert_eq!(d.len(), 1, "{:?}", d.iter().map(|d| &d.message).collect::<Vec<_>>());
     assert_eq!(d[0].line, 4);
-    assert!(d[0].message.contains("redis.nami: no key `prot` (did you mean `port`?)"), "{}", d[0].message);
+    assert!(d[0].message.contains(&format!("{}: no key `prot` (did you mean `port`?)", ex("redis"))), "{}", d[0].message);
     let d = check_project("packages: [jq]\nservics:\n  postgres: true\n", Path::new("/p"), None);
     assert_eq!((d.len(), d[0].line, d[0].hint.as_deref()), (1, 2, Some("did you mean `services`? or this file needs a newer nami (nami self-update)")));
     let d = check_project("services:\n  - postgres\n", Path::new("/p"), None);
-    assert!(d[0].message.contains("list a service file by its path (./services/postgres.nami"), "{}", d[0].message);
-    let d = check_project("services:\n  - ./services/postgress.nami\n", Path::new("/p"), None);
-    assert!(d[0].message.contains("postgress.nami: No such file"), "{}", d[0].message);
+    assert!(d[0].message.contains("list a service file by its path (./services/postgres.nami.yaml"), "{}", d[0].message);
+    let d = check_project("services:\n  - ./services/postgress.nami.yaml\n", Path::new("/p"), None);
+    assert!(d[0].message.contains("postgress.nami.yaml: No such file"), "{}", d[0].message);
 }
 
 #[test]
@@ -1076,10 +1090,10 @@ fn a_computer_uses_its_folder_and_what_it_lists() {
     for f in ["laptop/files", "packages/greet", "packages/base", "other"] {
         std::fs::create_dir_all(d.join(f)).unwrap();
     }
-    std::fs::write(d.join("laptop/system.nami"), "hostname: laptop\npackages:\n  - ../packages/greet\n").unwrap();
-    std::fs::write(d.join("packages/greet/package.nami"), "packages: [../base]\n").unwrap();
-    std::fs::write(d.join("packages/base/package.nami"), "packages: [bash]\n").unwrap();
-    let u = used(&d.join("laptop/system.nami")).unwrap();
+    std::fs::write(d.join("laptop/system.nami.yaml"), "hostname: laptop\npackages:\n  - ../packages/greet\n").unwrap();
+    std::fs::write(d.join("packages/greet/package.nami.yaml"), "packages: [../base]\n").unwrap();
+    std::fs::write(d.join("packages/base/package.nami.yaml"), "packages: [bash]\n").unwrap();
+    let u = used(&d.join("laptop/system.nami.yaml")).unwrap();
     let d = d.canonicalize().unwrap();
     assert_eq!(u.top, d);
     assert_eq!(u.folders, [d.join("laptop"), d.join("packages/base"), d.join("packages/greet")]);
@@ -1093,13 +1107,13 @@ fn names_are_looked_up_in_the_nearest_packages_folder() {
     for f in ["laptop/ada", "packages/greet", "packages/base", ".git"] {
         std::fs::create_dir_all(d.join(f)).unwrap();
     }
-    std::fs::write(d.join("packages/greet/package.nami"), "packages: [base]\nenv: { GREETING: mine }\n").unwrap();
-    std::fs::write(d.join("packages/base/package.nami"), "packages: [base, bash]\n").unwrap();
+    std::fs::write(d.join("packages/greet/package.nami.yaml"), "packages: [base]\nenv: { GREETING: mine }\n").unwrap();
+    std::fs::write(d.join("packages/base/package.nami.yaml"), "packages: [base, bash]\n").unwrap();
     let laptop = d.join("laptop");
     // A folder there is the folder, and what it lists its neighbours by name; a name with none is the catalog's.
     let c = load_text("hostname: laptop\npackages: [greet, htop]\n", SYSTEM_FILE, &laptop).unwrap();
     assert!(c.packages.contains(&"htop".to_string()), "{:?}", c.packages);
-    // base's package.nami listing base means the catalog's, not itself.
+    // base's package.nami.yaml listing base means the catalog's, not itself.
     assert!(c.os.as_ref().unwrap().packages.contains(&"base".to_string()), "{:?}", c.os);
     assert_eq!(c.os.unwrap().environment["GREETING"], "mine");
     let mut v: Value = serde_yaml::from_str("packages: [greet]").unwrap();
@@ -1116,14 +1130,14 @@ fn a_persons_file_gets_what_is_theirs_of_a_folder() {
     for f in ["laptop/ann", "packages/zsh", ".git"] {
         std::fs::create_dir_all(d.join(f)).unwrap();
     }
-    std::fs::write(d.join("packages/zsh/package.nami"), "files:\n  /etc/zshrc: |\n    setopt autocd\n  ~/.zshrc: |\n    bindkey -e\n").unwrap();
+    std::fs::write(d.join("packages/zsh/package.nami.yaml"), "files:\n  /etc/zshrc: |\n    setopt autocd\n  ~/.zshrc: |\n    bindkey -e\n").unwrap();
     let c = load_text("packages:\n  - zsh: { login-shell: true }\n", USER_FILE, &d.join("laptop/ann")).unwrap();
     assert!(c.packages.contains(&"zsh".to_string()), "{:?}", c.packages);
     let home = c.home.unwrap();
     let keys: Vec<&str> = home.files.keys().filter_map(Value::as_str).collect();
     assert!(keys == [".zshrc"], "{keys:?}");
     std::fs::create_dir_all(d.join("packages/sync")).unwrap();
-    std::fs::write(d.join("packages/sync/package.nami"), "services:\n  - syncthing.service: { per-person: true }\n  - cupsd.service\n").unwrap();
+    std::fs::write(d.join("packages/sync/package.nami.yaml"), "services:\n  - syncthing.service: { per-person: true }\n  - cupsd.service\n").unwrap();
     let c = load_text("packages:\n  - sync\n", USER_FILE, &d.join("laptop/ann")).unwrap();
     let services: Vec<&str> = c.services.keys().filter_map(Value::as_str).collect();
     assert_eq!(services, ["syncthing.service"]);
@@ -1139,36 +1153,36 @@ fn the_user_file_is_in_the_config_folder() {
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(&home).unwrap();
     let at = |xdg: Option<&str>| user_file_with(&home, xdg.map(std::ffi::OsStr::new));
-    let config = home.join(".config/nami/user.nami");
+    let config = home.join(".config/nami/user.nami.yaml");
     // Neither: a new one goes in ~/.config/nami, folder or not.
     assert_eq!(at(None), config, "neither there: the config folder's");
     std::fs::create_dir_all(home.join(".config/nami")).unwrap();
     assert_eq!(at(None), config, "an empty config folder: still its");
     // XDG_CONFIG_HOME: a full path is used, an empty or relative one isn't.
     let xdg = home.join("cfg");
-    assert_eq!(at(Some(xdg.to_str().unwrap())), xdg.join("nami/user.nami"));
+    assert_eq!(at(Some(xdg.to_str().unwrap())), xdg.join("nami/user.nami.yaml"));
     assert_eq!(at(Some("")), config, "empty: ~/.config");
     assert_eq!(at(Some("cfg")), config, "relative: ~/.config");
     // Only the new one.
     std::fs::write(&config, "packages: []\n").unwrap();
     assert_eq!(at(None), config);
-    assert_eq!(at(Some(xdg.to_str().unwrap())), xdg.join("nami/user.nami"), "XDG_CONFIG_HOME's, not ~/.config's");
-    // Both, two files: ~/user.nami, as before.
-    std::fs::write(home.join("user.nami"), "packages: [git]\n").unwrap();
-    assert_eq!(at(None), home.join("user.nami"), "both there: ~/user.nami wins");
-    // Both, one file: ~/user.nami linked to it, or it to ~/user.nami.
-    std::fs::remove_file(home.join("user.nami")).unwrap();
-    std::os::unix::fs::symlink(&config, home.join("user.nami")).unwrap();
-    assert_eq!(at(None), home.join("user.nami"), "linked to it, it's the one file");
+    assert_eq!(at(Some(xdg.to_str().unwrap())), xdg.join("nami/user.nami.yaml"), "XDG_CONFIG_HOME's, not ~/.config's");
+    // Both, two files: ~/user.nami.yaml, as before.
+    std::fs::write(home.join("user.nami.yaml"), "packages: [git]\n").unwrap();
+    assert_eq!(at(None), home.join("user.nami.yaml"), "both there: ~/user.nami.yaml wins");
+    // Both, one file: ~/user.nami.yaml linked to it, or it to ~/user.nami.yaml.
+    std::fs::remove_file(home.join("user.nami.yaml")).unwrap();
+    std::os::unix::fs::symlink(&config, home.join("user.nami.yaml")).unwrap();
+    assert_eq!(at(None), home.join("user.nami.yaml"), "linked to it, it's the one file");
     // Only the old one: it keeps working, as a file or a link.
     std::fs::remove_file(&config).unwrap();
-    assert_eq!(at(None), home.join("user.nami"), "a link at ~/user.nami (to a checkout, say) is used, even dangling");
-    std::fs::remove_file(home.join("user.nami")).unwrap();
-    std::fs::write(home.join("user.nami"), "packages: []\n").unwrap();
-    assert_eq!(at(None), home.join("user.nami"), "only ~/user.nami: it stays");
-    assert_eq!(at(Some(xdg.to_str().unwrap())), home.join("user.nami"), "with XDG_CONFIG_HOME too");
+    assert_eq!(at(None), home.join("user.nami.yaml"), "a link at ~/user.nami.yaml (to a checkout, say) is used, even dangling");
+    std::fs::remove_file(home.join("user.nami.yaml")).unwrap();
+    std::fs::write(home.join("user.nami.yaml"), "packages: []\n").unwrap();
+    assert_eq!(at(None), home.join("user.nami.yaml"), "only ~/user.nami.yaml: it stays");
+    assert_eq!(at(Some(xdg.to_str().unwrap())), home.join("user.nami.yaml"), "with XDG_CONFIG_HOME too");
     // tray's ~/.config/tray, while ~/.config/nami isn't there.
-    std::fs::remove_file(home.join("user.nami")).unwrap();
+    std::fs::remove_file(home.join("user.nami.yaml")).unwrap();
     std::fs::remove_dir_all(home.join(".config/nami")).unwrap();
     std::fs::create_dir_all(home.join(".config/tray")).unwrap();
     std::fs::write(home.join(".config/tray/user.tray"), "packages: []\n").unwrap();
@@ -1182,8 +1196,8 @@ fn paths_in_your_home_are_shown_with_a_tilde() {
     if home.as_os_str().is_empty() || home == Path::new("/") {
         return;
     }
-    assert_eq!(shown(&home.join(".config/nami/user.nami")), "~/.config/nami/user.nami");
-    assert_eq!(shown(Path::new("/etc/nami/system.nami")), "/etc/nami/system.nami");
+    assert_eq!(shown(&home.join(".config/nami/user.nami.yaml")), "~/.config/nami/user.nami.yaml");
+    assert_eq!(shown(Path::new("/etc/nami/system.nami.yaml")), "/etc/nami/system.nami.yaml");
 }
 
 #[test]
@@ -1233,10 +1247,10 @@ fn a_newer_format_is_refused_plainly() {
     assert!(load_text("format: 1\npackages: [jq]\n", USER_FILE, here).is_ok());
     let e = load_text("format: 2\npackages: [jq]\n", USER_FILE, here).unwrap_err().to_string();
     assert!(e.ends_with("format: 2: this file needs a newer nami: nami self-update"), "{e}");
-    let d = check("format: 2\npackages: [jq]\n", "system.nami", here, None);
+    let d = check("format: 2\npackages: [jq]\n", "system.nami.yaml", here, None);
     assert_eq!((d.len(), d[0].line), (1, 1), "{:?}", d.iter().map(|d| &d.message).collect::<Vec<_>>());
     assert!(load_text("format: one\n", USER_FILE, here).is_err());
-    let project = check("format: 9\npackages: [jq]\ntasks: { t: echo }\n", "project.nami", here, None);
+    let project = check("format: 9\npackages: [jq]\ntasks: { t: echo }\n", "project.nami.yaml", here, None);
     assert!(project[0].message.contains("needs a newer nami"), "{}", project[0].message);
 }
 
@@ -1244,31 +1258,31 @@ fn a_newer_format_is_refused_plainly() {
 fn flat_file_says_where_each_value_came_from() {
     let d = std::env::temp_dir().join(format!("nami-flat-{}", std::process::id()));
     std::fs::create_dir_all(d.join("parts")).unwrap();
-    std::fs::write(d.join("parts/work.nami"), "timezone: Europe/Copenhagen\nhostname: work\npackages: [jq, git]\n").unwrap();
-    let top = &format!("hostname: laptop\nusers: {{ ada: {{ admin: true }} }}\npackages: [{}, ./parts/work.nami, git, htop]\n", ex(a_computer()));
-    let flat = flat_text(top, "system.nami", &d).unwrap();
-    assert!(flat.contains("hostname: laptop  # system.nami\n"), "{flat}");
-    assert!(flat.contains("timezone: Europe/Copenhagen  # parts/work.nami\n"), "{flat}");
-    assert!(flat.contains("\n  - git  # system.nami\n"), "{flat}");
-    assert!(flat.contains("\n  - htop  # system.nami\n"), "{flat}");
-    assert!(flat.contains("\n  - jq  # parts/work.nami\n"), "{flat}");
+    std::fs::write(d.join("parts/work.nami.yaml"), "timezone: Europe/Copenhagen\nhostname: work\npackages: [jq, git]\n").unwrap();
+    let top = &format!("hostname: laptop\nusers: {{ ada: {{ admin: true }} }}\npackages: [{}, ./parts/work.nami.yaml, git, htop]\n", ex(a_computer()));
+    let flat = flat_text(top, "system.nami.yaml", &d).unwrap();
+    assert!(flat.contains("hostname: laptop  # system.nami.yaml\n"), "{flat}");
+    assert!(flat.contains("timezone: Europe/Copenhagen  # parts/work.nami.yaml\n"), "{flat}");
+    assert!(flat.contains("\n  - git  # system.nami.yaml\n"), "{flat}");
+    assert!(flat.contains("\n  - htop  # system.nami.yaml\n"), "{flat}");
+    assert!(flat.contains("\n  - jq  # parts/work.nami.yaml\n"), "{flat}");
     let files = if namios_examples() { ["namios-bare", "niri", "base", "namios-greeter"] } else { ["niri", "desktop", "base", "gdm"] };
-    assert!(files.iter().all(|p| flat.contains(&format!("examples/packages/{p}/package.nami\n"))), "{flat}");
-    assert!(flat.starts_with("hostname: laptop  # system.nami\n"), "{flat}");
+    assert!(files.iter().all(|p| flat.contains(&format!("examples/packages/{p}/package.nami"))), "{flat}");
+    assert!(flat.starts_with("hostname: laptop  # system.nami.yaml\n"), "{flat}");
     let mut back: Value = serde_yaml::from_str(&flat).unwrap();
     package_map(&mut back, "flat").unwrap();
     // `- fuse: 2` is fuse@2, as a file is read.
     crate::config::versioned_packages(&mut back, "flat").unwrap();
     // In the keys files are written with, as a package would write it.
     let whole = |text: &str| {
-        let (v, sources) = crate::flat::recorded(|| load_whole(text, "system.nami", &d));
+        let (v, sources) = crate::flat::recorded(|| load_whole(text, "system.nami.yaml", &d));
         written_keys(v.unwrap().0, &sources)
     };
     assert_eq!(back, whole(top));
-    assert_eq!(flat, flat_text(top, "system.nami", &d).unwrap());
+    assert_eq!(flat, flat_text(top, "system.nami.yaml", &d).unwrap());
     for (name, dir, _) in examples() {
         let text = format!("packages: [{dir}]\nhostname: x\n");
-        let mut back: Value = serde_yaml::from_str(&flat_text(&text, "system.nami", &d).unwrap()).unwrap();
+        let mut back: Value = serde_yaml::from_str(&flat_text(&text, "system.nami.yaml", &d).unwrap()).unwrap();
         package_map(&mut back, "flat").unwrap();
         crate::config::versioned_packages(&mut back, "flat").unwrap();
         assert_eq!(back, whole(&text), "{name}");
@@ -1316,7 +1330,7 @@ mod edits {
             ("# my laptop\npackages:\n", zen),
             ("packages: [jq]\n", zen),
             ("# head\npackages:\n  - jq   # json\n\nenv:\n  A: b\n", "github:acme/tools#greet"),
-            ("packages:\n  - jq\n", "git+https://codeberg.org/bob/os#gaming.nami@v2"),
+            ("packages:\n  - jq\n", "git+https://codeberg.org/bob/os#gaming.nami.yaml@v2"),
             ("packages:\n  - jq\n", "github:acme/tools@v2"),
         ] {
             let added = edit(file, add_package(file, name).unwrap()).unwrap_or_else(|e| panic!("adding {name} to {file:?}: {e}"));
@@ -1332,7 +1346,7 @@ mod edits {
             "'github:acme/tools#greet'",
             "\"github:acme/tools#greet\"  # mine",
             "github:acme/tools#greet # mine",
-            "git+https://codeberg.org/bob/os#gaming.nami@v2",
+            "git+https://codeberg.org/bob/os#gaming.nami.yaml@v2",
             "github:acme/tools#greet:\n      version: 1.0",
         ] {
             for file in [format!("# c\npackages:\n  - {entry}\n  - jq\n"), format!("packages:\n  - jq\n  - {entry}\n"), format!("# c\npackages:\n  - {entry}\n")] {

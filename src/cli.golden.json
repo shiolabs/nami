@@ -30,13 +30,13 @@
       "Arg { id: \"dry_run\", help: Some(StyledStr(\"Show what would change (packages, services, /etc files) without switching anything; what's needed is still downloaded\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"dry-run\"), disp_ord: Some(2), val_names: [\"DRY_RUN\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"password_stdin\", help: Some(StyledStr(\"Passwords for people new on the computer (or a new one for someone), from stdin: a login:password line each, as chpasswd reads them\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"password-stdin\"), disp_ord: Some(3), val_names: [\"PASSWORD_STDIN\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON: with --dry-run, what would change; else {\\\"ok\\\": true} once it's done\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"json\"), disp_ord: Some(4), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
-      "Arg { id: \"system\", help: Some(StyledStr(\"The system's file, system.nami, as `sudo nami apply` (for programs with no terminal for sudo; admins)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\"], settings: ArgFlags(0), long: Some(\"system\"), aliases: [(\"computer\", false)], disp_ord: Some(5), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\"]",
-      "Arg { id: \"user\", help: Some(StyledStr(\"Your own file, user.nami (the default without sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\", \"system\"], settings: ArgFlags(0), long: Some(\"user\"), disp_ord: Some(6), val_names: [\"USER\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\", \"system\"]",
+      "Arg { id: \"system\", help: Some(StyledStr(\"The system's file, system.nami.yaml, as `sudo nami apply` (for programs with no terminal for sudo; admins)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\"], settings: ArgFlags(0), long: Some(\"system\"), aliases: [(\"computer\", false)], disp_ord: Some(5), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\"]",
+      "Arg { id: \"user\", help: Some(StyledStr(\"Your own file, user.nami.yaml (the default without sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\", \"system\"], settings: ArgFlags(0), long: Some(\"user\"), disp_ord: Some(6), val_names: [\"USER\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\", \"system\"]",
       "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
     "hidden": false,
-    "long_about": "Make this computer match its nami file\n\nMake your apps and settings match your user.nami; with sudo, system.nami, /etc/nami/system.nami; or the one named\n\nDefault: your user.nami, ~/.config/nami/user.nami (or your config repo's). As root (`sudo nami apply`) or with --system, the system's. Never a file in the current folder by itself. Any other file by its path (`nami apply ./user.nami` in a dotfiles repo); a project's project.nami is for `nami shell` and `nami run`. Keeps the versions in nami.lock; only new packages are resolved.\n\nOr a config repo (github:owner/repo[@branch], or any git URL[@branch]): set this computer up from it in one step. It's cloned into ~/.config/nami (what was there is moved aside) and its nami file applied; the system.nami in this computer's folder (named after it), if any, becomes system.nami (admins). Run it again to pull and apply what changed.",
+    "long_about": "Make this computer match its nami file\n\nMake your apps and settings match your user.nami.yaml; with sudo, system.nami.yaml, /etc/nami/system.nami.yaml; or the one named\n\nDefault: your user.nami.yaml, ~/.config/nami/user.nami.yaml (or your config repo's). As root (`sudo nami apply`) or with --system, the system's. Never a file in the current folder by itself. Any other file by its path (`nami apply ./user.nami.yaml` in a dotfiles repo); a project's project.nami.yaml is for `nami shell` and `nami run`. Keeps the versions in nami.lock; only new packages are resolved.\n\nOr a config repo (github:owner/repo[@branch], or any git URL[@branch]): set this computer up from it in one step. It's cloned into ~/.config/nami (what was there is moved aside) and its nami file applied; the system.nami.yaml in this computer's folder (named after it), if any, becomes system.nami.yaml (admins). Run it again to pull and apply what changed.",
     "subcommands": {}
   },
   "attach-bundle-runtime": {
@@ -65,7 +65,7 @@
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
     "hidden": false,
-    "long_about": "Back up your home, and restore from it\n\nYour home's backups, every hour, to go back to: now, list, restore, status\n\nnamiOS backs up each person's home every hour (kept hourly for a day, daily for a month, weekly after), on this computer and onto a drive when one's chosen: `namios: backups:` in your user.nami (Settings → Backups).",
+    "long_about": "Back up your home, and restore from it\n\nYour home's backups, every hour, to go back to: now, list, restore, status\n\nnamiOS backs up each person's home every hour (kept hourly for a day, daily for a month, weekly after), on this computer and onto a drive when one's chosen: `namios: backups:` in your user.nami.yaml (Settings → Backups).",
     "subcommands": {
       "help": {
         "about": "Print this message or the help of the given subcommand(s)",
@@ -188,7 +188,7 @@
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
     "hidden": false,
-    "long_about": "Build a package recipe\n\nBuild a package recipe (a directory with package.nami) and print its store path",
+    "long_about": "Build a package recipe\n\nBuild a package recipe (a directory with package.nami.yaml) and print its store path",
     "subcommands": {}
   },
   "bundle": {
@@ -206,7 +206,7 @@
       "Arg { id: \"exclude\", help: Some(StyledStr(\"Leave out store paths named so (`--exclude gst-plugins-bad`), and what only they need: for what the program never uses\")), action: Some(Append), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"exclude\"), disp_ord: Some(6), val_names: [\"NAME\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"thin\", help: Some(StyledStr(\"Leave out what cache.nixos.org has: a small file that fetches (and checks) the rest when it first starts, so it needs the network once\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"thin\"), disp_ord: Some(7), val_names: [\"THIN\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"verify\", help: Some(StyledStr(\"Check a bundle against its own hash instead\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), conflicts: [\"what\"], settings: ArgFlags(0), long: Some(\"verify\"), disp_ord: Some(8), val_names: [\"FILE\"], num_vals: Some(1), help_heading: Some(None) } conflicts: [\"what\"]",
-      "Arg { id: \"name\", help: Some(StyledStr(\"A project's name, where its files don't say (also `bundle: name:` in project.nami)\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"name\"), disp_ord: Some(9), val_names: [\"NAME\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+      "Arg { id: \"name\", help: Some(StyledStr(\"A project's name, where its files don't say (also `bundle: name:` in project.nami.yaml)\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"name\"), disp_ord: Some(9), val_names: [\"NAME\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"app_version\", help: Some(StyledStr(\"A project's version, where its files and tags don't say (also `bundle: version:`)\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"app-version\"), disp_ord: Some(10), val_names: [\"VERSION\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"icon\", help: Some(StyledStr(\"A project's icon, .png or .svg (also `bundle: icon:`)\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(0), long: Some(\"icon\"), disp_ord: Some(11), val_names: [\"FILE\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"desktop_file\", help: Some(StyledStr(\"A project's app menu entry, a .desktop file (also `bundle: desktop:`)\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(0), long: Some(\"desktop-file\"), disp_ord: Some(12), val_names: [\"FILE\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
@@ -312,7 +312,7 @@
   },
   "check": {
     "about": "Find problems in a nami file",
-    "after_help": "Examples:\n  # Check a file before applying it\n  $ nami check ./user.nami",
+    "after_help": "Examples:\n  # Check a file before applying it\n  $ nami check ./user.nami.yaml",
     "aliases": [],
     "args": [
       "Arg { id: \"file\", help: Some(StyledStr(\"The nami file, or a config repo's folder (default: the project you're in, else the computer's)\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(0), val_names: [\"FILE\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
@@ -343,9 +343,9 @@
     "after_help": "Examples:\n  # Set a value\n  $ nami config set env.EDITOR nvim\n\n  # Add to a list\n  $ nami config add packages tree",
     "aliases": [],
     "args": [
-      "Arg { id: \"file\", help: Some(StyledStr(\"The file (default: your user.nami; with sudo, system.nami; a person's keys always yours); `-`: stdin (an edit prints the changed file)\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(2), long: Some(\"file\"), disp_ord: Some(9), val_names: [\"FILE\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
-      "Arg { id: \"system\", help: Some(StyledStr(\"The system's file, /etc/nami/system.nami, as with sudo (for programs with no terminal for sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\"], settings: ArgFlags(2), long: Some(\"system\"), aliases: [(\"computer\", false)], disp_ord: Some(10), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\"]",
-      "Arg { id: \"user\", help: Some(StyledStr(\"Your own file, user.nami (the default without sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\", \"system\"], settings: ArgFlags(2), long: Some(\"user\"), disp_ord: Some(11), val_names: [\"USER\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\", \"system\"]",
+      "Arg { id: \"file\", help: Some(StyledStr(\"The file (default: your user.nami.yaml; with sudo, system.nami.yaml; a person's keys always yours); `-`: stdin (an edit prints the changed file)\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(2), long: Some(\"file\"), disp_ord: Some(9), val_names: [\"FILE\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+      "Arg { id: \"system\", help: Some(StyledStr(\"The system's file, /etc/nami/system.nami.yaml, as with sudo (for programs with no terminal for sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\"], settings: ArgFlags(2), long: Some(\"system\"), aliases: [(\"computer\", false)], disp_ord: Some(10), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\"]",
+      "Arg { id: \"user\", help: Some(StyledStr(\"Your own file, user.nami.yaml (the default without sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\", \"system\"], settings: ArgFlags(2), long: Some(\"user\"), disp_ord: Some(11), val_names: [\"USER\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\", \"system\"]",
       "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
@@ -359,9 +359,9 @@
         "args": [
           "Arg { id: \"path\", action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(1), val_names: [\"PATH\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
           "Arg { id: \"value\", action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(1), val_names: [\"VALUE\"], num_vals: Some(1), index: Some(2), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"file\", help: Some(StyledStr(\"The file (default: your user.nami; with sudo, system.nami; a person's keys always yours); `-`: stdin (an edit prints the changed file)\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(2), long: Some(\"file\"), disp_ord: Some(9), val_names: [\"FILE\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"system\", help: Some(StyledStr(\"The system's file, /etc/nami/system.nami, as with sudo (for programs with no terminal for sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\"], settings: ArgFlags(2), long: Some(\"system\"), aliases: [(\"computer\", false)], disp_ord: Some(10), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\"]",
-          "Arg { id: \"user\", help: Some(StyledStr(\"Your own file, user.nami (the default without sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\", \"system\"], settings: ArgFlags(2), long: Some(\"user\"), disp_ord: Some(11), val_names: [\"USER\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\", \"system\"]",
+          "Arg { id: \"file\", help: Some(StyledStr(\"The file (default: your user.nami.yaml; with sudo, system.nami.yaml; a person's keys always yours); `-`: stdin (an edit prints the changed file)\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(2), long: Some(\"file\"), disp_ord: Some(9), val_names: [\"FILE\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"system\", help: Some(StyledStr(\"The system's file, /etc/nami/system.nami.yaml, as with sudo (for programs with no terminal for sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\"], settings: ArgFlags(2), long: Some(\"system\"), aliases: [(\"computer\", false)], disp_ord: Some(10), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\"]",
+          "Arg { id: \"user\", help: Some(StyledStr(\"Your own file, user.nami.yaml (the default without sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\", \"system\"], settings: ArgFlags(2), long: Some(\"user\"), disp_ord: Some(11), val_names: [\"USER\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\", \"system\"]",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
@@ -377,9 +377,9 @@
           "Arg { id: \"path\", action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), val_names: [\"PATH\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
           "Arg { id: \"json\", help: Some(StyledStr(\"As JSON (nothing there: null), for tools\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"json\"), disp_ord: Some(0), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
           "Arg { id: \"text\", help: Some(StyledStr(\"The whole file as it's written, comments and all (no path)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"json\", \"path\"], settings: ArgFlags(0), long: Some(\"text\"), disp_ord: Some(1), val_names: [\"TEXT\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"json\", \"path\"]",
-          "Arg { id: \"file\", help: Some(StyledStr(\"The file (default: your user.nami; with sudo, system.nami; a person's keys always yours); `-`: stdin (an edit prints the changed file)\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(2), long: Some(\"file\"), disp_ord: Some(9), val_names: [\"FILE\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"system\", help: Some(StyledStr(\"The system's file, /etc/nami/system.nami, as with sudo (for programs with no terminal for sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\"], settings: ArgFlags(2), long: Some(\"system\"), aliases: [(\"computer\", false)], disp_ord: Some(10), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\"]",
-          "Arg { id: \"user\", help: Some(StyledStr(\"Your own file, user.nami (the default without sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\", \"system\"], settings: ArgFlags(2), long: Some(\"user\"), disp_ord: Some(11), val_names: [\"USER\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\", \"system\"]",
+          "Arg { id: \"file\", help: Some(StyledStr(\"The file (default: your user.nami.yaml; with sudo, system.nami.yaml; a person's keys always yours); `-`: stdin (an edit prints the changed file)\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(2), long: Some(\"file\"), disp_ord: Some(9), val_names: [\"FILE\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"system\", help: Some(StyledStr(\"The system's file, /etc/nami/system.nami.yaml, as with sudo (for programs with no terminal for sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\"], settings: ArgFlags(2), long: Some(\"system\"), aliases: [(\"computer\", false)], disp_ord: Some(10), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\"]",
+          "Arg { id: \"user\", help: Some(StyledStr(\"Your own file, user.nami.yaml (the default without sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\", \"system\"], settings: ArgFlags(2), long: Some(\"user\"), disp_ord: Some(11), val_names: [\"USER\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\", \"system\"]",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
@@ -402,9 +402,9 @@
         "aliases": [],
         "args": [
           "Arg { id: \"op\", action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(1), val_names: [\"OP\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"file\", help: Some(StyledStr(\"The file (default: your user.nami; with sudo, system.nami; a person's keys always yours); `-`: stdin (an edit prints the changed file)\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(2), long: Some(\"file\"), disp_ord: Some(9), val_names: [\"FILE\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"system\", help: Some(StyledStr(\"The system's file, /etc/nami/system.nami, as with sudo (for programs with no terminal for sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\"], settings: ArgFlags(2), long: Some(\"system\"), aliases: [(\"computer\", false)], disp_ord: Some(10), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\"]",
-          "Arg { id: \"user\", help: Some(StyledStr(\"Your own file, user.nami (the default without sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\", \"system\"], settings: ArgFlags(2), long: Some(\"user\"), disp_ord: Some(11), val_names: [\"USER\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\", \"system\"]",
+          "Arg { id: \"file\", help: Some(StyledStr(\"The file (default: your user.nami.yaml; with sudo, system.nami.yaml; a person's keys always yours); `-`: stdin (an edit prints the changed file)\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(2), long: Some(\"file\"), disp_ord: Some(9), val_names: [\"FILE\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"system\", help: Some(StyledStr(\"The system's file, /etc/nami/system.nami.yaml, as with sudo (for programs with no terminal for sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\"], settings: ArgFlags(2), long: Some(\"system\"), aliases: [(\"computer\", false)], disp_ord: Some(10), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\"]",
+          "Arg { id: \"user\", help: Some(StyledStr(\"Your own file, user.nami.yaml (the default without sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\", \"system\"], settings: ArgFlags(2), long: Some(\"user\"), disp_ord: Some(11), val_names: [\"USER\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\", \"system\"]",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
@@ -413,14 +413,14 @@
         "subcommands": {}
       },
       "path": {
-        "about": "Print which nami file nami uses: your user.nami (~/.config/nami/user.nami, or ~/user.nami where that's there); with sudo (or --system), system.nami",
+        "about": "Print which nami file nami uses: your user.nami.yaml (~/.config/nami/user.nami.yaml, or ~/user.nami.yaml where that's there); with sudo (or --system), system.nami.yaml",
         "after_help": null,
         "aliases": [],
         "args": [
           "Arg { id: \"personal\", help: Some(StyledStr(\"Your own (home settings) instead; as --user (kept for scripts that say it)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(4), long: Some(\"personal\"), disp_ord: Some(0), val_names: [\"PERSONAL\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
-          "Arg { id: \"file\", help: Some(StyledStr(\"The file (default: your user.nami; with sudo, system.nami; a person's keys always yours); `-`: stdin (an edit prints the changed file)\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(2), long: Some(\"file\"), disp_ord: Some(9), val_names: [\"FILE\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"system\", help: Some(StyledStr(\"The system's file, /etc/nami/system.nami, as with sudo (for programs with no terminal for sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\"], settings: ArgFlags(2), long: Some(\"system\"), aliases: [(\"computer\", false)], disp_ord: Some(10), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\"]",
-          "Arg { id: \"user\", help: Some(StyledStr(\"Your own file, user.nami (the default without sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\", \"system\"], settings: ArgFlags(2), long: Some(\"user\"), disp_ord: Some(11), val_names: [\"USER\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\", \"system\"]",
+          "Arg { id: \"file\", help: Some(StyledStr(\"The file (default: your user.nami.yaml; with sudo, system.nami.yaml; a person's keys always yours); `-`: stdin (an edit prints the changed file)\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(2), long: Some(\"file\"), disp_ord: Some(9), val_names: [\"FILE\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"system\", help: Some(StyledStr(\"The system's file, /etc/nami/system.nami.yaml, as with sudo (for programs with no terminal for sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\"], settings: ArgFlags(2), long: Some(\"system\"), aliases: [(\"computer\", false)], disp_ord: Some(10), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\"]",
+          "Arg { id: \"user\", help: Some(StyledStr(\"Your own file, user.nami.yaml (the default without sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\", \"system\"], settings: ArgFlags(2), long: Some(\"user\"), disp_ord: Some(11), val_names: [\"USER\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\", \"system\"]",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
@@ -435,9 +435,9 @@
         "args": [
           "Arg { id: \"path\", action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(1), val_names: [\"PATH\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
           "Arg { id: \"value\", action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(1), val_names: [\"VALUE\"], num_vals: Some(1), index: Some(2), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"file\", help: Some(StyledStr(\"The file (default: your user.nami; with sudo, system.nami; a person's keys always yours); `-`: stdin (an edit prints the changed file)\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(2), long: Some(\"file\"), disp_ord: Some(9), val_names: [\"FILE\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"system\", help: Some(StyledStr(\"The system's file, /etc/nami/system.nami, as with sudo (for programs with no terminal for sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\"], settings: ArgFlags(2), long: Some(\"system\"), aliases: [(\"computer\", false)], disp_ord: Some(10), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\"]",
-          "Arg { id: \"user\", help: Some(StyledStr(\"Your own file, user.nami (the default without sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\", \"system\"], settings: ArgFlags(2), long: Some(\"user\"), disp_ord: Some(11), val_names: [\"USER\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\", \"system\"]",
+          "Arg { id: \"file\", help: Some(StyledStr(\"The file (default: your user.nami.yaml; with sudo, system.nami.yaml; a person's keys always yours); `-`: stdin (an edit prints the changed file)\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(2), long: Some(\"file\"), disp_ord: Some(9), val_names: [\"FILE\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"system\", help: Some(StyledStr(\"The system's file, /etc/nami/system.nami.yaml, as with sudo (for programs with no terminal for sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\"], settings: ArgFlags(2), long: Some(\"system\"), aliases: [(\"computer\", false)], disp_ord: Some(10), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\"]",
+          "Arg { id: \"user\", help: Some(StyledStr(\"Your own file, user.nami.yaml (the default without sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\", \"system\"], settings: ArgFlags(2), long: Some(\"user\"), disp_ord: Some(11), val_names: [\"USER\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\", \"system\"]",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
@@ -452,9 +452,9 @@
         "args": [
           "Arg { id: \"path\", action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(1), val_names: [\"PATH\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
           "Arg { id: \"value\", action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(1), val_names: [\"VALUE\"], num_vals: Some(1), index: Some(2), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"file\", help: Some(StyledStr(\"The file (default: your user.nami; with sudo, system.nami; a person's keys always yours); `-`: stdin (an edit prints the changed file)\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(2), long: Some(\"file\"), disp_ord: Some(9), val_names: [\"FILE\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"system\", help: Some(StyledStr(\"The system's file, /etc/nami/system.nami, as with sudo (for programs with no terminal for sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\"], settings: ArgFlags(2), long: Some(\"system\"), aliases: [(\"computer\", false)], disp_ord: Some(10), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\"]",
-          "Arg { id: \"user\", help: Some(StyledStr(\"Your own file, user.nami (the default without sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\", \"system\"], settings: ArgFlags(2), long: Some(\"user\"), disp_ord: Some(11), val_names: [\"USER\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\", \"system\"]",
+          "Arg { id: \"file\", help: Some(StyledStr(\"The file (default: your user.nami.yaml; with sudo, system.nami.yaml; a person's keys always yours); `-`: stdin (an edit prints the changed file)\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(2), long: Some(\"file\"), disp_ord: Some(9), val_names: [\"FILE\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"system\", help: Some(StyledStr(\"The system's file, /etc/nami/system.nami.yaml, as with sudo (for programs with no terminal for sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\"], settings: ArgFlags(2), long: Some(\"system\"), aliases: [(\"computer\", false)], disp_ord: Some(10), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\"]",
+          "Arg { id: \"user\", help: Some(StyledStr(\"Your own file, user.nami.yaml (the default without sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\", \"system\"], settings: ArgFlags(2), long: Some(\"user\"), disp_ord: Some(11), val_names: [\"USER\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\", \"system\"]",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
@@ -463,14 +463,14 @@
         "subcommands": {}
       },
       "unlock": {
-        "about": "Ask for an admin's password now, for system.nami: the changes of the next few minutes don't ask again (for tools)",
+        "about": "Ask for an admin's password now, for system.nami.yaml: the changes of the next few minutes don't ask again (for tools)",
         "after_help": null,
         "aliases": [],
         "args": [
           "Arg { id: \"about\", help: Some(StyledStr(\"What's changing, in a few plain words, for the box that asks\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), val_names: [\"ABOUT\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"file\", help: Some(StyledStr(\"The file (default: your user.nami; with sudo, system.nami; a person's keys always yours); `-`: stdin (an edit prints the changed file)\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(2), long: Some(\"file\"), disp_ord: Some(9), val_names: [\"FILE\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"system\", help: Some(StyledStr(\"The system's file, /etc/nami/system.nami, as with sudo (for programs with no terminal for sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\"], settings: ArgFlags(2), long: Some(\"system\"), aliases: [(\"computer\", false)], disp_ord: Some(10), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\"]",
-          "Arg { id: \"user\", help: Some(StyledStr(\"Your own file, user.nami (the default without sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\", \"system\"], settings: ArgFlags(2), long: Some(\"user\"), disp_ord: Some(11), val_names: [\"USER\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\", \"system\"]",
+          "Arg { id: \"file\", help: Some(StyledStr(\"The file (default: your user.nami.yaml; with sudo, system.nami.yaml; a person's keys always yours); `-`: stdin (an edit prints the changed file)\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(2), long: Some(\"file\"), disp_ord: Some(9), val_names: [\"FILE\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"system\", help: Some(StyledStr(\"The system's file, /etc/nami/system.nami.yaml, as with sudo (for programs with no terminal for sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\"], settings: ArgFlags(2), long: Some(\"system\"), aliases: [(\"computer\", false)], disp_ord: Some(10), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\"]",
+          "Arg { id: \"user\", help: Some(StyledStr(\"Your own file, user.nami.yaml (the default without sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\", \"system\"], settings: ArgFlags(2), long: Some(\"user\"), disp_ord: Some(11), val_names: [\"USER\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\", \"system\"]",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
@@ -484,9 +484,9 @@
         "aliases": [],
         "args": [
           "Arg { id: \"path\", action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(1), val_names: [\"PATH\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"file\", help: Some(StyledStr(\"The file (default: your user.nami; with sudo, system.nami; a person's keys always yours); `-`: stdin (an edit prints the changed file)\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(2), long: Some(\"file\"), disp_ord: Some(9), val_names: [\"FILE\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"system\", help: Some(StyledStr(\"The system's file, /etc/nami/system.nami, as with sudo (for programs with no terminal for sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\"], settings: ArgFlags(2), long: Some(\"system\"), aliases: [(\"computer\", false)], disp_ord: Some(10), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\"]",
-          "Arg { id: \"user\", help: Some(StyledStr(\"Your own file, user.nami (the default without sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\", \"system\"], settings: ArgFlags(2), long: Some(\"user\"), disp_ord: Some(11), val_names: [\"USER\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\", \"system\"]",
+          "Arg { id: \"file\", help: Some(StyledStr(\"The file (default: your user.nami.yaml; with sudo, system.nami.yaml; a person's keys always yours); `-`: stdin (an edit prints the changed file)\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(2), long: Some(\"file\"), disp_ord: Some(9), val_names: [\"FILE\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"system\", help: Some(StyledStr(\"The system's file, /etc/nami/system.nami.yaml, as with sudo (for programs with no terminal for sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\"], settings: ArgFlags(2), long: Some(\"system\"), aliases: [(\"computer\", false)], disp_ord: Some(10), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\"]",
+          "Arg { id: \"user\", help: Some(StyledStr(\"Your own file, user.nami.yaml (the default without sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\", \"system\"], settings: ArgFlags(2), long: Some(\"user\"), disp_ord: Some(11), val_names: [\"USER\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\", \"system\"]",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
@@ -500,9 +500,9 @@
         "aliases": [],
         "args": [
           "Arg { id: \"expect\", help: Some(StyledStr(\"Only if the file is still this text (its sha256), else nothing is written\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(4), long: Some(\"expect\"), disp_ord: Some(0), val_names: [\"EXPECT\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"file\", help: Some(StyledStr(\"The file (default: your user.nami; with sudo, system.nami; a person's keys always yours); `-`: stdin (an edit prints the changed file)\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(2), long: Some(\"file\"), disp_ord: Some(9), val_names: [\"FILE\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"system\", help: Some(StyledStr(\"The system's file, /etc/nami/system.nami, as with sudo (for programs with no terminal for sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\"], settings: ArgFlags(2), long: Some(\"system\"), aliases: [(\"computer\", false)], disp_ord: Some(10), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\"]",
-          "Arg { id: \"user\", help: Some(StyledStr(\"Your own file, user.nami (the default without sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\", \"system\"], settings: ArgFlags(2), long: Some(\"user\"), disp_ord: Some(11), val_names: [\"USER\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\", \"system\"]",
+          "Arg { id: \"file\", help: Some(StyledStr(\"The file (default: your user.nami.yaml; with sudo, system.nami.yaml; a person's keys always yours); `-`: stdin (an edit prints the changed file)\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(2), long: Some(\"file\"), disp_ord: Some(9), val_names: [\"FILE\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"system\", help: Some(StyledStr(\"The system's file, /etc/nami/system.nami.yaml, as with sudo (for programs with no terminal for sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\"], settings: ArgFlags(2), long: Some(\"system\"), aliases: [(\"computer\", false)], disp_ord: Some(10), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\"]",
+          "Arg { id: \"user\", help: Some(StyledStr(\"Your own file, user.nami.yaml (the default without sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\", \"system\"], settings: ArgFlags(2), long: Some(\"user\"), disp_ord: Some(11), val_names: [\"USER\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\", \"system\"]",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
@@ -534,7 +534,7 @@
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
     "hidden": false,
-    "long_about": "Control the namiOS desktop from scripts\n\nThe namiOS desktop from the command line, for scripts and agents: what Control Center does (sound, brightness, Wi-Fi, Bluetooth, Do Not Disturb, dark or light, Night Shift), Settings' pages, screenshots, windows, notifications and locking (--json for JSON)\n\nIt asks the desktop running in this session (namiOS), which does it as its own switches do; what's kept (look, Night Shift, Do Not Disturb, wallpaper) goes into your user.nami.",
+    "long_about": "Control the namiOS desktop from scripts\n\nThe namiOS desktop from the command line, for scripts and agents: what Control Center does (sound, brightness, Wi-Fi, Bluetooth, Do Not Disturb, dark or light, Night Shift), Settings' pages, screenshots, windows, notifications and locking (--json for JSON)\n\nIt asks the desktop running in this session (namiOS), which does it as its own switches do; what's kept (look, Night Shift, Do Not Disturb, wallpaper) goes into your user.nami.yaml.",
     "subcommands": {
       "bluetooth": {
         "about": "Bluetooth: whether it's on, and the devices paired; on, off, list",
@@ -682,7 +682,7 @@
         "subcommands": {}
       },
       "look": {
-        "about": "Light or dark (or auto: by the sun), as Control Center's Dark switch sets it; kept in your user.nami",
+        "about": "Light or dark (or auto: by the sun), as Control Center's Dark switch sets it; kept in your user.nami.yaml",
         "after_help": null,
         "aliases": [],
         "args": [
@@ -710,7 +710,7 @@
         "subcommands": {}
       },
       "night": {
-        "about": "Night Shift: off, on (always) or sunset (sunset to sunrise); kept in your user.nami",
+        "about": "Night Shift: off, on (always) or sunset (sunset to sunrise); kept in your user.nami.yaml",
         "after_help": null,
         "aliases": [],
         "args": [
@@ -812,7 +812,7 @@
         "subcommands": {}
       },
       "wallpaper": {
-        "about": "The wallpaper: show it, or set a picture (kept in your user.nami)",
+        "about": "The wallpaper: show it, or set a picture (kept in your user.nami.yaml)",
         "after_help": null,
         "aliases": [],
         "args": [
@@ -956,7 +956,7 @@
     "aliases": [],
     "args": [
       "Arg { id: \"names\", help: Some(StyledStr(\"Only these (default: all of them)\")), action: Some(Append), value_parser: Some(ValueParser::string), settings: ArgFlags(0), val_names: [\"NAMES\"], num_vals: Some(1..), index: Some(1), help_heading: Some(None) } conflicts: []",
-      "Arg { id: \"project\", help: Some(StyledStr(\"A directory or a project's project.nami (default: the nearest project)\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"project\"), disp_ord: Some(0), val_names: [\"PROJECT\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+      "Arg { id: \"project\", help: Some(StyledStr(\"A directory or a project's project.nami.yaml (default: the nearest project)\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"project\"), disp_ord: Some(0), val_names: [\"PROJECT\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
@@ -969,7 +969,7 @@
     "after_help": null,
     "aliases": [],
     "args": [
-      "Arg { id: \"project\", help: Some(StyledStr(\"A directory, a project's project.nami, or github:owner/repo[/dir][@ref] (default: the nearest project)\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"project\"), disp_ord: Some(0), val_names: [\"PROJECT\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+      "Arg { id: \"project\", help: Some(StyledStr(\"A directory, a project's project.nami.yaml, or github:owner/repo[/dir][@ref] (default: the nearest project)\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"project\"), disp_ord: Some(0), val_names: [\"PROJECT\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"locked\", help: Some(StyledStr(\"Fail instead of changing nami.lock\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"locked\"), disp_ord: Some(1), val_names: [\"LOCKED\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"fish\", help: Some(StyledStr(\"fish syntax instead of sh\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"fish\"), disp_ord: Some(2), val_names: [\"FISH\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
@@ -1048,7 +1048,7 @@
     "args": [
       "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"json\"), disp_ord: Some(0), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"system\", help: Some(StyledStr(\"The system's changes, as `sudo nami history`\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"mine\"], settings: ArgFlags(0), long: Some(\"system\"), aliases: [(\"computer\", false)], disp_ord: Some(1), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"mine\"]",
-      "Arg { id: \"mine\", help: Some(StyledStr(\"Yours, from your user.nami (the default without sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"user\"), aliases: [(\"mine\", false)], disp_ord: Some(2), val_names: [\"MINE\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+      "Arg { id: \"mine\", help: Some(StyledStr(\"Yours, from your user.nami.yaml (the default without sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"user\"), aliases: [(\"mine\", false)], disp_ord: Some(2), val_names: [\"MINE\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
@@ -1181,7 +1181,7 @@
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
     "hidden": false,
-    "long_about": "Turn a Nix setup or old computer into nami files\n\nTurn a Nix setup into nami files (a flake's dev shell into the project's project.nami, home-manager into your user.nami, a NixOS configuration into system.nami), or an old computer into a config repo (`nami import /` on Ubuntu or Debian, or Windows' disk)\n\nRead without Nix (when Nix is installed, `nix eval` fills in what the reader can't). Merges into the target, keeping what's there; what has no nami equivalent is listed, and noted at the end of the file. Applies nothing: run `nami apply` (or `nami shell`) next.\n\nA whole computer (`/`, an old disk mounted somewhere, or Windows' C:) becomes a config repo, ~/nami-config: the apps, Wi-Fi networks (sealed; `sudo` reads them), settings, shell and dotfiles. Your files stay out of it: `--home` says how to move them.",
+    "long_about": "Turn a Nix setup or old computer into nami files\n\nTurn a Nix setup into nami files (a flake's dev shell into the project's project.nami.yaml, home-manager into your user.nami.yaml, a NixOS configuration into system.nami.yaml), or an old computer into a config repo (`nami import /` on Ubuntu or Debian, or Windows' disk)\n\nRead without Nix (when Nix is installed, `nix eval` fills in what the reader can't). Merges into the target, keeping what's there; what has no nami equivalent is listed, and noted at the end of the file. Applies nothing: run `nami apply` (or `nami shell`) next.\n\nA whole computer (`/`, an old disk mounted somewhere, or Windows' C:) becomes a config repo, ~/nami-config: the apps, Wi-Fi networks (sealed; `sudo` reads them), settings, shell and dotfiles. Your files stay out of it: `--home` says how to move them.",
     "subcommands": {}
   },
   "info": {
@@ -1207,13 +1207,13 @@
     "aliases": [],
     "args": [
       "Arg { id: \"packages\", help: Some(StyledStr(\"Apps: names from the catalog, flathub:<app id>, cask:<token> (a Mac), ./recipe folders or downloads (.deb, .rpm, AppImage)\")), action: Some(Append), value_parser: Some(ValueParser::string), settings: ArgFlags(0), val_names: [\"PACKAGES\"], num_vals: Some(1..), index: Some(1), help_heading: Some(None) } conflicts: []",
-      "Arg { id: \"system\", help: Some(StyledStr(\"For the system: everyone on this computer, in system.nami (administrators)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"system\"), aliases: [(\"for-everyone\", false), (\"everyone\", false)], disp_ord: Some(0), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+      "Arg { id: \"system\", help: Some(StyledStr(\"For the system: everyone on this computer, in system.nami.yaml (administrators)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"system\"), aliases: [(\"for-everyone\", false), (\"everyone\", false)], disp_ord: Some(0), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON: {\\\"ok\\\": true} once it's done; an error as {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}}\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"json\"), disp_ord: Some(1), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
     "hidden": false,
-    "long_about": "Install apps\n\nThey go into your user.nami, for you alone: apps from nami's catalog by name, from Flathub as flathub:<app id>, a recipe folder (./path), or a download (.deb, .rpm, AppImage). On a Mac, apps from Homebrew's casks too, as cask:<token> (cask:rectangle).\n\nWhat sets up the computer (a service, files in /etc, drivers: docker, steam, tailscale) is installed for everyone on it, in system.nami, by an administrator.",
+    "long_about": "Install apps\n\nThey go into your user.nami.yaml, for you alone: apps from nami's catalog by name, from Flathub as flathub:<app id>, a recipe folder (./path), or a download (.deb, .rpm, AppImage). On a Mac, apps from Homebrew's casks too, as cask:<token> (cask:rectangle).\n\nWhat sets up the computer (a service, files in /etc, drivers: docker, steam, tailscale) is installed for everyone on it, in system.nami.yaml, by an administrator.",
     "subcommands": {}
   },
   "keygen": {
@@ -1234,7 +1234,7 @@
     "after_help": null,
     "aliases": [],
     "args": [
-      "Arg { id: \"file\", help: Some(StyledStr(\"The nami file, or a project's folder (default: the project you're in; else system.nami for admins, your user.nami for others)\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(0), val_names: [\"FILE\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
+      "Arg { id: \"file\", help: Some(StyledStr(\"The nami file, or a project's folder (default: the project you're in; else system.nami.yaml for admins, your user.nami.yaml for others)\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(0), val_names: [\"FILE\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"update\", help: Some(StyledStr(\"Move the pins to the newest commits, and say what moved\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"update\"), disp_ord: Some(0), val_names: [\"UPDATE\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON: {\\\"file\\\", \\\"lock\\\", \\\"layers\\\": [{\\\"include\\\", \\\"rev\\\", \\\"url\\\"}]}\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"json\"), disp_ord: Some(1), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
@@ -1290,7 +1290,7 @@
     "aliases": [],
     "args": [
       "Arg { id: \"name\", help: Some(StyledStr(\"Only this service's\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), val_names: [\"NAME\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
-      "Arg { id: \"project\", help: Some(StyledStr(\"A directory or a project's project.nami (default: the nearest project)\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"project\"), disp_ord: Some(0), val_names: [\"PROJECT\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+      "Arg { id: \"project\", help: Some(StyledStr(\"A directory or a project's project.nami.yaml (default: the nearest project)\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"project\"), disp_ord: Some(0), val_names: [\"PROJECT\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
@@ -1307,19 +1307,21 @@
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
     "hidden": false,
-    "long_about": "Connect an AI agent to nami over MCP\n\nServe nami's tools to an AI agent over MCP (stdio): `claude mcp add nami -- nami mcp`\n\nSearch, look up, install and remove your apps, change and apply your user.nami, look back and undo, and propose changes to system.nami for an administrator to approve. It never changes system.nami itself.",
+    "long_about": "Connect an AI agent to nami over MCP\n\nServe nami's tools to an AI agent over MCP (stdio): `claude mcp add nami -- nami mcp`\n\nSearch, look up, install and remove your apps, change and apply your user.nami.yaml, look back and undo, and propose changes to system.nami.yaml for an administrator to approve. It never changes system.nami.yaml itself.",
     "subcommands": {}
   },
   "migrate": {
-    "about": "Move nami's folder to /nami",
-    "after_help": null,
+    "about": "Rename your nami files to .nami.yaml",
+    "after_help": "Examples:\n  # Rename your file and the project's here to .nami.yaml\n  $ nami migrate\n\n  # Every nami file in a config repo\n  $ nami migrate ~/my-config",
     "aliases": [],
     "args": [
+      "Arg { id: \"files\", help: Some(StyledStr(\"Files or folders to rename (default: yours and the project's here; with sudo, the system's)\")), action: Some(Append), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(0), val_names: [\"FILES\"], num_vals: Some(1..), index: Some(1), help_heading: Some(None) } conflicts: []",
+      "Arg { id: \"places\", help: Some(StyledStr(\"Only move nami's places, renaming no file (what the installers run)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(4), long: Some(\"places\"), disp_ord: Some(0), val_names: [\"PLACES\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
-    "hidden": true,
-    "long_about": "Move nami's folder to /nami\n\nnami's folder moves from /nix/var/nami to /nami, and the places older versions used move to nami's, their old names left pointing there. Every run of nami as root does it; the installer runs this first, and on a new computer it makes nami's folder.",
+    "hidden": false,
+    "long_about": "Rename your nami files to .nami.yaml\n\nYour user.nami becomes user.nami.yaml (with sudo, the system's system.nami), as does the project's here and each file they list by its path (sets, services, packages' files), so editors read them as YAML and check them. Lines that list a renamed file by its path say its new name. A file git keeps is renamed with `git mv`, for you to commit. A file or folder named: those (a folder: every nami file in it, as in a config repo). nami reads the old names too, and never renames a file on its own.\n\nAlso, as root: nami's folder moves from /nix/var/nami to /nami, and the places older versions used move to nami's, their old names left pointing there. Every run of nami as root does that part.",
     "subcommands": {}
   },
   "new": {
@@ -1329,13 +1331,13 @@
     "args": [
       "Arg { id: \"folder\", help: Some(StyledStr(\"The folder: a computer's (named after it), or a project's (default: here)\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(0), val_names: [\"FOLDER\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"from\", help: Some(StyledStr(\"The example\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"from\"), disp_ord: Some(0), val_names: [\"FROM\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
-      "Arg { id: \"force\", help: Some(StyledStr(\"Replace a project.nami or service file that's there\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"force\"), disp_ord: Some(1), val_names: [\"FORCE\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+      "Arg { id: \"force\", help: Some(StyledStr(\"Replace a project.nami.yaml or service file that's there\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"force\"), disp_ord: Some(1), val_names: [\"FORCE\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"json\", help: Some(StyledStr(\"The examples as JSON (no --from), for nami-gui\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"json\"), disp_ord: Some(2), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
     "hidden": false,
-    "long_about": "Start from an example computer, project or service\n\nStart from one of nami's examples: a computer, a project, or a service (no name: list them)\n\nThe example's files become yours: `nami new laptop --from namios` writes laptop/system.nami and copies namios with every package it lists into ../packages (what's there is kept); `nami new shop --from node` writes shop/project.nami; `nami new shop --from postgres` shop/services/postgres.nami.",
+    "long_about": "Start from an example computer, project or service\n\nStart from one of nami's examples: a computer, a project, or a service (no name: list them)\n\nThe example's files become yours: `nami new laptop --from namios` writes laptop/system.nami.yaml and copies namios with every package it lists into ../packages (what's there is kept); `nami new shop --from node` writes shop/project.nami.yaml; `nami new shop --from postgres` shop/services/postgres.nami.yaml.",
     "subcommands": {}
   },
   "open-package": {
@@ -1474,10 +1476,10 @@
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
     "hidden": false,
-    "long_about": "List, approve or reject proposed changes\n\nChanges to system.nami waiting for approval (`nami propose`): list, show, apply or reject them",
+    "long_about": "List, approve or reject proposed changes\n\nChanges to system.nami.yaml waiting for approval (`nami propose`): list, show, apply or reject them",
     "subcommands": {
       "apply": {
-        "about": "Approve one: an administrator's password is asked for, then system.nami is changed and applied",
+        "about": "Approve one: an administrator's password is asked for, then system.nami.yaml is changed and applied",
         "after_help": null,
         "aliases": [],
         "args": [
@@ -1556,7 +1558,7 @@
     }
   },
   "propose": {
-    "about": "Ask an administrator to change system.nami",
+    "about": "Ask an administrator to change system.nami.yaml",
     "after_help": null,
     "aliases": [],
     "args": [
@@ -1571,7 +1573,7 @@
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
     "hidden": false,
-    "long_about": "Ask an administrator to change system.nami\n\nAsk an administrator to change system.nami: for agents and other tools, without the password\n\nThe change is an edit as `nami config json` takes it, or a list of them (`-` reads it from stdin). It's checked (`nami check`) and kept until someone decides: Settings shows it with its reason, and Apply asks for an administrator's password. `nami proposals` lists them. Your own user.nami needs no approval: change it with `nami config`.",
+    "long_about": "Ask an administrator to change system.nami.yaml\n\nAsk an administrator to change system.nami.yaml: for agents and other tools, without the password\n\nThe change is an edit as `nami config json` takes it, or a list of them (`-` reads it from stdin). It's checked (`nami check`) and kept until someone decides: Settings shows it with its reason, and Apply asks for an administrator's password. `nami proposals` lists them. Your own user.nami.yaml needs no approval: change it with `nami config`.",
     "subcommands": {}
   },
   "push": {
@@ -1598,10 +1600,10 @@
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
     "hidden": false,
-    "long_about": "Write a recipe for you, or update one\n\nWrite a recipe (package.nami) for you, ready for `nami build`: from source code (`nami recipe from-url <repo or tarball URL>`, `nami recipe new <folder>`) or a Debian package (`nami recipe from-deb <url | file.deb | Ubuntu package>`); move one to its newest release (`nami recipe update <dir>`)",
+    "long_about": "Write a recipe for you, or update one\n\nWrite a recipe (package.nami.yaml) for you, ready for `nami build`: from source code (`nami recipe from-url <repo or tarball URL>`, `nami recipe new <folder>`) or a Debian package (`nami recipe from-deb <url | file.deb | Ubuntu package>`); move one to its newest release (`nami recipe update <dir>`)",
     "subcommands": {
       "from-deb": {
-        "about": "A recipe from a Debian package: a URL, a .deb file, or a package in Ubuntu's archive by name. Writes <dir>/package.nami to check and build",
+        "about": "A recipe from a Debian package: a URL, a .deb file, or a package in Ubuntu's archive by name. Writes <dir>/package.nami.yaml to check and build",
         "after_help": null,
         "aliases": [],
         "args": [
@@ -1616,7 +1618,7 @@
         "subcommands": {}
       },
       "from-url": {
-        "about": "A recipe from source code at a URL: a GitHub, GitLab or Codeberg repository (its latest release, or its newest tag), a release or tag's page, or any tarball. Writes <dir>/package.nami, and the source's sha256 in nami.lock next to it",
+        "about": "A recipe from source code at a URL: a GitHub, GitLab or Codeberg repository (its latest release, or its newest tag), a release or tag's page, or any tarball. Writes <dir>/package.nami.yaml, and the source's sha256 in nami.lock next to it",
         "after_help": null,
         "aliases": [],
         "args": [
@@ -1678,13 +1680,13 @@
     ],
     "args": [
       "Arg { id: \"packages\", help: Some(StyledStr(\"The apps, by the names they were installed with\")), action: Some(Append), value_parser: Some(ValueParser::string), settings: ArgFlags(0), val_names: [\"PACKAGES\"], num_vals: Some(1..), index: Some(1), help_heading: Some(None) } conflicts: []",
-      "Arg { id: \"system\", help: Some(StyledStr(\"From the system's apps (system.nami), not yours (administrators)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"system\"), aliases: [(\"for-everyone\", false), (\"everyone\", false)], disp_ord: Some(0), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+      "Arg { id: \"system\", help: Some(StyledStr(\"From the system's apps (system.nami.yaml), not yours (administrators)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"system\"), aliases: [(\"for-everyone\", false), (\"everyone\", false)], disp_ord: Some(0), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON: {\\\"ok\\\": true} once it's done; an error as {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}}\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"json\"), disp_ord: Some(1), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
     "hidden": false,
-    "long_about": "Remove apps\n\nEach comes off from wherever it's installed: your user.nami, or the computer's system.nami (administrators). `nami uninstall` is the same command; nami itself is uninstalled with `sudo nami self-uninstall`.",
+    "long_about": "Remove apps\n\nEach comes off from wherever it's installed: your user.nami.yaml, or the computer's system.nami.yaml (administrators). `nami uninstall` is the same command; nami itself is uninstalled with `sudo nami self-uninstall`.",
     "subcommands": {}
   },
   "report": {
@@ -1709,14 +1711,14 @@
     "after_help": "Examples:\n  # Run the project's test task\n  $ nami run test\n\n  # Run any command with the project's tools\n  $ nami run -- npm test",
     "aliases": [],
     "args": [
-      "Arg { id: \"project\", help: Some(StyledStr(\"A directory, a project's project.nami, or github:owner/repo[/dir][@ref] (default: the nearest project)\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"project\"), disp_ord: Some(0), val_names: [\"PROJECT\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+      "Arg { id: \"project\", help: Some(StyledStr(\"A directory, a project's project.nami.yaml, or github:owner/repo[/dir][@ref] (default: the nearest project)\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"project\"), disp_ord: Some(0), val_names: [\"PROJECT\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"locked\", help: Some(StyledStr(\"Fail instead of changing nami.lock\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"locked\"), disp_ord: Some(1), val_names: [\"LOCKED\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"command\", help: Some(StyledStr(\"A task's name, or `--` and a command\")), action: Some(Append), value_parser: Some(ValueParser::string), settings: ArgFlags(513), val_names: [\"COMMAND\"], num_vals: Some(1..), index: Some(1), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
     "hidden": false,
-    "long_about": "Run a project's task, or a command with its tools\n\nRun a task from the project's project.nami (`nami run test`), or any command (`nami run -- npm test`)",
+    "long_about": "Run a project's task, or a command with its tools\n\nRun a task from the project's project.nami.yaml (`nami run test`), or any command (`nami run -- npm test`)",
     "subcommands": {}
   },
   "search": {
@@ -1862,7 +1864,7 @@
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
     "hidden": false,
-    "long_about": "Uninstall nami itself from this computer\n\nnami, every app and tool installed with it, and its store (a Mac's Nix Store volume) go; your nami files (your user.nami, ~/.config/nami, /etc/nami) and your home folder stay. It says what it removes first, and asks you to type `uninstall`. Run it with sudo. To remove one app, use `nami remove <name>`.",
+    "long_about": "Uninstall nami itself from this computer\n\nnami, every app and tool installed with it, and its store (a Mac's Nix Store volume) go; your nami files (your user.nami.yaml, ~/.config/nami, /etc/nami) and your home folder stay. It says what it removes first, and asks you to type `uninstall`. Run it with sudo. To remove one app, use `nami remove <name>`.",
     "subcommands": {}
   },
   "self-update": {
@@ -1884,7 +1886,7 @@
     "after_help": "Examples:\n  # A shell with this project's tools\n  $ nami shell\n\n  # Another project's, from GitHub\n  $ nami shell github:ada/site",
     "aliases": [],
     "args": [
-      "Arg { id: \"dir\", help: Some(StyledStr(\"A directory, a project's project.nami, or github:owner/repo[/dir][@ref] (default: the nearest project)\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), val_names: [\"PROJECT\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
+      "Arg { id: \"dir\", help: Some(StyledStr(\"A directory, a project's project.nami.yaml, or github:owner/repo[/dir][@ref] (default: the nearest project)\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), val_names: [\"PROJECT\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"project\", action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(4), long: Some(\"project\"), disp_ord: Some(0), val_names: [\"PROJECT\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"locked\", help: Some(StyledStr(\"Fail instead of changing nami.lock\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"locked\"), disp_ord: Some(1), val_names: [\"LOCKED\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"upgrade\", help: Some(StyledStr(\"Take the catalog's current versions and rewrite the lock\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"upgrade\"), disp_ord: Some(2), val_names: [\"UPGRADE\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
@@ -1901,14 +1903,14 @@
     "after_help": null,
     "aliases": [],
     "args": [
-      "Arg { id: \"file\", help: Some(StyledStr(\"The system file, or a computer's folder, or a config repo's (its only computer) (default: /etc/nami/system.nami)\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), val_names: [\"FILE\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
+      "Arg { id: \"file\", help: Some(StyledStr(\"The system file, or a computer's folder, or a config repo's (its only computer) (default: /etc/nami/system.nami.yaml)\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), val_names: [\"FILE\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"flat\", action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), r_unless: [\"json\"], long: Some(\"flat\"), disp_ord: Some(0), val_names: [\"FLAT\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"json\", help: Some(StyledStr(\"Print it as JSON (without the comments saying where each value came from)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"json\"), disp_ord: Some(1), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
     "hidden": false,
-    "long_about": "Show the whole computer as one file\n\nThe whole computer in one file: the system file merged with all it includes, each line saying which file it came from\n\n`--flat` prints it as YAML, each value's line ending in `# <file>` (system.nami, ../packages/niri/package.nami, a repo's layer at its commit). Secrets stay sealed. A computer nami makes has it in /etc/nami/computer.flat.nami.",
+    "long_about": "Show the whole computer as one file\n\nThe whole computer in one file: the system file merged with all it includes, each line saying which file it came from\n\n`--flat` prints it as YAML, each value's line ending in `# <file>` (system.nami.yaml, ../packages/niri/package.nami.yaml, a repo's layer at its commit). Secrets stay sealed. A computer nami makes has it in /etc/nami/computer.flat.nami.",
     "subcommands": {}
   },
   "start": {
@@ -1960,7 +1962,7 @@
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
     "hidden": false,
-    "long_about": "Keep your setup the same on all your computers\n\nYour setup on all your computers: on, now, status, undo, off\n\nYour user.nami (apps, shell, settings) kept the same on each computer you turn it on on, Ubuntu with nami or namiOS alike, through a private git repo of yours (GitHub's, signed in to in your browser, or any git server's). What changes on one reaches the others within 15 minutes; where both changed one thing, the later change wins and the other is in `nami sync status`, to undo. A computer's own displays, graphics card, backup drive and sound stay its own.",
+    "long_about": "Keep your setup the same on all your computers\n\nYour setup on all your computers: on, now, status, undo, off\n\nYour user.nami.yaml (apps, shell, settings) kept the same on each computer you turn it on on, Ubuntu with nami or namiOS alike, through a private git repo of yours (GitHub's, signed in to in your browser, or any git server's). What changes on one reaches the others within 15 minutes; where both changed one thing, the later change wins and the other is in `nami sync status`, to undo. A computer's own displays, graphics card, backup drive and sound stay its own.",
     "subcommands": {
       "help": {
         "about": "Print this message or the help of the given subcommand(s)",
@@ -2000,7 +2002,7 @@
         "subcommands": {}
       },
       "on": {
-        "about": "Turn it on: your user.nami kept in a private git repo of yours, and the same on each computer you turn it on on. No repo: your GitHub account's nami-setup (made private, signed in to in your browser, if need be)",
+        "about": "Turn it on: your user.nami.yaml kept in a private git repo of yours, and the same on each computer you turn it on on. No repo: your GitHub account's nami-setup (made private, signed in to in your browser, if need be)",
         "after_help": null,
         "aliases": [],
         "args": [
@@ -2057,7 +2059,7 @@
     }
   },
   "system-init": {
-    "about": "Make system.nami from a personal file",
+    "about": "Make system.nami.yaml from a personal file",
     "after_help": null,
     "aliases": [],
     "args": [
@@ -2066,7 +2068,7 @@
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
     "hidden": true,
-    "long_about": "Make system.nami from a personal file\n\nMake /etc/nami/system.nami from a personal nami file's apps, and apply it (root)",
+    "long_about": "Make system.nami.yaml from a personal file\n\nMake /etc/nami/system.nami.yaml from a personal nami file's apps, and apply it (root)",
     "subcommands": {}
   },
   "system-use": {
@@ -2113,12 +2115,12 @@
       "Arg { id: \"generation\", action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(0), val_names: [\"CHANGE\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON: {\\\"ok\\\": true} once it's done; an error as {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}}\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"json\"), disp_ord: Some(0), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"system\", help: Some(StyledStr(\"The system's last change, as `sudo nami undo` (for programs with no terminal for sudo; admins)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"mine\"], settings: ArgFlags(0), long: Some(\"system\"), aliases: [(\"computer\", false)], disp_ord: Some(1), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"mine\"]",
-      "Arg { id: \"mine\", help: Some(StyledStr(\"Yours, from your user.nami (the default without sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"user\"), aliases: [(\"mine\", false)], disp_ord: Some(2), val_names: [\"MINE\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+      "Arg { id: \"mine\", help: Some(StyledStr(\"Yours, from your user.nami.yaml (the default without sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"user\"), aliases: [(\"mine\", false)], disp_ord: Some(2), val_names: [\"MINE\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
     "hidden": false,
-    "long_about": "Undo the last change\n\nYour last change (your apps, your user.nami); with sudo, the computer's. Or go back to a given change: `nami history` lists them.",
+    "long_about": "Undo the last change\n\nYour last change (your apps, your user.nami.yaml); with sudo, the computer's. Or go back to a given change: `nami history` lists them.",
     "subcommands": {}
   },
   "up": {
@@ -2128,13 +2130,13 @@
     "args": [
       "Arg { id: \"names\", help: Some(StyledStr(\"Only these (default: all of them)\")), action: Some(Append), value_parser: Some(ValueParser::string), settings: ArgFlags(0), val_names: [\"NAMES\"], num_vals: Some(1..), index: Some(1), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"detach\", help: Some(StyledStr(\"In the background: back once they're ready\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), short: Some('d'), long: Some(\"detach\"), disp_ord: Some(0), val_names: [\"DETACH\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
-      "Arg { id: \"project\", help: Some(StyledStr(\"A directory or a project's project.nami (default: the nearest project)\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"project\"), disp_ord: Some(1), val_names: [\"PROJECT\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+      "Arg { id: \"project\", help: Some(StyledStr(\"A directory or a project's project.nami.yaml (default: the nearest project)\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"project\"), disp_ord: Some(1), val_names: [\"PROJECT\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"locked\", action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"locked\"), disp_ord: Some(2), val_names: [\"LOCKED\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
     "hidden": false,
-    "long_about": "Start a project's services\n\nStart the project's services (its project.nami's `services:`, or the ones named): in the foreground, their output prefixed with their names, until Ctrl-C stops them",
+    "long_about": "Start a project's services\n\nStart the project's services (its project.nami.yaml's `services:`, or the ones named): in the foreground, their output prefixed with their names, until Ctrl-C stops them",
     "subcommands": {}
   },
   "update": {
@@ -2165,7 +2167,7 @@
       "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"json\"), disp_ord: Some(1), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"flathub\", help: Some(StyledStr(\"Only your apps from Flathub (what the daily timer runs)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"flathub\"), disp_ord: Some(2), val_names: [\"FLATHUB\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"system\", help: Some(StyledStr(\"The system's apps, as `sudo nami upgrade` (for programs with no terminal for sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"mine\", \"flathub\"], settings: ArgFlags(0), long: Some(\"system\"), aliases: [(\"computer\", false)], disp_ord: Some(3), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"mine\", \"flathub\"]",
-      "Arg { id: \"mine\", help: Some(StyledStr(\"Yours, from your user.nami (the default without sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"user\"), aliases: [(\"mine\", false)], disp_ord: Some(4), val_names: [\"MINE\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+      "Arg { id: \"mine\", help: Some(StyledStr(\"Yours, from your user.nami.yaml (the default without sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"user\"), aliases: [(\"mine\", false)], disp_ord: Some(4), val_names: [\"MINE\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],

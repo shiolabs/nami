@@ -274,7 +274,7 @@ pub(crate) fn rollback(profiles: &Profiles, generation: Option<u64>) -> Result<(
     let paint = style::out();
     profiles.diff(current, target)?.print();
     let mut said = format!("✓ Back at change {target}");
-    let whose = if profiles.is_system() { "system.nami" } else { "your apps" };
+    let whose = if profiles.is_system() { "system.nami.yaml" } else { "your apps" };
     let mut named = false;
     if let Some(snap) = profiles.manifest(target)?.config {
         let file = PathBuf::from(&snap.file);

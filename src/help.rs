@@ -22,7 +22,7 @@ pub const GROUPS: &[(&str, &[&str])] = &[
     ("Apps from other distributions", &["start", "libraries", "add-to-launcher", "package-info", "file-apps"]),
     ("namiOS", &["desktop"]),
     ("Agents", &["mcp", "propose", "proposals"]),
-    ("nami itself", &["status", "doctor", "report", "self-update", "storage", "gc", "completions", "self-uninstall"]),
+    ("nami itself", &["status", "doctor", "report", "self-update", "storage", "gc", "migrate", "completions", "self-uninstall"]),
 ];
 
 /// What `nami help` shows of them: installing apps, your computer in one file, applying it,
@@ -82,7 +82,7 @@ pub const EXAMPLES: &[(&str, &[(&str, &str)])] = &[
         ("See what would change first", "nami apply --dry-run"),
         ("Set this computer up from your config repo", "nami apply github:ada/nami-config"),
     ]),
-    ("check", &[("Check a file before applying it", "nami check ./user.nami")]),
+    ("check", &[("Check a file before applying it", "nami check ./user.nami.yaml")]),
     ("config", &[
         ("Set a value", "nami config set env.EDITOR nvim"),
         ("Add to a list", "nami config add packages tree"),
@@ -131,6 +131,10 @@ pub const EXAMPLES: &[(&str, &[(&str, &str)])] = &[
     ("gc", &[
         ("See what would be freed", "nami gc --dry-run"),
         ("Keep the last month of changes", "nami gc --older-than 30d"),
+    ]),
+    ("migrate", &[
+        ("Rename your file and the project's here to .nami.yaml", "nami migrate"),
+        ("Every nami file in a config repo", "nami migrate ~/my-config"),
     ]),
     ("self-update", &[("Is there a newer nami?", "nami self-update --check")]),
     ("self-uninstall", &[("Uninstall nami itself from this computer", "sudo nami self-uninstall")]),

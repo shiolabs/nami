@@ -479,9 +479,9 @@ pub fn info(t: &Term, c: &Card) -> String {
     out.push('\n');
     let base = crate::index::split_version(&i.attr).0;
     out += &match c.place {
-        Place::Yours => format!("{} {}\n", p.added("✓ Installed for you"), p.dim("· in your user.nami")),
-        Place::Everyones => format!("{} {}\n", p.added("✓ Installed for everyone"), p.dim("· in system.nami")),
-        Place::Both => format!("{} {}\n", p.added("✓ Installed for you and for everyone"), p.dim("· in user.nami and system.nami")),
+        Place::Yours => format!("{} {}\n", p.added("✓ Installed for you"), p.dim("· in your user.nami.yaml")),
+        Place::Everyones => format!("{} {}\n", p.added("✓ Installed for everyone"), p.dim("· in system.nami.yaml")),
+        Place::Both => format!("{} {}\n", p.added("✓ Installed for you and for everyone"), p.dim("· in user.nami.yaml and system.nami.yaml")),
         Place::Other => format!("{}\n", p.added("✓ Installed")),
         Place::None => match &i.unavailable {
             Some(why) => format!("Not installed{}{why}\n", dot(p)),
@@ -780,7 +780,7 @@ mod tests {
         assert!(!out.contains("example.org/1.png"), "screenshots only with --all");
         assert!(out.ends_with("All of it, and screenshots: nami info firefox --all\n"), "{out}");
         let all = info(&t, &Card { item: &i, place: Place::Everyones, history: None, all: true });
-        assert!(all.contains("✓ Installed for everyone · in system.nami") && all.contains("https://example.org/1.png") && !all.contains('…'), "{all}");
+        assert!(all.contains("✓ Installed for everyone · in system.nami.yaml") && all.contains("https://example.org/1.png") && !all.contains('…'), "{all}");
     }
 
     #[test]

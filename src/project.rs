@@ -182,14 +182,14 @@ pub fn lock_for(file: &Path) -> PathBuf {
     crate::oldnames::find(&file.with_file_name("nami.lock"))
 }
 
-/// A project.nami always is. Another nami file isn't when it's the system or
+/// A project.nami.yaml always is. Another nami file isn't when it's the system or
 /// user file, or reads like one. Unreadable YAML counts as a project's, so
 /// its errors get shown.
 pub fn is_project(file: &Path) -> bool {
     if file.file_name().is_some_and(|n| crate::oldnames::is_named(n, FILE)) {
         return true;
     }
-    if file.file_name().is_some_and(|n| [crate::config::SYSTEM_FILE, crate::config::USER_FILE, "package.nami"].iter().any(|f| crate::oldnames::is_named(n, f))) {
+    if file.file_name().is_some_and(|n| [crate::config::SYSTEM_FILE, crate::config::USER_FILE, "package.nami.yaml"].iter().any(|f| crate::oldnames::is_named(n, f))) {
         return false;
     }
     let canon = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
@@ -326,7 +326,7 @@ fn no_cache_has(store: &Store, index: &Index, name: &str, pinned: Option<&[Strin
         return Ok(());
     }
     let why = if pkg.unfree { "it isn't free software, so no binary cache has it" } else { "no binary cache has nixpkgs' build of it (nixpkgs couldn't build it)" };
-    ensure!(pkg.closure.is_some(), "{name}: {why}, and this catalog has no way to build it here; a later catalog may have it, or a recipe of your own (package.nami) can make it");
+    ensure!(pkg.closure.is_some(), "{name}: {why}, and this catalog has no way to build it here; a later catalog may have it, or a recipe of your own (package.nami.yaml) can make it");
     crate::say!("building {name} on this computer ({why}): a few minutes or more");
     Ok(())
 }
@@ -882,7 +882,7 @@ mod tests {
         let store = Store::open_direct_readonly(&root).unwrap();
         let index = Index::load(&store).unwrap();
         let e = no_cache_has(&store, &index, "firecracker", None).unwrap_err().to_string();
-        assert_eq!(e, "firecracker: no binary cache has nixpkgs' build of it (nixpkgs couldn't build it), and this catalog has no way to build it here; a later catalog may have it, or a recipe of your own (package.nami) can make it");
+        assert_eq!(e, "firecracker: no binary cache has nixpkgs' build of it (nixpkgs couldn't build it), and this catalog has no way to build it here; a later catalog may have it, or a recipe of your own (package.nami.yaml) can make it");
         // Built here (said), from the cache, a recipe, or pinned elsewhere: nothing to say.
         no_cache_has(&store, &index, "buildable", None).unwrap();
         no_cache_has(&store, &index, "shellcheck", None).unwrap();
@@ -923,14 +923,14 @@ mod tests {
         let dir = tree("find");
         let deep = dir.join("a/b");
         assert_eq!(find(&deep), None);
-        fs::write(dir.join("a/user.nami"), "packages: [git]\naliases: { gs: git status }\n").unwrap();
+        fs::write(dir.join("a/user.nami.yaml"), "packages: [git]\naliases: { gs: git status }\n").unwrap();
         assert_eq!(find(&deep), None);
-        fs::write(dir.join("project.nami"), "packages: [ripgrep]\ntasks: { t: rg --version }\n").unwrap();
-        assert_eq!(find(&deep), Some(dir.join("project.nami")));
-        assert_eq!(lock_for(&dir.join("project.nami")), dir.join("nami.lock"));
-        assert_eq!(summary(&dir, None).unwrap().file, dir.join("project.nami").display().to_string());
-        fs::write(dir.join("a/b/project.nami"), "packages: []\n").unwrap();
-        assert_eq!(find(&deep), Some(deep.join("project.nami")));
+        fs::write(dir.join("project.nami.yaml"), "packages: [ripgrep]\ntasks: { t: rg --version }\n").unwrap();
+        assert_eq!(find(&deep), Some(dir.join("project.nami.yaml")));
+        assert_eq!(lock_for(&dir.join("project.nami.yaml")), dir.join("nami.lock"));
+        assert_eq!(summary(&dir, None).unwrap().file, dir.join("project.nami.yaml").display().to_string());
+        fs::write(dir.join("a/b/project.nami.yaml"), "packages: []\n").unwrap();
+        assert_eq!(find(&deep), Some(deep.join("project.nami.yaml")));
         fs::remove_dir_all(&dir).unwrap();
     }
 

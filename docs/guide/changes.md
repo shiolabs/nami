@@ -69,11 +69,11 @@ nami undo
 ```text
 Apps
   − ripgrep 15.2.0
-✓ Back at change 12 · user.nami and nami.lock are as they were then
+✓ Back at change 12 · user.nami.yaml and nami.lock are as they were then
   Go forward again with nami undo 13
 ```
 
-```yaml file="~/.config/nami/user.nami" diff
+```yaml file="~/.config/nami/user.nami.yaml" diff
   packages:
     - firefox
 -   - ripgrep
@@ -86,7 +86,7 @@ Its `nami.lock` goes back too, so the next `nami apply` doesn't redo what you un
 
 Old changes keep their packages, so `nami undo` is instant. That takes disk space, so a change goes by itself once it's 30 days old, with the packages nothing else uses. The current change and the 3 newest always stay, whatever their age. `cleanup:` sets when:
 
-```yaml file="~/.config/nami/user.nami"
+```yaml file="~/.config/nami/user.nami.yaml"
 cleanup: 7d                            # after a week
 # cleanup: off                         # never by themselves
 # cleanup:                            # both: older than 90 days, and 5 kept
@@ -96,10 +96,10 @@ packages:
   - ripgrep
 ```
 
-It runs with the daily update, and when you next use nami. In `system.nami` it's for the computer's changes; on namiOS the version running and the one before it stay in the boot menu. When the disk gets full (less than 10% or 5 GB free), old changes go early, by the same rules. Removing an app says what it left behind:
+It runs with the daily update, and when you next use nami. In `system.nami.yaml` it's for the computer's changes; on namiOS the version running and the one before it stay in the boot menu. When the disk gets full (less than 10% or 5 GB free), old changes go early, by the same rules. Removing an app says what it left behind:
 
 ```text
-✓ Removed brave · from user.nami
+✓ Removed brave · from user.nami.yaml
   Undo with nami undo
   450 MB can be freed now with nami gc --old · or it goes by itself after 30 days
 ```
@@ -129,7 +129,7 @@ nami gc                     # keep every change, remove only what none uses
 nami apply --locked     # install exactly what the lock says, or fail
 ```
 
-Use `--locked` in CI, or on a second computer that must match. The lock for your user.nami is `~/.config/nami/nami.lock`, next to it, and the computer's is `/etc/nami/nami.lock`.
+Use `--locked` in CI, or on a second computer that must match. The lock for your user.nami.yaml is `~/.config/nami/nami.lock`, next to it, and the computer's is `/etc/nami/nami.lock`.
 
 ## Upgrade
 
@@ -165,7 +165,7 @@ nami status
 ```
 
 ```text
-changed    /home/ada/.config/nami/user.nami (not applied yet: nami apply)
+changed    /home/ada/.config/nami/user.nami.yaml (not applied yet: nami apply)
 ```
 
 nami never throws away a hand edit. If your file later changes that `/etc` file, the edited one is kept as `<file>.nami-backup`.

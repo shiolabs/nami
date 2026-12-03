@@ -38,7 +38,7 @@ fn updated(before: &[Entry], after: &[Entry]) -> Vec<String> {
 }
 
 /// The daily update on another distribution, after nami itself: the newest catalog and the
-/// system's apps at their newest, except those open now. Skipped while system.nami has
+/// system's apps at their newest, except those open now. Skipped while system.nami.yaml has
 /// changes not applied: those are an admin's.
 fn update_other_linux(store: &Store, profiles: &Profiles) -> Result<Vec<String>> {
     println!("catalog: {} packages", Index::refresh(store)?);

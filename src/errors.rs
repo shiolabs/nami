@@ -111,7 +111,7 @@ pub fn coded_hint(code: Code, message: impl Into<String>, hint: impl Into<String
     anyhow::Error::new(Coded { code, message: message.into(), hint: Some(hint.into()) })
 }
 
-/// A YAML mistake in file `name`, at its line (`user.nami:3: ...`), with what to do.
+/// A YAML mistake in file `name`, at its line (`user.nami.yaml:3: ...`), with what to do.
 pub fn yaml_mistake(name: &str, m: crate::yaml_text::Mistake) -> anyhow::Error {
     let at = if m.line == 0 { name.to_string() } else { format!("{name}:{}", m.line) };
     anyhow::Error::new(Coded { code: Code::InvalidFile, message: format!("{at}: {}", m.message), hint: m.hint })
@@ -238,7 +238,7 @@ pub fn by_words(text: &str) -> Code {
 }
 
 fn file_line(text: &str) -> bool {
-    text.match_indices(".nami:").any(|(at, m)| text[at + m.len()..].chars().next().is_some_and(|c| c.is_ascii_digit()))
+    [".nami:", ".nami.yaml:", ".nami.yml:"].iter().flat_map(|e| text.match_indices(e)).any(|(at, m)| text[at + m.len()..].chars().next().is_some_and(|c| c.is_ascii_digit()))
 }
 
 pub fn json_of(e: &anyhow::Error) -> serde_json::Value {
@@ -334,8 +334,8 @@ mod tests {
 
     #[test]
     fn a_coded_error_says_its_code_through_context() {
-        let (t, h) = plain("reading /home/ada/user.nami: No such file or directory (os error 2)", None);
-        assert_eq!((t.as_str(), h), ("/home/ada/user.nami doesn't exist", None));
+        let (t, h) = plain("reading /home/ada/user.nami.yaml: No such file or directory (os error 2)", None);
+        assert_eq!((t.as_str(), h), ("/home/ada/user.nami.yaml doesn't exist", None));
         let (t, h) = plain("fetching https://ftp.gnu.org/gnu/hello/hello-2.12.1.tar.gz: https://ftp.gnu.org/gnu/hello/hello-2.12.1.tar.gz: Dns Failed: resolve dns name 'ftp.gnu.org:443': failed to lookup address information: Temporary failure in name resolution: failed to lookup address information: Temporary failure in name resolution", None);
         assert_eq!(t, "can't download hello-2.12.1.tar.gz: couldn't reach ftp.gnu.org");
         assert!(h.is_some());
@@ -359,15 +359,15 @@ mod tests {
 
     #[test]
     fn errors_without_a_code_are_read_by_what_they_are() {
-        let io = anyhow::Error::new(std::io::Error::new(std::io::ErrorKind::NotFound, "gone")).context("reading ~/user.nami");
+        let io = anyhow::Error::new(std::io::Error::new(std::io::ErrorKind::NotFound, "gone")).context("reading ~/user.nami.yaml");
         assert_eq!(classify(&io).0, Code::NotFound);
         let yaml = serde_yaml::from_str::<serde_yaml::Value>("a: [").unwrap_err();
         assert_eq!(classify(&anyhow::Error::new(yaml)).0, Code::InvalidFile);
         assert_eq!(classify(&anyhow::anyhow!("unknown package \"fooo\"; did you mean: foo")).0, Code::NotFound);
         assert_eq!(classify(&anyhow::anyhow!("Not changed: that needs an admin's password.")).0, Code::NeedsAdmin);
         assert_eq!(classify(&anyhow::anyhow!("Temporary failure in name resolution")).0, Code::Network);
-        assert_eq!(classify(&anyhow::anyhow!("user.nami: unknown key `pakages`")).0, Code::InvalidFile);
-        assert_eq!(classify(&anyhow::anyhow!("system.nami:12: true or false, not the text \"yes\"")).0, Code::InvalidFile);
+        assert_eq!(classify(&anyhow::anyhow!("user.nami.yaml: unknown key `pakages`")).0, Code::InvalidFile);
+        assert_eq!(classify(&anyhow::anyhow!("system.nami.yaml:12: true or false, not the text \"yes\"")).0, Code::InvalidFile);
         assert_eq!(classify(&anyhow::anyhow!("writing it erases it: run in a terminal to say yes, or pass --yes")).0, Code::NeedsInput);
         assert_eq!(classify(&anyhow::anyhow!("something odd")).0, Code::Failed);
     }

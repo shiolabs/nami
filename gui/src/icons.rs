@@ -241,6 +241,28 @@ pub fn dev_mark(attr: &str) -> Option<&'static str> {
     DEV.iter().find(|(n, _)| *n == mark).map(|(n, _)| *n)
 }
 
+/// AirPods drawn flat, as an iPhone's menus show them (namiOS's own drawings, never Apple's):
+/// each part in its own box, its shape shown, its seams and light cut out of it; tinted by
+/// whoever draws it. The buds are the left one's (what goes in the ear to its right).
+const PODS: &[(&str, &str)] = &[
+    ("pods-pro-left", r##"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="104" viewBox="0 0 64 104"><mask id="pods-pro-left" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="104"><g fill="#fff" stroke="#fff"><ellipse cx="49" cy="31" rx="11.5" ry="15" transform="rotate(18 49 31)" stroke="none"/><circle cx="27" cy="32" r="23" fill="#000" stroke="#000" stroke-width="5"/><rect x="15" y="36" width="15" height="64" rx="7.5" transform="rotate(-5 22 68)" stroke="none"/><circle cx="27" cy="32" r="23" stroke="none"/></g><g fill="#000" stroke="#000"><path d="M14 91.5 L32 90" stroke-width="2.2" fill="none"/></g></mask><rect width="64" height="104" fill="black" mask="url(#pods-pro-left)"/></svg>"##),
+    ("pods-stem-left", r##"<svg xmlns="http://www.w3.org/2000/svg" width="52" height="124" viewBox="0 0 52 124"><mask id="pods-stem-left" maskUnits="userSpaceOnUse" x="0" y="0" width="52" height="124"><g fill="#fff" stroke="#fff"><rect x="9" y="30" width="14" height="90" rx="7" transform="rotate(-3 16 75)" stroke="none"/><path d="M4 28C4 13 15 4 28 4C41 4 49 13 49 26C49 40 39 48 26 48C13 48 4 41 4 28Z" stroke="none"/></g><g fill="#000" stroke="#000"><ellipse cx="38" cy="22" rx="5" ry="8" transform="rotate(25 38 22)" stroke="none"/><path d="M9.5 110 L25 109" stroke-width="2.2" fill="none"/></g></mask><rect width="52" height="124" fill="black" mask="url(#pods-stem-left)"/></svg>"##),
+    ("pods-short-left", r##"<svg xmlns="http://www.w3.org/2000/svg" width="60" height="104" viewBox="0 0 60 104"><mask id="pods-short-left" maskUnits="userSpaceOnUse" x="0" y="0" width="60" height="104"><g fill="#fff" stroke="#fff"><rect x="11" y="36" width="15" height="64" rx="7.5" transform="rotate(-4 18 68)" stroke="none"/><path d="M4 31C4 15 16 4 31 4C46 4 56 15 56 29C56 45 44 55 29 55C14 55 4 46 4 31Z" stroke="none"/></g><g fill="#000" stroke="#000"><ellipse cx="44" cy="25" rx="5" ry="8.5" transform="rotate(25 44 25)" stroke="none"/><path d="M11 91.5 L28 90.5" stroke-width="2.2" fill="none"/></g></mask><rect width="60" height="104" fill="black" mask="url(#pods-short-left)"/></svg>"##),
+    ("pods-pro-case", r##"<svg xmlns="http://www.w3.org/2000/svg" width="108" height="84" viewBox="0 0 108 84"><mask id="pods-pro-case" maskUnits="userSpaceOnUse" x="0" y="0" width="108" height="84"><g fill="#fff" stroke="#fff"><rect x="2" y="2" width="104" height="80" rx="24"/></g><g fill="#000" stroke="#000"><path d="M0 30 H108" stroke-width="2.6" fill="none"/><circle cx="54.0" cy="52" r="2.6" stroke="none"/></g></mask><rect width="108" height="84" fill="black" mask="url(#pods-pro-case)"/></svg>"##),
+    ("pods-stem-case", r##"<svg xmlns="http://www.w3.org/2000/svg" width="80" height="104" viewBox="0 0 80 104"><mask id="pods-stem-case" maskUnits="userSpaceOnUse" x="0" y="0" width="80" height="104"><g fill="#fff" stroke="#fff"><rect x="2" y="2" width="76" height="100" rx="24"/></g><g fill="#000" stroke="#000"><path d="M0 34 H80" stroke-width="2.6" fill="none"/><circle cx="40.0" cy="58" r="2.6" stroke="none"/></g></mask><rect width="80" height="104" fill="black" mask="url(#pods-stem-case)"/></svg>"##),
+    ("pods-short-case", r##"<svg xmlns="http://www.w3.org/2000/svg" width="104" height="76" viewBox="0 0 104 76"><mask id="pods-short-case" maskUnits="userSpaceOnUse" x="0" y="0" width="104" height="76"><g fill="#fff" stroke="#fff"><rect x="2" y="2" width="100" height="72" rx="30"/></g><g fill="#000" stroke="#000"><path d="M0 32 H104" stroke-width="2.6" fill="none"/><circle cx="52.0" cy="50" r="2.6" stroke="none"/></g></mask><rect width="104" height="76" fill="black" mask="url(#pods-short-case)"/></svg>"##),
+    ("pods-short3-case", r##"<svg xmlns="http://www.w3.org/2000/svg" width="112" height="78" viewBox="0 0 112 78"><mask id="pods-short3-case" maskUnits="userSpaceOnUse" x="0" y="0" width="112" height="78"><g fill="#fff" stroke="#fff"><rect x="2" y="2" width="108" height="74" rx="30"/></g><g fill="#000" stroke="#000"><path d="M0 32 H112" stroke-width="2.6" fill="none"/><circle cx="56.0" cy="51" r="2.6" stroke="none"/></g></mask><rect width="112" height="78" fill="black" mask="url(#pods-short3-case)"/></svg>"##),
+    ("pods-max", r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="104" viewBox="0 0 100 104"><mask id="pods-max" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="104"><g fill="#fff" stroke="#fff"><path d="M17 58V44C17 23 31 8 50 8C69 8 83 23 83 44V58" fill="none" stroke-width="7" stroke-linecap="round"/><rect x="4" y="52" width="30" height="48" rx="13" stroke="none"/><rect x="66" y="52" width="30" height="48" rx="13" stroke="none"/></g><g fill="#000" stroke="#000"><path d="M25 56V96" stroke-width="2.6" fill="none"/><path d="M75 56V96" stroke-width="2.6" fill="none"/></g></mask><rect width="100" height="104" fill="black" mask="url(#pods-max)"/></svg>"##),
+    ("pods-pro-right", r##"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="104" viewBox="0 0 64 104"><mask id="pods-pro-right" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="104"><g fill="#fff" stroke="#fff"><g transform="matrix(-1 0 0 1 64 0)"><ellipse cx="49" cy="31" rx="11.5" ry="15" transform="rotate(18 49 31)" stroke="none"/><circle cx="27" cy="32" r="23" fill="#000" stroke="#000" stroke-width="5"/><rect x="15" y="36" width="15" height="64" rx="7.5" transform="rotate(-5 22 68)" stroke="none"/><circle cx="27" cy="32" r="23" stroke="none"/></g></g><g fill="#000" stroke="#000"><g transform="matrix(-1 0 0 1 64 0)"><path d="M14 91.5 L32 90" stroke-width="2.2" fill="none"/></g></g></mask><rect width="64" height="104" fill="black" mask="url(#pods-pro-right)"/></svg>"##),
+    ("pods-stem-right", r##"<svg xmlns="http://www.w3.org/2000/svg" width="52" height="124" viewBox="0 0 52 124"><mask id="pods-stem-right" maskUnits="userSpaceOnUse" x="0" y="0" width="52" height="124"><g fill="#fff" stroke="#fff"><g transform="matrix(-1 0 0 1 52 0)"><rect x="9" y="30" width="14" height="90" rx="7" transform="rotate(-3 16 75)" stroke="none"/><path d="M4 28C4 13 15 4 28 4C41 4 49 13 49 26C49 40 39 48 26 48C13 48 4 41 4 28Z" stroke="none"/></g></g><g fill="#000" stroke="#000"><g transform="matrix(-1 0 0 1 52 0)"><ellipse cx="38" cy="22" rx="5" ry="8" transform="rotate(25 38 22)" stroke="none"/><path d="M9.5 110 L25 109" stroke-width="2.2" fill="none"/></g></g></mask><rect width="52" height="124" fill="black" mask="url(#pods-stem-right)"/></svg>"##),
+    ("pods-short-right", r##"<svg xmlns="http://www.w3.org/2000/svg" width="60" height="104" viewBox="0 0 60 104"><mask id="pods-short-right" maskUnits="userSpaceOnUse" x="0" y="0" width="60" height="104"><g fill="#fff" stroke="#fff"><g transform="matrix(-1 0 0 1 60 0)"><rect x="11" y="36" width="15" height="64" rx="7.5" transform="rotate(-4 18 68)" stroke="none"/><path d="M4 31C4 15 16 4 31 4C46 4 56 15 56 29C56 45 44 55 29 55C14 55 4 46 4 31Z" stroke="none"/></g></g><g fill="#000" stroke="#000"><g transform="matrix(-1 0 0 1 60 0)"><ellipse cx="44" cy="25" rx="5" ry="8.5" transform="rotate(25 44 25)" stroke="none"/><path d="M11 91.5 L28 90.5" stroke-width="2.2" fill="none"/></g></g></mask><rect width="60" height="104" fill="black" mask="url(#pods-short-right)"/></svg>"##),
+];
+
+/// An AirPods drawing's SVG, by its name (`pods-pro-left`...).
+pub fn pods_svg(name: &str) -> Option<&'static str> {
+    PODS.iter().find(|(n, _)| *n == name).map(|(_, svg)| *svg)
+}
+
 /// Where gpui finds them: `icons/<name>.svg`, `dev/<name>.svg`.
 pub struct Assets;
 
@@ -256,6 +278,9 @@ impl gpui::AssetSource for Assets {
         if name == "mark" {
             return Ok(Some(Cow::Owned(mark_svg(2.).into_bytes())));
         }
+        if let Some(svg) = pods_svg(name) {
+            return Ok(Some(Cow::Borrowed(svg.as_bytes())));
+        }
         if let Some((_, body)) = WINDOW_MARKS.iter().find(|(n, _)| *n == name) {
             return Ok(Some(Cow::Owned(format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 14 14" fill="black">{body}</svg>"#).into_bytes())));
         }
@@ -267,7 +292,7 @@ impl gpui::AssetSource for Assets {
     }
 
     fn list(&self, _: &str) -> gpui::Result<Vec<SharedString>> {
-        Ok(ICONS.iter().chain(WINDOW_MARKS).map(|(n, _)| format!("icons/{n}.svg").into()).chain(["icons/mark.svg".into()]).collect())
+        Ok(ICONS.iter().chain(WINDOW_MARKS).chain(PODS).map(|(n, _)| format!("icons/{n}.svg").into()).chain(["icons/mark.svg".into()]).collect())
     }
 }
 

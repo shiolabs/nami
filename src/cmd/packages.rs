@@ -18,7 +18,7 @@ pub(crate) fn install_split(packages: Vec<String>, system: bool) -> (Vec<String>
     packages.into_iter().partition(|p| !flathub::is_flathub(p) && (system || new::sets_up_system(p) || new::is_own_app(p)))
 }
 
-/// Splits a removal into (everyone's, yours): yours when your user.nami lists it or it's from Flathub.
+/// Splits a removal into (everyone's, yours): yours when your user.nami.yaml lists it or it's from Flathub.
 pub(crate) fn remove_split(packages: Vec<String>, mine: &str, dir: &std::path::Path) -> (Vec<String>, Vec<String>) {
     packages.into_iter().partition(|p| !flathub::is_flathub(p) && config::remove_package_in(mine, &config_name(p, dir), dir).is_empty() && !cask_listed(mine, p, dir))
 }
@@ -68,7 +68,7 @@ pub(crate) fn upgrade_flathub(store: &Store) -> Result<()> {
 }
 
 /// What you have and what everyone has, to say where something's installed. On namiOS the
-/// system's apps are system.nami's, not a profile's.
+/// system's apps are system.nami.yaml's, not a profile's.
 fn installed_lists(store: &Store, root: &std::path::Path, index: &Index) -> (Vec<profile::Entry>, Vec<profile::Entry>) {
     let mut everyone = Profiles::system(store).current_packages().unwrap_or_default();
     if let Some((flat, roots)) = crate::nami_os::plugin().and_then(|os| os.current_system(root)) {
@@ -319,7 +319,7 @@ pub(crate) fn install(store: &Store, profiles: &Profiles, packages: Vec<String>)
         None if !profiles.is_system() => Some(ensure_user_config(&profiles)?),
         m => m,
     };
-    // system.nami by the name `nami apply` says, not its config repo folder.
+    // system.nami.yaml by the name `nami apply` says, not its config repo folder.
     let managed = managed.map(|f| if is_system_config(&f) { system_config() } else { f });
     if let Some(file) = managed {
         let dir = base_of(&file);
@@ -471,7 +471,7 @@ pub(crate) fn list(store: &Store, profiles: &Profiles, json: bool) -> Result<()>
         flathub.extend(fl.iter().map(row));
         rest.iter().map(row).collect()
     };
-    let mine_title = format!("Yours · {}", personal_config().file_name().map_or("user.nami".into(), |n| n.to_string_lossy().into_owned()));
+    let mine_title = format!("Yours · {}", personal_config().file_name().map_or("user.nami.yaml".into(), |n| n.to_string_lossy().into_owned()));
     let computer = Profiles::system(&store);
     let (everyone_items, mine_items) = if profiles.is_system() {
         (items, if profile::is_root() { Vec::new() } else { query::list(index.as_ref(), &Profiles::personal(&store)?)? })
@@ -489,7 +489,7 @@ pub(crate) fn list(store: &Store, profiles: &Profiles, json: bool) -> Result<()>
                 everyone.push(show::Row { name: name.to_string(), pin: pin.map(String::from), version, about: pkg.and_then(|p| p.description.clone()).unwrap_or_default() });
             }
         }
-        groups.push(("System · system.nami".into(), everyone));
+        groups.push(("System · system.nami.yaml".into(), everyone));
         if !profile::is_root() {
             let mine = split(mine_items);
             groups.push((mine_title, mine));

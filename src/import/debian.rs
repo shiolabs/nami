@@ -260,7 +260,7 @@ pub fn read_with(root: &Path, person: Person, apps: &Apps, dump: Option<std::res
         m.system.include("namios");
         m.brought.push(format!("the desktop: namiOS's, in place of {was} (namios, copied from nami's examples)"));
     } else {
-        m.note("there was no desktop on the old computer, so the new one has none either (a text console); for namiOS's, `nami new <the computer's folder> --from namios` copies it next to it: then list `- namios` in system.nami's packages:");
+        m.note("there was no desktop on the old computer, so the new one has none either (a text console); for namiOS's, `nami new <the computer's folder> --from namios` copies it next to it: then list `- namios` in system.nami.yaml's packages:");
         m.system.include("base");
     }
     if installed.contains_key("ubuntu-wsl") || root.join("etc/wsl.conf").is_file() {
@@ -788,10 +788,10 @@ mod tests {
         let (id, s) = keyfile("[connection]\nid=Home\ntype=wifi\ninterface-name=wlp2s0\n[wifi]\nmode=infrastructure\nssid=Home\nmac-address=AA:BB\n[wifi-security]\nkey-mgmt=wpa-psk\npsk=hunter22\n[ipv4]\nmethod=auto\n").unwrap().unwrap();
         assert_eq!(id, "Home");
         let y = serde_yaml::to_string(&s).unwrap();
-        assert_eq!(y, "password: !secret hunter22\n");
+        assert_eq!(y, "password:\n  '!secret': hunter22\n", "a secret, plainly: config_edit writes it as the file does");
         let (_, s) = keyfile("[connection]\nid=Uni\ntype=wifi\nautoconnect=false\n[wifi]\nssid=eduroam\nhidden=true\n[wifi-security]\nkey-mgmt=wpa-eap\n[802-1x]\neap=ttls;\nidentity=alice@uni.example\npassword=pw\nphase2-auth=pap\n").unwrap().unwrap();
         let y = serde_yaml::to_string(&s).unwrap();
-        for want in ["ssid: eduroam", "security: enterprise", "identity: alice@uni.example", "eap: ttls", "phase2: pap", "password: !secret pw", "hidden: true", "autoconnect: false"] {
+        for want in ["ssid: eduroam", "security: enterprise", "identity: alice@uni.example", "eap: ttls", "phase2: pap", "password:\n  '!secret': pw", "hidden: true", "autoconnect: false"] {
             assert!(y.contains(want), "{want} in {y}");
         }
         let (_, s) = keyfile("[connection]\nid=Cafe\ntype=wifi\n[wifi]\nssid=Cafe\n").unwrap().unwrap();
@@ -821,7 +821,7 @@ mod tests {
         assert!(skipped.iter().any(|s| s.contains("libssl-dev")) && skipped.iter().any(|s| s.contains("linux-generic")), "{skipped:?}");
         assert!(skipped.iter().any(|s| s == "snap acme-notes"), "{skipped:?}");
         let wifi: BTreeMap<String, Value> = m.system.top.iter().filter(|(p, _)| p[0] == "wifi").map(|(p, v)| (p[1].clone(), v.clone())).collect();
-        assert!(serde_yaml::to_string(&wifi["Home"]).unwrap().contains("password: !secret"));
+        assert!(crate::secrets::written(&wifi["Home"]["password"]).is_some());
         assert!(wifi.contains_key("Cafe Wifi") && wifi.contains_key("Campus"));
         assert!(m.system.etc_files.is_empty());
         assert!(skipped.iter().any(|s| s == "Wi-Fi network Corp"));
@@ -839,7 +839,7 @@ mod tests {
         assert!(!u.settings.contains_key("org.gnome.shell") && !u.packages.iter().any(|(a, _)| a.starts_with("gnomeExtensions.")));
         assert_eq!(u.env.get("EDITOR").map(String::as_str), Some("vim"));
         assert!(!u.env.contains_key("GITHUB_TOKEN"));
-        assert!(u.top.iter().any(|(p, v)| p.join(".") == "env.GITHUB_TOKEN" && matches!(v, Value::Tagged(_))));
+        assert!(u.top.iter().any(|(p, v)| p.join(".") == "env.GITHUB_TOKEN" && crate::secrets::written(v).is_some()));
         assert_eq!(u.aliases.get("ll").map(String::as_str), Some("ls -alF --color"));
         assert!(u.shell["bash"].contains("starship init bash") && !u.shell["bash"].contains("HISTCONTROL"), "{}", u.shell["bash"]);
         assert!(u.files.contains_key(".gitconfig") && u.files.contains_key(".ssh/config"));

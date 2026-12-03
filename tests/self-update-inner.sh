@@ -38,13 +38,13 @@ useradd -m -s /bin/bash -G sudo bob
 
 echo "== updating by itself"
 check "install.sh set up the daily update" "grep -q 'ExecStart=/nami/bin/nami os-update' $U/nami-update.service && grep -q OnCalendar=daily $U/nami-update.timer && [ \"\$(readlink $U/timers.target.wants/nami-update.timer)\" = $U/nami-update.timer ]"
-mkdir -p /etc/nami && printf 'packages: []\nupdates: manual\n' > /etc/nami/system.nami
-check "updates: manual takes it away" "nami apply /etc/nami/system.nami && [ ! -e $U/nami-update.timer ] && [ ! -L $U/timers.target.wants/nami-update.timer ]"
-check "nami check knows the key" "nami check /etc/nami/system.nami"
-printf 'packages: []\nupdates: sometimes\n' > /etc/nami/system.nami
-check "and says what it takes" "! nami check /etc/nami/system.nami && nami check /etc/nami/system.nami 2>&1 | grep -q 'updates: auto or manual'"
-printf 'packages: []\n' > /etc/nami/system.nami
-check "without it, it's back" "nami apply /etc/nami/system.nami && [ -e $U/nami-update.timer ] && [ -L $U/timers.target.wants/nami-update.timer ]"
+mkdir -p /etc/nami && printf 'packages: []\nupdates: manual\n' > /etc/nami/system.nami.yaml
+check "updates: manual takes it away" "nami apply /etc/nami/system.nami.yaml && [ ! -e $U/nami-update.timer ] && [ ! -L $U/timers.target.wants/nami-update.timer ]"
+check "nami check knows the key" "nami check /etc/nami/system.nami.yaml"
+printf 'packages: []\nupdates: sometimes\n' > /etc/nami/system.nami.yaml
+check "and says what it takes" "! nami check /etc/nami/system.nami.yaml && nami check /etc/nami/system.nami.yaml 2>&1 | grep -q 'updates: auto or manual'"
+printf 'packages: []\n' > /etc/nami/system.nami.yaml
+check "without it, it's back" "nami apply /etc/nami/system.nami.yaml && [ -e $U/nami-update.timer ] && [ -L $U/timers.target.wants/nami-update.timer ]"
 # A computer with an older nami, which had no timer: it comes with this one's install.
 rm -f $U/nami-update.timer $U/nami-update.service $U/timers.target.wants/nami-update.timer
 
@@ -52,10 +52,10 @@ echo "== a package of its own, changed"
 # A recipe in /etc/nami/packages that system.nami lists: a new version of it is built
 # and switched to, by `nami install` of it and by `nami apply`, and said as an update.
 P=/etc/nami/packages/tiny
-recipe() { mkdir -p $1; printf 'name: %s\nversion: %s\ninstall: |\n  mkdir -p $out/bin; printf "#!/bin/sh\\necho %s %s\\n" > $out/bin/%s; chmod +x $out/bin/%s\n' "$2" "$3" "$2" "$3" "$2" "$2" > $1/package.nami; }
+recipe() { mkdir -p $1; printf 'name: %s\nversion: %s\ninstall: |\n  mkdir -p $out/bin; printf "#!/bin/sh\\necho %s %s\\n" > $out/bin/%s; chmod +x $out/bin/%s\n' "$2" "$3" "$2" "$3" "$2" "$2" > $1/package.nami.yaml; }
 version_in_profile() { nami list --json | grep -o "\"$1-[0-9.]*\"" | head -1; }
 recipe $P tiny 1.0
-check "installed from its folder" "nami install $P && [ \"\$(version_in_profile tiny)\" = '\"tiny-1.0\"' ] && grep -q './packages/tiny' /etc/nami/system.nami"
+check "installed from its folder" "nami install $P && [ \"\$(version_in_profile tiny)\" = '\"tiny-1.0\"' ] && grep -q './packages/tiny' /etc/nami/system.nami.yaml"
 recipe $P tiny 2.0
 check "installed again, changed: updated, and said so" "nami install $P >/tmp/said 2>&1; cat /tmp/said; [ \"\$(version_in_profile tiny)\" = '\"tiny-2.0\"' ] && grep -q '✓ Updated tiny 1.0 → 2.0 · in system.nami' /tmp/said && ! grep -q 'already installed' /tmp/said"
 check "as it was: already installed, by its name" "nami install $P 2>&1 | grep -q '✓ tiny is already installed · in system.nami'"
@@ -89,10 +89,10 @@ echo "== installing"
 check "an admin updates nami without sudo" "su - bob -c 'cd / && nami self-update' && [ -e /updated-to-9.9.9 ]"
 check "nami still works after" "nami status --json | grep -q catalog"
 check "the update set up the daily update" "[ -e $U/nami-update.timer ] && [ -L $U/timers.target.wants/nami-update.timer ]"
-GUI=$(sed -n 's/^version: //p' /src/examples/packages/nami-gui/package.nami)
-check "the update brought nami's window as this nami has it ($GUI)" "grep -q \"^version: $GUI\$\" /etc/nami/packages/nami-gui/package.nami && [ \"\$(version_in_profile nami-gui)\" = '\"nami-gui-$GUI\"' ]"
+GUI=$(sed -n 's/^version: //p' /src/examples/packages/nami-gui/package.nami*)
+check "the update brought nami's window as this nami has it ($GUI)" "grep -q \"^version: $GUI\$\" /etc/nami/packages/nami-gui/package.nami.yaml && [ \"\$(version_in_profile nami-gui)\" = '\"nami-gui-$GUI\"' ]"
 # (Listed by its path, as installers before this one wrote it: removed by its name, for good.)
-check "sudo nami remove nami-gui takes out ./packages/nami-gui" "grep -q './packages/nami-gui' /etc/nami/system.nami && nami remove nami-gui && ! grep -q nami-gui /etc/nami/system.nami && [ -z \"\$(version_in_profile nami-gui)\" ]"
+check "sudo nami remove nami-gui takes out ./packages/nami-gui" "grep -q './packages/nami-gui' /etc/nami/system.nami.yaml && nami remove nami-gui && ! grep -q nami-gui /etc/nami/system.nami.yaml && [ -z \"\$(version_in_profile nami-gui)\" ]"
 
 echo
 [ "$fails" = 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

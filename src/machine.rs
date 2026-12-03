@@ -1,8 +1,8 @@
 //! `nami apply <repo>`: a computer set up from a config repo in one step.
 //!
-//! The repo holds a folder per computer (`laptop/`) with its system.nami and each person's
-//! <login>/user.nami; what several share is in shared/. It's cloned into ~/.config/nami and
-//! your user.nami (~/.config/nami/user.nami, or ~/user.nami where that's yours already) links
+//! The repo holds a folder per computer (`laptop/`) with its system.nami.yaml and each person's
+//! <login>/user.nami.yaml; what several share is in shared/. It's cloned into ~/.config/nami and
+//! your user.nami.yaml (~/.config/nami/user.nami.yaml, or ~/user.nami.yaml where that's yours already) links
 //! into the checkout, so edits land there, ready to commit and push.
 
 use std::path::{Path, PathBuf};
@@ -77,9 +77,10 @@ fn same_repo(a: &str, b: &str) -> bool {
 /// What nami writes into ~/.config/nami for this computer alone; never part of the repo,
 /// above all the secrets key and decrypted secrets.
 const OWN_FILES: &[&str] = &["/age.key", "/secrets.env", "/secrets.fish", "/env.sh", "/shell.*"];
-/// And, at the top of nami's checkout of a config repo, your user.nami: a link to yours in it,
-/// or a file of your own. (A user.nami you keep in a repo of your own there isn't left out.)
-const YOUR_FILE: &str = "/user.nami";
+/// And, at the top of nami's checkout of a config repo, your user.nami.yaml: a link to yours in it,
+/// or a file of your own. (A user.nami.yaml you keep in a repo of your own there isn't left out.)
+/// (Under any of its names: user.nami.yaml, user.nami.)
+const YOUR_FILE: &str = "/user.nami*";
 
 /// A file of your own already there stays, and nami says so.
 fn link_user_file(user: &Path) -> Result<()> {
@@ -97,19 +98,22 @@ fn link_user_file(user: &Path) -> Result<()> {
             if let Some(dir) = home.parent() {
                 std::fs::create_dir_all(dir)?;
             }
+            // Named as the file it links to: user.nami.yaml, or user.nami in a repo from before.
+            let named = user.file_name().map(|n| n.to_string_lossy().into_owned()).filter(|n| crate::oldnames::is_named(n, crate::config::USER_FILE) && !n.ends_with(".tray"));
+            let home = named.map(|n| home.with_file_name(n)).filter(|h| h.symlink_metadata().is_err()).unwrap_or(home);
             std::os::unix::fs::symlink(user, &home).with_context(|| format!("linking {} to {}", home.display(), user.display()))
         }
     }
 }
 
-/// In a checkout's .git/info/exclude, else a new .gitignore. Your user.nami at its top too,
+/// In a checkout's .git/info/exclude, else a new .gitignore. Your user.nami.yaml at its top too,
 /// when it's a link (into the checkout).
 pub fn ignore_own_files(dir: &Path) {
-    let linked = dir.join(crate::config::USER_FILE).symlink_metadata().is_ok_and(|m| m.file_type().is_symlink());
+    let linked = crate::oldnames::find_in(dir, crate::config::USER_FILE).symlink_metadata().is_ok_and(|m| m.file_type().is_symlink());
     ignore(dir, linked)
 }
 
-/// nami's checkout of a config repo: your user.nami at its top is yours, linked or not.
+/// nami's checkout of a config repo: your user.nami.yaml at its top is yours, linked or not.
 fn ignore_in_checkout(dir: &Path) {
     ignore(dir, true)
 }
@@ -261,15 +265,17 @@ fn sync(git: &Git, src: &Source, dir: &Path, aside: bool) -> Result<()> {
     if let Some(r) = &src.git_ref {
         git.run(Some(dir), &["checkout", "--quiet", r])?;
     }
-    // The secrets key, and a user.nami of your own (not a link to an earlier checkout's): it
-    // stays yours, as ~/user.nami does.
+    // The secrets key, and a user.nami.yaml of your own (not a link to an earlier checkout's): it
+    // stays yours, as ~/user.nami.yaml does.
     if let Some(old) = moved {
         if old.join("age.key").is_file() && !dir.join("age.key").exists() {
             std::fs::rename(old.join("age.key"), dir.join("age.key"))?;
         }
         let own = crate::oldnames::find_in(&old, crate::config::USER_FILE);
-        if own.symlink_metadata().is_ok_and(|m| m.file_type().is_file()) && !dir.join(crate::config::USER_FILE).exists() {
-            std::fs::rename(&own, dir.join(crate::config::USER_FILE))?;
+        // (By the name it has.)
+        let to = dir.join(own.file_name().unwrap_or_default());
+        if own.symlink_metadata().is_ok_and(|m| m.file_type().is_file()) && !crate::oldnames::exists(&dir.join(crate::config::USER_FILE)) {
+            std::fs::rename(&own, to)?;
         }
     }
     Ok(())
@@ -292,7 +298,7 @@ pub fn checkout(root: &Path, arg: &str) -> Result<PathBuf> {
 pub fn share_change(root: &Path, arg: &str, dir: &Path, files: &[PathBuf], host: &str, public: &str, answer: Option<bool>) -> Result<Shared> {
     let git = Git::get(root)?;
     let rel: Vec<String> = files.iter().map(|f| f.strip_prefix(dir).unwrap_or(f).display().to_string()).collect();
-    let uncommitted: Vec<String> = git.output(dir, &["ls-files", "--modified", "--others", "--exclude-standard", "--full-name"]).unwrap_or_default().lines().map(String::from).filter(|p| p == crate::secrets::RECIPIENTS || p.ends_with(".nami")).collect();
+    let uncommitted: Vec<String> = git.output(dir, &["ls-files", "--modified", "--others", "--exclude-standard", "--full-name"]).unwrap_or_default().lines().map(String::from).filter(|p| p == crate::secrets::RECIPIENTS || crate::oldnames::has_nami_extension(Path::new(p))).collect();
     let unpushed = git.output(dir, &["rev-list", "--count", "@{upstream}..HEAD"]).and_then(|n| n.parse::<u32>().ok()).unwrap_or(0);
     let mut to_commit: Vec<String> = rel.into_iter().chain(uncommitted).collect();
     to_commit.sort();
@@ -361,8 +367,8 @@ fn scratch_dir(src: &Source) -> PathBuf {
     cache.join("nami/repos").join(name)
 }
 
-/// This computer's system.nami goes to the computer (admins), and the runner's
-/// <login>/user.nami to them.
+/// This computer's system.nami.yaml goes to the computer (admins), and the runner's
+/// <login>/user.nami.yaml to them.
 pub fn run(root: &Path, arg: &str, flags: Flags) -> Result<()> {
     let (repo, computer) = split_computer(arg);
     let src = parse(&repo)?;
@@ -407,7 +413,7 @@ pub fn run(root: &Path, arg: &str, flags: Flags) -> Result<()> {
         if Path::new("/etc/NIXOS").exists() && !crate::nami_os::here() {
             eprintln!("leaving out {}: on NixOS, the computer's side stays with your NixOS configuration", shown(&system));
         } else if !root_user && !crate::profile::is_admin() {
-            eprintln!("leaving out {}: it's system.nami, for an admin (sudo nami apply {arg})", shown(&system));
+            eprintln!("leaving out {}: it's system.nami.yaml, for an admin (sudo nami apply {arg})", shown(&system));
         } else {
             eprintln!("the computer: {}", system.display());
             nami(&["system-use", "--from", &system.parent().unwrap().display().to_string()])?;
@@ -471,7 +477,7 @@ mod tests {
         assert_eq!(split_computer("github:a/cfg/laptop"), ("github:a/cfg".into(), Some("laptop".into())));
         assert_eq!(split_computer("github:a/cfg/laptop@dev"), ("github:a/cfg@dev".into(), Some("laptop".into())));
         assert_eq!(split_computer("github:a/cfg"), ("github:a/cfg".into(), None));
-        assert_eq!(split_computer("github:a/cfg/x.nami"), ("github:a/cfg/x.nami".into(), None));
+        assert_eq!(split_computer("github:a/cfg/x.nami.yaml"), ("github:a/cfg/x.nami.yaml".into(), None));
         assert_eq!(split_computer("https://h/cfg.git"), ("https://h/cfg.git".into(), None));
         assert_eq!(split_computer("github:a/cfg@dev#laptop"), ("github:a/cfg@dev".into(), Some("laptop".into())));
         assert_eq!(split_computer("git+https://h/cfg.git@dev#laptop"), ("git+https://h/cfg.git@dev".into(), Some("laptop".into())));
@@ -492,7 +498,7 @@ mod tests {
         git(&tmp, &["clone", "-q", "origin.git", "work"]);
         let work = tmp.join("work");
         std::fs::create_dir_all(work.join("laptop")).unwrap();
-        std::fs::write(work.join("laptop/system.nami"), "a\n").unwrap();
+        std::fs::write(work.join("laptop/system.nami.yaml"), "a\n").unwrap();
         git(&work, &["add", "-A"]);
         git(&work, &["commit", "-qm", "one"]);
         git(&work, &["push", "-q", "-u", "origin", "HEAD"]);
@@ -527,21 +533,21 @@ mod tests {
         }
         std::fs::create_dir_all(work.join("laptop")).unwrap();
         std::fs::write(work.join(".nami-recipients"), "ada age1a\n").unwrap();
-        std::fs::write(work.join("laptop/system.nami"), "a\n").unwrap();
+        std::fs::write(work.join("laptop/system.nami.yaml"), "a\n").unwrap();
         git(&work, &["add", "-A"]);
         git(&work, &["commit", "-qm", "one"]);
         git(&work, &["push", "-q", "-u", "origin", "HEAD"]);
         let share = |files: &[PathBuf], answer| share_change(Path::new("/"), "file://x", &work, files, "laptop", "age1l", Some(answer)).unwrap();
         assert_eq!(share(&[], false), Shared::Nothing);
         std::fs::write(work.join(".nami-recipients"), "ada age1a\nlaptop age1l\n").unwrap();
-        std::fs::write(work.join("laptop/system.nami"), "b\n").unwrap();
-        let changed = [work.join(".nami-recipients"), work.join("laptop/system.nami")];
+        std::fs::write(work.join("laptop/system.nami.yaml"), "b\n").unwrap();
+        let changed = [work.join(".nami-recipients"), work.join("laptop/system.nami.yaml")];
         assert_eq!(share(&changed, false), Shared::Told);
         assert_eq!(share(&[], false), Shared::Told);
         std::fs::write(work.join("notes.txt"), "mine\n").unwrap();
         assert_eq!(share(&[], true), Shared::Pushed);
         let log = Command::new("git").arg("-C").arg(tmp.join("origin.git")).args(["log", "-1", "--name-only", "--format=%s"]).output().unwrap();
-        assert_eq!(String::from_utf8_lossy(&log.stdout).trim(), "Let laptop open the secrets\n\n.nami-recipients\nlaptop/system.nami");
+        assert_eq!(String::from_utf8_lossy(&log.stdout).trim(), "Let laptop open the secrets\n\n.nami-recipients\nlaptop/system.nami.yaml");
         assert_eq!(share(&[], false), Shared::Nothing);
         assert!(work.join("notes.txt").exists());
         std::fs::remove_dir_all(&tmp).unwrap();
@@ -557,7 +563,7 @@ mod tests {
         assert_eq!(parse("git@github.com:ada/cfg.git@v2").unwrap(), Source { url: "git@github.com:ada/cfg.git".into(), git_ref: Some("v2".into()) });
         assert_eq!(parse("git+https://h.org/cfg.git@v2").unwrap(), Source { url: "https://h.org/cfg.git".into(), git_ref: Some("v2".into()) });
         assert_eq!(parse("ssh://git@h.org/cfg.git").unwrap(), Source { url: "ssh://git@h.org/cfg.git".into(), git_ref: None });
-        assert!(is_repo("git@example.org:me/cfg") && is_repo("file:///srv/cfg") && !is_repo("./me.nami") && !is_repo("/etc/nami/system.nami"));
+        assert!(is_repo("git@example.org:me/cfg") && is_repo("file:///srv/cfg") && !is_repo("./me.nami.yaml") && !is_repo("/etc/nami/system.nami.yaml"));
     }
 
     #[test]
@@ -578,12 +584,12 @@ mod tests {
         let ex = std::fs::read_to_string(d.join(".git/info/exclude")).unwrap();
         assert!(ex.starts_with("# git's own\n*.swp\n") && ex.contains("\n/age.key\n"));
         assert_eq!(ex.matches("/age.key").count(), 1);
-        assert!(!ex.contains("/user.nami"), "a user.nami of your own in a repo of yours isn't left out");
-        std::os::unix::fs::symlink("laptop/ada/user.nami", d.join("user.nami")).unwrap();
+        assert!(!ex.contains("/user.nami"), "a user.nami.yaml of your own in a repo of yours isn't left out");
+        std::os::unix::fs::symlink("laptop/ada/user.nami.yaml", d.join("user.nami.yaml")).unwrap();
         ignore_own_files(&d);
         let ex = std::fs::read_to_string(d.join(".git/info/exclude")).unwrap();
-        assert!(ex.ends_with("\n/user.nami\n"), "linked into it, the link is left out: {ex}");
-        std::fs::remove_file(d.join("user.nami")).unwrap();
+        assert!(ex.ends_with("\n/user.nami*\n"), "linked into it, the link is left out: {ex}");
+        std::fs::remove_file(d.join("user.nami.yaml")).unwrap();
         std::fs::remove_dir_all(d.join(".git")).unwrap();
         ignore_own_files(&d);
         assert!(std::fs::read_to_string(d.join(".gitignore")).unwrap().contains("/secrets.env"));

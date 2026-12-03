@@ -287,7 +287,7 @@ impl Shell {
             return;
         };
         let (id, file, ops) = (self.jobs[i].id, self.jobs[i].file.clone(), self.jobs[i].ops.clone());
-        // system.nami is root's: an admin's password first.
+        // system.nami.yaml is root's: an admin's password first.
         if self.needs_password(&file) {
             let name = self.app_name(&self.jobs[i].attr);
             let about = match self.jobs[i].kind {

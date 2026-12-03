@@ -126,9 +126,9 @@ nami bundle myapp-1.0-linux-x86_64.tar.gz   # a release tarball
 
 ## Set the name, icon and menu entry
 
-nami takes the name and version from the project's files or the newest git tag, and the icon and app menu entry from the build or a `.desktop` file in the repo. Say what it can't work out in `project.nami`.
+nami takes the name and version from the project's files or the newest git tag, and the icon and app menu entry from the build or a `.desktop` file in the repo. Say what it can't work out in `project.nami.yaml`.
 
-```yaml file="project.nami"
+```yaml file="project.nami.yaml"
 bundle:
   name: myapp
   version: 1.2.0
@@ -143,7 +143,7 @@ For one run, use `--name`, `--app-version`, `--program`, `--icon` or `--desktop-
 
 For a Makefile, autotools or a script, `build:` says how. Install into `$DESTDIR$PREFIX`, or point `output:` at the program.
 
-```yaml file="project.nami"
+```yaml file="project.nami.yaml"
 packages:
   - gnumake
 bundle:
@@ -245,7 +245,7 @@ gh secret set NAMI_BUNDLE_SIGNING_KEY < ~/.config/nami/bundle-signing.key
 fingerprint: 81C0 77AB 0F12 9D3E 4A6B 0C55 E1D2 7F90 (was 3F2A 9C01 5B7E 22D4 8A10 C3F9 0E6B 7D21)
 ```
 
-Your next release is signed with the new key and carries the handover. People's copies update to it, new downloads and the install line take it, and a `user.nami` that names the old key gets the new one written in. The old key is kept as `~/.config/nami/bundle-signing-<its name>.key`.
+Your next release is signed with the new key and carries the handover. People's copies update to it, new downloads and the install line take it, and a `user.nami.yaml` that names the old key gets the new one written in. The old key is kept as `~/.config/nami/bundle-signing-<its name>.key`.
 
 If you've lost the old key, there's nothing to sign the handover. People's copies then refuse the new key, as they'd refuse anyone else's.
 
@@ -263,7 +263,7 @@ nami bundle . --update-url github:ada/myapp --publish-dir release/
   A Download for Linux button for your page: release/nami-download-button.html
 ```
 
-The script downloads the bundle over HTTPS, checks it against the SHA-256 of that release, puts it in `~/.local/bin` and adds it to the app menu. Run it again and the copy already there updates itself, taking only an update signed with the key it trusts. With nami on the computer, the app is kept in the person's `user.nami` too.
+The script downloads the bundle over HTTPS, checks it against the SHA-256 of that release, puts it in `~/.local/bin` and adds it to the app menu. Run it again and the copy already there updates itself, taking only an update signed with the key it trusts. With nami on the computer, the app is kept in the person's `user.nami.yaml` too.
 
 `release/` also gets `nami-download-button.html`: a Download for Linux button and the install line, styled to paste into your page as it is.
 
@@ -271,7 +271,7 @@ The script downloads the bundle over HTTPS, checks it against the SHA-256 of tha
 
 Your name goes in the bundle with your key, so people see who signs the updates: on the first start, in `--nami-bundle-info`, and on namiOS's install page.
 
-```yaml file="project.nami"
+```yaml file="project.nami.yaml"
 bundle:
   developer: Ada Lovelace
 ```
@@ -300,7 +300,7 @@ So keep your key, or [hand it over](#change-to-a-new-key): a new one can't take 
 
 Say what your app may use, and it runs inside bubblewrap on computers that have it, with nothing else of the person's.
 
-```yaml file="project.nami"
+```yaml file="project.nami.yaml"
 bundle:
   sandbox:
     network: true
@@ -361,9 +361,9 @@ A bundle's options start with `--nami-bundle-`, so they never clash with your pr
 ```
 
 `--nami-bundle-gl` says which graphics driver it uses, and `--nami-bundle-clean` removes parts no bundle needs any more. `NAMI_BUNDLE_ASK=0` keeps it from asking to be added to the apps.
-With nami on the computer, an installed bundle is kept in the person's `user.nami`:
+With nami on the computer, an installed bundle is kept in the person's `user.nami.yaml`:
 
-```yaml file="~/.config/nami/user.nami" diff
+```yaml file="~/.config/nami/user.nami.yaml" diff
   packages:
     - firefox
 +   - bundle:github:ada/myapp:

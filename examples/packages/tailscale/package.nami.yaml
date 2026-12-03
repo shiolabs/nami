@@ -1,6 +1,6 @@
-# Tailscale, as on Ubuntu: `- tailscale` in system.nami, then
+# Tailscale, as on Ubuntu: `- tailscale` in system.nami.yaml, then
 # `sudo tailscale up` logs in (in the browser). Or it logs in by itself,
-# with an auth key, and takes its settings from system.nami, which
+# with an auth key, and takes its settings from system.nami.yaml, which
 # writes them into /etc/tailscale/up.conf:
 #
 #   packages:
@@ -58,7 +58,7 @@ files:
   /etc/NetworkManager/conf.d/tailscale.conf: |
     [keyfile]
     unmanaged-devices=interface-name:tailscale0
-  # The settings: none here. system.nami's up.conf is its content,
+  # The settings: none here. system.nami.yaml's up.conf is its content,
   # and tailscale-up runs again when `nami apply` changes it.
   /etc/tailscale/up.conf:
     content: {}

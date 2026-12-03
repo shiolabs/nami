@@ -1,6 +1,6 @@
 # MySQL for a project (MariaDB, which speaks MySQL): copy this file to its
-# services/ folder and list it, `- ./services/mysql.nami`, under services:
-# in its project.nami. Its data and socket are in the project's .nami/mysql
+# services/ folder and list it, `- ./services/mysql.nami.yaml`, under services:
+# in its project.nami.yaml. Its data and socket are in the project's .nami/mysql
 # ({sockets}: a short folder elsewhere when that path is too long for a socket).
 # The database is named after the project's folder; root has no password
 # (it only listens on this computer).

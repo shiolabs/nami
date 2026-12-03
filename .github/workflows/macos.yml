@@ -1,6 +1,6 @@
 name: macOS
 
-# nami on Macs (a preview: packages, user.nami, projects), on GitHub's runners: Apple silicon
+# nami on Macs (a preview: packages, user.nami.yaml, projects), on GitHub's runners: Apple silicon
 # (macos-15) and Intel (macos-15-intel). Each builds nami, runs the unit tests, and installs it
 # for real with tests/mac/e2e.sh: the curl installer against a site served on the runner (a
 # test catalog, tests/mac, signed with a test key), the /nix volume, the daemon, `nami

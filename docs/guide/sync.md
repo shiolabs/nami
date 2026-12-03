@@ -5,7 +5,7 @@ description: "Keep your apps and settings the same on all your computers, and ke
 
 ## Sync your setup
 
-Add an app on your laptop, and it's on your desktop too. nami keeps your user.nami in a private git repository of yours.
+Add an app on your laptop, and it's on your desktop too. nami keeps your user.nami.yaml in a private git repository of yours.
 
 ```sh
 nami sync on                         # a private nami-setup repository on your GitHub
@@ -14,7 +14,7 @@ nami sync on github:ada/my-setup     # or a repository you choose
 
 Run it on each computer. On the second one, the first sync brings in what the first one has, and sends back what this one has:
 
-```yaml file="~/.config/nami/user.nami" diff
+```yaml file="~/.config/nami/user.nami.yaml" diff
   packages:
     - htop
 +   - firefox
@@ -51,7 +51,7 @@ When you turn sync off, this computer keeps its apps and settings, and your othe
 
 The `sync` package uses Syncthing to send files straight between your computers, encrypted, with no cloud and no account.
 
-```yaml file="~/.config/nami/user.nami"
+```yaml file="~/.config/nami/user.nami.yaml"
 packages:
   - sync
 files:

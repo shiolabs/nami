@@ -39,7 +39,7 @@ pub struct Kept {
     pub feed: Option<String>,
     #[serde(default)]
     pub key: Option<String>,
-    /// Its entry in the person's user.nami, when it's kept there: taken off when the entry is.
+    /// Its entry in the person's user.nami.yaml, when it's kept there: taken off when the entry is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub listed: Option<String>,
 }
@@ -770,12 +770,12 @@ fn finish(places: &Places, b: &Opened, dest: &Path, looked: &Looked) -> Result<R
         Ok(o) => eprintln!("{name} isn't unpacked yet (it is as it first starts): {}", String::from_utf8_lossy(&o.stderr).trim()),
         Err(e) => eprintln!("{name} isn't unpacked yet (it is as it first starts): {e}"),
     }
-    // Kept in user.nami, so another computer of theirs gets it from where it updates.
+    // Kept in user.nami.yaml, so another computer of theirs gets it from where it updates.
     if let Some(u) = &m.update {
         let entry = entry_for(&u.feed);
         match record_in_file(&user_file(places), &entry, update::fingerprint(&u.key).as_deref()) {
             Ok(()) => kept.listed = Some(entry),
-            Err(e) => eprintln!("{name} isn't kept in your user.nami: {e:#}"),
+            Err(e) => eprintln!("{name} isn't kept in your user.nami.yaml: {e:#}"),
         }
     }
     let app = AppJson { record: rec.clone(), bundle: kept };
@@ -823,7 +823,7 @@ pub fn remove(places: &Places, rec: &Record) -> Result<()> {
     }
     if let Some(entry) = &kept.listed
         && let Err(e) = unrecord_in_file(&user_file(places), entry) {
-            eprintln!("{} is still in your user.nami: {e:#}", rec.name);
+            eprintln!("{} is still in your user.nami.yaml: {e:#}", rec.name);
         }
     foreign::say(&format!("{} is removed.", rec.name));
     as_a_step(places);
@@ -831,7 +831,7 @@ pub fn remove(places: &Places, rec: &Record) -> Result<()> {
 }
 
 // ---------------------------------------------------------------------------
-// In user.nami: `- bundle:github:ada/myapp: { key: 3F2A … }`, as a Flathub app is
+// In user.nami.yaml: `- bundle:github:ada/myapp: { key: 3F2A … }`, as a Flathub app is
 // `- flathub:<id>`.
 
 fn user_file(places: &Places) -> PathBuf {
@@ -915,7 +915,7 @@ fn write_file(file: &Path, text: &str) -> Result<()> {
     }
     let tmp = file.with_file_name(format!(".{}.tmp{}", file.file_name().unwrap_or_default().to_string_lossy(), std::process::id()));
     fs::write(&tmp, text)?;
-    // A link, such as your user.nami to a config repo's checkout, stays one.
+    // A link, such as your user.nami.yaml to a config repo's checkout, stays one.
     let target = fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
     fs::rename(&tmp, &target).with_context(|| format!("writing {}", target.display()))
 }
@@ -1009,7 +1009,7 @@ pub fn install_listed(places: &Places, listed: &[String]) -> (Vec<crate::profile
                 let fp = update::fingerprint(&u.key).unwrap_or_default();
                 if fp_norm(want) != fp_norm(&fp) && update::rotated_from_fingerprint(want, &u.key, &u.rotations)
                     && let Err(e) = record_in_file(&user_file(places), &format!("{PREFIX}{source}"), Some(&fp)) {
-                        eprintln!("{}'s new key isn't in your user.nami: {e:#}", rec.name);
+                        eprintln!("{}'s new key isn't in your user.nami.yaml: {e:#}", rec.name);
                     }
             }
             let version = installed.map(|b| b.meta.version).unwrap_or_else(|| rec.version.clone());
@@ -1024,7 +1024,7 @@ pub fn install_listed(places: &Places, listed: &[String]) -> (Vec<crate::profile
     (out, left)
 }
 
-/// The person's profile went from `before` to `after`: bundles kept in user.nami that it
+/// The person's profile went from `before` to `after`: bundles kept in user.nami.yaml that it
 /// dropped come off, and those it has that are missing go on. Errors are said, not failed.
 pub fn follow(places: &Places, before: &[crate::profile::Entry], after: &[crate::profile::Entry]) {
     let sources = |es: &[crate::profile::Entry]| -> Vec<(String, String)> { es.iter().filter(|e| is_entry(&e.attr)).filter_map(|e| source_of(&e.attr).map(|s| (s, e.attr.clone()))).collect() };
@@ -1054,7 +1054,7 @@ pub fn follow(places: &Places, before: &[crate::profile::Entry], after: &[crate:
 
 /// A bundle from where it updates: its signed feed read, its description checked against
 /// `fingerprint` and the key trusted here, then downloaded, checked part by part, and
-/// installed. `record`: kept in user.nami too.
+/// installed. `record`: kept in user.nami.yaml too.
 pub fn install_source(places: &Places, source: &str, fingerprint: Option<&str>, record: bool) -> Result<Record> {
     let feed_url = update::feed_url(source);
     ensure!(feed_url.starts_with("https://") || feed_url.starts_with("http://"), "{source}: a bundle comes from github:<owner>/<repo> or an https:// folder");
@@ -1075,7 +1075,7 @@ pub fn install_source(places: &Places, source: &str, fingerprint: Option<&str>, 
     ensure!(feed.name == meta.name, "{feed_url}: its feed is for {}, its description for {}", feed.name, meta.name);
     let fp = update::fingerprint(&u.key).unwrap_or_default();
     if let Some(want) = fingerprint {
-        ensure!(fp_norm(want) == fp_norm(&fp) || update::rotated_from_fingerprint(want, &u.key, &u.rotations), "{} at {source} is signed with the key {}, not the one your user.nami trusts ({}): it wasn't installed", meta.name, crate::bundle_trust::short(&fp), crate::bundle_trust::short(want));
+        ensure!(fp_norm(want) == fp_norm(&fp) || update::rotated_from_fingerprint(want, &u.key, &u.rotations), "{} at {source} is signed with the key {}, not the one your user.nami.yaml trusts ({}): it wasn't installed", meta.name, crate::bundle_trust::short(&fp), crate::bundle_trust::short(want));
     }
     if let crate::bundle_trust::Trust::Changed { was } = update::trust_in(&trust_dir(places), &meta) {
         bail!("{}", crate::bundle_trust::refusal(&meta, &update::fingerprint(&was).unwrap_or_default(), &fp, &format!("remove {} first, then install it again", meta.name)));
@@ -1312,7 +1312,7 @@ mod tests {
     fn kept_in_user_nami_and_read_as_nami_reads_it() {
         let (h, places) = home("file");
         let file = user_file(&places);
-        assert_eq!(file, h.join(".config/nami/user.nami"), "a new one in ~/.config/nami");
+        assert_eq!(file, h.join(".config/nami/user.nami.yaml"), "a new one in ~/.config/nami");
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(&file, "# my apps\npackages:\n  - firefox   # the browser\n").unwrap();
         record_in_file(&file, "bundle:github:ada/myapp", Some("3F2A 9C01 5B7E 22D4 8A10 C3F9 0E6B 7D21")).unwrap();
@@ -1324,7 +1324,7 @@ mod tests {
         let c = crate::config::load(&file).unwrap();
         assert_eq!(c.packages, ["firefox", "bundle:github:ada/myapp@3F2A 9C01 5B7E 22D4 8A10 C3F9 0E6B 7D21"]);
         assert_eq!(parse_entry(&c.packages[1]).unwrap().1.as_deref(), Some("3F2A 9C01 5B7E 22D4 8A10 C3F9 0E6B 7D21"));
-        let diags = crate::config::check(&text, "user.nami", &h, None);
+        let diags = crate::config::check(&text, "user.nami.yaml", &h, None);
         assert!(!diags.iter().any(|d| d.message.contains("bundle:")), "{diags:?}");
         unrecord_in_file(&file, "bundle:github:ada/myapp").unwrap();
         assert_eq!(fs::read_to_string(&file).unwrap(), "# my apps\npackages:\n  - firefox   # the browser\n");
@@ -1420,7 +1420,7 @@ mod tests {
         let listed = format!("{entry}@{fp}");
         // Another key in the file: refused, nothing installed.
         let (got, left) = install_listed(&places, &[format!("{entry}@0000 1111 2222 3333 4444 5555 6666 7777")]);
-        assert!(got.is_empty() && left.len() == 1 && left[0].1.contains("not the one your user.nami trusts"), "{left:?}");
+        assert!(got.is_empty() && left.len() == 1 && left[0].1.contains("not the one your user.nami.yaml trusts"), "{left:?}");
         assert!(foreign::records(&places).is_empty());
         // Its key: installed as a command, kept under its entry.
         let (got, left) = install_listed(&places, std::slice::from_ref(&listed));
@@ -1434,7 +1434,7 @@ mod tests {
         assert_eq!(info.developer.as_deref(), Some("Ada Lovelace"));
         assert_eq!(info.trust, "same");
         assert!(trust_dir(&places).join("demo").exists(), "its key is trusted from now on");
-        assert!(fs::read_to_string(h.join(".config/nami/user.nami")).unwrap().contains(&format!("{entry}:")), "kept in the person's file");
+        assert!(fs::read_to_string(h.join(".config/nami/user.nami.yaml")).unwrap().contains(&format!("{entry}:")), "kept in the person's file");
         assert_eq!(install_listed(&places, std::slice::from_ref(&listed)).0, got);
         assert_eq!(foreign::records(&places).len(), 1);
         // A download of the same app signed with another key: refused while the first is trusted.
@@ -1456,7 +1456,7 @@ mod tests {
         // The file's key still says whose it is: a release signed with another is refused.
         publish_demo(&release, &other, "bundle-other", &url, vec![]);
         let (_, left) = install_listed(&places, std::slice::from_ref(&listed));
-        assert!(left.len() == 1 && left[0].1.contains("not the one your user.nami trusts"), "{left:?}");
+        assert!(left.len() == 1 && left[0].1.contains("not the one your user.nami.yaml trusts"), "{left:?}");
         assert!(foreign::records(&places).is_empty());
         // Unless the listed key handed over to it (`nami bundle --rotate-key`): taken, and the file says the new key.
         let new = ed25519_dalek::SigningKey::from_bytes(&[12u8; 32]);
@@ -1466,7 +1466,7 @@ mod tests {
         let (got, left) = install_listed(&places, std::slice::from_ref(&listed));
         assert!(left.is_empty() && got.len() == 1, "{left:?}");
         let new_fp = update::fingerprint(&to).unwrap();
-        let file = fs::read_to_string(h.join(".config/nami/user.nami")).unwrap();
+        let file = fs::read_to_string(h.join(".config/nami/user.nami.yaml")).unwrap();
         assert!(file.contains(&new_fp) && !file.contains(&fp), "{file}");
         assert_eq!(crate::bundle_trust::trusted_in(&trust_dir(&places), &Meta { name: "demo".into(), ..Default::default() }).as_deref(), Some(to.as_str()));
         // A handover signed by the new key instead of the old: refused.
@@ -1527,7 +1527,7 @@ mod tests {
         let (ok, said) = run(&path);
         assert!(!ok && said.contains("doesn't match what the developer published"), "{said}");
         assert!(!dest.exists());
-        // With nami here: nami installs it (and keeps it in user.nami).
+        // With nami here: nami installs it (and keeps it in user.nami.yaml).
         publish_demo(&release, &key, "bundle-test", &url, vec![]);
         fs::write(bin.join("nami"), format!("#!{}\necho \"$@\" > {}\n", bin.join("sh").display(), h.join("nami-args").display())).unwrap();
         fs::set_permissions(bin.join("nami"), fs::Permissions::from_mode(0o755)).unwrap();

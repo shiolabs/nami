@@ -79,20 +79,20 @@ impl Dev {
 
 pub fn files(g: &Shell) -> Vec<(String, PathBuf)> {
     let Ok(role) = &g.role else { return Vec::new() };
-    let mut out = vec![("user.nami".to_string(), role.user.clone())];
+    let mut out = vec![("user.nami.yaml".to_string(), role.user.clone())];
     // On another distribution, only yours, unless nami keeps a computer's file there too.
     if !role.admin || (super::store_mode() && !role.system.is_file()) {
         return out;
     }
-    out.push(("system.nami".into(), role.system.clone()));
+    out.push(("system.nami.yaml".into(), role.system.clone()));
     let Some(dir) = role.system.parent().and_then(|d| d.canonicalize().ok()) else { return out };
-    let mut people: Vec<String> = std::fs::read_dir(&dir).into_iter().flatten().flatten().filter(|e| crate::nami::existing(e.path().join("user.nami")).is_file()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    let mut people: Vec<String> = std::fs::read_dir(&dir).into_iter().flatten().flatten().filter(|e| crate::nami::existing(e.path().join("user.nami.yaml")).is_file()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
     people.sort();
-    out.extend(people.into_iter().map(|p| (format!("{p}/user.nami"), crate::nami::existing(dir.join(&p).join("user.nami")))));
+    out.extend(people.into_iter().map(|p| (format!("{p}/user.nami.yaml"), crate::nami::existing(dir.join(&p).join("user.nami.yaml")))));
     if let Some(shared) = dir.parent().map(|t| t.join("packages")) {
-        let mut pkgs: Vec<String> = std::fs::read_dir(&shared).into_iter().flatten().flatten().filter(|e| crate::nami::existing(e.path().join("package.nami")).is_file()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        let mut pkgs: Vec<String> = std::fs::read_dir(&shared).into_iter().flatten().flatten().filter(|e| crate::nami::existing(e.path().join("package.nami.yaml")).is_file()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
         pkgs.sort();
-        out.extend(pkgs.into_iter().map(|p| (format!("packages/{p}"), crate::nami::existing(shared.join(&p).join("package.nami")))));
+        out.extend(pkgs.into_iter().map(|p| (format!("packages/{p}"), crate::nami::existing(shared.join(&p).join("package.nami.yaml")))));
     }
     out
 }

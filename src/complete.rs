@@ -914,7 +914,7 @@ mod tests {
     #[test]
     fn a_projects_tasks_and_services() {
         let d = tmp("project");
-        std::fs::write(d.join("project.nami"), "tasks:\n  test: cargo test\n  lint: { run: cargo clippy, description: Checks the style }\nservices:\n  - worker:\n      run: sleep 100\n      about: Does the work\n").unwrap();
+        std::fs::write(d.join("project.nami.yaml"), "tasks:\n  test: cargo test\n  lint: { run: cargo clippy, description: Checks the style }\nservices:\n  - worker:\n      run: sleep 100\n      about: Does the work\n").unwrap();
         let tasks = ask(&["run", ""], &d);
         assert_eq!(values(&tasks.candidates), ["lint", "test"]);
         assert_eq!(tasks.candidates[0].about, "Checks the style");

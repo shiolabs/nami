@@ -2,7 +2,7 @@
 //! `--version`), with every hash it records made again, including a Rust
 //! project's git dependencies. `--refetch` refetches at the same version,
 //! for a file that changed upstream when the change is known to be right.
-//! package.nami is edited as text, so its comments and layout stay.
+//! package.nami.yaml is edited as text, so its comments and layout stay.
 
 use std::path::Path;
 
@@ -142,7 +142,7 @@ pub fn update(store: &Store, dir: &Path, version: Option<&str>, refetch: bool) -
 }
 
 fn replace_once(text: &str, old: &str, new: &str) -> Result<String> {
-    ensure!(text.contains(old), "couldn't find {old:?} in package.nami to change it");
+    ensure!(text.contains(old), "couldn't find {old:?} in package.nami.yaml to change it");
     Ok(text.replace(old, new))
 }
 

@@ -21,7 +21,7 @@ nami check       # problems in your file, line by line
 ada · only you
   ✓ Change 13 is in use · 22 apps
   ✓ Catalog · 98,213 packages · updated 2 days ago
-  ⚠ system.nami has changes not applied yet · sudo nami apply
+  ⚠ system.nami.yaml has changes not applied yet · sudo nami apply
 ```
 
 `✗ No catalog yet` means nami has nothing to install from: `nami update --refresh` fetches one. In `nami doctor`, `⚠ Graphics drivers aren't set up` means apps with a window may not start: restart the computer, or run the installer again.
@@ -43,7 +43,7 @@ Without systemd, start the daemon with `sudo rc-service nami-daemon start` (Open
 `nami apply` checks the whole file first and changes nothing while something is wrong. Each message names the line:
 
 ```text
-/etc/nami/system.nami:7: settings: org.gnome.desktop.interface has no key colour-scheme (did you mean `color-scheme`?)
+/etc/nami/system.nami.yaml:7: settings: org.gnome.desktop.interface has no key colour-scheme (did you mean `color-scheme`?)
 ```
 
 | What you see | What to do |
@@ -51,9 +51,9 @@ Without systemd, start the daemon with `sudo rc-service nami-daemon start` (Open
 | `` unknown key `pakages` (did you mean `packages`?) `` | Fix the name. If it's right, your nami may be too old: `nami self-update`. |
 | `true or false: write false (in YAML, no is text)` | Write `true` or `false`, not `yes`, `no`, `on` or `off`. |
 | `` `users:` only works on namiOS `` | A warning: your distribution keeps its own users, hostname and time zone. |
-| `home settings are each person's own` | Move `settings:` and dotfiles into your user.nami. |
-| `~/user.nami and ~/.config/nami/user.nami are both there` | nami uses `~/user.nami`. Move what you want to keep into one file and delete the other. |
-| `files: writes /etc, so it's only for system.nami` | Put `/etc` files in [system.nami](system-nami.md#write-a-file-in-etc). |
+| `home settings are each person's own` | Move `settings:` and dotfiles into your user.nami.yaml. |
+| `~/user.nami.yaml and ~/.config/nami/user.nami.yaml are both there` | nami uses `~/user.nami.yaml`. Move what you want to keep into one file and delete the other. |
+| `files: writes /etc, so it's only for system.nami.yaml` | Put `/etc` files in [system.nami.yaml](system-nami.md#write-a-file-in-etc). |
 | `... is a project's file` | Use `nami shell` and `nami run` in the project, not `nami apply` ([Projects](projects.md)). |
 
 ## Fix an app that won't install
@@ -67,7 +67,7 @@ nami doesn't let one package hold up the rest: it leaves out what it can't insta
 | `not a version the catalog has` | `nami versions <name>` lists every version. |
 | `ada isn't an admin ..., so can't change the computer's apps` | Install it for yourself, or ask an admin. To make ada one: `sudo usermod -aG sudo ada` (Ubuntu) or `sudo usermod -aG wheel ada` (Fedora, Arch). |
 | `steam isn't free software, and your file says unfree: false` | Remove that line. Apps that aren't free are built on your computer, so they take longer. |
-| `cache https://... isn't trusted on this machine` | Only an admin can add a cache, in system.nami's `caches:` ([Share builds](share-builds.md)). |
+| `cache https://... isn't trusted on this machine` | Only an admin can add a cache, in system.nami.yaml's `caches:` ([Share builds](share-builds.md)). |
 
 ## Fix the lock
 

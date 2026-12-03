@@ -106,7 +106,7 @@ pub(crate) fn daemon_program() -> PathBuf {
 }
 
 /// Admins change the system's apps without sudo: the daemon runs the command as root for
-/// them, checking they're in wheel/sudo/admin. A non-admin naming system.nami or installing
+/// them, checking they're in wheel/sudo/admin. A non-admin naming system.nami.yaml or installing
 /// updates goes through it too, and it asks for an admin's name and password.
 pub(crate) fn forward(command: &Command, root: &std::path::Path) -> Result<()> {
     let unlocked = !profile::is_admin() && (matches!(command, Command::Apply { file: Some(f), .. } if is_system_config(f)) || matches!(command, Command::Apply { system: true, .. } | Command::Rollback { system: true, .. } | Command::Upgrade { system: true, dry_run: false, .. } | Command::OsUpdate { set_up: false }));

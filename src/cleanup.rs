@@ -1,5 +1,5 @@
 //! Cleaning up by itself: old changes go, then what only they used in /nix/store. `cleanup:` in
-//! user.nami and system.nami says when; the current change and the newest `keep` always stay.
+//! user.nami.yaml and system.nami.yaml says when; the current change and the newest `keep` always stay.
 //! The daily update runs it as root, each person's by their own file. When the disk with /nix
 //! gets full, the daily job and `nami apply` clean up early, without waiting for the age.
 

@@ -13,7 +13,7 @@ pub fn is_remote(attr: &str) -> bool {
     attr.starts_with("github:")
 }
 
-/// The repo's project.nami `provides` recipe of that name, else its flake's
+/// The repo's project.nami.yaml `provides` recipe of that name, else its flake's
 /// package. Returns the entry and the commit it was built from.
 pub fn resolve_remote(builder: &Builder, store: &Store, spec: &str, rev: Option<&str>) -> Result<(Entry, String)> {
     let mut r = crate::gitref::parse(spec, crate::gitref::Use::Repo)?;

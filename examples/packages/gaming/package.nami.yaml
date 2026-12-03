@@ -1,5 +1,5 @@
 # Games: Steam and the other stores, and GameMode while a game runs.
-# `- gaming` in system.nami; the window offers it under "What it's for".
+# `- gaming` in system.nami.yaml; the window offers it under "What it's for".
 # Take one out with `without: [mangohud]`; add more by name (lutris,
 # bottles, prismlauncher, retroarch).
 packages:

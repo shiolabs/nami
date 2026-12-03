@@ -3,7 +3,7 @@
 # /dev/vhost-vsock (talking to what runs inside), for QEMU run by people,
 # not root. Claude Desktop's Cowork runs its tasks in such a VM; GNOME
 # Boxes, virt-manager's user session and Android's emulator use
-# /dev/kvm too. `- kvm` in system.nami.
+# /dev/kvm too. `- kvm` in system.nami.yaml.
 #
 # Both are the kvm group's (systemd's rules); everyone is in it. The
 # processor's module (kvm_intel or kvm_amd) loads by itself; vhost_vsock

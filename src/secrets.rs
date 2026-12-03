@@ -1,4 +1,6 @@
-//! Secrets, written right in nami files: `STRIPE_KEY: !secret "YWdl..."`.
+//! Secrets, written right in nami files: `STRIPE_KEY: !secret "YWdl..."`, or as plain YAML,
+//! a map whose only key is `!secret`: `STRIPE_KEY: { "!secret": "YWdl..." }` (editors read that
+//! without knowing nami's tag; it's what nami writes in a file that has no `!secret` tag yet).
 //!
 //! A `!secret` value is age-encrypted to everyone in the repo's
 //! `.nami-recipients`; `nami secret seal` encrypts plain ones in place. Once
@@ -19,12 +21,24 @@ use base64::Engine;
 use serde_yaml::Value;
 
 pub const MARK: &str = "!secret ";
+/// The plain spelling's one key.
+pub const KEY: &str = "!secret";
 pub const RECIPIENTS: &str = ".nami-recipients";
 const AGE_HEADER: &[u8] = b"age-encryption.org/v1\n";
 const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::STANDARD;
 
 pub fn is_sealed(s: &str) -> bool {
     s.starts_with("YWdlLWVuY3J5cHRpb24ub3JnL3Yx") && B64.decode(s.trim()).is_ok_and(|d| d.starts_with(AGE_HEADER))
+}
+
+/// A secret as written, either way: `!secret x`, or a map whose only key is `!secret`. A map
+/// with any other key is a map, never a secret.
+pub fn written(v: &Value) -> Option<&Value> {
+    match v {
+        Value::Tagged(t) if t.tag == "secret" => Some(&t.value),
+        Value::Mapping(m) if m.len() == 1 => m.get(KEY),
+        _ => None,
+    }
 }
 
 pub fn marked(s: &str) -> Option<&str> {
@@ -387,12 +401,15 @@ pub struct Found {
     pub line: usize,
     col: usize,
     flow: bool,
+    /// Written plainly, `{ "!secret": x }`: start..end is its value alone.
+    pub map: bool,
     pub path: String,
     pub value: String,
     pub sealed: bool,
 }
 
-fn spans(text: &str) -> Result<Vec<(usize, usize, usize, bool)>> {
+/// Where each secret's value is: `!secret x` whole, or the value under a plain one's key.
+fn spans(text: &str) -> Result<Vec<(usize, usize, usize, bool, bool)>> {
     let b = text.as_bytes();
     let n = b.len();
     let mut out = Vec::new();
@@ -469,7 +486,7 @@ fn spans(text: &str) -> Result<Vec<(usize, usize, usize, bool)>> {
                         bail!("line {line}: put a secret's value on the same line as `!secret`");
                     }
                     let end = node_end(b, i, flow > 0, parent);
-                    out.push((s, end, parent, flow > 0));
+                    out.push((s, end, parent, flow > 0, false));
                     i = end;
                     at_start = false;
                 }
@@ -480,8 +497,17 @@ fn spans(text: &str) -> Result<Vec<(usize, usize, usize, bool)>> {
                 }
             }
             b'"' | b'\'' | b'|' | b'>' if at_start => {
+                let s = i;
                 i = node_end(b, i, flow > 0, parent);
                 at_start = false;
+                if matches!(&text[s..i], "\"!secret\"" | "'!secret'")
+                    && let Some((v, end)) = plain_secret(b, s, i, flow > 0, line_start)
+                {
+                    let line = text[..s].matches('\n').count() + 1;
+                    ensure!(v < end, "line {line}: put a secret's value on the same line as `\"!secret\":`");
+                    out.push((v, end, s - line_start, flow > 0, true));
+                    i = end;
+                }
             }
             _ => {
                 let key_col = i - line_start;
@@ -495,6 +521,84 @@ fn spans(text: &str) -> Result<Vec<(usize, usize, usize, bool)>> {
         }
     }
     Ok(out)
+}
+
+/// A quoted `"!secret"` key at `s..key_end` that's its map's only key: where its value starts
+/// and ends. A map with another key is a map (YAML's side says the same, [`written`]).
+fn plain_secret(b: &[u8], s: usize, key_end: usize, flow: bool, line_start: usize) -> Option<(usize, usize)> {
+    let n = b.len();
+    let at = |i: usize| if i < n { b[i] } else { b'\n' };
+    let blank = |c: u8| c == b' ' || c == b'\t';
+    let mut i = key_end;
+    while blank(at(i)) {
+        i += 1;
+    }
+    if at(i) != b':' || !(matches!(at(i + 1), b' ' | b'\t' | b'\n' | b'\r') || (flow && b",]}".contains(&at(i + 1)))) {
+        return None;
+    }
+    i += 1;
+    while blank(at(i)) {
+        i += 1;
+    }
+    let col = s - line_start;
+    if at(i) == b'\n' || at(i) == b'#' {
+        // Its value under it isn't one the text can be sure of: said as an error by the caller.
+        return Some((i, i));
+    }
+    let end = node_end(b, i, flow, col);
+    if flow {
+        // `{ "!secret": x }`: a brace before, and one after.
+        let mut j = s;
+        while j > 0 && blank(b[j - 1]) {
+            j -= 1;
+        }
+        let mut k = end;
+        while blank(at(k)) {
+            k += 1;
+        }
+        return (j > 0 && b[j - 1] == b'{' && at(k) == b'}').then_some((i, end));
+    }
+    // In a block, the only key at its column: nothing at it on the lines before (back to its
+    // parent, less indented) or after; `- "!secret": x` starts a map of its own.
+    let lead = &b[line_start..s];
+    let item = lead.trim_ascii();
+    if !(item.is_empty() || item == b"-") {
+        return None;
+    }
+    let indent = |from: usize| -> Option<usize> {
+        let mut k = from;
+        while k < n && b[k] == b' ' {
+            k += 1;
+        }
+        (k < n && b[k] != b'\n' && b[k] != b'#' && b[k] != b'\r').then_some(k - from)
+    };
+    if lead.iter().all(|c| blank(*c)) {
+        // The lines before it, back to the first that says something.
+        let mut ls = line_start;
+        while ls > 0 {
+            let prev = b[..ls - 1].iter().rposition(|c| *c == b'\n').map_or(0, |p| p + 1);
+            if let Some(d) = indent(prev) {
+                if d >= col {
+                    return None;
+                }
+                break;
+            }
+            ls = prev;
+        }
+    }
+    // The lines after it.
+    let mut ls = end;
+    while ls < n {
+        let Some(nl) = b[ls..].iter().position(|c| *c == b'\n') else { break };
+        ls += nl + 1;
+        if let Some(d) = indent(ls) {
+            if d >= col {
+                return None;
+            }
+            break;
+        }
+    }
+    Some((i, end))
 }
 
 fn plain_end(b: &[u8], mut i: usize, flow: bool) -> usize {
@@ -599,8 +703,11 @@ fn secret_text(v: &Value) -> Result<String> {
 }
 
 fn walk(v: &Value, path: &mut Vec<String>, out: &mut Vec<(String, Result<String>)>) {
+    if let Some(inner) = written(v) {
+        out.push((path.join("."), secret_text(inner)));
+        return;
+    }
     match v {
-        Value::Tagged(t) if t.tag == "secret" => out.push((path.join("."), secret_text(&t.value))),
         Value::Tagged(t) => walk(&t.value, path, out),
         Value::Mapping(m) => {
             for (k, v) in m {
@@ -611,7 +718,7 @@ fn walk(v: &Value, path: &mut Vec<String>, out: &mut Vec<(String, Result<String>
         }
         Value::Sequence(s) => {
             for (i, v) in s.iter().enumerate() {
-                if v.as_mapping().is_some_and(|m| m.len() == 1) {
+                if v.as_mapping().is_some_and(|m| m.len() == 1) && written(v).is_none() {
                     walk(v, path, out);
                     continue;
                 }
@@ -636,13 +743,16 @@ pub fn find(text: &str) -> Result<Vec<Found>> {
     let spans = spans(text)?;
     ensure!(spans.len() == parsed.len(), "found {} `!secret` values, where YAML sees {}; write each as `key: !secret value`, on one line", spans.len(), parsed.len());
     let mut out = Vec::new();
-    for ((start, end, col, flow), (path, value)) in spans.into_iter().zip(parsed) {
+    for ((start, end, col, flow, map), (path, value)) in spans.into_iter().zip(parsed) {
         let line = text[..start].matches('\n').count() + 1;
         let value = value.map_err(|e| anyhow!("line {line}: {path}: {e}"))?;
         let alone: Value = serde_yaml::from_str(&format!("{}\n", &text[start..end])).map_err(|e| anyhow!("line {line}: {path}: can't tell where the secret ends: {e}"))?;
-        let same = matches!(&alone, Value::Tagged(t) if t.tag == "secret" && secret_text(&t.value).ok().as_ref() == Some(&value));
+        let same = match &alone {
+            Value::Tagged(t) => !map && t.tag == "secret" && secret_text(&t.value).ok().as_ref() == Some(&value),
+            v => map && secret_text(v).ok().as_ref() == Some(&value),
+        };
         ensure!(same, "line {line}: {path}: can't tell where the secret ends; write it on one line, quoted");
-        out.push(Found { start, end, line, col, flow, sealed: is_sealed(&value), path, value });
+        out.push(Found { start, end, line, col, flow, map, sealed: is_sealed(&value), path, value });
     }
     Ok(out)
 }
@@ -662,7 +772,15 @@ fn replace(text: &str, found: &[Found], mut with: impl FnMut(&Found) -> Result<O
     Ok(out)
 }
 
+/// A secret's value as written in its place: `!secret "x"`, or `"x"` under a plain one's key.
+fn spelled(f: &Found, value: &str) -> String {
+    if f.map { value.to_string() } else { format!("!secret {value}") }
+}
+
 fn plain_form(f: &Found, plain: &str) -> String {
+    if f.map {
+        return serde_json::to_string(plain).unwrap_or_default();
+    }
     let lines: Vec<&str> = plain.lines().collect();
     let block = !f.flow
         && plain.contains('\n')
@@ -700,7 +818,7 @@ fn seal_text(text: &str, recipients: &[(String, String)], reuse: &BTreeMap<Strin
             Some(ct) => ct.clone(),
             None => encrypt(f.value.as_bytes(), recipients)?,
         };
-        Ok(Some(format!("!secret \"{ct}\"")))
+        Ok(Some(spelled(f, &format!("\"{ct}\""))))
     })?;
     if n > 0 {
         same_places(&found, &new)?;
@@ -723,7 +841,7 @@ pub fn recipients_for(dir: &Path) -> Result<PathBuf> {
 
 pub fn hide_plain(text: &str) -> Result<String> {
     let found = find(text)?;
-    replace(text, &found, |f| Ok((!f.sealed).then(|| "!secret \"<hidden>\"".to_string())))
+    replace(text, &found, |f| Ok((!f.sealed).then(|| spelled(f, "\"<hidden>\""))))
 }
 
 fn unseal_text(text: &str, keys: &Keys, file: &Path) -> Result<(String, BTreeMap<String, String>)> {
@@ -744,7 +862,7 @@ fn reseal_text(text: &str, keys: &Keys, file: &Path, recipients: &[(String, Stri
     let found = find(text)?;
     let new = replace(text, &found, |f| {
         let plain = if f.sealed { keys.decrypt(&f.value).map_err(|e| cant_open(file, f, e))? } else { f.value.clone().into_bytes() };
-        Ok(Some(format!("!secret \"{}\"", encrypt(&plain, recipients)?)))
+        Ok(Some(spelled(f, &format!("\"{}\"", encrypt(&plain, recipients)?))))
     })?;
     same_places(&found, &new)?;
     Ok(new)
@@ -756,14 +874,15 @@ fn cant_open(file: &Path, f: &Found, e: anyhow::Error) -> anyhow::Error {
 
 pub fn mark(value: &mut Value, name: &str, kind: Kind) -> Result<()> {
     fn go(v: &mut Value, path: &mut Vec<String>, name: &str, kind: Kind) -> Result<()> {
+        if let Some(inner) = written(v) {
+            let at = path.join(".");
+            let text = secret_text(inner).map_err(|e| anyhow!("{name}: {at}: {e}"))?;
+            ensure!(is_sealed(&text), "{name}: {at}: this secret isn't sealed yet; run `nami secret seal {name}`");
+            ensure!(kind.allows(path), "{name}: {at}: a secret can't go here; {}", kind.places());
+            *v = Value::String(format!("{MARK}{text}"));
+            return Ok(());
+        }
         match v {
-            Value::Tagged(t) if t.tag == "secret" => {
-                let at = path.join(".");
-                let text = secret_text(&t.value).map_err(|e| anyhow!("{name}: {at}: {e}"))?;
-                ensure!(is_sealed(&text), "{name}: {at}: this secret isn't sealed yet; run `nami secret seal {name}`");
-                ensure!(kind.allows(path), "{name}: {at}: a secret can't go here; {}", kind.places());
-                *v = Value::String(format!("{MARK}{text}"));
-            }
             Value::Tagged(t) => go(&mut t.value, path, name, kind)?,
             Value::Mapping(m) => {
                 for (k, v) in m.iter_mut() {
@@ -774,7 +893,7 @@ pub fn mark(value: &mut Value, name: &str, kind: Kind) -> Result<()> {
             }
             Value::Sequence(s) => {
                 for (i, v) in s.iter_mut().enumerate() {
-                    if v.as_mapping().is_some_and(|m| m.len() == 1) {
+                    if v.as_mapping().is_some_and(|m| m.len() == 1) && written(v).is_none() {
                         go(v, path, name, kind)?;
                         continue;
                     }
@@ -845,7 +964,7 @@ fn nami_files(top: &Path) -> Vec<PathBuf> {
             let Ok(ty) = e.file_type() else { continue };
             if ty.is_dir() && !matches!(name.as_str(), ".git" | ".nami" | "node_modules" | "target") {
                 go(&e.path(), top, out);
-            } else if ty.is_file() && name.ends_with(".nami") && fs::read_to_string(e.path()).is_ok_and(|t| t.contains("!secret")) {
+            } else if ty.is_file() && crate::oldnames::has_nami_extension(Path::new(&name)) && fs::read_to_string(e.path()).is_ok_and(|t| t.contains("!secret")) {
                 out.push(e.path());
             }
         }
@@ -899,7 +1018,7 @@ pub fn edit(file: &Path) -> Result<()> {
         .flatten()
         .find(|d| d.is_dir() && fs::metadata(d).is_ok_and(|m| !m.permissions().readonly()))
         .unwrap_or_else(std::env::temp_dir);
-    let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file.nami".into());
+    let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file.nami.yaml".into());
     let tmp = dir.join(format!("nami-secret-{}-{name}", std::process::id()));
     let editor = std::env::var("VISUAL").or_else(|_| std::env::var("EDITOR")).unwrap_or_else(|_| "nano".into());
     let mut current = open.clone();
@@ -1065,7 +1184,7 @@ pub fn check(files: &[PathBuf], staged: bool) -> Result<Vec<String>> {
         ensure!(out.status.success(), "git diff failed: {}", String::from_utf8_lossy(&out.stderr).trim());
         for name in out.stdout.split(|b| *b == 0).filter(|n| !n.is_empty()) {
             let name = String::from_utf8_lossy(name).into_owned();
-            if !name.ends_with(".nami") {
+            if !crate::oldnames::has_nami_extension(Path::new(&name)) {
                 continue;
             }
             let show = std::process::Command::new("git").arg("show").arg(format!(":{name}")).output()?;
@@ -1201,7 +1320,7 @@ key:
         let (id, list) = me();
         let (sealed, _) = seal_text(&text, &list, &BTreeMap::new()).unwrap();
         let k = keys(vec![id]);
-        let (open, reuse) = unseal_text(&sealed, &k, Path::new("t.nami")).unwrap();
+        let (open, reuse) = unseal_text(&sealed, &k, Path::new("t.nami.yaml")).unwrap();
         assert!(open.contains("password: !secret \"hunter2\", ssid") && open.contains("  nested: !secret |\n    line one\n    line two\n  after: 1"));
         assert_eq!(seal_text(&open, &list, &reuse).unwrap().0, sealed);
         let changed = seal_text(&open.replace("\"hunter2\"", "\"hunter3\""), &list, &reuse).unwrap().0;
@@ -1230,8 +1349,8 @@ key:
         let f = &find(&only_b).unwrap()[0];
         assert!(ka.decrypt(&f.value).unwrap_err().to_string().contains("none of your keys"));
         assert_eq!(kb.decrypt_text(&f.value).unwrap(), "one");
-        let e = reseal_text(&only_b, &ka, Path::new("me.nami"), &list).unwrap_err().to_string();
-        assert!(e.contains("me.nami:2: can't open the secret env.A") && e.contains("nami secret allow"), "{e}");
+        let e = reseal_text(&only_b, &ka, Path::new("me.nami.yaml"), &list).unwrap_err().to_string();
+        assert!(e.contains("me.nami.yaml:2: can't open the secret env.A") && e.contains("nami secret allow"), "{e}");
     }
 
     #[test]
@@ -1251,12 +1370,42 @@ key:
         let (_, list) = me();
         let (sealed, _) = seal_text("env:\n  T: !secret tok\npackages: [jq]\n", &list, &BTreeMap::new()).unwrap();
         let mut v: Value = serde_yaml::from_str(&sealed).unwrap();
-        mark(&mut v, "user.nami", Kind::Nami).unwrap();
+        mark(&mut v, "user.nami.yaml", Kind::Nami).unwrap();
         assert!(marked(v["env"]["T"].as_str().unwrap()).is_some());
         let mut v: Value = serde_yaml::from_str(&sealed.replace("env:", "environment:")).unwrap();
-        assert!(mark(&mut v, "user.nami", Kind::Nami).unwrap_err().to_string().contains("can't go here"));
+        assert!(mark(&mut v, "user.nami.yaml", Kind::Nami).unwrap_err().to_string().contains("can't go here"));
         let mut v: Value = serde_yaml::from_str("env: { A: !secret plain }").unwrap();
-        assert!(mark(&mut v, "project.nami", Kind::Project).unwrap_err().to_string().contains("nami secret seal project.nami"));
+        assert!(mark(&mut v, "project.nami.yaml", Kind::Project).unwrap_err().to_string().contains("nami secret seal project.nami.yaml"));
+    }
+
+    /// The plain spelling, a map whose only key is `!secret`: found, sealed and opened in its
+    /// place as the tag is, keeping its spelling; a map with another key is never one.
+    #[test]
+    fn plain_secrets_round_trip() {
+        let text = "env:\n  A: { \"!secret\": ada-password }\n  B: !secret tagged\n  C: {'!secret': \"x # y\"}\nwifi:\n  home:\n    password:\n      \"!secret\": hunter2\n    ssid: Home\nlist:\n  - \"!secret\": item\n  - plain\nfiles:\n  ~/.app.toml:\n    \"!secret\": not one\n    other: key\n  ~/.b.toml: { \"!secret\": no, also: this }\n";
+        let found = find(text).unwrap();
+        let paths: Vec<(&str, bool)> = found.iter().map(|f| (f.path.as_str(), f.map)).collect();
+        assert_eq!(paths, [("env.A", true), ("env.B", false), ("env.C", true), ("wifi.home.password", true), ("list.0", true)]);
+        assert_eq!(found.iter().map(|f| f.value.as_str()).collect::<Vec<_>>(), ["ada-password", "tagged", "x # y", "hunter2", "item"]);
+        let (id, list) = me();
+        let (sealed, n) = seal_text(text, &list, &BTreeMap::new()).unwrap();
+        assert_eq!(n, 5);
+        assert!(sealed.contains("  A: { \"!secret\": \"YWdl") && sealed.contains("  B: !secret \"YWdl") && sealed.contains("  C: {'!secret': \"YWdl"), "{sealed}");
+        assert!(sealed.contains("    password:\n      \"!secret\": \"YWdl") && sealed.contains("\n    ssid: Home\n") && sealed.contains("  - \"!secret\": \"YWdl"), "{sealed}");
+        assert!(sealed.contains("\"!secret\": not one\n    other: key\n") && sealed.contains("{ \"!secret\": no, also: this }"), "maps stay maps: {sealed}");
+        let k = keys(vec![id]);
+        let (open, reuse) = unseal_text(&sealed, &k, Path::new("t.nami.yaml")).unwrap();
+        assert!(open.contains("  A: { \"!secret\": \"ada-password\" }") && open.contains("  B: !secret \"tagged\"") && open.contains("      \"!secret\": \"hunter2\"\n"), "{open}");
+        assert_eq!(seal_text(&open, &list, &reuse).unwrap().0, sealed);
+        let mut v: Value = serde_yaml::from_str(&sealed).unwrap();
+        v.as_mapping_mut().unwrap().remove("list");
+        mark(&mut v, "user.nami.yaml", Kind::Nami).unwrap();
+        assert!(marked(v["env"]["A"].as_str().unwrap()).is_some() && marked(v["wifi"]["home"]["password"].as_str().unwrap()).is_some());
+        assert_eq!(v["files"]["~/.app.toml"]["other"], Value::from("key"), "a map with another key is left as it is");
+        assert_eq!(hide_plain("env:\n  A: { \"!secret\": pw }\n").unwrap(), "env:\n  A: { \"!secret\": \"<hidden>\" }\n");
+        let mut plain: Value = serde_yaml::from_str("env: { A: { \"!secret\": pw } }").unwrap();
+        assert!(mark(&mut plain, "user.nami.yaml", Kind::Nami).unwrap_err().to_string().contains("isn't sealed yet"));
+        assert!(written(&serde_yaml::from_str("{ \"!secret\": a, b: c }").unwrap()).is_none() && written(&serde_yaml::from_str("\"!secret\": a").unwrap()).is_some());
     }
 
     #[test]
@@ -1265,5 +1414,6 @@ key:
         assert!(find("a: !secret {x: 1}\n").is_err());
         // An alias: the parser sees two secrets, the text one.
         assert!(find("a: &x !secret v\nb: *x\n").is_err());
+        assert!(find("a:\n  \"!secret\":\n    b\n").is_err());
     }
 }

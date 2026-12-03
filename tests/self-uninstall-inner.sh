@@ -57,7 +57,7 @@ printf 'packages:\n  - hello\n' > /home/ada/user.nami
 echo 'export EDITOR=nano' > /home/ada/.config/nami/env.sh
 echo "Notes" > /home/ada/Documents/notes.txt
 chown -R ada: /home/ada
-cp /etc/nami/system.nami /tmp/system.nami.before
+cp /etc/nami/system.nami.yaml /tmp/system.nami.before
 
 # Everything of nami's that's here now, to be checked again.
 there() {
@@ -66,7 +66,7 @@ there() {
   done
   nami list --json | grep -q '"hello-' || { echo "hello isn't installed: $(nami list --json | head -c 300)"; return 1; }
 }
-untouched() { there && { cmp /etc/nami/system.nami /tmp/system.nami.before || { diff /tmp/system.nami.before /etc/nami/system.nami; false; }; }; }
+untouched() { there && { cmp /etc/nami/system.nami.yaml /tmp/system.nami.before || { diff /tmp/system.nami.before /etc/nami/system.nami.yaml; false; }; }; }
 check "nami and hello are installed" "there"
 
 echo "== help and Tab completion"
@@ -93,7 +93,7 @@ check "  nothing was removed" "untouched"
 check "the warning: nami itself, not a package, what goes, what stays" \
   "printf 'no\n' | nami self-uninstall > /tmp/s.log 2>&1; cat /tmp/s.log
    grep -q 'This uninstalls nami itself from this computer, not a package: nami, every app and tool installed with it, and its store (/nix/store).' /tmp/s.log &&
-   grep -q 'your nami files: your user.nami, ~/.config/nami, and the system.s in /etc/nami' /tmp/s.log &&
+   grep -q 'your nami files: your user.nami.yaml, ~/.config/nami, and the system.s in /etc/nami' /tmp/s.log &&
    grep -q 'your home folder and everything in it' /tmp/s.log && grep -q 'To remove one app instead, use nami remove <name>.' /tmp/s.log &&
    grep -q 'Type uninstall to uninstall nami' /tmp/s.log"
 for word in no y yes "" "uninstall nami"; do
@@ -125,7 +125,7 @@ for f in /nami /nix/var/nami /etc/profile.d/nami.sh /etc/environment.d/50-nami.c
   check "gone: $f" "[ ! -e $f ] && [ ! -L $f ]"
 done
 check "the store has only what wasn't nami's" "[ \"\$(ls /nix/store)\" = 00000000000000000000000000000000-not-namis ]"
-check "stays: /etc/nami/system.nami, as it was" "cmp /etc/nami/system.nami /tmp/system.nami.before"
+check "stays: /etc/nami/system.nami.yaml, as it was" "cmp /etc/nami/system.nami.yaml /tmp/system.nami.before"
 check "stays: ada's user.nami, ~/.config/nami and her files" "[ -f /home/ada/user.nami ] && [ -f /home/ada/.config/nami/env.sh ] && [ \"\$(cat /home/ada/Documents/notes.txt)\" = Notes ]"
 check "the web uninstaller, again: nami isn't installed" "curl -fsSL $B/uninstall | sh | grep -q \"nami isn't installed on this computer\""
 

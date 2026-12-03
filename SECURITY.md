@@ -35,7 +35,7 @@ Only the newest release gets fixes. `nami self-update` gets it.
   that one can't make a nami that computers install. The release keys
   (`packaging/keys`) stay off GitHub.
 - **Root's changes.** `sudo nami` changes the computer's file,
-  `/etc/nami/system.nami`, as root. Without `sudo`, everything that needs
+  `/etc/nami/system.nami.yaml`, as root. Without `sudo`, everything that needs
   root goes through `nami-daemon`: it checks who's asking (an admin, for
   `nami install --system`, with their password), and offers only operations
   that can't plant something under a path another person trusts.

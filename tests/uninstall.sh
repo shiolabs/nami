@@ -15,7 +15,7 @@ docker run --rm -v "$PWD":/src:ro -v "$PWD/target/release/nami":/new/nami:ro -v 
   nami install hello >/dev/null 2>&1
   # A file nami writes over one that was there, and one of its own.
   echo original > /etc/demo.conf
-  printf "files:\n  /etc/demo.conf: from nami\n  /etc/nami-only.conf: mine\n" > /etc/nami/system.nami
+  printf "files:\n  /etc/demo.conf: from nami\n  /etc/nami-only.conf: mine\n" > /etc/nami/system.nami.yaml
   nami apply >/dev/null 2>&1
   [ "$(cat /etc/demo.conf)" = "from nami" ] || { echo "FAIL: nami apply did not write /etc/demo.conf"; exit 1; }
   echo "before: $(ls /nix/store | wc -l) store entries, $(ls /etc/profile.d/nami.sh /etc/tmpfiles.d/nami.conf | wc -l) config files"
@@ -27,5 +27,5 @@ docker run --rm -v "$PWD":/src:ro -v "$PWD/target/release/nami":/new/nami:ro -v 
   done
   [ "$(cat /etc/demo.conf)" = original ] && [ ! -e /etc/demo.conf.nami-backup ] || { echo "FAIL: /etc/demo.conf is not back as it was"; exit 1; }
   [ ! -e /etc/nami-only.conf ] || { echo "FAIL: /etc/nami-only.conf is still there"; exit 1; }
-  [ -f /etc/nami/system.nami ] || { echo "FAIL: /etc/nami/system.nami (theirs) went"; exit 1; }
+  [ -f /etc/nami/system.nami.yaml ] || { echo "FAIL: /etc/nami/system.nami.yaml (theirs) went"; exit 1; }
   echo PASS'

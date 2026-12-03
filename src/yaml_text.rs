@@ -579,6 +579,13 @@ fn finish(sc: &mut Scan, text: &str, c: Capture, end: Mark) {
         return;
     }
     let node = tree(&mut c.evs.iter());
+    // A secret written plainly, `{ "!secret": x }`: the one way to write it on its key's line.
+    if let Some(Node::Coll { map: true, items, .. }) = &node
+        && items.len() == 2
+        && matches!(&items[0], Node::Leaf(k) if k == "\"!secret\"" || k == "'!secret'")
+    {
+        return;
+    }
     let at_line = |column: usize, lines: Vec<String>| -> Vec<String> { lines.into_iter().map(|l| format!("{}{l}", " ".repeat(column))).collect() };
     // The lines that write it out, the first where it is (after its key or `- `).
     let (shown, here): (Option<Vec<String>>, Option<(usize, Vec<String>)>) = match (&node, &c.place) {

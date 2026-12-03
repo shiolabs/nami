@@ -8,7 +8,7 @@ their machine.
 
 ## 1. The recipe
 
-`packaging/apps/<name>/package.nami`. `<name>` is what people type, so
+`packaging/apps/<name>/package.nami.yaml`. `<name>` is what people type, so
 lowercase, and not a name nixpkgs already has. A prebuilt Linux release is
 the easiest:
 
@@ -53,7 +53,7 @@ nami reads it from your package, like a desktop does, so ship:
 - `share/metainfo/<id>.metainfo.xml` (AppStream): `summary`,
   `project_license`, `developer/name`, `url type="homepage"`
 
-An optional `app.nami` next to the recipe overrides `description`,
+An optional `app.nami.yaml` next to the recipe overrides `description`,
 `homepage`, `license`, `publisher` or `mainProgram`.
 
 ## 3. Check it

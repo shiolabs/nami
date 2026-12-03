@@ -1,4 +1,4 @@
-//! Your Setup: the settings files your user.nami gives (a package's `~/…` entries, or `files:`),
+//! Your Setup: the settings files your user.nami.yaml gives (a package's `~/…` entries, or `files:`),
 //! what apps changed in them (`nami home keep` / `undo`), files nami could keep (`nami home adopt`),
 //! and your shell's variables and aliases.
 
@@ -483,33 +483,41 @@ fn found_detail(g: &Shell, rel: &str, cx: &mut Context<Shell>) -> Div {
     sheet().flex_1().min_w_0().flex().flex_col().gap(px(14.)).px(px(20.)).py(px(18.))
         .child(div().flex().items_center().gap(px(10.)).child(div().flex_1().min_w_0().child(div().text_size(px(text::HEADLINE)).font_weight(FontWeight::SEMIBOLD).child(path.clone())).child(div().text_size(px(text::META)).text_color(rgb(color::muted())).child("Not kept by nami yet"))).child(grey("keep-found-detail", "Keep in nami").when(!g.busy(), |b| b.on_click(cx.listener(move |g, _, _, cx| home_cmd(g, format!("Keeping {p} in nami"), &["adopt", &p], cx))))))
         // A Mac has no Sync yet.
-        .child(quiet(if crate::look::MAC { "Keep it in nami to have it in your user.nami: it's then kept with every change, and can be undone." } else { "Keep it in nami to have it in your user.nami: it's then kept with every change, can be undone, and comes with you to your other computers with Sync." }))
+        .child(quiet(if crate::look::MAC { "Keep it in nami to have it in your user.nami.yaml: it's then kept with every change, and can be undone." } else { "Keep it in nami to have it in your user.nami.yaml: it's then kept with every change, can be undone, and comes with you to your other computers with Sync." }))
         .child(div().p(px(14.)).rounded(px(11.)).bg(ink(0x0a)).font_family("Geist Mono").text_size(px(text::META)).line_height(px(19.)).child(text))
 }
 
 /// The line under the title: where your file is.
 fn intro(file: &str, mac: bool) -> String {
     if mac {
-        format!("Your settings files, shell and apps, all in your user.nami ({file}). Every change can be undone.")
+        format!("Your settings files, shell and apps, all in your user.nami.yaml ({file}). Every change can be undone.")
     } else {
-        format!("Your settings files, shell and apps, all in your user.nami ({file}). Every change can be undone, and Sync brings it to your other computers.")
+        format!("Your settings files, shell and apps, all in your user.nami.yaml ({file}). Every change can be undone, and Sync brings it to your other computers.")
     }
+}
+
+/// Under it, when your file has a name from before (user.nami): what nami says of it too.
+fn rename_line(file: &std::path::Path) -> Option<String> {
+    let new = crate::nami::renamed(file)?;
+    let old = file.file_name()?.to_string_lossy().into_owned();
+    Some(format!("Rename {old} to {new} so editors can check it (nami migrate renames it)."))
 }
 
 pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     let files = files_of(&g.user);
     let user = g.file(false);
-    let line = div().child(intro(&crate::nami::shown_path(&user.clone().unwrap_or_else(crate::nami::user_file)), crate::look::MAC));
+    let file = user.clone().unwrap_or_else(crate::nami::user_file);
+    let line = div().child(intro(&crate::nami::shown_path(&file), crate::look::MAC)).children(rename_line(&file).map(|l| div().mt(px(2.)).text_size(px(text::META)).child(l)));
     let reveal = user.clone();
-    let show = grey("show-user-nami", "Show user.nami").on_click(cx.listener(move |g, _, _, cx| {
+    let show = grey("show-user-nami", "Show user.nami.yaml").on_click(cx.listener(move |g, _, _, cx| {
         if let Some(u) = user.clone() {
-            g.problem = crate::launch::open_text_file(&u, None).err().map(crate::Problem::under("Couldn't open user.nami."));
+            g.problem = crate::launch::open_text_file(&u, None).err().map(crate::Problem::under("Couldn't open user.nami.yaml."));
             cx.notify();
         }
     }));
     let in_files = grey("reveal-user-nami", crate::launch::show_in_files_label()).on_click(cx.listener(move |g, _, _, cx| {
         if let Some(u) = reveal.clone() {
-            g.problem = crate::launch::show_in_files(&u).err().map(crate::Problem::under("Couldn't show user.nami."));
+            g.problem = crate::launch::show_in_files(&u).err().map(crate::Problem::under("Couldn't show user.nami.yaml."));
             cx.notify();
         }
     }));
@@ -711,9 +719,17 @@ mod tests {
     }
 
     #[test]
+    fn a_file_with_its_old_name_is_said_once() {
+        assert_eq!(super::rename_line(std::path::Path::new("/home/ada/.config/nami/user.nami")).as_deref(), Some("Rename user.nami to user.nami.yaml so editors can check it (nami migrate renames it)."));
+        assert_eq!(super::rename_line(std::path::Path::new("/home/ada/user.tray")).as_deref(), Some("Rename user.tray to user.nami.yaml so editors can check it (nami migrate renames it)."));
+        assert!(super::rename_line(std::path::Path::new("/home/ada/.config/nami/user.nami.yaml")).is_none());
+        assert!(super::rename_line(std::path::Path::new("/home/ada/.config/nami/user.nami.yml")).is_none());
+    }
+
+    #[test]
     fn the_page_says_where_your_file_is() {
-        assert_eq!(super::intro("~/.config/nami/user.nami", true), "Your settings files, shell and apps, all in your user.nami (~/.config/nami/user.nami). Every change can be undone.");
-        assert!(super::intro("~/user.nami", false).contains("(~/user.nami)") && super::intro("~/user.nami", false).ends_with("Sync brings it to your other computers."));
+        assert_eq!(super::intro("~/.config/nami/user.nami.yaml", true), "Your settings files, shell and apps, all in your user.nami.yaml (~/.config/nami/user.nami.yaml). Every change can be undone.");
+        assert!(super::intro("~/user.nami.yaml", false).contains("(~/user.nami.yaml)") && super::intro("~/user.nami.yaml", false).ends_with("Sync brings it to your other computers."));
     }
 
     #[test]

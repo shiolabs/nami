@@ -1,6 +1,6 @@
 # NVIDIA's own driver, as Ubuntu's "Additional Drivers" puts it on: the
 # desktop (niri, on Wayland) draws with the card, and CUDA and nvidia-smi
-# work. `- nvidia` (next to namios) in system.nami. A computer without
+# work. `- nvidia` (next to namios) in system.nami.yaml. A computer without
 # an NVIDIA card starts as before: nothing here loads without one.
 #
 # The driver is NVIDIA's 595, for cards from Turing on (GTX 16xx, RTX 20xx

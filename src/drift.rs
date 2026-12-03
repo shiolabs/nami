@@ -242,7 +242,7 @@ pub fn typed_like(value: &Value, like: Option<&Value>) -> Value {
     }
 }
 
-/// Where a user.nami sets ~/`rel`: its own `files:`, or under a package
+/// Where a user.nami.yaml sets ~/`rel`: its own `files:`, or under a package
 /// (`- vscode: { ~/.config/Code/User/settings.json: ... }`).
 pub fn spec_entry<'a>(spec: &'a Value, rel: &str) -> Option<(Vec<String>, &'a Value)> {
     let key = format!("~/{rel}");

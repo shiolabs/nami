@@ -36,30 +36,65 @@ impl Op {
         }
     }
 
-    /// `{"!secret": "..."}` is a secret, plain until `nami secret seal`.
+    /// `{"!secret": "..."}` is a secret, plain until `nami secret seal`: written as the file
+    /// writes its secrets ([`apply`]).
     pub fn from_json(text: &str) -> Result<Op> {
-        let mut op: Op = serde_json::from_str(text).map_err(|e| anyhow!("bad edit JSON: {e}"))?;
-        if let Op::Set { value, .. } | Op::Add { value, .. } | Op::Remove { value, .. } = &mut op {
-            tag_secrets(value);
-        }
-        Ok(op)
+        serde_json::from_str(text).map_err(|e| anyhow!("bad edit JSON: {e}"))
     }
 }
 
-fn tag_secrets(v: &mut Value) {
-    match v {
-        Value::Mapping(m) if m.len() == 1 && m.contains_key("!secret") => {
-            let inner = m.get("!secret").cloned().unwrap_or_default();
-            *v = Value::Tagged(Box::new(serde_yaml::value::TaggedValue { tag: serde_yaml::value::Tag::new("secret"), value: inner }));
+/// A secret written plainly: a map whose only key is `!secret` (src/secrets.rs).
+fn plain_secret(v: &Value) -> Option<&Value> {
+    v.as_mapping().filter(|m| m.len() == 1).and_then(|m| m.get("!secret"))
+}
+
+/// The secrets in `op` as the file writes its own: with the `!secret` tag in a file that has
+/// only those, else plainly, `{ "!secret": ... }`, which editors read as YAML.
+fn secrets_as_written(text: &str, op: &Op) -> Op {
+    let plain = ["\"!secret\"", "'!secret'"].iter().map(|k| text.matches(k).count()).sum::<usize>();
+    let tags = text.matches("!secret").count() > plain && plain == 0;
+    fn go(v: &mut Value, tags: bool) {
+        let inner = match &*v {
+            Value::Tagged(t) if t.tag == "secret" && !tags => Some(t.value.clone()),
+            m if tags => plain_secret(m).cloned(),
+            _ => None,
+        };
+        if let Some(inner) = inner {
+            *v = if tags {
+                Value::Tagged(Box::new(serde_yaml::value::TaggedValue { tag: serde_yaml::value::Tag::new("secret"), value: inner }))
+            } else {
+                Value::Mapping([(Value::from("!secret"), inner)].into_iter().collect())
+            };
+            return;
         }
-        Value::Mapping(m) => m.values_mut().for_each(tag_secrets),
-        Value::Sequence(s) => s.iter_mut().for_each(tag_secrets),
-        _ => {}
+        match v {
+            Value::Mapping(m) => m.values_mut().for_each(|v| go(v, tags)),
+            Value::Sequence(s) => s.iter_mut().for_each(|v| go(v, tags)),
+            Value::Tagged(t) => go(&mut t.value, tags),
+            _ => {}
+        }
     }
+    let mut op = op.clone();
+    if let Op::Set { value, .. } | Op::Add { value, .. } | Op::Remove { value, .. } = &mut op {
+        go(value, tags);
+    }
+    op
+}
+
+/// `{ "!secret": "x" }`, on one line.
+fn secret_line(inner: &Value) -> String {
+    let text = match inner {
+        Value::String(s) => s.clone(),
+        Value::Number(n) => n.to_string(),
+        Value::Bool(b) => b.to_string(),
+        _ => String::new(),
+    };
+    format!("{{ \"!secret\": {} }}", serde_json::to_string(&text).unwrap_or_default())
 }
 
 pub fn apply(text: &str, op: &Op) -> Result<String> {
-    let (text, op) = new_names(text, op);
+    let op = secrets_as_written(text, op);
+    let (text, op) = new_names(text, &op);
     let (text, op) = (text.as_str(), &op);
     let before = document(text)?;
     let mut expected = before;
@@ -374,6 +409,9 @@ fn render(key: &str, value: &Value, ind: usize) -> Result<Vec<String>> {
         && key.chars().all(|c| c.is_alphanumeric() || "-_./".contains(c))
         && matches!(serde_yaml::from_str::<Value>(key), Ok(Value::String(s)) if s == key);
     let key_text = if plain { key.to_string() } else { serde_yaml::to_string(&Value::String(key.into()))?.trim().to_string() };
+    if let Some(inner) = plain_secret(value) {
+        return Ok(vec![format!("{pad}{key_text}: {}", secret_line(inner))]);
+    }
     match value {
         Value::String(s) if s.contains('\n') && !s.contains('\r') => Ok(lines_of(&format!("{pad}{key_text}: "), s, ind)),
         Value::Mapping(m) if !m.is_empty() => {
@@ -422,6 +460,9 @@ fn lines_of(head: &str, s: &str, ind: usize) -> Vec<String> {
 /// `- name: version` on one line, or `- name:` with its setup under it: a key a line, an
 /// item a line, as nami files are written.
 fn item_lines(v: &Value, ind: usize) -> Result<Vec<String>> {
+    if let Some(inner) = plain_secret(v) {
+        return Ok(vec![format!("{}- {}", " ".repeat(ind), secret_line(inner))]);
+    }
     let mut out = match v {
         // (Not on one line: serde_yaml would write it `|-` with its lines under the item's.)
         Value::String(s) if s.contains('\n') && !s.contains('\r') => return Ok(lines_of(&format!("{}- ", " ".repeat(ind)), s, ind)),
@@ -659,6 +700,10 @@ pub fn shown_path(path: &[String]) -> String {
 }
 
 pub fn shown_value(v: &Value) -> String {
+    // (Never its text: it's said where anyone may read it.)
+    if plain_secret(v).is_some() || matches!(v, Value::Tagged(t) if t.tag == "secret") {
+        return "a secret".into();
+    }
     let text = match v {
         Value::String(s) => s.clone(),
         Value::Null => "nothing".into(),
@@ -689,11 +734,13 @@ mod tests {
     #[test]
     fn says_what_changed() {
         let p = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<Vec<_>>();
-        assert_eq!(said(&Op::Set { path: p(&["env", "EDITOR"]), value: s("nvim") }, "user.nami", true), "✓ env.EDITOR is nvim in user.nami");
-        assert_eq!(said(&Op::Set { path: p(&["namios", "dock", "on"]), value: Value::Bool(false) }, "system.nami", true), "✓ namios.dock.on is off in system.nami");
-        assert_eq!(said(&Op::Add { path: p(&["packages"]), value: s("tree") }, "user.nami", true), "✓ Added tree to packages in user.nami");
-        assert_eq!(said(&Op::Unset { path: p(&["files", "~/.gitconfig", "user"]) }, "user.nami", true), "✓ files[\"~/.gitconfig\"].user is out of user.nami");
-        assert_eq!(said(&Op::Add { path: p(&["packages"]), value: s("tree") }, "user.nami", false), "✓ tree is in packages in user.nami already");
+        assert_eq!(said(&Op::Set { path: p(&["env", "EDITOR"]), value: s("nvim") }, "user.nami.yaml", true), "✓ env.EDITOR is nvim in user.nami.yaml");
+        assert_eq!(said(&Op::Set { path: p(&["namios", "dock", "on"]), value: Value::Bool(false) }, "system.nami.yaml", true), "✓ namios.dock.on is off in system.nami.yaml");
+        assert_eq!(said(&Op::Add { path: p(&["packages"]), value: s("tree") }, "user.nami.yaml", true), "✓ Added tree to packages in user.nami.yaml");
+        assert_eq!(said(&Op::Unset { path: p(&["files", "~/.gitconfig", "user"]) }, "user.nami.yaml", true), "✓ files[\"~/.gitconfig\"].user is out of user.nami.yaml");
+        assert_eq!(said(&Op::Add { path: p(&["packages"]), value: s("tree") }, "user.nami.yaml", false), "✓ tree is in packages in user.nami.yaml already");
+        let secret = Value::Mapping([(s("!secret"), s("hunter2"))].into_iter().collect());
+        assert_eq!(said(&Op::Set { path: p(&["env", "TOKEN"]), value: secret }, "user.nami.yaml", true), "✓ env.TOKEN is a secret in user.nami.yaml");
     }
 
     fn s(v: &str) -> Value {
@@ -720,18 +767,37 @@ mod tests {
 
     const CONFIG: &str = "# my laptop\npackages:\n  - firefox   # browser\n  - jq\n\nkeep-generations: 5  # enough\nhome:\n  env:\n    EDITOR: nvim\n  files:\n    .gitconfig:\n      user: { name: Ada }\n";
 
+    /// A new secret is written plainly, `{ "!secret": ... }`, which editors read as YAML; in a
+    /// file that writes its secrets with the `!secret` tag, with the tag too.
     #[test]
     fn a_secret_from_json() {
         let op = Op::from_json(r#"{"set": {"path": ["files", "/run/nami/secrets/backup-password"], "value": {"!secret": "hunter2"}}}"#).unwrap();
         let t = apply("packages:\n  - jq\n", &op).unwrap();
+        assert!(t.contains("/run/nami/secrets/backup-password: { \"!secret\": \"hunter2\" }\n"), "{t}");
+        assert!(crate::yaml_text::strays(&t).is_empty(), "the one way to write it: {:?}", crate::yaml_text::strays(&t));
+        let tagged = "env:\n  A: !secret \"YWdl\"\n";
+        let t = apply(tagged, &op).unwrap();
         assert!(t.contains("/run/nami/secrets/backup-password: !secret hunter2"), "{t}");
+        let plain = "env:\n  A: { \"!secret\": \"YWdl\" }\n";
+        let t = apply(plain, &op).unwrap();
+        assert!(t.contains("backup-password: { \"!secret\": \"hunter2\" }"), "{t}");
+        // Typed with the tag, in a file without one: plainly.
+        let tag = Value::Tagged(Box::new(serde_yaml::value::TaggedValue { tag: serde_yaml::value::Tag::new("secret"), value: s("tok") }));
+        let t = apply("packages: []\n", &Op::Set { path: p("env.TOKEN"), value: tag.clone() }).unwrap();
+        assert!(t.contains("TOKEN: { \"!secret\": \"tok\" }"), "{t}");
+        let t = apply("packages: []\n", &Op::Add { path: p("list"), value: Value::Mapping([(s("!secret"), s("x\ny"))].into_iter().collect()) }).unwrap();
+        assert!(t.contains("list:\n  - { \"!secret\": \"x\\ny\" }"), "{t}");
+        // A map with more than that one key is a map.
+        let two: Value = serde_yaml::from_str("{ \"!secret\": a, b: c }").unwrap();
+        let t = apply("packages: []\n", &Op::Set { path: p("files.x"), value: two }).unwrap();
+        assert!(t.contains("x:\n    '!secret': a\n    b: c"), "{t}");
     }
 
     #[test]
     fn tagged_text() {
         let secret = Value::Tagged(Box::new(serde_yaml::value::TaggedValue { tag: serde_yaml::value::Tag::new("secret"), value: s("a=1\nb=2\n") }));
         let path = vec!["files".to_string(), "~/.npmrc".to_string()];
-        let t = apply("packages:\n  - jq\n", &Op::Set { path, value: secret.clone() }).unwrap();
+        let t = apply("env:\n  A: !secret x\n", &Op::Set { path, value: secret.clone() }).unwrap();
         assert!(t.contains(": !secret |\n    a=1\n    b=2\n"), "{t}");
         assert_eq!(serde_yaml::from_str::<Value>(&t).unwrap()["files"]["~/.npmrc"], secret);
     }

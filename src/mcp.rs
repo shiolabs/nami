@@ -1,8 +1,8 @@
 //! `nami mcp`: nami's tools for an AI agent, over the Model Context Protocol
 //! on stdio. Each tool runs nami as the person. An agent may change only the
-//! person's own apps and their user.nami; for system.nami it can `propose`, and
+//! person's own apps and their user.nami.yaml; for system.nami.yaml it can `propose`, and
 //! an administrator approves in Settings (proposals.rs). A tool that would
-//! reach system.nami says to propose instead, so no password box ever comes
+//! reach system.nami.yaml says to propose instead, so no password box ever comes
 //! up from here by surprise.
 
 use std::io::{BufRead, Write};
@@ -17,7 +17,7 @@ const VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-0
 /// Seconds `propose` waits for a decision when asked to wait without a limit.
 const PROPOSE_WAIT: u64 = 300;
 
-const INSTRUCTIONS: &str = "nami sets up this computer from text files. Your own setup is your user.nami (apps, shell, dotfiles, desktop settings): change it with install, remove or config, then apply; undo goes back. system.nami, /etc/nami/system.nami, is the administrator's: you can't change it, but propose asks them, with your reason, and they approve or decline it in Settings. Use get, check, diff and history to look before you change anything.";
+const INSTRUCTIONS: &str = "nami sets up this computer from text files. Your own setup is your user.nami.yaml (apps, shell, dotfiles, desktop settings): change it with install, remove or config, then apply; undo goes back. system.nami.yaml, /etc/nami/system.nami.yaml, is the administrator's: you can't change it, but propose asks them, with your reason, and they approve or decline it in Settings. Use get, check, diff and history to look before you change anything.";
 
 #[derive(Default)]
 struct Session {
@@ -119,7 +119,7 @@ fn edit_schema() -> Value {
 }
 
 fn which_file() -> Value {
-    json!({ "type": "string", "enum": ["user", "computer"], "default": "user", "description": "user: your user.nami. computer: the computer's /etc/nami/system.nami (an administrator's)." })
+    json!({ "type": "string", "enum": ["user", "computer"], "default": "user", "description": "user: your user.nami.yaml. computer: the computer's /etc/nami/system.nami.yaml (an administrator's)." })
 }
 
 fn packages_schema(what: &str) -> Value {
@@ -145,7 +145,7 @@ fn tools() -> Vec<Value> {
         tool("info", "Package Details", "Details of packages by name: version, description, homepage, license, and whether it's installed.", json!({
             "packages": packages_schema("Names, as search gives them (firefox), or a version of one (firefox@150)."),
         }), &["packages"], true, false),
-        tool("show", "Show the Whole Computer", "The whole computer in one file: system.nami merged with everything it includes, each line saying which file it came from. Secrets stay sealed.", json!({}), &[], true, false),
+        tool("show", "Show the Whole Computer", "The whole computer in one file: system.nami.yaml merged with everything it includes, each line saying which file it came from. Secrets stay sealed.", json!({}), &[], true, false),
         tool("get", "Read a Setting", "What a nami file says at a path (all of it without one), as JSON: null when it says nothing there.", json!({
             "file": which_file(),
             "path": { "type": "string", "description": "Dotted, as `nami config` takes it: packages, env.EDITOR, namios.appearance.theme. Leave out for the whole file." },
@@ -160,22 +160,22 @@ fn tools() -> Vec<Value> {
         tool("history", "History", "Every change, newest last, with what each added, removed or updated. Each can be gone back to with undo.", json!({
             "mine": { "type": "boolean", "default": true, "description": "Your own changes (true), or the computer's (false)." },
         }), &[], true, false),
-        tool("install", "Install Apps", "Install apps and tools for you: they're added to your user.nami and installed at once. What sets up the computer for everyone (a service, a driver: docker, steam, tailscale) can't be installed this way: propose it.", json!({
+        tool("install", "Install Apps", "Install apps and tools for you: they're added to your user.nami.yaml and installed at once. What sets up the computer for everyone (a service, a driver: docker, steam, tailscale) can't be installed this way: propose it.", json!({
             "packages": packages_schema("Names from search (ripgrep), flathub:<app id>, or a version (nodejs@22)."),
         }), &["packages"], false, false),
-        tool("remove", "Remove Apps", "Remove apps you installed: from your user.nami, and from your setup at once. The system's apps (for everyone) can't be removed this way: propose it.", json!({
+        tool("remove", "Remove Apps", "Remove apps you installed: from your user.nami.yaml, and from your setup at once. The system's apps (for everyone) can't be removed this way: propose it.", json!({
             "packages": packages_schema("Names as installed."),
         }), &["packages"], false, true),
-        tool("config", "Change Your Setup", "Change your user.nami in place, keeping its comments: your shell, environment, aliases, dotfiles, desktop settings, apps. Nothing changes on the computer until apply.", json!({
+        tool("config", "Change Your Setup", "Change your user.nami.yaml in place, keeping its comments: your shell, environment, aliases, dotfiles, desktop settings, apps. Nothing changes on the computer until apply.", json!({
             "edit": edit_schema(),
         }), &["edit"], false, true),
-        tool("apply", "Apply Your Setup", "Make your setup match your user.nami: installs, removes and links what changed. Each apply is a change in history, which undo goes back from.", json!({
+        tool("apply", "Apply Your Setup", "Make your setup match your user.nami.yaml: installs, removes and links what changed. Each apply is a change in history, which undo goes back from.", json!({
             "dry_run": { "type": "boolean", "default": false, "description": "Only say what would change." },
         }), &[], false, true),
-        tool("undo", "Undo", "Go back to the change before this one (or to the change given): your setup and your user.nami as they were then.", json!({
+        tool("undo", "Undo", "Go back to the change before this one (or to the change given): your setup and your user.nami.yaml as they were then.", json!({
             "change": { "type": "integer", "minimum": 0, "description": "The change to go back to, from history. Default: the one before." },
         }), &[], false, true),
-        tool("propose", "Propose a Computer Change", "Ask an administrator to change system.nami, the system's file (/etc/nami/system.nami: apps for everyone, services, hardware, the firewall, people). It's checked, then shown to them in Settings with your reason, the change in words and the lines; they approve it with their password or decline. Nothing changes until they do. Use wait to get the decision; else look it up with proposal.", json!({
+        tool("propose", "Propose a Computer Change", "Ask an administrator to change system.nami.yaml, the system's file (/etc/nami/system.nami.yaml: apps for everyone, services, hardware, the firewall, people). It's checked, then shown to them in Settings with your reason, the change in words and the lines; they approve it with their password or decline. Nothing changes until they do. Use wait to get the decision; else look it up with proposal.", json!({
             "edit": edit_schema(),
             "reason": { "type": "string", "minLength": 1, "maxLength": 600, "description": "Why, in a sentence, for the person deciding: what it's for." },
             "wait": { "type": "boolean", "default": false, "description": "Wait for the decision (up to timeout seconds)." },
@@ -377,7 +377,7 @@ fn run_tool(session: &Session, name: &str, args: &Value) -> Result<Value, String
             let names = strings(args, "packages")?;
             let computers: Vec<&String> = names.iter().filter(|p| !crate::flathub::is_flathub(p) && crate::new::sets_up_system(p)).collect();
             if let Some(p) = computers.first() {
-                return Err(format!("{p} sets up the computer (a service, files in /etc), so it's installed for everyone, in system.nami, which an administrator approves. Use propose with {{\"add\": {{\"path\": [\"packages\"], \"value\": \"{p}\"}}}}."));
+                return Err(format!("{p} sets up the computer (a service, files in /etc), so it's installed for everyone, in system.nami.yaml, which an administrator approves. Use propose with {{\"add\": {{\"path\": [\"packages\"], \"value\": \"{p}\"}}}}."));
             }
             let mut a = vec![s("install")];
             a.extend(names);
@@ -391,7 +391,7 @@ fn run_tool(session: &Session, name: &str, args: &Value) -> Result<Value, String
                 let text = std::fs::read_to_string(&file).unwrap_or_default();
                 let dir = file.parent().map(PathBuf::from).unwrap_or_default();
                 if let Some(p) = names.iter().find(|p| !crate::flathub::is_flathub(p) && crate::config::remove_package_in(&text, &crate::cmd::packages::config_name(p, &dir), &dir).is_empty()) {
-                    return Err(format!("{p} isn't in your user.nami: it's one of the system's apps, for everyone. Use propose with {{\"remove\": {{\"path\": [\"packages\"], \"value\": \"{p}\"}}}}."));
+                    return Err(format!("{p} isn't in your user.nami.yaml: it's one of the system's apps, for everyone. Use propose with {{\"remove\": {{\"path\": [\"packages\"], \"value\": \"{p}\"}}}}."));
                 }
             }
             let mut a = vec![s("remove")];

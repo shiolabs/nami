@@ -3,7 +3,7 @@
 # OpenPrinting's collection of PPDs (foomatic, Ubuntu's openprinting-ppds),
 # foo2zjs's (HP LaserJet 1000s, Minolta, Samsung's host-based lasers) and
 # Brother's label printers. About 0.1 GB; `- printing-extra` (next to namios)
-# in system.nami adds them.
+# in system.nami.yaml adds them.
 packages:
   - printing
   - foomatic-db-ppds

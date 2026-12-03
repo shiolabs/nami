@@ -144,7 +144,7 @@ pub(super) fn top_source(name: &str, base: &Path) -> String {
     absolute(base).join(file).display().to_string()
 }
 
-/// A file in a repo's layer: `github:alice/os/gaming.nami at 1a2b3c4d5e6f`.
+/// A file in a repo's layer: `github:alice/os/gaming.nami.yaml at 1a2b3c4d5e6f`.
 fn repo_source(layers: &crate::layers::Session, root: &Path, file: &Path) -> String {
     let rel = file.strip_prefix(root).unwrap_or(file).display();
     match layers.used.iter().rev().find(|u| u.root == root) {
@@ -288,11 +288,11 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
         for p in list.iter_mut() {
             let Some(path) = p.as_str().filter(|p| crate::build::Builder::is_recipe(p) && !is_set_file(p)).map(String::from) else { continue };
             let dir = base.join(&path);
-            let Ok(text) = std::fs::read_to_string(crate::oldnames::find_in(&dir, "package.nami")) else {
-                anyhow::ensure!(dir.is_file() && crate::oldnames::has_nami_extension(&dir), "{name}: no package at {path} (expected {})", dir.join("package.nami").display());
+            let Ok(text) = std::fs::read_to_string(crate::oldnames::find_in(&dir, "package.nami.yaml")) else {
+                anyhow::ensure!(dir.is_file() && crate::oldnames::has_nami_extension(&dir), "{name}: no package at {path} (expected {})", dir.join("package.nami.yaml").display());
                 continue;
             };
-            let (build, setup) = crate::build::split_package(&text).map_err(|e| anyhow::anyhow!("{name}: {path}/package.nami: {e}"))?;
+            let (build, setup) = crate::build::split_package(&text).map_err(|e| anyhow::anyhow!("{name}: {path}/package.nami.yaml: {e}"))?;
             if build.is_none() {
                 let own_name = crate::yaml_text::from_str(&text).ok().and_then(|v| v.get("name")?.as_str().map(String::from));
                 let folder = dir.canonicalize().ok().and_then(|d| d.file_name().map(|f| f.to_string_lossy().into_owned()));
@@ -304,10 +304,10 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
                 FOLDERS.with(|f| f.borrow_mut().insert(folder, setup.clone()));
             }
             if let Some(k) = setup.keys().filter_map(Value::as_str).find(|k| SINGLE_KEYS.contains(k)) {
-                anyhow::bail!("{name}: {path}/package.nami: {k}: a package only adds; {k}: goes in the file that lists it");
+                anyhow::bail!("{name}: {path}/package.nami.yaml: {k}: a package only adds; {k}: goes in the file that lists it");
             }
-            // Even with nothing to set up, its checks.nami comes along.
-            folders.push((format!("{path}/package.nami"), dir, serde_yaml::to_string(&Value::Mapping(setup))?));
+            // Even with nothing to set up, its checks.nami.yaml comes along.
+            folders.push((format!("{path}/package.nami.yaml"), dir, serde_yaml::to_string(&Value::Mapping(setup))?));
         }
     }
     // How deep each package is listed, so for single values the nearer one wins.
@@ -366,7 +366,8 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
             let text = std::fs::read_to_string(&file).map_err(|e| anyhow::anyhow!("{name}: {set}: {e}"))?;
             load_in(&text, set, &repo_source(layers, &root, &file), file.parent().unwrap_or(&root), depth + 1, layers, Some(&root), kind, Some(scope))?
         } else {
-            let path = base.join(set);
+            // (Under either name: ./work.nami finds work.nami.yaml, and back.)
+            let path = crate::oldnames::find(&base.join(set));
             if let Some(r) = repo {
                 let inside = path.canonicalize().ok().zip(r.canonicalize().ok()).is_some_and(|(p, r)| p.starts_with(r));
                 anyhow::ensure!(!set.starts_with('/') && inside, "{name}: {set}: a set from a repo lists files of that repo, or packages by name");
@@ -453,6 +454,7 @@ pub(super) fn show_value(v: &Value) -> String {
     match v {
         Value::String(s) if !s.contains('\n') => s.clone(),
         Value::String(_) => "a text".into(),
+        v if crate::secrets::written(v).is_some() => "a secret".into(),
         Value::Tagged(_) => "a secret".into(),
         other => serde_yaml::to_string(other).map(|t| t.trim().replace('\n', " ")).unwrap_or_default(),
     }

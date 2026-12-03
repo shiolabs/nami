@@ -447,7 +447,7 @@ impl Reader {
             (Some(h), Tier::User) => self.module(h, Kind::HomeManager, 0),
             (Some(_), _) => self.found.skip(
                 format!("home-manager.users.{}", e.home_user),
-                format!("{}'s home-manager settings: import them into your user.nami with `nami import {} --to user`", e.home_user, file.parent().unwrap_or(file).display()),
+                format!("{}'s home-manager settings: import them into your user.nami.yaml with `nami import {} --to user`", e.home_user, file.parent().unwrap_or(file).display()),
             ),
             (None, _) => {}
         }

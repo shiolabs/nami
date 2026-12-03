@@ -1,5 +1,5 @@
 //! `nami doctor` on a computer nami made: runs the checks its packages bring
-//! (`checks.nami`), as tests/usb.sh does: a command and a regex its output must match.
+//! (`checks.nami.yaml`), as tests/usb.sh does: a command and a regex its output must match.
 
 use std::io::Read;
 use std::path::Path;

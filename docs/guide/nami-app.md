@@ -28,7 +28,7 @@ Search **Discover** for apps and command-line tools, with apps from Flathub belo
 
 On an app's page, choose **Just me** or **System**, and pick an older release under **Version** if you need one. **In Your File** shows the lines the install writes:
 
-```yaml file="~/.config/nami/user.nami"
+```yaml file="~/.config/nami/user.nami.yaml"
 packages:
   - gimp: "2.10"   # the same as nami install gimp@2.10
 ```
@@ -49,15 +49,15 @@ On **Installed**, **Storage** opens how full the disk is and how much of it nami
 
 ## Keep your settings files
 
-**Your Setup** is your user.nami apart from its apps: each settings file as fields, or **As Text**, and **Shell** for your `env:` and `aliases:`. **Show user.nami** opens the file itself, and **Show in Finder** (**Show in Files** on Linux) shows it in its folder, `~/.config/nami`.
+**Your Setup** is your user.nami.yaml apart from its apps: each settings file as fields, or **As Text**, and **Shell** for your `env:` and `aliases:`. **Show user.nami.yaml** opens the file itself, and **Show in Finder** (**Show in Files** on Linux) shows it in its folder, `~/.config/nami`.
 
 ![Your Setup, with your settings files and the apps they're for](https://namios.dev/screens/app/setup.webp)
 
-Under **Found in your home**, **Keep in nami** adopts a file such as `.bashrc` (`nami home adopt`). When an app changes a file nami keeps, choose **Keep** or **Undo** ([user.nami](user-nami.md)).
+Under **Found in your home**, **Keep in nami** adopts a file such as `.bashrc` (`nami home adopt`). When an app changes a file nami keeps, choose **Keep** or **Undo** ([user.nami.yaml](user-nami.md)).
 
 ## Work on a project
 
-**Projects** lists your folders with a `project.nami`, with their tools, services and tasks ([Projects](projects.md)).
+**Projects** lists your folders with a `project.nami.yaml`, with their tools, services and tasks ([Projects](projects.md)).
 
 ![Projects, with a project's tools, tasks and services](https://namios.dev/screens/app/projects.webp)
 
@@ -73,7 +73,7 @@ Click a change to see what's different. **Go Back to Here** runs `nami undo <cha
 
 ## Keep your setup on all your computers
 
-On **Sync**, **Keep This Setup on All Your Computers** puts your user.nami in a private git repository, and **Sync Folders** keeps folders the same with Syncthing ([Sync](sync.md)).
+On **Sync**, **Keep This Setup on All Your Computers** puts your user.nami.yaml in a private git repository, and **Sync Folders** keeps folders the same with Syncthing ([Sync](sync.md)).
 
 
 ## Report a problem

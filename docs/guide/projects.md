@@ -1,17 +1,17 @@
 ---
 title: "Projects"
-description: "Give a project its own tools, tasks and services in a project.nami, so everyone who clones it gets the same setup."
+description: "Give a project its own tools, tasks and services in a project.nami.yaml, so everyone who clones it gets the same setup."
 ---
 
 ## Start a project
 
-A starter writes a project.nami with a language's compiler, tools and a first task.
+A starter writes a project.nami.yaml with a language's compiler, tools and a first task.
 
 ```sh
 nami new shop --from node     # also: c, go, python, rust, empty
 ```
 
-```yaml file="shop/project.nami"
+```yaml file="shop/project.nami.yaml"
 # JavaScript and TypeScript with Node.js. The tools this project needs; `nami shell` to use them.
 packages:
   - nodejs
@@ -24,13 +24,13 @@ tasks:
 cd shop && nami shell
 ```
 
-`nami new` with no `--from` lists the starters, and [Examples](https://namios.dev/docs/reference/examples) shows each in full. nami uses the `project.nami` in the folder you're in, or the nearest one above it, the way git finds `.git`.
+`nami new` with no `--from` lists the starters, and [Examples](https://namios.dev/docs/reference/examples) shows each in full. nami uses the `project.nami.yaml` in the folder you're in, or the nearest one above it, the way git finds `.git`.
 
 ## Give a project its tools
 
 List the tools under `packages:`. They're there only inside the project, never among your apps.
 
-```yaml file="project.nami"
+```yaml file="project.nami.yaml"
 packages:
   - nodejs: 22       # a version
   - ripgrep
@@ -40,7 +40,7 @@ env:
 
 A Python with its packages is one entry, with them under `with:` ([more](first-apps.md#python-with-its-packages)):
 
-```yaml file="project.nami"
+```yaml file="project.nami.yaml"
 packages:
   - python3:
       version: 3.13
@@ -49,7 +49,7 @@ packages:
         - requests
 ```
 
-Commit `project.nami` and the `nami.lock` next to it, so whoever clones the project gets exactly the same tools. Every key a project.nami takes is in [Options](https://namios.dev/docs/reference/options).
+Commit `project.nami.yaml` and the `nami.lock` next to it, so whoever clones the project gets exactly the same tools. Every key a project.nami.yaml takes is in [Options](https://namios.dev/docs/reference/options).
 
 ## Work in the project
 
@@ -80,7 +80,7 @@ In fish, add `nami hook fish | source` to `config.fish`. With direnv instead, pu
 
 A task is a named command. Give it a description and the tasks it needs first when it says more than one line.
 
-```yaml file="project.nami"
+```yaml file="project.nami.yaml"
 packages:
   - cargo
   - rustc
@@ -109,7 +109,7 @@ If a task fails, the ones after it don't run, and `nami run` exits with its code
 
 When a project lists a compiler, a build tool or a library such as `openssl`, nami sets it up for building, like `nix develop`: headers, libraries and `pkg-config` all work.
 
-```yaml file="project.nami"
+```yaml file="project.nami.yaml"
 packages:
   - gcc
   - pkg-config
@@ -142,19 +142,19 @@ A project's services are what it needs running while you work, like a database o
 nami new . --from postgres
 ```
 
-```yaml file="project.nami" diff
+```yaml file="project.nami.yaml" diff
   tasks:
     dev: npm run dev
     test: npm test
 + services:
-+   - ./services/postgres.nami
++   - ./services/postgres.nami.yaml
 ```
 
 That copies the service file into `services/` and lists it. A service of the project's own goes in the same list:
 
-```yaml file="project.nami"
+```yaml file="project.nami.yaml"
 services:
-  - ./services/postgres.nami
+  - ./services/postgres.nami.yaml
   - worker:
       run: npm run worker
       env:
@@ -179,7 +179,7 @@ Services start in the order they're listed, each once the one before is ready, a
 
 nami has four service files to copy: `postgres`, `mysql`, `redis` and `mailpit`. A service file of your own needs `run:`, a command that stays in the foreground.
 
-```yaml file="services/redis.nami"
+```yaml file="services/redis.nami.yaml"
 about: Redis, the in-memory store
 packages:
   - redis
@@ -190,14 +190,14 @@ exports:
   REDIS_URL: redis://localhost:{port}        # for the whole project
 ```
 
-nami fills in `{state}` (the service's folder in `.nami`), `{port}`, `{sockets}`, `{project}` and `{project.dir}`. To change a setting where you list it, write `port: 6380` under `- ./services/redis.nami:`. The rest of the keys are in [Options](https://namios.dev/docs/reference/options#services-project-your-own).
+nami fills in `{state}` (the service's folder in `.nami`), `{port}`, `{sockets}`, `{project}` and `{project.dir}`. To change a setting where you list it, write `port: 6380` under `- ./services/redis.nami.yaml:`. The rest of the keys are in [Options](https://namios.dev/docs/reference/options#services-project-your-own).
 
 ## Share a tool from a project
 
 A project in a public repository can offer tools it builds, for anyone to install.
 
 ```yaml
-# project.nami in github.com/acme/tools
+# project.nami.yaml in github.com/acme/tools
 provides:
   greet: ./tools/greet       # a recipe in the repo
 ```
@@ -206,7 +206,7 @@ provides:
 nami install github:acme/tools#greet
 ```
 
-```yaml file="~/.config/nami/user.nami" diff
+```yaml file="~/.config/nami/user.nami.yaml" diff
   packages:
     - firefox
 +   - github:acme/tools#greet
@@ -216,14 +216,14 @@ Any nami file can list it the same way. A repository with a `flake.nix` and no r
 
 ## Share a base between projects
 
-A team can keep the tools, tasks and services all its projects share in one `.nami` set, and each project lists it.
+A team can keep the tools, tasks and services all its projects share in one set, a `.nami.yaml` file of its own, and each project lists it.
 
-```yaml file="project.nami"
+```yaml file="project.nami.yaml"
 packages:
-  - github:acme/dev/node-service.nami   # the team's set
+  - github:acme/dev/node-service.nami.yaml  # the team's set
   - nodejs: 22
 ```
 
 Where the set and the project both say something, the project wins. The set's commit is pinned in `nami.lock`, and `nami layers --update` moves it on. [Config repos and sets](config-repos.md) covers sets in full.
 
-A project.nami can't add a binary cache, so a repository you clone can't make your computer trust a new key; see [Share builds](share-builds.md). For tokens in `env:`, see [Secrets](secrets.md).
+A project.nami.yaml can't add a binary cache, so a repository you clone can't make your computer trust a new key; see [Share builds](share-builds.md). For tokens in `env:`, see [Secrets](secrets.md).

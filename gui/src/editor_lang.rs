@@ -94,6 +94,10 @@ fn part_at(s: &str, i: usize, from: usize) -> Option<(usize, Vec<(Range<usize>, 
     if rest.starts_with("!secret") {
         return one(i + 7, Tone::Secret);
     }
+    // A secret written plainly: `{ "!secret": abc }`.
+    if rest.starts_with("\"!secret\"") || rest.starts_with("'!secret'") {
+        return one(i + 9, Tone::Secret);
+    }
     if let Some(q) = rest.chars().next().filter(|c| *c == '"' || *c == '\'') {
         if let Some(close) = rest[1..].find(q) {
             return one(i + close + 2, Tone::Quoted);
@@ -774,10 +778,11 @@ mod tests {
         assert_eq!(parts("  - ripgrep"), [("-", Tone::Quiet)]);
         assert_eq!(parts("  - firefox: 150"), [("-", Tone::Quiet), ("firefox", Tone::Key), ("150", Tone::Number)]);
         assert_eq!(parts("  - python3: 3.12.4  # the newest"), [("-", Tone::Quiet), ("python3", Tone::Key), ("3.12.4", Tone::Number), (" # the newest", Tone::Quiet)]);
-        assert_eq!(parts("  - ./work.nami"), [("-", Tone::Quiet), ("./work.nami", Tone::Path)]);
+        assert_eq!(parts("  - ./work.nami.yaml"), [("-", Tone::Quiet), ("./work.nami.yaml", Tone::Path)]);
         assert_eq!(parts("      ~/.gitconfig:"), [("~/.gitconfig", Tone::Path)]);
         assert_eq!(parts("        user: { name: Ada, email: ada@example.org }"), [("user", Tone::Key), ("name", Tone::InnerKey), ("email", Tone::InnerKey)]);
         assert_eq!(parts("  GITHUB_TOKEN: !secret abc"), [("GITHUB_TOKEN", Tone::Key), ("!secret", Tone::Secret)]);
+        assert!(parts("  GITHUB_TOKEN: { \"!secret\": abc }").contains(&("\"!secret\"", Tone::Secret)), "{:?}", parts("  GITHUB_TOKEN: { \"!secret\": abc }"));
         assert_eq!(parts("  EDITOR: \"hx # not a comment\""), [("EDITOR", Tone::Key), ("\"hx # not a comment\"", Tone::Quoted)]);
         assert_eq!(parts("# A comment"), [("# A comment", Tone::Quiet)]);
         assert_eq!(parts("unfree: false"), [("unfree", Tone::Key), ("false", Tone::Number)]);
@@ -920,7 +925,7 @@ mod tests {
             }),
             options: vec![
                 Opt { key: "wifi".into(), kind: "name: { password, ssid, hidden }".into(), ..Default::default() },
-                Opt { key: "login-shell (user.nami)".into(), kind: "zsh | fish".into(), summary: "The shell your terminals open: their bash hands over to it. More.".into(), example: "packages:\n  - zsh:\n      login-shell: true".into() },
+                Opt { key: "login-shell (user.nami.yaml)".into(), kind: "zsh | fish".into(), summary: "The shell your terminals open: their bash hands over to it. More.".into(), example: "packages:\n  - zsh:\n      login-shell: true".into() },
                 Opt { key: "login-screen".into(), kind: "gdm or greetd".into(), ..Default::default() },
                 Opt { key: "with (packages: python3)".into(), kind: "a list of names".into(), summary: "A Python's packages, from its own set. More.".into(), example: "packages:\n  - python3:\n      with: [numpy]".into() },
             ],

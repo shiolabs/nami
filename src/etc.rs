@@ -44,7 +44,7 @@ const REFUSED: &[(&str, &str)] = &[
 
 pub fn check_path(path: &str) -> Result<String> {
     let p = Path::new(path);
-    ensure!(p.is_absolute(), "files.{path}: must be an absolute path under /etc (a person's own: ~/... in their user.nami)");
+    ensure!(p.is_absolute(), "files.{path}: must be an absolute path under /etc (a person's own: ~/... in their user.nami.yaml)");
     ensure!(!path.starts_with("/run/"), "files.{path}: a file in /run is for a computer nami made (`nami usb`), which writes it as it starts");
     let mut parts = Vec::new();
     for c in p.components() {
@@ -541,7 +541,7 @@ mod tests {
             ("/etc/passwd", "user accounts"),
             ("/etc/sudoers", "sudoers.d"),
             ("/etc/fstab", "booting"),
-            ("/etc/nami/system.nami", "nami's own"),
+            ("/etc/nami/system.nami.yaml", "nami's own"),
             ("/etc/systemd/system/x.service", "services:"),
         ] {
             let e = check_path(p).unwrap_err().to_string();

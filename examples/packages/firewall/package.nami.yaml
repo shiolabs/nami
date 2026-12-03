@@ -2,7 +2,7 @@
 # to this computer unless it's allowed. What this computer starts (a web
 # page, an update, a call) gets its answers as always. Settings' Privacy
 # & Security turns it on and off and says what's allowed in; that's
-# written in system.nami, as:
+# written in system.nami.yaml, as:
 #
 #   files:
 #     /etc/firewall/firewall.conf:

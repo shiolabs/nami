@@ -26,5 +26,5 @@ body:
     id: spec
     attributes:
       label: The nami file involved (if it matters)
-      description: The computer's file (/etc/nami/computer.nami), your user.nami or a project's project.nami. Leave out anything private. Secrets are never in it, only their names.
+      description: The computer's file (/etc/nami/system.nami.yaml), your user.nami.yaml or a project's project.nami.yaml. Leave out anything private. Secrets are never in it, only their names.
       render: yaml

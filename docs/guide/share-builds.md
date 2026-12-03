@@ -46,9 +46,9 @@ Before you serve an app that isn't free from a public host, check its licence. M
 
 ## Use the cache on your other computers
 
-An admin lists the cache in system.nami, with the public key `nami keygen` printed.
+An admin lists the cache in system.nami.yaml, with the public key `nami keygen` printed.
 
-```yaml file="/etc/nami/system.nami"
+```yaml file="/etc/nami/system.nami.yaml"
 caches:
   - url: https://cache.example.org
     key: ada-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
@@ -62,7 +62,7 @@ packages:
 mytool: downloading from cache instead of building
 ```
 
-A user.nami can only use caches the computer already lists, and a project.nami can't add one, so nobody can make the computer trust a key an admin didn't choose.
+A user.nami.yaml can only use caches the computer already lists, and a project.nami.yaml can't add one, so nobody can make the computer trust a key an admin didn't choose.
 
 ## Use another catalog
 

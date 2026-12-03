@@ -34,9 +34,9 @@ pub fn asking_words(mac: bool, own_volume: bool) -> (&'static str, String, &'sta
     };
     let goes = format!("This uninstalls nami itself from this {computer}, not one app: nami, this app, every app and tool installed with nami, {store}.");
     let stays = if mac {
-        "Your user.nami and your home folder stay as they are. To remove one app instead, click Remove on its page."
+        "Your user.nami.yaml and your home folder stay as they are. To remove one app instead, click Remove on its page."
     } else {
-        "Your user.nami, system.nami and home folder stay as they are. To remove one app instead, click Remove on its page."
+        "Your user.nami.yaml, system.nami.yaml and home folder stay as they are. To remove one app instead, click Remove on its page."
     };
     ("Uninstall nami?", goes, stays)
 }
@@ -169,7 +169,7 @@ pub fn overlay(g: &Shell, cx: &mut Context<Shell>) -> Option<gpui::AnyElement> {
             .child(body("nami and the apps installed with it are being removed. This takes a moment.".into())),
         Uninstall::Done => div()
             .child(title("nami is uninstalled"))
-            .child(body(if mac { "Your user.nami and your home folder are as they were. To use nami again, install it from namios.dev." } else { "Your nami files and your home folder are as they were. To use nami again, install it from namios.dev." }.into()))
+            .child(body(if mac { "Your user.nami.yaml and your home folder are as they were. To use nami again, install it from namios.dev." } else { "Your nami files and your home folder are as they were. To use nami again, install it from namios.dev." }.into()))
             .child(buttons().child(button("uninstall-quit", "Quit", true, true).stop(cx).on_click(|_, _, cx| cx.quit()))),
         Uninstall::Failed(said) => div()
             .child(title("nami couldn't be uninstalled"))
@@ -232,10 +232,10 @@ mod tests {
         let (title, goes, stays) = asking_words(false, false);
         assert_eq!(title, "Uninstall nami?");
         assert!(goes.contains("nami itself") && goes.contains("not one app") && goes.contains("every app and tool installed with nami"), "{goes}");
-        assert!(stays.contains("user.nami") && stays.contains("system.nami") && stays.contains("home folder"), "{stays}");
+        assert!(stays.contains("user.nami.yaml") && stays.contains("system.nami.yaml") && stays.contains("home folder"), "{stays}");
         let (_, goes, stays) = asking_words(true, true);
         assert!(goes.contains("from this Mac") && goes.contains("Nix Store volume"), "{goes}");
-        assert!(!stays.contains("system.nami"));
+        assert!(!stays.contains("system.nami.yaml"));
         let (_, goes, _) = asking_words(true, false);
         assert!(!goes.contains("volume"), "Nix's volume stays: {goes}");
         for (a, b, c) in [asking_words(false, false), asking_words(true, true), asking_words(true, false)] {

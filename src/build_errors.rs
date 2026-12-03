@@ -330,7 +330,7 @@ pub fn changed_upstream(url: &str, want: &str, got: &str, lock: &Path) -> String
 pub fn wrong_hash_in_recipe(url: &str, want: &str, got: &str, dir: &Path) -> String {
     let dir = crate::recipe::shown_dir(dir);
     format!(
-        "{url} isn't the file the recipe says: its sha256 is {got}, and package.nami says {want}. If you trust the new one, take it: nami recipe update {dir} --refetch (or put the new sha256 in package.nami)"
+        "{url} isn't the file the recipe says: its sha256 is {got}, and package.nami.yaml says {want}. If you trust the new one, take it: nami recipe update {dir} --refetch (or put the new sha256 in package.nami.yaml)"
     )
 }
 

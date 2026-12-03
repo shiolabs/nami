@@ -151,7 +151,7 @@ fn script_at(script: &'static str) -> String {
     if !std::path::Path::new(script).exists() && std::path::Path::new(&old).exists() { old } else { script.to_string() }
 }
 
-/// For whoever may change it, as system.nami says (`updates: manual`, or the timer in `without:`);
+/// For whoever may change it, as system.nami.yaml says (`updates: manual`, or the timer in `without:`);
 /// for anyone else, as it's set up now (on a Mac, launchd's job: nami's src/auto_update.rs).
 pub fn automatic(g: &Shell) -> bool {
     if g.may_change() {

@@ -11,7 +11,6 @@
 #   releases/<v>/nami-<v>-x86_64-linux.run          offline installer, if dist/ has it
 #   releases/<v>/namios-<v>-x86_64.iso              namiOS's ISO, to try and install, if dist/ has it
 #                                                   (packaging/namios-image.sh)
-#   releases/<v>/namios-installer-<v>-<system>.*        the app that writes it to a USB drive, if dist/ has them
 # (releases/latest-image, from before: the release whose namiOS image, namios-<v>-x86_64.img.xz,
 # older namiOS Installers write. Nothing writes it now; it stays in the bucket as it is, and
 # packaging/r2-prune.sh keeps its release, until those Installers are let go.)
@@ -130,8 +129,8 @@ if [ -n "${INSTALLER_ONLY:-}" ]; then
   exit 0
 fi
 [ -e target/release/nami ] || { echo "missing target/release/nami"; exit 1; }
-[ -n "${CATALOG_ONLY:-}" ] || mkdir -p "$site/releases/$version"
-if [ -z "${RELEASE_ONLY:-}" ] && [ "$SYSTEM" = x86_64-linux ]; then
+[ -n "${CATALOG_ONLY:-}${NAMIOS_INSTALLER_ONLY:-}" ] || mkdir -p "$site/releases/$version"
+if [ -z "${RELEASE_ONLY:-}${NAMIOS_INSTALLER_ONLY:-}" ] && [ "$SYSTEM" = x86_64-linux ]; then
 rev=$(cut -c1-12 "$out/git-revision")
 for f in "$out/index-x86_64-linux.json.xz" "$out/icons.tar" "$out/drvs" "$out/git-revision"; do
   [ -e "$f" ] || { echo "missing $f"; exit 1; }

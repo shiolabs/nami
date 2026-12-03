@@ -37,8 +37,8 @@ EOF
 chmod +x "$W/run.sh"
 R=$W/run.sh
 REPO=$W/repo
-S=$REPO/oldlaptop/system.nami
-U=$REPO/oldlaptop/alice/user.nami
+S=$REPO/oldlaptop/system.nami.yaml
+U=$REPO/oldlaptop/alice/user.nami.yaml
 has_catalog() { test -s "$CATALOG/nix/var/nami/index.json"; }
 # The fixture's secrets (fake ones), which must never be in the repo plain.
 PLAIN="-e 'correct horse battery' -e not-a-real-token -e fake-token-for-tests -e not-a-real-password -e garden-pass-123"
@@ -105,13 +105,13 @@ fi
 
 echo "== Windows"
 WREPO=$W/wrepo
-check "import from Windows' disk" "$R import $W/windows --out $WREPO > $W/win.out 2>&1 && test -s $WREPO/*/system.nami"
-WS=$(echo $WREPO/*/system.nami)
+check "import from Windows' disk" "$R import $W/windows --out $WREPO > $W/win.out 2>&1 && test -s $WREPO/*/system.nami.yaml"
+WS=$(echo $WREPO/*/system.nami.yaml)
 check "its programs as Linux apps" "grep -qx '  - google-chrome' $WS && grep -qx '  - vscode' $WS && grep -qx '  - spotify' $WS && grep -qx '  - steam' $WS"
 check "Rhino (no Linux version) and an unknown one: listed" "grep -q 'Windows program Rhino 8' $WS && grep -q 'Windows program Frobnicator Pro' $WS"
 check "Wi-Fi: the exported copy's password, sealed; the open one; the work one listed" "grep -q 'Home & Garden:' $WS && [ \"\$($R secret show $WS password)\" = garden-pass-123 ] && grep -q 'Library' $WS && grep -q 'Wi-Fi network Corp' $WS"
 check "no secret in plain text" "! grep -rq $PLAIN $WREPO $W/win.out"
-check "nami check passes" "$R check $WS && $R check $WREPO/*/*/user.nami"
+check "nami check passes" "$R check $WS && $R check $WREPO/*/*/user.nami.yaml"
 check "you, as an admin, on namiOS" "grep -A1 '^packages:' $WS | grep -q namios && grep -A2 ' alice:' $WS | grep -q 'admin: true'"
 check "--home: a command per folder" "$R import $W/windows --home > $W/whome.out && grep -q 'Documents/ ~/Documents/' $W/whome.out && grep -q 'OneDrive/Pictures/ ~/Pictures/' $W/whome.out"
 if command -v rsync >/dev/null; then

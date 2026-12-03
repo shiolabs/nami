@@ -7,7 +7,7 @@ desktop would see it:
   - share/metainfo/*.xml (AppStream): summary, homepage, license, developer
   - share/icons (or pixmaps): the icon, 128px PNG if it ships one, else the
     largest PNG scaled down, else its SVG as it is (like publish-icons.py)
-packaging/apps/<name>/app.nami, if there is one, overrides any of the
+packaging/apps/<name>/app.nami.yaml, if there is one, overrides any of the
 entry's fields (description, homepage, license, publisher, mainProgram,
 unfree).
 
@@ -140,7 +140,7 @@ def describe(out_dir, store_path, overrides=None, scale=True):
         entry["mainProgram"] = exe
     for k, v in (overrides or {}).items():
         if k not in OVERRIDABLE:
-            raise ValueError(f"app.nami: unknown key {k!r} (valid: {', '.join(sorted(OVERRIDABLE))})")
+            raise ValueError(f"app.nami.yaml: unknown key {k!r} (valid: {', '.join(sorted(OVERRIDABLE))})")
         entry[k] = v
 
     data, ext = pick_icon(share, desk.get("Icon") or "")
@@ -165,19 +165,27 @@ def merge(index, members, attr, entry, icon, cache):
     return index, members
 
 
+def nami_file(recipe, name):
+    """A recipe's file `name` (package.nami.yaml), or under its name before (package.nami)."""
+    new = os.path.join(recipe, name)
+    old = new[: -len(".yaml")]
+    return new if os.path.exists(new) or not os.path.exists(old) else old
+
+
 def load_overrides(recipe):
-    if not os.path.exists(os.path.join(recipe, "app.nami")):
+    path = nami_file(recipe, "app.nami.yaml")
+    if not os.path.exists(path):
         return {}
     import yaml
 
-    return yaml.safe_load(open(os.path.join(recipe, "app.nami"))) or {}
+    return yaml.safe_load(open(path)) or {}
 
 
 def source_urls(recipe):
     """The url: lines of a recipe (no YAML parser needed): what a reviewer
     has to trust, since the build downloads them."""
     urls = []
-    for line in open(os.path.join(recipe, "package.nami"), encoding="utf-8"):
+    for line in open(nami_file(recipe, "package.nami.yaml"), encoding="utf-8"):
         k, _, v = line.strip().lstrip("-{ ").partition(":")
         if k.strip() == "url":
             urls.append(v.strip().strip("}\"' ").split(",")[0].strip("\"' "))

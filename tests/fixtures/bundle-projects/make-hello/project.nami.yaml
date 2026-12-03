@@ -1,4 +1,4 @@
-# A project whose kind nami doesn't know: project.nami says how it's built.
+# A project whose kind nami doesn't know: project.nami.yaml says how it's built.
 packages:
   - gnumake
 bundle:

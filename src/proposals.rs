@@ -1,6 +1,6 @@
-//! Proposed changes to system.nami, for an administrator to approve.
+//! Proposed changes to system.nami.yaml, for an administrator to approve.
 //!
-//! An agent running as someone can't change system.nami: that takes an
+//! An agent running as someone can't change system.nami.yaml: that takes an
 //! administrator's password, which stays with the human. `nami propose` writes
 //! the change to the person's own spool instead, and Settings shows it.
 //!
@@ -109,7 +109,7 @@ pub fn edits_of(given: &str) -> Result<Vec<Value>> {
     ensure!(!list.is_empty(), "no edits: give one, as `nami config json` takes it ({{\"add\": {{\"path\": [\"packages\"], \"value\": \"docker\"}}}})");
     ensure!(list.len() <= 50, "too many edits in one proposal (50 at most)");
     for e in &list {
-        ensure!(!has_secret(e), "a proposal can't carry a secret: it's kept in a plain file. Add the secret to system.nami yourself (`nami config set ... '!secret ...'`).");
+        ensure!(!has_secret(e), "a proposal can't carry a secret: it's kept in a plain file. Add the secret to system.nami.yaml yourself (`nami config set ... '!secret ...'`).");
         Op::from_json(&e.to_string())?;
     }
     Ok(list)
@@ -232,7 +232,7 @@ pub fn review(p: Proposal, current: &str, check: impl Fn(&str) -> Vec<crate::con
         match edited(current, &p.edits) {
             Ok(after) => {
                 problems = introduced(&check, current, &after);
-                diff = Some(file_diff::file("system.nami", current, &after, "now", "proposed"));
+                diff = Some(file_diff::file("system.nami.yaml", current, &after, "now", "proposed"));
             }
             Err(e) => problems.push(crate::config::Diagnostic { line: 0, column: 0, severity: crate::config::Severity::Error, message: format!("{e:#}"), hint: None }),
         }
@@ -289,14 +289,14 @@ pub fn create(dir: &Path, file: &Path, current: &str, edits: Vec<Value>, reason:
     ensure!(!reason.is_empty(), "say why, in a sentence (--reason): the person approving it reads it");
     let by = tidy(by, BY_MAX);
     let by = if by.is_empty() { "An app".to_string() } else { by };
-    let after = edited(current, &edits).context("the change can't be made to system.nami")?;
-    ensure!(after != current, "system.nami already says that: nothing to change");
+    let after = edited(current, &edits).context("the change can't be made to system.nami.yaml")?;
+    ensure!(after != current, "system.nami.yaml already says that: nothing to change");
     let p = Proposal { id: new_id(dir), by, reason, created: now(), file: file.display().to_string(), base: digest(current), edits, status: Status::Pending, decided: None, message: None };
     let r = review(p, current, check);
     let errors = r.errors();
     if !errors.is_empty() {
         let said: Vec<String> = errors.iter().map(|d| if d.line > 0 { format!("line {}: {}", d.line, d.message) } else { d.message.clone() }).collect();
-        bail!("the change would leave a mistake in system.nami: {}", said.join("; "));
+        bail!("the change would leave a mistake in system.nami.yaml: {}", said.join("; "));
     }
     save(dir, &r.proposal)?;
     Ok(r)
@@ -320,14 +320,14 @@ pub fn ready(dir: &Path, p: &Proposal, expect: Option<&str>, current: &str, chec
         ensure!(e == fingerprint(p), "proposal {} changed since it was shown: nothing was changed. Look at it again.", p.id);
     }
     if digest(current) != p.base {
-        let msg = format!("system.nami changed since {} asked: nothing was changed. Ask for the change again.", p.by);
+        let msg = format!("system.nami.yaml changed since {} asked: nothing was changed. Ask for the change again.", p.by);
         let _ = decide(dir, &p.id, Status::Stale, Some(msg.clone()));
         bail!("{msg}");
     }
     let after = edited(current, &p.edits)?;
     let problems = introduced(&check, current, &after);
     let errors: Vec<String> = problems.iter().filter(|d| d.severity == crate::config::Severity::Error).map(|d| d.message.clone()).collect();
-    ensure!(errors.is_empty(), "the change would leave a mistake in system.nami: {}", errors.join("; "));
+    ensure!(errors.is_empty(), "the change would leave a mistake in system.nami.yaml: {}", errors.join("; "));
     Ok(after)
 }
 
@@ -387,7 +387,7 @@ mod tests {
     #[test]
     fn a_proposal_is_kept_and_read_back() {
         let dir = temp("kept");
-        let r = create(&dir, Path::new("/etc/nami/system.nami"), FILE, add("docker"), "To run the test database.", "Claude", fine).unwrap();
+        let r = create(&dir, Path::new("/etc/nami/system.nami.yaml"), FILE, add("docker"), "To run the test database.", "Claude", fine).unwrap();
         assert!(!r.stale && r.problems.is_empty());
         assert_eq!(r.summary, "Apps: + docker");
         assert!(r.diff.as_ref().unwrap().raw.contains("+  - docker"));
@@ -408,7 +408,7 @@ mod tests {
     #[test]
     fn what_cant_be_proposed() {
         let dir = temp("refused");
-        let file = Path::new("/etc/nami/system.nami");
+        let file = Path::new("/etc/nami/system.nami.yaml");
         assert!(create(&dir, file, FILE, add("docker"), "  ", "Claude", fine).is_err());
         assert!(create(&dir, file, FILE, add("firefox"), "Again.", "Claude", fine).unwrap_err().to_string().contains("already"));
         let broken = |t: &str| if t.contains("dokcer") { vec![Diagnostic { line: 3, column: 1, severity: Severity::Error, message: "no package named dokcer".into(), hint: None }] } else { Vec::new() };
@@ -428,10 +428,10 @@ mod tests {
     #[test]
     fn the_password_box_says_what_changes_in_a_sentence() {
         let edits = edits_of(r#"[{"add": {"path": ["packages"], "value": "docker"}}, {"add": {"path": ["services"], "value": "docker.socket"}}]"#).unwrap();
-        let d = file_diff::file("system.nami", FILE, &edited(FILE, &edits).unwrap(), "now", "proposed");
+        let d = file_diff::file("system.nami.yaml", FILE, &edited(FILE, &edits).unwrap(), "now", "proposed");
         assert_eq!(asked("Claude", &d), "Claude asked to add docker to Apps and docker.socket to Services.");
         let gone = edits_of(r#"{"remove": {"path": ["packages"], "value": "firefox"}}"#).unwrap();
-        let d = file_diff::file("system.nami", FILE, &edited(FILE, &gone).unwrap(), "now", "proposed");
+        let d = file_diff::file("system.nami.yaml", FILE, &edited(FILE, &gone).unwrap(), "now", "proposed");
         assert_eq!(asked("Claude", &d), "Claude asked to remove firefox from Apps.");
     }
 
@@ -445,14 +445,14 @@ mod tests {
     #[test]
     fn a_stale_proposal_is_refused() {
         let dir = temp("stale");
-        let r = create(&dir, Path::new("/etc/nami/system.nami"), FILE, add("docker"), "Docker, please.", "Claude", fine).unwrap();
+        let r = create(&dir, Path::new("/etc/nami/system.nami.yaml"), FILE, add("docker"), "Docker, please.", "Claude", fine).unwrap();
         let p = r.proposal;
         assert_eq!(ready(&dir, &p, Some(&fingerprint(&p)), FILE, fine).unwrap(), "# the office laptop\npackages:\n  - firefox\n  - docker\n");
         assert!(ready(&dir, &p, Some("0000"), FILE, fine).unwrap_err().to_string().contains("changed since it was shown"));
         let now = format!("{FILE}  - vlc\n");
         assert!(review(p.clone(), &now, fine).stale);
         let e = ready(&dir, &p, None, &now, fine).unwrap_err().to_string();
-        assert!(e.contains("system.nami changed since Claude asked"), "{e}");
+        assert!(e.contains("system.nami.yaml changed since Claude asked"), "{e}");
         assert_eq!(load(&dir, &p.id).unwrap().status, Status::Stale);
         assert!(ready(&dir, &load(&dir, &p.id).unwrap(), None, FILE, fine).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
@@ -461,7 +461,7 @@ mod tests {
     #[test]
     fn checked_again_at_apply_time() {
         let dir = temp("again");
-        let r = create(&dir, Path::new("/etc/nami/system.nami"), FILE, add("docker"), "Docker.", "Claude", fine).unwrap();
+        let r = create(&dir, Path::new("/etc/nami/system.nami.yaml"), FILE, add("docker"), "Docker.", "Claude", fine).unwrap();
         let gone = |t: &str| if t.contains("docker") { vec![Diagnostic { line: 4, column: 5, severity: Severity::Error, message: "no package docker".into(), hint: None }] } else { Vec::new() };
         assert!(ready(&dir, &r.proposal, None, FILE, gone).is_err());
         assert_eq!(load(&dir, &r.proposal.id).unwrap().status, Status::Pending);

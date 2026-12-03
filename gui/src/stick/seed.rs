@@ -1,5 +1,5 @@
 //! Your files, handed to namiOS: the folder `namios` on the drive, as anyone puts theirs there
-//! by hand, with `system.nami`, `user.nami` (the first person's) or
+//! by hand, with `system.nami.yaml`, `user.nami.yaml` (the first person's) or
 //! `source` (a git address). Move to namiOS writes it to the NAMIOS drive of the ISO it wrote
 //! (gpt.rs), once the ISO is checked (`add`, as write.rs's `then`), then reads it back. The ISO's
 //! session takes it as it starts, and Install namiOS installs that computer: the files are
@@ -10,9 +10,11 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 pub const DIR: &str = "namios";
-const FILES: [&str; 3] = ["system.nami", "user.nami", "source"];
-/// system.nami's name until 0.19: still read, and removed when writing.
-const OLD_SYSTEM_FILE: &str = "computer.nami";
+const FILES: [&str; 3] = ["system.nami.yaml", "user.nami.yaml", "source"];
+/// Their names before, still read, and removed when writing: system.nami.yaml was system.nami,
+/// and computer.nami until 0.19; user.nami.yaml was user.nami. (.nami.yml is YAML's other ending.)
+const OLD_SYSTEM_FILES: [&str; 3] = ["system.nami.yml", "system.nami", "computer.nami"];
+const OLD_USER_FILES: [&str; 2] = ["user.nami.yml", "user.nami"];
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Seed {
@@ -33,13 +35,14 @@ impl Seed {
     }
 
     fn from_files(mut get: impl FnMut(&str) -> Option<String>) -> Seed {
-        let system = get(FILES[0]).or_else(|| get(OLD_SYSTEM_FILE));
-        Seed { system, user: get(FILES[1]), source: get(FILES[2]).map(|s| s.trim().to_string()) }
+        let system = get(FILES[0]).or_else(|| OLD_SYSTEM_FILES.iter().find_map(|n| get(n)));
+        let user = get(FILES[1]).or_else(|| OLD_USER_FILES.iter().find_map(|n| get(n)));
+        Seed { system, user, source: get(FILES[2]).map(|s| s.trim().to_string()) }
     }
 
     pub fn save(&self, dir: &Path) -> std::io::Result<()> {
         std::fs::create_dir_all(dir)?;
-        for n in FILES.iter().chain([&OLD_SYSTEM_FILE]) {
+        for n in FILES.iter().chain(OLD_SYSTEM_FILES.iter()).chain(OLD_USER_FILES.iter()) {
             let _ = std::fs::remove_file(dir.join(n));
         }
         for (n, t) in self.files() {
@@ -172,7 +175,7 @@ pub fn put<D: Read + Write + Seek>(disk: D, base: u64, size: u64, seed: &Seed) -
                 Ok(d) => d,
                 Err(_) => root.create_dir(DIR).map_err(bad)?,
             };
-            for n in FILES.iter().chain([&OLD_SYSTEM_FILE]) {
+            for n in FILES.iter().chain(OLD_SYSTEM_FILES.iter()).chain(OLD_USER_FILES.iter()) {
                 let _ = dir.remove(n);
             }
             for (n, t) in seed.files() {
@@ -256,6 +259,24 @@ mod tests {
 
     const MIB: u64 = 1 << 20;
 
+    /// A folder with the files by their names before (system.nami, user.nami): read, and
+    /// written again by the names nami writes, the old ones gone.
+    #[test]
+    fn a_folder_with_the_names_before() {
+        let d = std::env::temp_dir().join(format!("nami-gui-seed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("system.nami"), "hostname: old\n").unwrap();
+        std::fs::write(d.join("user.nami"), "packages: [jq]\n").unwrap();
+        let s = Seed::load(&d).unwrap();
+        assert_eq!((s.system.as_deref(), s.user.as_deref()), (Some("hostname: old\n"), Some("packages: [jq]\n")));
+        s.save(&d).unwrap();
+        let mut names: Vec<String> = std::fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        assert_eq!(names, ["system.nami.yaml", "user.nami.yaml"]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     /// A FAT32 partition of 40 MiB at 1 MiB, holding one of the image's files.
     fn disk() -> Vec<u8> {
         let mut part = Cursor::new(vec![0u8; 40 * MIB as usize]);
@@ -285,16 +306,16 @@ mod tests {
         fs.root_dir().open_file("EFI/BOOT/BOOTX64.EFI").unwrap().read_to_string(&mut shim).unwrap();
         assert_eq!(shim, "shim");
         let mut got = String::new();
-        fs.root_dir().open_file("namios/system.nami").unwrap().read_to_string(&mut got).unwrap();
+        fs.root_dir().open_file("namios/system.nami.yaml").unwrap().read_to_string(&mut got).unwrap();
         assert_eq!(got, system);
         let names: Vec<String> = fs.root_dir().open_dir("namios").unwrap().iter().map(|e| e.unwrap().file_name()).filter(|n| !n.starts_with('.')).collect();
-        assert_eq!(names, ["system.nami", "user.nami"]);
+        assert_eq!(names, ["system.nami.yaml", "user.nami.yaml"]);
     }
 
     #[test]
     fn a_git_address_alone_and_written_again() {
         let d = put_checked(Cursor::new(disk()), MIB, 40 * MIB, &Seed { system: Some("x: 1\n".into()), ..Default::default() }).unwrap();
-        // Written again with only a git address: system.nami goes.
+        // Written again with only a git address: system.nami.yaml goes.
         let seed = Seed { source: Some("github:you/config/laptop".into()), ..Default::default() };
         let mut d = put_checked(d, MIB, 40 * MIB, &seed).unwrap();
         assert_eq!(read(&mut d, MIB, 40 * MIB).unwrap(), seed);
@@ -303,7 +324,7 @@ mod tests {
         let mut line = String::new();
         fs.root_dir().open_file("namios/source").unwrap().read_to_string(&mut line).unwrap();
         assert_eq!(line, "github:you/config/laptop\n");
-        assert!(fs.root_dir().open_file("namios/system.nami").is_err());
+        assert!(fs.root_dir().open_file("namios/system.nami.yaml").is_err());
     }
 
     #[test]
@@ -371,7 +392,7 @@ mod tests {
         fatfs::format_volume(&mut part, fatfs::FormatVolumeOptions::new().fat_type(fatfs::FatType::Fat16).volume_label(*b"NAMIOS     ")).unwrap();
         {
             let fs = fatfs::FileSystem::new(&mut part, fatfs::FsOptions::new()).unwrap();
-            fs.root_dir().create_dir("namios").unwrap().create_file("README.txt").unwrap().write_all(b"Put your system.nami in this folder").unwrap();
+            fs.root_dir().create_dir("namios").unwrap().create_file("README.txt").unwrap().write_all(b"Put your system.nami.yaml in this folder").unwrap();
         }
         d[at as usize..(at + size) as usize].copy_from_slice(&part.into_inner());
         let drive = crate::gpt::drive(&d[..MIB as usize]).unwrap();
@@ -387,6 +408,6 @@ mod tests {
         let mut part = Cursor::new(after[at as usize..(at + size) as usize].to_vec());
         let fs = fatfs::FileSystem::new(&mut part, fatfs::FsOptions::new()).unwrap();
         let names: Vec<String> = fs.root_dir().open_dir("namios").unwrap().iter().map(|e| e.unwrap().file_name()).filter(|n| !n.starts_with('.')).collect();
-        assert_eq!(names, ["README.txt", "system.nami", "user.nami"]);
+        assert_eq!(names, ["README.txt", "system.nami.yaml", "user.nami.yaml"]);
     }
 }

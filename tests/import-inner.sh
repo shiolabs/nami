@@ -16,8 +16,8 @@ as_alice 'mkdir -p ~/nix && cp /src/tests/fixtures/import/e2e/home.nix ~/nix/'
 
 echo "== import"
 check "import writes her user file" "as_alice 'nami import ~/nix/home.nix'"
-check "it has the shell setup" "as_alice 'grep -A3 \"shell:\" ~/.config/nami/user.nami' | grep -q zsh"
-check "and nothing important left out" "! as_alice 'sed -n \"/Not converted/,\\\$p\" ~/.config/nami/user.nami' | grep -E 'programs\\.(zsh|starship|zoxide|tmux)'"
+check "it has the shell setup" "as_alice 'grep -A3 \"shell:\" ~/.config/nami/user.nami.yaml' | grep -q zsh"
+check "and nothing important left out" "! as_alice 'sed -n \"/Not converted/,\\\$p\" ~/.config/nami/user.nami.yaml' | grep -E 'programs\\.(zsh|starship|zoxide|tmux)'"
 
 echo "== apply"
 check "apply works" "as_alice 'nami apply'"
@@ -67,14 +67,14 @@ nami remove git >/dev/null 2>&1
 chmod -R a+rX /srv/cfg
 # As on a new computer: no user.nami of her own (the import above wrote one,
 # and nami leaves a file of your own in place).
-as_alice 'rm -f ~/.config/nami/user.nami'
+as_alice 'rm -f ~/.config/nami/user.nami.yaml'
 # The repo is root's: git clones another user's local repo only when told it's safe.
 safe="GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*'"
 check "there's no git on the PATH" "! as_alice 'command -v git'"
 check "alice sets up from the repo" "as_alice \"$safe nami apply file:///srv/cfg\" >/tmp/cfg.out 2>&1"
 check "her ~/.config/nami is its checkout" "as_alice 'test -d ~/.config/nami/.git && grep -q cowsay ~/.config/nami/box/alice/user.nami && test \"\$(readlink ~/.config/nami/user.nami)\" = /home/alice/.config/nami/box/alice/user.nami'"
 check "what was there is kept aside" "as_alice 'ls -d ~/.config/nami.before-*'"
-check "her user.nami is the repo's, its link out of git" "as_alice 'cd / && nami config path' | grep -qx /home/alice/.config/nami/user.nami && as_alice 'grep -qx /user.nami ~/.config/nami/.git/info/exclude'"
+check "her user.nami is the repo's, its link out of git" "as_alice 'cd / && nami config path' | grep -qx /home/alice/.config/nami/user.nami && as_alice 'grep -qxF /user.nami* ~/.config/nami/.git/info/exclude'"
 check "nami check of the checkout leaves her link alone" "as_alice 'nami check ~/.config/nami'"
 check "its packages" "as_alice '~/.local/state/nami/profile/bin/cowsay hi'"
 check "its environment" "as_alice 'bash -lc \"echo \\\$FROM_REPO\"' | grep -x yes"

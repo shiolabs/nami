@@ -447,7 +447,7 @@ mod tests {
         assert!(!skipped.iter().any(|s| s.contains("Google") && !s.contains("Chrome")), "maker folders in Program Files aren't listed: {skipped:?}");
         // The exported copy (C:\wifi) has the password.
         let home = &m.system.top.iter().find(|(p, _)| p.join(".") == "wifi.Home & Garden").unwrap().1;
-        assert_eq!(serde_yaml::to_string(home).unwrap(), "security: sae\npassword: !secret garden-pass-123\n");
+        assert_eq!(serde_yaml::to_string(home).unwrap(), "security: sae\npassword:\n  '!secret': garden-pass-123\n");
         assert!(m.home.folders.iter().any(|(f, _)| f == "Documents") && m.home.folders.iter().any(|(f, t)| f == "OneDrive/Pictures" && t == "Pictures"));
     }
 

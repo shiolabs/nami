@@ -12,6 +12,33 @@ use crate::cmd::files::system_config;
 use crate::cmd::catalog::nix_from_catalog;
 use crate::{doctor, hardware, import, profile, recipe, report, run_once, runtime, secrets, selfupdate, services, style, tell};
 
+/// `nami migrate`'s files: those named, else yours and the project's here (root: the system's).
+pub(crate) fn migrate_files(root: &std::path::Path, files: Vec<PathBuf>) -> Result<()> {
+    crate::oldnames::quiet();
+    let root_runs = profile::is_root();
+    let starts: Vec<PathBuf> = if !files.is_empty() {
+        files
+    } else if root_runs {
+        vec![crate::config::system_file()]
+    } else {
+        let here = std::env::current_dir().ok().and_then(|d| crate::project::find(&d));
+        std::iter::once(crate::config::user_file()).chain(here).collect()
+    };
+    let starts: Vec<PathBuf> = starts.into_iter().filter(|f| f.symlink_metadata().is_ok()).collect();
+    let said = crate::migrate::rename_files(&starts, root);
+    for line in &said {
+        println!("{line}");
+    }
+    if said.is_empty() {
+        println!("nothing to rename: {}", if starts.is_empty() { "no nami files here".to_string() } else { "the files have their names".to_string() });
+    }
+    let system = crate::config::system_file();
+    if !root_runs && crate::oldnames::rename_note(&system).is_some() && system.exists() {
+        println!("the system's {} is an admin's to rename: sudo nami migrate", system.display());
+    }
+    Ok(())
+}
+
 /// Secrets need neither root nor the daemon: they only touch your files.
 pub(crate) fn secret_command(command: SecretCommand) -> Result<()> {
     match command {
@@ -184,14 +211,14 @@ pub(crate) fn doctor(store: &Store, profiles: &Profiles, json: bool) -> Result<(
             } else if !s.listed {
                 let folder = file.as_deref().and_then(std::path::Path::parent).map_or("<computer's folder>".into(), |p| p.display().to_string());
                 say(&format!("⚠ This computer has {} · the {} package is for it", s.hardware, s.package));
-                println!("    {}{}{}", paint.accent(&format!("nami new {folder} --from {}", s.package)), paint.dim(", then list "), paint.dim(&format!("- {} in its system.nami", s.package)));
+                println!("    {}{}{}", paint.accent(&format!("nami new {folder} --from {}", s.package)), paint.dim(", then list "), paint.dim(&format!("- {} in its system.nami.yaml", s.package)));
             }
         }
     }
-    // system.nami is the admins' alone, so its packages' checks are too.
+    // system.nami.yaml is the admins' alone, so its packages' checks are too.
     if crate::nami_os::here() && std::fs::File::open(system_config()).is_err() {
         if !json {
-            println!("\n{}", paint.dim("What this computer's packages set up is an administrator's to check (system.nami is theirs)."));
+            println!("\n{}", paint.dim("What this computer's packages set up is an administrator's to check (system.nami.yaml is theirs)."));
         }
     } else if crate::nami_os::here() {
         let file = system_config();

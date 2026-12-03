@@ -63,15 +63,15 @@ useradd -m bob
 as_bob() { su - bob -c "$1"; }
 as_bob 'nami install cowsay' >/dev/null 2>&1
 check "nami undo takes his first install back" "as_bob 'nami undo' && ! as_bob 'command -v cowsay'"
-check "and out of his user.nami" "! grep -q cowsay /home/bob/.config/nami/user.nami"
-check "nami undo 1 brings it back" "as_bob 'nami undo 1' && as_bob 'cowsay hej' && grep -q cowsay /home/bob/.config/nami/user.nami"
+check "and out of his user.nami" "! grep -q cowsay /home/bob/.config/nami/user.nami.yaml"
+check "nami undo 1 brings it back" "as_bob 'nami undo 1' && as_bob 'cowsay hej' && grep -q cowsay /home/bob/.config/nami/user.nami.yaml"
 check "past his first change: nothing to undo" "as_bob 'nami undo' && ! as_bob 'nami undo' && as_bob 'nami undo' 2>&1 | grep -q 'before your first change'"
 
 echo "== carol, an admin: sudo decides (plain apply and undo are hers, --system the computer's)"
 useradd -m -G sudo carol
 as_carol() { su - carol -c "$1"; }
 # (The computer keeping its changes again: above, it kept one.)
-printf 'packages:\n  - hello\n' > /etc/nami/system.nami && nami apply >/dev/null 2>&1
+printf 'packages:\n  - hello\n' > /etc/nami/system.nami.yaml && nami apply >/dev/null 2>&1
 M=/home/carol/.local/state/nami/profile/bin
 as_carol 'nami install cowsay' >/dev/null 2>&1
 check "for everyone: says sudo nami undo" "as_carol 'nami install --system figlet' 2>&1 | grep -q 'Undo with sudo nami undo'"
@@ -80,11 +80,11 @@ check "nami undo again: nothing of hers, and it says where the computer's are" "
 check "nami undo --user is hers too" "as_carol 'nami undo --user 1' && [ -e $M/cowsay ]"
 check "nami history is hers; --system the computer's" "as_carol 'nami history' | grep -q cowsay && as_carol 'nami history --system' | grep -q figlet && ! as_carol 'nami history' | grep -q figlet"
 check "nami undo --system: the computer's (figlet)" "as_carol 'nami undo --system' && ! as_carol 'command -v figlet' && [ -e $M/cowsay ]"
-printf 'packages:\n  - ripgrep\n' > /home/carol/.config/nami/user.nami && chown carol /home/carol/.config/nami/user.nami
-printf 'packages:\n  - hello\n  - jq\n' > /etc/nami/system.nami
+printf 'packages:\n  - ripgrep\n' > /home/carol/.config/nami/user.nami.yaml && chown carol /home/carol/.config/nami/user.nami.yaml
+printf 'packages:\n  - hello\n  - jq\n' > /etc/nami/system.nami.yaml
 check "nami apply: her file, and it says so" "as_carol 'nami apply' 2>&1 | grep -q 'Applied ~/.config/nami/user.nami' && [ -e $M/rg ] && ! test -e /nix/var/nami/profiles/default/bin/jq"
 check "nami apply --system: the system's, and it says so" "as_carol 'nami apply --system' 2>&1 | grep -q \"Applied system.nami\" && test -e /nix/var/nami/profiles/default/bin/jq"
-check "root's nami apply: the system's" "printf 'packages:\n  - hello\n' > /etc/nami/system.nami && nami apply 2>&1 | grep -q \"system.nami\" && ! test -e /nix/var/nami/profiles/default/bin/jq && [ -e $M/rg ]"
+check "root's nami apply: the system's" "printf 'packages:\n  - hello\n' > /etc/nami/system.nami.yaml && nami apply 2>&1 | grep -q \"system.nami\" && ! test -e /nix/var/nami/profiles/default/bin/jq && [ -e $M/rg ]"
 
 echo "== alice: boundaries"
 check_fails "can't write the store directly" "as_alice 'touch /nix/store/evil'"

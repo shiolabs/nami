@@ -17,13 +17,13 @@ impl Scratch {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("root/etc/nami")).unwrap();
         std::fs::create_dir_all(dir.join("home")).unwrap();
-        std::fs::write(dir.join("root/etc/nami/system.nami"), COMPUTER).unwrap();
-        std::fs::write(dir.join("home/user.nami"), "packages:\n  - ripgrep\n").unwrap();
+        std::fs::write(dir.join("root/etc/nami/system.nami.yaml"), COMPUTER).unwrap();
+        std::fs::write(dir.join("home/user.nami.yaml"), "packages:\n  - ripgrep\n").unwrap();
         Scratch(dir)
     }
 
     fn computer(&self) -> PathBuf {
-        self.0.join("root/etc/nami/system.nami")
+        self.0.join("root/etc/nami/system.nami.yaml")
     }
 
     fn spool(&self) -> PathBuf {
@@ -125,7 +125,7 @@ fn an_agent_says_hello_lists_the_tools_and_proposes_a_change() {
     // Their own file, changed with no one asked.
     let changed = server.call("config", json!({ "edit": { "set": { "path": ["env", "EDITOR"], "value": "hx" } } }));
     assert_eq!(changed["isError"], false, "{changed}");
-    assert!(std::fs::read_to_string(s.0.join("home/user.nami")).unwrap().contains("EDITOR: hx"));
+    assert!(std::fs::read_to_string(s.0.join("home/user.nami.yaml")).unwrap().contains("EDITOR: hx"));
 
     // The computer's: proposed, kept, and the file untouched.
     let proposed = server.call("propose", json!({ "edit": { "add": { "path": ["packages"], "value": "vlc" } }, "reason": "Ada asked for a video player." }));
@@ -195,7 +195,7 @@ fn a_stale_proposal_is_refused_with_a_clear_message() {
     let out = s.nami().args(["proposals", "apply", &id, "--expect", &fingerprint]).output().unwrap();
     assert!(!out.status.success());
     let said = String::from_utf8_lossy(&out.stderr);
-    assert!(said.contains("system.nami changed since Claude asked: nothing was changed. Ask for the change again."), "{said}");
+    assert!(said.contains("system.nami.yaml changed since Claude asked: nothing was changed. Ask for the change again."), "{said}");
     assert_eq!(std::fs::read_to_string(s.computer()).unwrap(), format!("{COMPUTER}  - gimp\n"));
     let shown = s.nami().args(["proposals", "show", &id, "--json"]).output().unwrap();
     let shown: Value = serde_json::from_slice(&shown.stdout).unwrap();

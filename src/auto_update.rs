@@ -1,7 +1,7 @@
 //! Daily updates on another distribution, as namiOS has them: nami-update.timer runs
 //! `nami os-update` as root once a day, which updates nami, the catalog and the system's
 //! apps, and tells whoever's at a desktop what changed or that updating has stopped working.
-//! `updates: manual` in system.nami takes the timer away. On NixOS the timer is in
+//! `updates: manual` in system.nami.yaml takes the timer away. On NixOS the timer is in
 //! /etc/systemd/system.control, since /etc/systemd/system is read-only there.
 //!
 //! On a Mac it's the LaunchDaemon dev.namios.update instead; launchd also runs it after
@@ -21,7 +21,7 @@ const SERVICE: &str = "nami-update.service";
 fn service_text(root: &Path) -> String {
     format!(
         "\
-# Made by nami (nami os-update --set-up): system.nami's `updates:` says whether.
+# Made by nami (nami os-update --set-up): system.nami.yaml's `updates:` says whether.
 [Unit]
 Description=Updates nami and the system's apps
 Wants=network-online.target
@@ -38,7 +38,7 @@ TimeoutStartSec=3h
 }
 
 const TIMER_TEXT: &str = "\
-# Made by nami (nami os-update --set-up): system.nami's `updates:` says whether.
+# Made by nami (nami os-update --set-up): system.nami.yaml's `updates:` says whether.
 [Unit]
 Description=Updates nami and the system's apps, daily
 [Timer]
@@ -138,7 +138,7 @@ fn plist_text(root: &Path) -> String {
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple Computer//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-{MADE_BY}: updates nami and the system's apps once a day; system.nami's `updates:` says whether. -->
+{MADE_BY}: updates nami and the system's apps once a day; system.nami.yaml's `updates:` says whether. -->
 <plist version="1.0">
 <dict>
   <key>Label</key>

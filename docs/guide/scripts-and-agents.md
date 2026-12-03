@@ -12,7 +12,7 @@ nami search ripgrep --json        # [{"attr": "ripgrep", "version": "14.1.1", ..
 nami list --json                  # what's installed
 nami status --json                # who you are to nami, your change, the catalog
 nami history --json               # every change, to go back to
-nami check user.nami --json       # problems in a file, by line
+nami check user.nami.yaml --json  # problems in a file, by line
 nami apply --dry-run --json       # what would change, without changing it
 ```
 
@@ -69,6 +69,6 @@ Without a terminal, nami asks nothing in one either, but a change to the compute
 
 ## Tell your agent about nami
 
-`nami new <folder> --from <starter>` writes an `AGENTS.md` next to `project.nami`. It tells coding agents how to run the project's tasks, add a tool, and read nami's JSON. A file that's already there is kept.
+`nami new <folder> --from <starter>` writes an `AGENTS.md` next to `project.nami.yaml`. It tells coding agents how to run the project's tasks, add a tool, and read nami's JSON. A file that's already there is kept.
 
 For an overview of nami to give a language model, see [/llms.txt](https://namios.dev/llms.txt).

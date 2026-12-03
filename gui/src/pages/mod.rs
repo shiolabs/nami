@@ -45,8 +45,8 @@ pub fn back(g: &mut crate::Shell, cx: &mut gpui::Context<crate::Shell>) -> bool 
     true
 }
 
-/// Apps' two sides on namiOS, one line in the sidebar: User (your user.nami: Installed's
-/// page) and System (system.nami: the computer's, for everyone on it). The white pill on grey, as a Mac's
+/// Apps' two sides on namiOS, one line in the sidebar: User (your user.nami.yaml: Installed's
+/// page) and System (system.nami.yaml: the computer's, for everyone on it). The white pill on grey, as a Mac's
 /// segmented control.
 pub fn whose_apps(everyone: bool, cx: &mut gpui::Context<crate::Shell>) -> gpui::Div {
     use gpui::prelude::*;
@@ -202,7 +202,7 @@ pub fn is_folder(dir: Option<&std::path::Path>, entry: &Value) -> bool {
         Value::Object(m) => m.keys().next().map(String::as_str).unwrap_or(""),
         _ => return false,
     };
-    name.contains('/') || dir.is_some_and(|dir| crate::nami::existing(dir.join("../packages").join(name).join("package.nami")).is_file())
+    name.contains('/') || dir.is_some_and(|dir| crate::nami::existing(dir.join("../packages").join(name).join("package.nami.yaml")).is_file())
 }
 
 pub fn list_at(file: &Value, key: &str) -> Vec<String> {

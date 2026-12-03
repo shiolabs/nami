@@ -9,10 +9,10 @@
 //!   can't be told from it.
 //! - `@ref` is always the branch, tag or commit.
 //! - `#name` is always a name inside the repo: a set's file, a shared tool, or a config
-//!   repo's computer (`git+https://…/os.git@v2#gaming.nami`, `github:acme/tools@v2#greet`).
+//!   repo's computer (`git+https://…/os.git@v2#gaming.nami.yaml`, `github:acme/tools@v2#greet`).
 //!
 //! The earlier spellings still work until nami 1.0, with a notice: a ref after the name
-//! (`#gaming.nami@v2`) and a config repo URL's `#ref`.
+//! (`#gaming.nami.yaml@v2`) and a config repo URL's `#ref`.
 //!
 //! This file has no other part of nami in it: nami-gui reads addresses with it too.
 
@@ -91,7 +91,7 @@ pub fn parse(text: &str, used: Use) -> Result<GitRef> {
         let repo = repo.strip_suffix(".git").unwrap_or(repo);
         ensure!(name_ok(owner) && name_ok(repo), "write it as {FORMS}");
         let path = parts.next().unwrap_or("").trim_matches('/').to_string();
-        ensure!(path_ok(&path), "{path:?} isn't a path in the repo (like gaming.nami, or tools/cli)");
+        ensure!(path_ok(&path), "{path:?} isn't a path in the repo (like gaming.nami.yaml, or tools/cli)");
         (Repo::GitHub { owner: owner.into(), repo: repo.into() }, path, r.map(String::from))
     } else {
         let (url, plus) = match before.strip_prefix("git+") {
@@ -129,7 +129,7 @@ pub fn parse(text: &str, used: Use) -> Result<GitRef> {
         }
     }
     if let Some(n) = &name {
-        ensure!(path_ok(n.trim_matches('/')), "{n:?} isn't a name in the repo (like gaming.nami, greet or laptop)");
+        ensure!(path_ok(n.trim_matches('/')), "{n:?} isn't a name in the repo (like gaming.nami.yaml, greet or laptop)");
         name = Some(n.trim_matches('/').to_string());
     }
     let git_ref = at.as_deref().map(ref_of).transpose()?;
@@ -194,20 +194,20 @@ mod tests {
 
     #[test]
     fn the_new_form() {
-        let r = p("github:alice/os/gaming.nami@v2");
-        assert_eq!((r.path.as_str(), r.git_ref.as_deref(), r.name.as_deref(), r.old.as_deref()), ("gaming.nami", Some("v2"), None, None));
+        let r = p("github:alice/os/gaming.nami.yaml@v2");
+        assert_eq!((r.path.as_str(), r.git_ref.as_deref(), r.name.as_deref(), r.old.as_deref()), ("gaming.nami.yaml", Some("v2"), None, None));
         assert_eq!(r.url(), "https://github.com/alice/os.git");
         assert_eq!(r.repo_at(), "github:alice/os@v2");
-        let r = p("github:alice/os@v2#gaming.nami");
-        assert_eq!((r.path.as_str(), r.git_ref.as_deref(), r.name.as_deref(), r.old), ("", Some("v2"), Some("gaming.nami"), None));
+        let r = p("github:alice/os@v2#gaming.nami.yaml");
+        assert_eq!((r.path.as_str(), r.git_ref.as_deref(), r.name.as_deref(), r.old), ("", Some("v2"), Some("gaming.nami.yaml"), None));
         let r = p("github:acme/tools/cli@v2#greet");
         assert_eq!((r.path.as_str(), r.git_ref.as_deref(), r.name.as_deref()), ("cli", Some("v2"), Some("greet")));
-        let r = p("git+https://codeberg.org/bob/os.git@v2#gaming.nami");
-        assert_eq!((r.url().as_str(), r.git_ref.as_deref(), r.name.as_deref(), r.old.as_deref()), ("https://codeberg.org/bob/os.git", Some("v2"), Some("gaming.nami"), None));
+        let r = p("git+https://codeberg.org/bob/os.git@v2#gaming.nami.yaml");
+        assert_eq!((r.url().as_str(), r.git_ref.as_deref(), r.name.as_deref(), r.old.as_deref()), ("https://codeberg.org/bob/os.git", Some("v2"), Some("gaming.nami.yaml"), None));
         assert_eq!(r.repo_at(), "git+https://codeberg.org/bob/os.git@v2");
-        assert_eq!(r.to_string(), "git+https://codeberg.org/bob/os.git@v2#gaming.nami");
+        assert_eq!(r.to_string(), "git+https://codeberg.org/bob/os.git@v2#gaming.nami.yaml");
         // A ref with a slash; the user before a host isn't a ref.
-        assert_eq!(p("github:alice/os@feature/x#gaming.nami").git_ref.as_deref(), Some("feature/x"));
+        assert_eq!(p("github:alice/os@feature/x#gaming.nami.yaml").git_ref.as_deref(), Some("feature/x"));
         let r = p("git+ssh://git@host/os.git");
         assert_eq!((r.url().as_str(), r.git_ref), ("ssh://git@host/os.git", None));
         let r = p("git+ssh://git@host/os.git@main");
@@ -220,11 +220,11 @@ mod tests {
 
     #[test]
     fn earlier_spellings_still_work_with_a_notice() {
-        let r = p("git+https://codeberg.org/bob/os#gaming.nami@v2");
-        assert_eq!((r.git_ref.as_deref(), r.name.as_deref()), (Some("v2"), Some("gaming.nami")));
-        assert_eq!(r.old.as_deref(), Some("git+https://codeberg.org/bob/os@v2#gaming.nami"));
-        let say = r.notice("git+https://codeberg.org/bob/os#gaming.nami@v2").unwrap();
-        assert!(say.contains("write git+https://codeberg.org/bob/os@v2#gaming.nami") && say.contains("until nami 1.0"), "{say}");
+        let r = p("git+https://codeberg.org/bob/os#gaming.nami.yaml@v2");
+        assert_eq!((r.git_ref.as_deref(), r.name.as_deref()), (Some("v2"), Some("gaming.nami.yaml")));
+        assert_eq!(r.old.as_deref(), Some("git+https://codeberg.org/bob/os@v2#gaming.nami.yaml"));
+        let say = r.notice("git+https://codeberg.org/bob/os#gaming.nami.yaml@v2").unwrap();
+        assert!(say.contains("write git+https://codeberg.org/bob/os@v2#gaming.nami.yaml") && say.contains("until nami 1.0"), "{say}");
         let r = p("git+file:///srv/os.git#@main");
         assert_eq!((r.git_ref.as_deref(), r.name, r.old.as_deref()), (Some("main"), None, Some("git+file:///srv/os.git@main")));
         // The Installer's: the computer, then the ref.
@@ -235,7 +235,7 @@ mod tests {
         assert_eq!((r.git_ref.as_deref(), r.name, r.old.as_deref()), (Some("v2"), None, Some("https://h.org/cfg.git@v2")));
         let r = parse("git@github.com:ada/cfg.git#v2", Use::ConfigRepo).unwrap();
         assert_eq!((r.url().as_str(), r.git_ref.as_deref(), r.old.as_deref()), ("git@github.com:ada/cfg.git", Some("v2"), Some("git@github.com:ada/cfg.git@v2")));
-        assert_eq!(p("github:alice/os/gaming.nami@v2").notice("x"), None);
+        assert_eq!(p("github:alice/os/gaming.nami.yaml@v2").notice("x"), None);
     }
 
     #[test]

@@ -155,7 +155,7 @@ fn picture_at(path: &Path, pixels: u32) -> Option<image::RgbaImage> {
     Some(picture.resize(pixels, pixels, image::imageops::FilterType::Lanczos3).to_rgba8())
 }
 
-fn drawn(bytes: &[u8], pixels: u32) -> Option<image::RgbaImage> {
+pub fn drawn(bytes: &[u8], pixels: u32) -> Option<image::RgbaImage> {
     use resvg::{tiny_skia, usvg};
     let tree = usvg::Tree::from_data(bytes, &usvg::Options::default()).ok()?;
     let size = tree.size();

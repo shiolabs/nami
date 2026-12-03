@@ -5,7 +5,7 @@
 //! Only casks that are an app and nothing more are installed; one that needs a `pkg`, an
 //! installer, fonts, other casks or formulae is refused, saying why (`plan`). A cask without a
 //! sha256 (`no_check`) is installed only if Gatekeeper accepts the app as notarized by Apple.
-//! On Linux, cask entries are left out so one user.nami does for both.
+//! On Linux, cask entries are left out so one user.nami.yaml does for both.
 
 use std::collections::BTreeMap;
 use std::io::{Read, Write};

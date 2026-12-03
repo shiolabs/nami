@@ -19,9 +19,9 @@ enum Kind {
 
 fn main_file(kind: Kind, name: &str) -> String {
     match kind {
-        Kind::Package => format!("packages/{name}/package.nami"),
-        Kind::Project => format!("projects/{name}/project.nami"),
-        Kind::Service => format!("services/{name}.nami"),
+        Kind::Package => format!("packages/{name}/package.nami.yaml"),
+        Kind::Project => format!("projects/{name}/project.nami.yaml"),
+        Kind::Service => format!("services/{name}.nami.yaml"),
     }
 }
 
@@ -41,9 +41,9 @@ fn names(kind: Kind) -> Vec<String> {
     let mut out: Vec<String> = EXAMPLES
         .iter()
         .filter_map(|(r, _)| match kind {
-            Kind::Package => r.strip_prefix("packages/")?.strip_suffix("/package.nami").filter(|n| !n.contains('/')),
-            Kind::Project => r.strip_prefix("projects/")?.strip_suffix("/project.nami").filter(|n| !n.contains('/')),
-            Kind::Service => r.strip_prefix("services/")?.strip_suffix(".nami").filter(|n| !n.contains('/')),
+            Kind::Package => r.strip_prefix("packages/")?.strip_suffix("/package.nami.yaml").filter(|n| !n.contains('/')),
+            Kind::Project => r.strip_prefix("projects/")?.strip_suffix("/project.nami.yaml").filter(|n| !n.contains('/')),
+            Kind::Service => r.strip_prefix("services/")?.strip_suffix(crate::oldnames::EXT).filter(|n| !n.contains('/')),
         })
         .map(String::from)
         .collect();
@@ -194,11 +194,11 @@ pub fn is_package(name: &str) -> bool {
     text(&main_file(Kind::Package, name)).is_some()
 }
 
-/// What in a package.nami is the whole computer's, not one person's.
+/// What in a package.nami.yaml is the whole computer's, not one person's.
 const COMPUTER_KEYS: &[&str] = &["services", "files", "groups", "users", "boot", "drivers", "login", "setuid", "hardware", "name-lookup", "libraries", "secure-boot", "without", "env", "settings"];
 
 /// Whether installing `name` sets up the computer (a service, files in /etc, groups,
-/// drivers...), so an administrator installs it in system.nami.
+/// drivers...), so an administrator installs it in system.nami.yaml.
 pub fn sets_up_system(name: &str) -> bool {
     is_package(name)
         && closure(name).iter().any(|p| {
@@ -336,11 +336,17 @@ pub fn refresh_packages(shared: &Path, computer: &Path) -> Result<Refreshed> {
     let note = shared.join(WRITTEN_NOTE);
     // tray's note, until nami writes its own.
     let old_note = shared.join(".tray-examples");
+    // A file by the name nami writes it under: package.nami renamed to package.nami.yaml (by
+    // nami migrate, or here) is still the one nami wrote.
+    let named = |rel: &str| match rel.rsplit_once('/') {
+        Some((dir, f)) => format!("{dir}/{}", crate::oldnames::current(f)),
+        None => crate::oldnames::current(rel),
+    };
     let seen: Option<std::collections::BTreeMap<String, String>> = std::fs::read_to_string(&note)
         .or_else(|_| std::fs::read_to_string(&old_note))
         .ok()
-        .map(|t| t.lines().filter_map(|l| l.split_once("  ").map(|(h, f)| (f.to_string(), h.to_string()))).collect());
-    let rel_of = |path: &Path| path.strip_prefix(shared).unwrap_or(path).display().to_string();
+        .map(|t| t.lines().filter_map(|l| l.split_once("  ").map(|(h, f)| (named(f), h.to_string()))).collect());
+    let rel_of = |path: &Path| named(&path.strip_prefix(shared).unwrap_or(path).display().to_string());
     let mut here = BTreeSet::new();
     for e in std::fs::read_dir(shared)?.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
@@ -423,9 +429,14 @@ pub fn new(folder: &Path, name: &str, force: bool) -> Result<()> {
     match kind {
         Kind::Package => new_computer(folder, name),
         Kind::Project => {
-            let file = folder.join(crate::project::FILE);
+            let file = crate::oldnames::find_in(folder, crate::project::FILE);
             ensure!(force || !file.exists(), "{} already exists (--force replaces it)", file.display());
             std::fs::create_dir_all(folder)?;
+            // Replaced under an older name too: the example's has nami's.
+            if file != folder.join(crate::project::FILE) && file.is_file() {
+                std::fs::remove_file(&file)?;
+            }
+            let file = folder.join(crate::project::FILE);
             copy(&format!("projects/{name}/"), folder, true)?;
             let agents = folder.join("AGENTS.md");
             let wrote_agents = !agents.exists() && std::fs::write(&agents, agents_md(&file)).is_ok();
@@ -433,23 +444,25 @@ pub fn new(folder: &Path, name: &str, force: bool) -> Result<()> {
             Ok(())
         }
         Kind::Service => {
-            let file = folder.join("services").join(format!("{name}.nami"));
+            let file = crate::oldnames::find(&folder.join("services").join(format!("{name}.nami.yaml")));
             ensure!(force || !file.exists(), "{} already exists (--force replaces it)", file.display());
             ensure!(folder.is_dir(), "no folder {}", folder.display());
             std::fs::create_dir_all(file.parent().unwrap())?;
             std::fs::write(&file, text(&main_file(kind, name)).unwrap())?;
-            let entry = format!("./services/{name}.nami");
-            let project = folder.join(crate::project::FILE);
+            let entry = format!("./services/{}", file.file_name().unwrap_or_default().to_string_lossy());
+            let project = crate::oldnames::find_in(folder, crate::project::FILE);
             if project.is_file() {
                 let before = std::fs::read_to_string(&project)?;
-                let listed = crate::project::read(&project).map(|p| p.services.keys().any(|k| k.as_str() == Some(entry.as_str()))).unwrap_or(false);
+                // (Listed under any of its names: ./services/postgres.nami is this file too.)
+                let same = |k: &str| crate::oldnames::strip_extension(k) == crate::oldnames::strip_extension(&entry);
+                let listed = crate::project::read(&project).map(|p| p.services.keys().any(|k| k.as_str().is_some_and(same))).unwrap_or(false);
                 if !listed {
                     let op = crate::config_edit::Op::Add { path: vec!["services".into()], value: serde_yaml::Value::from(entry.clone()) };
                     std::fs::write(&project, crate::config_edit::apply(&before, &op)?)?;
                 }
                 println!("wrote {} and listed it in {}: `nami up` starts it", file.display(), project.display());
             } else {
-                println!("wrote {}: list it under services: in project.nami, and `nami up` starts it\n\n  services:\n    - {entry}\n", file.display());
+                println!("wrote {}: list it under services: in project.nami.yaml, and `nami up` starts it\n\n  services:\n    - {entry}\n", file.display());
             }
             Ok(())
         }
@@ -460,14 +473,14 @@ fn agents_md(project_file: &Path) -> String {
     let template = text("projects/AGENTS.md").unwrap_or_default();
     let tasks = crate::project::read(project_file).map(|p| p.tasks).unwrap_or_default();
     let listed = if tasks.is_empty() {
-        "No tasks yet: add them under `tasks:` in `project.nami` (`test: cargo test`).".to_string()
+        "No tasks yet: add them under `tasks:` in `project.nami.yaml` (`test: cargo test`).".to_string()
     } else {
         tasks.iter().map(|(name, t)| format!("- `nami run {name}`: {}", t.shown())).collect::<Vec<_>>().join("\n")
     };
     template.replace("{tasks}", &listed)
 }
 
-/// The package and what it lists into packages/ next to `folder`, and `folder`/system.nami
+/// The package and what it lists into packages/ next to `folder`, and `folder`/system.nami.yaml
 /// listing it, for a whole computer.
 fn new_computer(folder: &Path, name: &str) -> Result<()> {
     let shared = packages_next_to(folder);
@@ -535,10 +548,10 @@ mod tests {
         let shared = std::env::temp_dir().join(format!("nami-own-app-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&shared);
         std::fs::create_dir_all(shared.join("nami-gui")).unwrap();
-        std::fs::write(shared.join("nami-gui/package.nami"), "name: nami-gui\nversion: 0.0.1\n").unwrap();
+        std::fs::write(shared.join("nami-gui/package.nami.yaml"), "name: nami-gui\nversion: 0.0.1\n").unwrap();
         std::fs::write(shared.join("nami-gui/old"), "from an older nami\n").unwrap();
         write_package(&shared, "nami-gui").unwrap();
-        assert_eq!(std::fs::read_to_string(shared.join("nami-gui/package.nami")).unwrap(), text("packages/nami-gui/package.nami").unwrap());
+        assert_eq!(std::fs::read_to_string(shared.join("nami-gui/package.nami.yaml")).unwrap(), text("packages/nami-gui/package.nami.yaml").unwrap());
         assert!(!shared.join("nami-gui/old").exists() && !shared.join(".nami-gui.new").exists());
         assert!(write_package(&shared, "../x").is_err());
         let _ = std::fs::remove_dir_all(&shared);
@@ -552,23 +565,23 @@ mod tests {
         let computer = top.join("pc");
         std::fs::create_dir_all(&computer).unwrap();
         // It leaves out what niri lists: gdm is no reason to bring its folder.
-        std::fs::write(computer.join("system.nami"), "packages:\n  - base\n  - niri\nwithout:\n  - gdm\n").unwrap();
-        let file = shared.join("base/package.nami");
+        std::fs::write(computer.join("system.nami.yaml"), "packages:\n  - base\n  - niri\nwithout:\n  - gdm\n").unwrap();
+        let file = shared.join("base/package.nami.yaml");
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::create_dir_all(shared.join("mine")).unwrap();
-        std::fs::write(shared.join("mine/package.nami"), "packages: []\n").unwrap();
+        std::fs::write(shared.join("mine/package.nami.yaml"), "packages: []\n").unwrap();
         std::fs::write(&file, "old\n").unwrap();
-        std::fs::write(shared.join("base/gone.nami"), "old\n").unwrap();
-        let ours = text("packages/base/package.nami").unwrap();
+        std::fs::write(shared.join("base/gone.nami.yaml"), "old\n").unwrap();
+        let ours = text("packages/base/package.nami.yaml").unwrap();
 
         let first = refresh_packages(&shared, &computer).unwrap();
         assert!(first.changed.contains(&"base".to_string()));
         assert_eq!(std::fs::read_to_string(&file).unwrap(), ours);
-        assert!(!shared.join("base/gone.nami").exists());
-        assert_eq!(std::fs::read_to_string(shared.join(".before-update/base/package.nami")).unwrap(), "old\n");
-        assert!(shared.join("niri/package.nami").is_file());
+        assert!(!shared.join("base/gone.nami.yaml").exists());
+        assert_eq!(std::fs::read_to_string(shared.join(".before-update/base/package.nami.yaml")).unwrap(), "old\n");
+        assert!(shared.join("niri/package.nami.yaml").is_file());
         assert!(!shared.join("gdm").exists());
-        assert_eq!(std::fs::read_to_string(shared.join("mine/package.nami")).unwrap(), "packages: []\n");
+        assert_eq!(std::fs::read_to_string(shared.join("mine/package.nami.yaml")).unwrap(), "packages: []\n");
 
         let again = refresh_packages(&shared, &computer).unwrap();
         assert!(again.changed.is_empty() && again.kept.is_empty() && again.before.is_empty());
@@ -591,6 +604,22 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&file).unwrap(), ours);
         moved.undo().unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "stale\n");
+
+        // A computer from before .nami.yaml: nami's own package.nami, unchanged, becomes
+        // package.nami.yaml; renamed by nami migrate it's still nami's, and updated.
+        std::fs::write(&file, ours).unwrap();
+        refresh_packages(&shared, &computer).unwrap();
+        let note = std::fs::read_to_string(shared.join(WRITTEN_NOTE)).unwrap();
+        std::fs::write(shared.join(WRITTEN_NOTE), note.replace("base/package.nami.yaml", "base/package.nami")).unwrap();
+        std::fs::rename(&file, shared.join("base/package.nami")).unwrap();
+        let renamed = refresh_packages(&shared, &computer).unwrap();
+        assert!(renamed.kept.is_empty(), "nami's, as it wrote it");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), ours);
+        assert!(!shared.join("base/package.nami").exists());
+        let note = std::fs::read_to_string(shared.join(WRITTEN_NOTE)).unwrap();
+        std::fs::write(shared.join(WRITTEN_NOTE), note.replace("base/package.nami.yaml", "base/package.nami")).unwrap();
+        let again = refresh_packages(&shared, &computer).unwrap();
+        assert!(again.kept.is_empty() && again.changed.is_empty(), "a note from before names it package.nami: the same file");
         std::fs::remove_dir_all(&top).unwrap();
     }
 
@@ -642,26 +671,26 @@ mod tests {
         let (from, copied): (&str, &[&str]) =
             if is_package("namios-bare") { ("namios-bare", &["namios-bare", "niri", "namios-greeter", "base", "desktop"]) } else { ("niri", &["niri", "gdm", "base", "desktop"]) };
         new(&laptop, from, false).unwrap();
-        let text = std::fs::read_to_string(laptop.join("system.nami")).unwrap();
+        let text = std::fs::read_to_string(laptop.join("system.nami.yaml")).unwrap();
         assert!(text.contains("hostname: laptop\n") && text.contains(&format!("packages:\n  - {from}\n")) && !text.contains("from:"), "{text}");
         for p in copied {
-            assert!(d.join(format!("packages/{p}/package.nami")).is_file(), "{p}");
+            assert!(d.join(format!("packages/{p}/package.nami.yaml")).is_file(), "{p}");
         }
-        let c = crate::config::load(&laptop.join("system.nami")).unwrap();
+        let c = crate::config::load(&laptop.join("system.nami.yaml")).unwrap();
         assert!(c.os.unwrap().packages.iter().any(|p| p == "nautilus"));
-        std::fs::write(d.join("packages/base/package.nami"), "# mine\npackages: [bash]\n").unwrap();
+        std::fs::write(d.join("packages/base/package.nami.yaml"), "# mine\npackages: [bash]\n").unwrap();
         new(&laptop, "tailscale", false).unwrap();
-        assert!(d.join("packages/tailscale/package.nami").is_file());
-        assert_eq!(std::fs::read_to_string(d.join("packages/base/package.nami")).unwrap(), "# mine\npackages: [bash]\n");
+        assert!(d.join("packages/tailscale/package.nami.yaml").is_file());
+        assert_eq!(std::fs::read_to_string(d.join("packages/base/package.nami.yaml")).unwrap(), "# mine\npackages: [bash]\n");
         assert!(new(&d.join("server"), "tailscale", false).unwrap_err().to_string().contains("isn't a whole computer"));
         let shop = d.join("shop");
         new(&shop, "node", false).unwrap();
         new(&shop, "postgres", false).unwrap();
-        assert!(shop.join("project.nami").is_file() && shop.join("services/postgres.nami").is_file());
-        let listed = std::fs::read_to_string(shop.join("project.nami")).unwrap();
-        assert!(listed.contains("services:\n  - ./services/postgres.nami"), "{listed}");
+        assert!(shop.join("project.nami.yaml").is_file() && shop.join("services/postgres.nami.yaml").is_file());
+        let listed = std::fs::read_to_string(shop.join("project.nami.yaml")).unwrap();
+        assert!(listed.contains("services:\n  - ./services/postgres.nami.yaml"), "{listed}");
         new(&shop, "postgres", true).unwrap();
-        assert_eq!(std::fs::read_to_string(shop.join("project.nami")).unwrap().matches("postgres.nami").count(), 1, "listed once");
+        assert_eq!(std::fs::read_to_string(shop.join("project.nami.yaml")).unwrap().matches("postgres.nami.yaml").count(), 1, "listed once");
         assert!(new(&shop, "node", false).is_err(), "it's there");
         assert!(new(&shop, &from[..from.len() - 1], false).unwrap_err().to_string().contains(&format!("did you mean `{from}`?")));
         std::fs::remove_dir_all(&d).ok();

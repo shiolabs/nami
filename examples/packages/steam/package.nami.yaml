@@ -1,5 +1,5 @@
 # Steam, with what its games need from the computer: `- steam` in
-# system.nami. Steam runs its games in a container of its own (Steam
+# system.nami.yaml. Steam runs its games in a container of its own (Steam
 # Runtime), with Proton for Windows games.
 #
 # - Most games are 32-bit, or start through 32-bit parts: they draw with

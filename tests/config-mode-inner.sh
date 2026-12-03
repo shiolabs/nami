@@ -13,7 +13,7 @@ sleep 1
 useradd -m -s /bin/bash alice
 # Inside a desktop session (dbus + dconf), like a terminal in GNOME.
 as() { su - alice -c "dbus-run-session -- bash -lc \"$1\"" 2>&1; }
-C=/home/alice/.config/nami/user.nami
+C=/home/alice/.config/nami/user.nami.yaml
 mkdir -p /home/alice/.config/nami && cat > $C <<'YAML'
 # Alice's laptop. Edited by hand AND by nami.
 packages:
@@ -60,7 +60,7 @@ check "a new home's is in ~/.config/nami" "[ \"\$(as 'cd / && nami config path')
 # A home from before: ~/user.nami is used where it's there, and nothing moves.
 O=/home/alice/user.nami
 mv $C $O
-check "an existing ~/user.nami keeps being used" "[ \"\$(as 'cd / && nami config path')\" = $O ]"
+check "an existing ~/user.nami keeps being used" "[ \"\$(as 'cd / && nami config path 2>/dev/null')\" = $O ]"
 check "install writes into it, not a new one" "as 'nami install cowsay' && grep -q '^  - cowsay' $O && ! test -e $C"
 cp $O $C && chown alice: $C && sed -i 's/  - cowsay/  - cowsay\n  - tree/' $C
 check "with both there, ~/user.nami wins, and nami says so" "as 'cd / && nami config path' | grep -qx $O && as 'cd / && nami config path' | grep -q 'both there: nami uses ~/user.nami'"

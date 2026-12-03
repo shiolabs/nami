@@ -11,7 +11,7 @@
 "Docker: docker compose and docker buildx":
   run: echo $(docker compose version) / $(docker buildx version)
   expect: "^Docker Compose version v?[0-9]+\\.[0-9.]+ / github.com/docker/buildx v[0-9]"
-"Docker: daemon.json, if system.nami gives one, is one dockerd takes":
+"Docker: daemon.json, if system.nami.yaml gives one, is one dockerd takes":
   run: if [ -e /etc/docker/daemon.json ]; then dockerd --validate --config-file /etc/docker/daemon.json; else echo "configuration OK (none)"; fi
   expect: "^configuration OK"
 "Docker: its data on the disk, kept through updates":

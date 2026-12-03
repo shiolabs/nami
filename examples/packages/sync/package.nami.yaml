@@ -1,6 +1,6 @@
 # Your folders, the same on each of your computers: Syncthing, straight
 # between them (on your network, or across the internet, encrypted), no
-# cloud and no account. In your user.nami (each computer's own):
+# cloud and no account. In your user.nami.yaml (each computer's own):
 #
 #   packages:
 #     - ../../shared/packages/sync
@@ -56,7 +56,7 @@ install: |
 packages:
   - syncthing
 # Syncthing (yours, from its package) and the step that sets it up: each
-# person's own. Listed in system.nami instead, everyone with a
+# person's own. Listed in system.nami.yaml instead, everyone with a
 # ~/.config/nami-sync.conf gets them.
 services:
   - syncthing.service:

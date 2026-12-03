@@ -373,10 +373,10 @@ impl Paint {
     }
 }
 
-/// Whether a message is a file's problems as `nami check` says them (`project.nami:3: error: …`),
+/// Whether a message is a file's problems as `nami check` says them (`project.nami.yaml:3: error: …`),
 /// so it doesn't get an `error: ` prefix of its own.
 pub fn is_said_as_check(text: &str) -> bool {
-    // (Or the file alone, `project.nami: error: …`, when it isn't about one line.)
+    // (Or the file alone, `project.nami.yaml: error: …`, when it isn't about one line.)
     let file_alone = text.split_once(": error:").is_some_and(|(f, _)| !f.is_empty() && !f.contains([' ', '\n']) && (f.contains('.') || f.contains('/')));
     file_alone || location(text).is_some_and(|n| text[n..].starts_with(" error:"))
 }
@@ -437,26 +437,26 @@ mod tests {
         "change 12 active (/nix/var/nami/profiles/default/bin)",
         "change 3 → now",
         "back at change 4",
-        "error: user.nami:3: unknown key `pakages` (did you mean `packages`?)",
+        "error: user.nami.yaml:3: unknown key `pakages` (did you mean `packages`?)",
         "warning: the catalog isn't signed, so the binary caches it names aren't used",
         "  note: a service",
         "hint: try `nami search`",
-        "system.nami:7:3: error: firefx isn't in the catalog (did you mean `firefox`?)",
-        "user.nami: no problems",
+        "system.nami.yaml:7:3: error: firefx isn't in the catalog (did you mean `firefox`?)",
+        "user.nami.yaml: no problems",
         "fetching 12 paths (40.1 MiB unpacked)",
         "  0123456789abcdfghijklmnpqrsvwxyz-bash-5.2",
         "  disk: +12.0 MiB -0 B",
         "nothing to do",
-        "  - ./services/postgres.nami",
+        "  - ./services/postgres.nami.yaml",
         "",
-        "✓ Installed firefox 160.0 · in system.nami · opens from the launcher",
+        "✓ Installed firefox 160.0 · in system.nami.yaml · opens from the launcher",
         "  Undo with nami undo",
         "Apps",
         "  + firefox 160.0",
         "  − vlc 3.0.21",
         "  ~ git 2.50.0 → 2.51.0",
         "  ✗ a check",
-        "⚠ user.nami has changes not applied yet · nami apply",
+        "⚠ user.nami.yaml has changes not applied yet · nami apply",
         "Dry run · 3 changes · nothing was changed yet · nami apply",
         "hint: `nami search fierfox` looks for it.",
     ];
@@ -483,9 +483,9 @@ mod tests {
         assert!(p.line("error: x").starts_with("\x1b[1m\x1b[31merror\x1b[0m:"));
         assert!(p.line("error: x (did you mean `packages`?)").contains("\x1b[1mpackages\x1b[0m"));
         assert!(p.line("change 12 active (/x/bin)").starts_with("\x1b[1mchange 12\x1b[0m active\x1b[2m (/x/bin)"));
-        assert!(p.line("system.nami:7:3: error: x").starts_with("\x1b[1msystem.nami:7:3:\x1b[0m"));
+        assert!(p.line("system.nami.yaml:7:3: error: x").starts_with("\x1b[1msystem.nami.yaml:7:3:\x1b[0m"));
         // Indented: part of a message (a YAML example in an error), not a change.
-        assert_eq!(p.line("  - ./services/postgres.nami"), "  - ./services/postgres.nami");
+        assert_eq!(p.line("  - ./services/postgres.nami.yaml"), "  - ./services/postgres.nami.yaml");
         assert_eq!(p.line("nothing to do"), "nothing to do");
         // A change's lines: the marks coloured, versions dim, what to type cyan.
         assert_eq!(p.line("  + firefox 160.0"), "  \x1b[32m+\x1b[0m firefox \x1b[2m160.0\x1b[0m");

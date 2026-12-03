@@ -1,6 +1,6 @@
 //! A project's services (databases, caches, its own processes), like docker-compose or
 //! devenv, without containers, root or systemd. Each entry in `services:` is a service file
-//! (`./services/postgres.nami`, examples in nami's examples/services) with the project's
+//! (`./services/postgres.nami.yaml`, examples in nami's examples/services) with the project's
 //! changes on top, or a service of the project's own.
 //!
 //! Each service has a supervisor, a nami process that starts it in its own process group,
@@ -70,7 +70,7 @@ struct Spec {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Service {
     pub name: String,
-    /// Its entry in `services:` as written (./services/postgres.nami, worker).
+    /// Its entry in `services:` as written (./services/postgres.nami.yaml, worker).
     pub entry: String,
     pub about: Option<String>,
     pub packages: Vec<String>,
@@ -133,7 +133,7 @@ pub fn is_file(entry: &str) -> bool {
 }
 
 pub fn name_of(entry: &str) -> &str {
-    if is_file(entry) { Path::new(entry).file_stem().and_then(|s| s.to_str()).unwrap_or(entry) } else { entry }
+    if is_file(entry) { Path::new(entry).file_name().and_then(|s| s.to_str()).and_then(crate::oldnames::strip_extension).unwrap_or(entry) } else { entry }
 }
 
 /// A `services:` entry: a service file with the project's changes on top, or its own.
@@ -167,7 +167,8 @@ pub fn parse(entry: &str, value: &Value, project_dir: &Path) -> Result<Option<Se
     let mut own = own;
     own.remove("version");
     let value = if is_file(entry) {
-        let file = project_dir.join(entry);
+        // (Under either name: ./services/postgres.nami finds postgres.nami.yaml, and back.)
+        let file = crate::oldnames::find(&project_dir.join(entry));
         let text = fs::read_to_string(&file).map_err(|e| anyhow!("{at}: {e}"))?;
         let mut base: Value = crate::yaml_text::from_str(&text).with_context(|| file.display().to_string())?;
         crate::config::modern(&mut base, &file.display().to_string())?;
@@ -180,7 +181,7 @@ pub fn parse(entry: &str, value: &Value, project_dir: &Path) -> Result<Option<Se
         crate::config::merge(base, Value::Mapping(own)).with_context(|| at.to_string())?
     } else {
         if text_of(&own, "run").is_none() {
-            bail!("{at}: your own service needs `run:`, or list a service file by its path (./services/{name}.nami; nami's examples/services has postgres, redis, mysql and mailpit to copy)");
+            bail!("{at}: your own service needs `run:`, or list a service file by its path (./services/{name}.nami.yaml; nami's examples/services has postgres, redis, mysql and mailpit to copy)");
         }
         ensure!(version.is_none(), "{at}.version: only a service file has a version; for your own, name the version in `packages:`");
         Value::Mapping(own)
@@ -385,7 +386,7 @@ pub fn port_in_use(entry: &str, key: &str, port: u16) -> String {
     let name = name_of(entry);
     let next = port.checked_add(1).unwrap_or(port - 1);
     let setting = if key.is_empty() { format!("port: {next}") } else { format!("ports: {{ {key}: {next} }}") };
-    format!("{name} can't start: port {port} is already in use by another program (another project's {name}, or one of your own?). Give it another port in project.nami:\n\n  services:\n    - {entry}: {{ {setting} }}\n")
+    format!("{name} can't start: port {port} is already in use by another program (another project's {name}, or one of your own?). Give it another port in project.nami.yaml:\n\n  services:\n    - {entry}: {{ {setting} }}\n")
 }
 
 fn busy_ports(services: &[&Service]) -> Vec<String> {
@@ -1197,7 +1198,7 @@ fn pick<'a>(services: &'a [Service], names: &[String]) -> Result<Vec<&'a Service
             let all: Vec<&str> = services.iter().map(|s| s.name.as_str()).collect();
             let hint = crate::config::closest(n, &all).map(|c| format!(" (did you mean {c}?)")).unwrap_or_default();
             if all.is_empty() {
-                bail!("this project has no services; add some to its project.nami:\n\n  services:\n    - ./services/postgres.nami\n");
+                bail!("this project has no services; add some to its project.nami.yaml:\n\n  services:\n    - ./services/postgres.nami.yaml\n");
             }
             bail!("this project has no service called {n}{hint}; it has {}", all.join(", "));
         }
@@ -1224,7 +1225,7 @@ pub fn up(project_dir: &Path, services: &[Service], vars: &[(String, String)], n
         services
     };
     let picked = pick(services, names)?;
-    ensure!(!picked.is_empty(), "this project has no services; add some to its project.nami:\n\n  services:\n    - ./services/postgres.nami\n");
+    ensure!(!picked.is_empty(), "this project has no services; add some to its project.nami.yaml:\n\n  services:\n    - ./services/postgres.nami.yaml\n");
     let (already, to_start): (Vec<&Service>, Vec<&Service>) = picked.into_iter().partition(|s| running(project_dir, &s.name).is_some());
     let already_names: Vec<&str> = already.iter().map(|s| s.name.as_str()).collect();
     if !background && !already.is_empty() {
@@ -1305,7 +1306,7 @@ fn stop_all(project_dir: &Path, started: &[(&Service, i32)], background: bool) {
     }
 }
 
-/// `nami down`: stop the running services, last first, including ones no longer in project.nami.
+/// `nami down`: stop the running services, last first, including ones no longer in project.nami.yaml.
 pub fn down(project_dir: &Path, services: &[Service], names: &[String]) -> Result<()> {
     let mut order: Vec<String> = services.iter().map(|s| s.name.clone()).collect();
     for e in fs::read_dir(crate::migrate::project_state(project_dir)).into_iter().flatten().flatten() {
@@ -1431,7 +1432,7 @@ mod tests {
     }
 
     fn ex(name: &str) -> String {
-        format!("{}/examples/services/{name}.nami", env!("CARGO_MANIFEST_DIR"))
+        crate::oldnames::find(Path::new(&format!("{}/examples/services/{name}.nami.yaml", env!("CARGO_MANIFEST_DIR")))).display().to_string()
     }
 
     #[test]
@@ -1477,10 +1478,16 @@ mod tests {
         assert_eq!(s.exports, [("API".to_string(), "http://localhost:3000".to_string())]);
         let d = std::env::temp_dir().join(format!("nami-testdb-{}", std::process::id()));
         fs::create_dir_all(&d).unwrap();
-        fs::copy(ex("postgres"), d.join("testdb.nami")).unwrap();
-        let db = parse("./testdb.nami", &yaml("{ port: 5433 }"), &d).unwrap().unwrap();
+        fs::copy(ex("postgres"), d.join("testdb.nami.yaml")).unwrap();
+        let db = parse("./testdb.nami.yaml", &yaml("{ port: 5433 }"), &d).unwrap().unwrap();
         assert_eq!((db.name.as_str(), db.state.clone()), ("testdb", d.join(".nami/testdb")));
         assert!(db.run.contains("-p 5433"));
+        // Listed by its name from before, ./testdb.nami: the same service, and its name the same.
+        let old = parse("./testdb.nami", &yaml("{ port: 5434 }"), &d).unwrap().unwrap();
+        assert_eq!(old.name, "testdb");
+        assert!(old.run.contains("-p 5434"));
+        fs::rename(d.join("testdb.nami.yaml"), d.join("olddb.nami")).unwrap();
+        assert_eq!(parse("./olddb.nami.yaml", &yaml("{}"), &d).unwrap().unwrap().name, "olddb", "a file from before, listed by the new name");
         fs::remove_dir_all(&d).ok();
     }
 
@@ -1492,13 +1499,13 @@ mod tests {
         assert!(err("{ stop-signal: BOOM }").contains("isn't a signal"));
         assert!(err("exports:\n  X: x{nope}\n").contains("{nope} isn't a placeholder"), "{}", err("exports:\n  X: x{nope}\n"));
         let e = format!("{:#}", parse("postgres", &Value::Bool(true), dir).unwrap_err());
-        assert!(e.contains("your own service needs `run:`, or list a service file by its path (./services/postgres.nami"), "{e}");
+        assert!(e.contains("your own service needs `run:`, or list a service file by its path (./services/postgres.nami.yaml"), "{e}");
         let e = format!("{:#}", parse("w", &yaml("run: x --port {port}\n"), dir).unwrap_err());
         assert!(e.contains("there's no `port:`"), "{e}");
         assert!(parse("bad/name", &Value::Bool(true), dir).is_err());
         let two: Mapping = serde_yaml::from_str(&format!("{}: true\ndb: {{ run: x, port: 5432 }}\n", ex("postgres"))).unwrap();
         assert!(resolve(&two, dir).unwrap_err().to_string().contains("both use port 5432"));
-        let same: Mapping = serde_yaml::from_str(&format!("{}: true\n./other/postgres.nami: true\n", ex("postgres"))).unwrap();
+        let same: Mapping = serde_yaml::from_str(&format!("{}: true\n./other/postgres.nami.yaml: true\n", ex("postgres"))).unwrap();
         assert!(resolve(&same, dir).unwrap_err().to_string().contains("are both postgres"));
     }
 
@@ -1517,8 +1524,8 @@ mod tests {
         let busy = busy_ports(&[&s]);
         assert_eq!(busy.len(), 1, "{busy:?}");
         assert!(busy[0].contains(&format!("mailpit can't start: port {port} is already in use")), "{}", busy[0]);
-        assert!(busy[0].contains(&format!("mailpit.nami: {{ ports: {{ web: {} }} }}", port + 1)), "{}", busy[0]);
-        assert!(port_in_use("./services/postgres.nami", "", 5432).contains("- ./services/postgres.nami: { port: 5433 }"));
+        assert!(busy[0].contains(&format!("{}: {{ ports: {{ web: {} }} }}", ex("mailpit"), port + 1)), "{}", busy[0]);
+        assert!(port_in_use("./services/postgres.nami.yaml", "", 5432).contains("- ./services/postgres.nami.yaml: { port: 5433 }"));
     }
 
     #[test]

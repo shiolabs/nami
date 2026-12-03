@@ -1,4 +1,4 @@
-//! `nami recipe`: a package.nami written for you, ready for `nami build`, from a
+//! `nami recipe`: a package.nami.yaml written for you, ready for `nami build`, from a
 //! Debian package (from_deb.rs) or from source (from_source.rs), or moved to its
 //! newest release (update.rs). names.rs maps what builds ask for to the
 //! catalog's packages.

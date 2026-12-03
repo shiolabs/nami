@@ -2,7 +2,7 @@
 //! agents. It asks the running namiOS desktop over its socket ($XDG_RUNTIME_DIR/nami-desktop.sock,
 //! the person's alone), which does it the way its own switches do:
 //! what's kept (dark or light, Night Shift, Do Not Disturb, the wallpaper) is written to your
-//! user.nami as Control Center and Settings write it.
+//! user.nami.yaml as Control Center and Settings write it.
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -97,16 +97,16 @@ pub enum DesktopCommand {
         #[arg(long)]
         until: Option<String>,
     },
-    /// Light or dark (or auto: by the sun), as Control Center's Dark switch sets it; kept in your user.nami
+    /// Light or dark (or auto: by the sun), as Control Center's Dark switch sets it; kept in your user.nami.yaml
     Look { look: Option<Look> },
-    /// Night Shift: off, on (always) or sunset (sunset to sunrise); kept in your user.nami
+    /// Night Shift: off, on (always) or sunset (sunset to sunrise); kept in your user.nami.yaml
     Night {
         when: Option<Night>,
         /// How warm, in kelvin (2500 warmest, 5000 least)
         #[arg(long)]
         warmth: Option<u32>,
     },
-    /// The wallpaper: show it, or set a picture (kept in your user.nami)
+    /// The wallpaper: show it, or set a picture (kept in your user.nami.yaml)
     Wallpaper { picture: Option<PathBuf> },
     /// Open Settings, at a page (appearance, network, bluetooth, sound, displays, notifications, ...; none: its first)
     Settings { page: Option<String> },
@@ -356,7 +356,7 @@ fn on_off(on: bool) -> &'static str {
 /// A change as one ✓ line, what's asked as `Label  value` lines, status as a card of them.
 pub fn words(command: &DesktopCommand, a: &Value) -> Vec<String> {
     let s = |v: &Value| v.as_str().unwrap_or_default().to_string();
-    let kept = "kept in user.nami";
+    let kept = "kept in user.nami.yaml";
     let level = |a: &Value| format!("{}%{}", a["volume"], if a["muted"] == true { " · muted" } else { "" });
     let wifi = |a: &Value| match (a["on"] == true, a["network"].as_str()) {
         (_, _) if a["available"] == false => "none on this computer".to_string(),
@@ -583,7 +583,7 @@ mod tests {
         assert_eq!(words(&DesktopCommand::Dnd { state: Some(OnOff::On), duration: None, until: Some("18:00".into()) }, &json!({ "on": true, "until": "2026-11-19 18:00" })), ["✓ Do Not Disturb is on until 2026-11-19 18:00"]);
         assert_eq!(words(&DesktopCommand::Wifi { command: None }, &json!({ "available": true, "on": true, "network": "Home" })), ["Wi-Fi  On · Home"]);
         assert_eq!(words(&DesktopCommand::Wifi { command: Some(WifiCommand::On) }, &json!({ "available": true, "on": true, "network": "Home" })), ["✓ Wi-Fi is on · connected to Home"]);
-        assert_eq!(words(&DesktopCommand::Look { look: Some(Look::Dark) }, &json!({ "look": "dark", "dark": true })), ["✓ Dark · kept in user.nami"]);
+        assert_eq!(words(&DesktopCommand::Look { look: Some(Look::Dark) }, &json!({ "look": "dark", "dark": true })), ["✓ Dark · kept in user.nami.yaml"]);
         let status = words(&DesktopCommand::Status, &json!({ "sound": { "volume": 40, "muted": false, "output": { "name": "Speakers" } }, "wifi": { "available": true, "on": false }, "bluetooth": { "available": false }, "do_not_disturb": { "on": false }, "appearance": { "look": "dark" }, "night_shift": { "when": "sunset", "warmth": 4000 }, "windows": [] }));
         assert_eq!(status[0], "This desktop");
         assert_eq!(status[1], "  Sound           40% · Speakers");

@@ -116,8 +116,8 @@ pub(crate) fn apply_config_with(store: &Store, profiles: &Profiles, file: &std::
 fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, locked: bool, upgrade: bool, cask_upgrade: casks::Upgrade, dry_run: bool) -> Result<()> {
     let text = std::fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
     anyhow::ensure!(
-        !project::has_project_keys(&text) && file.file_name().is_none_or(|n| n != project::FILE),
-        "{} is a project's file (its tools are for `nami shell` and `nami run` there); `nami apply` is for system.nami and user.nami",
+        !project::has_project_keys(&text) && file.file_name().is_none_or(|n| !crate::oldnames::is_named(n, project::FILE)),
+        "{} is a project's file (its tools are for `nami shell` and `nami run` there); `nami apply` is for system.nami.yaml and user.nami.yaml",
         file.display()
     );
     let base = base_of(file);
@@ -126,7 +126,7 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
         if let Some(dir) = lock::path_for(file).parent().filter(|d| d.is_dir()) {
             machine::ignore_own_files(dir);
         }
-        // Your user.nami linked from the top of a checkout (~/.config/nami/user.nami): the link too.
+        // Your user.nami.yaml linked from the top of a checkout (~/.config/nami/user.nami.yaml): the link too.
         let home = std::env::var_os("HOME").map(PathBuf::from);
         if let Some(top) = file.parent().filter(|d| d.join(".git").is_dir() && lock::path_for(file).parent() != Some(*d) && home.as_deref() != Some(*d)) {
             machine::ignore_own_files(top);
@@ -220,7 +220,7 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
     }
     anyhow::ensure!(
         !is_system_config(file) || (config.home.is_none() && config.settings.is_none()),
-        "{}: home settings are each person's own; put them in your user.nami (this is system.nami)",
+        "{}: home settings are each person's own; put them in your user.nami.yaml (this is system.nami.yaml)",
         file.display()
     );
     let mut service_list = services::parse_all(&config.services)?;
@@ -231,7 +231,7 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
             services_skipped = std::mem::take(&mut service_list).into_iter().map(|s| s.name).collect();
             eprintln!("{}: leaving out the services ({}): {why}", file.display(), services_skipped.join(", "));
         }
-    anyhow::ensure!(config.files.is_empty() || profiles.is_system(), "{}: files: writes /etc, so it's only for system.nami", file.display());
+    anyhow::ensure!(config.files.is_empty() || profiles.is_system(), "{}: files: writes /etc, so it's only for system.nami.yaml", file.display());
     // Caches first: recipes below may be downloadable from them.
     if profiles.is_system() {
         store.set_caches(&config.caches)?;
@@ -250,11 +250,11 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
     let from_flathub: Vec<String> = config.packages.iter().filter_map(|p| flathub::id(p)).map(String::from).collect();
     anyhow::ensure!(
         from_flathub.is_empty() || !profiles.is_system(),
-        "{}: Flathub's apps are each person's own (flatpak --user): list them in your user.nami",
+        "{}: Flathub's apps are each person's own (flatpak --user): list them in your user.nami.yaml",
         file.display()
     );
     let bundles: Vec<String> = config.packages.iter().filter(|p| bundle_app::is_entry(p)).cloned().collect();
-    anyhow::ensure!(bundles.is_empty() || !profiles.is_system(), "{}: bundles are each person's own apps: list them in your user.nami", file.display());
+    anyhow::ensure!(bundles.is_empty() || !profiles.is_system(), "{}: bundles are each person's own apps: list them in your user.nami.yaml", file.display());
     let mut names: Vec<String> = config.packages.iter().filter(|p| !left_out.iter().any(|(l, _)| l == *p) && !flathub::is_flathub(p) && !bundle_app::is_entry(p)).cloned().collect();
     names.extend(services::packages(&service_list).into_iter().filter(|p| !config.packages.contains(p)));
     for name in &names {
@@ -538,7 +538,7 @@ pub(crate) fn edit_and_apply(store: &Store, profiles: &Profiles, file: &std::pat
             text = config_edit::apply(&text, op).with_context(|| format!("editing {}", f.display()))?;
         }
         if text != original {
-            // tray's computer.tray outside a repo becomes system.nami as it changes.
+            // tray's computer.tray outside a repo becomes system.nami.yaml as it changes.
             let f = &oldnames::for_writing(f);
             std::fs::write(f, &text)?;
             // An install's or removal's last line already names the file.
@@ -600,7 +600,7 @@ pub(crate) fn report(profiles: &Profiles, before: Option<u64>, after: Option<u64
 }
 
 /// A nami file as a Mac takes it. Linux's own parts are left out and said, so one
-/// user.nami does for both.
+/// user.nami.yaml does for both.
 fn mac_only(mut config: Config, file: &std::path::Path) -> Config {
     let mut out: Vec<String> = Vec::new();
     if !config.services.is_empty() {
@@ -641,7 +641,7 @@ fn casks_of(mut config: Config, index: Option<&Index>, file: &std::path::Path, l
     (config, wanted)
 }
 
-/// A nami file as a change's last line names it: `your user.nami`, `system.nami`.
+/// A nami file as a change's last line names it: `your user.nami.yaml`, `system.nami.yaml`.
 
 pub(crate) fn said_file(file: &std::path::Path, profiles: &Profiles) -> String {
     let name = file.file_name().map_or_else(|| file.display().to_string(), |n| n.to_string_lossy().into_owned());
@@ -656,10 +656,11 @@ pub(crate) fn finish(file: &std::path::Path, profiles: &Profiles) {
     }
 }
 
-/// A nami file as an apply names it: `system.nami`, or where it is (`~/.config/nami/user.nami`).
+/// A nami file as an apply names it: `system.nami.yaml`, or where it is (`~/.config/nami/user.nami.yaml`).
 pub(crate) fn applied_file(file: &std::path::Path, profiles: &Profiles) -> String {
     if profiles.is_system() {
-        return crate::config::SYSTEM_FILE.to_string();
+        // By the name it has (system.nami until it's renamed).
+        return file.file_name().map(|n| n.to_string_lossy().into_owned()).filter(|n| oldnames::is_named(n, crate::config::SYSTEM_FILE)).unwrap_or_else(|| crate::config::SYSTEM_FILE.to_string());
     }
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
     match file.strip_prefix(&home) {
@@ -676,16 +677,16 @@ pub(crate) fn check(root: &std::path::Path, file: Option<PathBuf>, base: Option<
     let file = file.or(nearest).unwrap_or_else(default_config);
     let index = Store::open_direct_readonly(&root).ok().and_then(|s| Index::load(&s).ok());
     // A config repo: each computer's files; a computer's folder: its
-    // system.nami and each person's <login>/user.nami.
+    // system.nami.yaml and each person's <login>/user.nami.yaml.
     let both = |d: &std::path::Path| -> Vec<PathBuf> { std::iter::once(oldnames::find_in(d, config::SYSTEM_FILE)).chain(config::people(d).iter().map(|p| config::person_file(d, p))).collect() };
     let files: Vec<PathBuf> = if let Some(p) = file.is_dir().then(|| project::file_in(&file)).flatten() {
         vec![p]
     } else if file.is_dir() && both(&file).iter().any(|f| f.is_file()) {
         both(&file).into_iter().filter(|f| f.is_file()).collect()
     } else if file.is_dir() {
-        // Two names: a computer's folder, or shared/, holds system.nami and user.nami.
+        // Two names: a computer's folder, or shared/, holds system.nami.yaml and user.nami.yaml.
         let namis = |d: &std::path::Path| -> Vec<String> { std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| oldnames::ends_with_extension(n)).collect() };
-        // Your user.nami at the top of ~/.config/nami, nami's checkout of your repo: yours, not the repo's.
+        // Your user.nami.yaml at the top of ~/.config/nami, nami's checkout of your repo: yours, not the repo's.
         let yours = std::fs::canonicalize(&file).ok() == personal_config().parent().and_then(|d| std::fs::canonicalize(d).ok());
         let loose: Vec<String> = namis(&file).into_iter().filter(|n| !(yours && oldnames::is_named(n, config::USER_FILE))).collect();
         anyhow::ensure!(loose.is_empty(), "{}: {} at its top: what the computers share goes in {}/ as {} or {} (each lists ../{}/{})", file.display(), loose.join(", "), config::SHARED_DIR, config::SYSTEM_FILE, config::USER_FILE, config::SHARED_DIR, config::USER_FILE);
@@ -693,7 +694,7 @@ pub(crate) fn check(root: &std::path::Path, file: Option<PathBuf>, base: Option<
         let odd: Vec<String> = namis(&shared).into_iter().filter(|n| !oldnames::is_named(n, config::SYSTEM_FILE) && !oldnames::is_named(n, config::USER_FILE)).collect();
         anyhow::ensure!(odd.is_empty(), "{}: {}: what's shared is {} (the computers') and {} (yours), nothing else", shared.display(), odd.join(", "), config::SYSTEM_FILE, config::USER_FILE);
         let f: Vec<PathBuf> = config::computers(&file).iter().flat_map(|c| both(&file.join(c))).filter(|f| f.is_file()).collect();
-        anyhow::ensure!(!f.is_empty(), "{}: no computers there (a folder per computer, named after it: <hostname>/system.nami and each person's <hostname>/<login>/user.nami)", file.display());
+        anyhow::ensure!(!f.is_empty(), "{}: no computers there (a folder per computer, named after it: <hostname>/system.nami.yaml and each person's <hostname>/<login>/user.nami.yaml)", file.display());
         f
     } else {
         vec![file]
@@ -768,7 +769,7 @@ pub(crate) fn apply(store: &Store, profiles: &Profiles, file: Option<PathBuf>, l
     }
     let file = match file {
         Some(f) => f,
-        // A config repo's system.nami: whichever copy changed since the last apply. A hand edit
+        // A config repo's system.nami.yaml: whichever copy changed since the last apply. A hand edit
         // here goes into the repo's copy too.
         None if profiles.is_system() && profile::is_root() => match repo_system_file() {
             Some(r) => {
@@ -787,7 +788,7 @@ pub(crate) fn apply(store: &Store, profiles: &Profiles, file: Option<PathBuf>, l
                 } else if ours_changed {
                     anyhow::bail!("{} and {} (your config repo's) both changed since the last apply: make them the same, then apply", system_config().display(), r.display());
                 } else {
-                    eprintln!("system.nami: {} (your config repo's)", r.display());
+                    eprintln!("system.nami.yaml: {} (your config repo's)", r.display());
                     system_use(r.parent().unwrap())?
                 }
             }
@@ -884,7 +885,7 @@ pub(crate) fn status(store: &Store, profiles: &Profiles, json: bool) -> Result<(
         }
         let files = v["files"].as_array().map_or(0, |a| a.iter().filter(|f| f["changed"].as_bool() != Some(true)).count());
         if files > 0 {
-            card.push(format!("✓ {} in /etc as system.nami says", tell::count(files, "file", "files")));
+            card.push(format!("✓ {} in /etc as system.nami.yaml says", tell::count(files, "file", "files")));
         }
         let me = v["user"].as_str().filter(|u| !u.is_empty()).unwrap_or("you").to_string();
         let who = |system: bool| if system { "System · for everyone on this computer".to_string() } else { format!("{me} · only you") };
@@ -915,12 +916,12 @@ pub(crate) fn status(store: &Store, profiles: &Profiles, json: bool) -> Result<(
 mod tests {
     use super::*;
 
-    /// One user.nami for a Mac and Linux: Linux leaves out casks, said in a line.
+    /// One user.nami.yaml for a Mac and Linux: Linux leaves out casks, said in a line.
     #[test]
     fn linux_leaves_out_casks() {
         let text = "packages:\n  - ripgrep\n  - cask:rectangle\n  - flathub:org.gnome.Calculator\n  - cask:google-chrome\n";
-        let config = config::load_text(text, "user.nami", std::path::Path::new(".")).unwrap();
-        let (config, wanted) = casks_of(config, None, std::path::Path::new("user.nami"), &[("cask:nosuch".to_string(), String::new())]);
+        let config = config::load_text(text, "user.nami.yaml", std::path::Path::new(".")).unwrap();
+        let (config, wanted) = casks_of(config, None, std::path::Path::new("user.nami.yaml"), &[("cask:nosuch".to_string(), String::new())]);
         if index::MAC {
             assert_eq!(wanted.iter().map(|w| w.token.as_str()).collect::<Vec<_>>(), ["rectangle", "google-chrome"]);
         } else {

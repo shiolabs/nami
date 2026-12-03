@@ -1,5 +1,5 @@
 //! Sync: your setup, and your folders kept the same on your computers with Syncthing, as
-//! ~/.config/nami-sync.conf in your user.nami says.
+//! ~/.config/nami-sync.conf in your user.nami.yaml says.
 
 use gpui::prelude::*;
 use crate::look::Press;
@@ -125,7 +125,7 @@ fn when(t: u64) -> String {
     super::install_bundle::ago(t)
 }
 
-/// Your user.nami, the same on each of your computers (`nami sync`).
+/// Your user.nami.yaml, the same on each of your computers (`nami sync`).
 fn setup_part(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     let title = |t: &str| div().text_size(px(text::SECTION)).font_weight(FontWeight::SEMIBOLD).child(t.to_string());
     let s = match &g.sync.setup {
@@ -463,14 +463,14 @@ fn adder(g: &mut Shell, what: &'static str, first: bool, cx: &mut Context<Shell>
 }
 
 /// Adds the sync package (copied next to the computer's folder from nami's examples, as add-ons
-/// are) and a first folder, ~/Sync, to your user.nami.
+/// are) and a first folder, ~/Sync, to your user.nami.yaml.
 fn set_up_now(g: &mut Shell, cx: &mut Context<Shell>) {
     let Some(file) = g.file(false) else { return };
     let mine = file.canonicalize().unwrap_or(file);
-    // laptop/ada/user.nami: the computer's folder is laptop.
-    if let Some(dir) = mine.parent().and_then(|p| p.parent()).filter(|d| crate::nami::existing(d.join("system.nami")).is_file()) {
+    // laptop/ada/user.nami.yaml: the computer's folder is laptop.
+    if let Some(dir) = mine.parent().and_then(|p| p.parent()).filter(|d| crate::nami::existing(d.join("system.nami.yaml")).is_file()) {
         let nami = std::env::var_os("NAMI").unwrap_or_else(|| "nami".into());
-        if !dir.join("../packages/sync/package.nami").is_file() {
+        if !crate::nami::existing(dir.join("../packages/sync/package.nami.yaml")).is_file() {
             if let Ok(o) = std::process::Command::new(nami).arg("new").arg(dir).args(["--from", "sync"]).output() {
                 if !o.status.success() {
                     g.problem = Some(crate::Problem::of("Couldn't set up sync.", String::from_utf8_lossy(&o.stderr)));

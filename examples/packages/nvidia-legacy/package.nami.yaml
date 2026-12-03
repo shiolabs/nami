@@ -1,6 +1,6 @@
 # NVIDIA's driver for older cards: Maxwell, Pascal and Volta (GTX 750 to
 # GTX 1080 Ti, Quadro M and P, Titan V), which the nvidia example's driver
-# no longer has. `- nvidia-legacy` in system.nami, in place of nvidia;
+# no longer has. `- nvidia-legacy` in system.nami.yaml, in place of nvidia;
 # `nami doctor` says which of the two a computer's card is for. Cards from
 # Turing on (GTX 16xx, RTX 20xx and newer) take nvidia.
 #

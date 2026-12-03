@@ -16,7 +16,7 @@
   <a href="CHANGELOG.md">What's new</a>
 </p>
 
-**nami is a declarative package manager for Linux and macOS.** You list the apps you want in one plain file, your user.nami, and nami makes your computer match it. A `.nami` file is YAML: there's no new language to learn. It works on the distribution you already have (Ubuntu, Fedora, Debian, Mint, Arch and the others), next to apt or dnf, and on a Mac, and you can undo every change.
+**nami is a declarative package manager for Linux and macOS.** You list the apps you want in one plain file, your user.nami.yaml, and nami makes your computer match it. It's YAML, so there's no new language to learn. It works on the distribution you already have (Ubuntu, Fedora, Debian, Mint, Arch and the others), next to apt or dnf, and on a Mac, and you can undo every change.
 
 The packages are [nixpkgs](https://github.com/NixOS/nixpkgs)': over 140,000, in the version you ask for, ready-built and signed. You don't install or learn Nix. On a Mac, nami also installs Mac apps from Homebrew's casks, like `cask:rectangle`, into your Applications folder, without Homebrew.
 
@@ -42,23 +42,23 @@ Open a new terminal after installing. Install an app, see what you have, and tak
 
 ```sh
 nami search ripgrep     # find a package (works offline)
-nami install ripgrep    # install it; it's added to your user.nami
+nami install ripgrep    # install it; it's added to your user.nami.yaml
 nami list               # what you have
 nami undo               # take that back
 ```
 
 What nami does, and the tools it does it instead of:
 
-<img src="docs/readme/replaces.png" width="100%" alt="One tool, instead of many. Install apps: apt, dnf, pacman, Flatpak, Homebrew, or nami install. Pick a version: PPAs, building it yourself, or firefox: 150. Give a project its tools: nvm, pyenv, rbenv, asdf, mise, devbox, direnv, or project.nami. Run a project's database: Docker Compose, or nami up. Try a tool once: npx, pipx run, nix-shell -p, or nami try. Keep your dotfiles: chezmoi, GNU Stow, yadm, or ~/.gitconfig:. Keep secrets in git: sops, agenix, or !secret. Set up every computer alike: setup scripts, Ansible, or nami sync. Ship your app to every distro: AppImage, Snap, a package per distro, or nami bundle. All in the same few YAML files, and every change can be undone.">
+<img src="docs/readme/replaces.png" width="100%" alt="One tool, instead of many. Install apps: apt, dnf, pacman, Flatpak, Homebrew, or nami install. Pick a version: PPAs, building it yourself, or firefox: 150. Give a project its tools: nvm, pyenv, rbenv, asdf, mise, devbox, direnv, or project.nami.yaml. Run a project's database: Docker Compose, or nami up. Try a tool once: npx, pipx run, nix-shell -p, or nami try. Keep your dotfiles: chezmoi, GNU Stow, yadm, or ~/.gitconfig:. Keep secrets in git: sops, agenix, or !secret. Set up every computer alike: setup scripts, Ansible, or nami sync. Ship your app to every distro: AppImage, Snap, a package per distro, or nami bundle. All in the same few YAML files, and every change can be undone.">
 
 ## Your setup is one file
 
 Write what you want, and `nami apply` makes this computer match: it installs what's listed and removes what isn't. Each apply is a change you can go back to.
 
-<img src="docs/readme/flow.png" width="100%" alt="Your file, ~/.config/nami/user.nami, lists firefox, nodejs 22 and ripgrep. nami apply installs them on your computer, in /nix, next to apt or dnf. History shows three changes; nami undo goes from the newest back to the one before.">
+<img src="docs/readme/flow.png" width="100%" alt="Your file, ~/.config/nami/user.nami.yaml, lists firefox, nodejs 22 and ripgrep. nami apply installs them on your computer, in /nix, next to apt or dnf. History shows three changes; nami undo goes from the newest back to the one before.">
 
 ```yaml
-# ~/.config/nami/user.nami
+# ~/.config/nami/user.nami.yaml
 packages:
   - ripgrep
   - nodejs: 22                 # the newest 22.x
@@ -79,13 +79,13 @@ Add a line, apply, and it's there. Here Ada adds `nodejs: 22` in nano:
 </p>
 
 ```sh
-nami apply              # make this computer match your user.nami
+nami apply              # make this computer match your user.nami.yaml
 nami history            # every change, to go back to
 ```
 
 ## Undo any change
 
-Every install, removal, upgrade and apply is a change you can take back, instantly and with nothing to download. Your file goes back too, so the computer and your user.nami always agree.
+Every install, removal, upgrade and apply is a change you can take back, instantly and with nothing to download. Your file goes back too, so the computer and your user.nami.yaml always agree.
 
 <p align="center">
   <img src="docs/readme/undo.gif" width="100%" alt="nami undo removes nodejs 22.23.5 and prints: Back at change 1, ~/user.nami and its nami.lock are as they were then; go forward again with nami undo 2. cat ~/user.nami shows firefox and ripgrep again.">
@@ -100,33 +100,33 @@ nami undo 2             # to any change you still have, forward or back
 
 They take the same keys. Which file you write in decides whose apps and settings they are.
 
-<img src="docs/readme/files.png" width="100%" alt="Three files. ~/.config/nami/user.nami, for you: packages firefox and ripgrep, an alias ll; nami apply. /etc/nami/system.nami, for everyone on this computer: packages htop and steam, the service cups.socket; sudo nami apply. project.nami, for a project: nodejs 22, tasks dev and test; nami shell.">
+<img src="docs/readme/files.png" width="100%" alt="Three files. ~/.config/nami/user.nami.yaml, for you: packages firefox and ripgrep, an alias ll; nami apply. /etc/nami/system.nami.yaml, for everyone on this computer: packages htop and steam, the service cups.socket; sudo nami apply. project.nami.yaml, for a project: nodejs 22, tasks dev and test; nami shell.">
 
 | File | For | Used by |
 |---|---|---|
-| `~/.config/nami/user.nami` | You: your apps, dotfiles, shell and services | `nami install`, `nami apply` (without sudo, or `--user`) |
-| `/etc/nami/system.nami` | Everyone on this computer: apps, services, files in `/etc` | `sudo nami apply` (or `--system`) |
-| `project.nami` | A project's tools, tasks and services, pinned by its `nami.lock` | `nami shell`, `nami run`, `nami up`, inside the project |
+| `~/.config/nami/user.nami.yaml` | You: your apps, dotfiles, shell and services | `nami install`, `nami apply` (without sudo, or `--user`) |
+| `/etc/nami/system.nami.yaml` | Everyone on this computer: apps, services, files in `/etc` | `sudo nami apply` (or `--system`) |
+| `project.nami.yaml` | A project's tools, tasks and services, pinned by its `nami.lock` | `nami shell`, `nami run`, `nami up`, inside the project |
 
 [Which file to use](docs/guide/user-nami.md#which-file-to-use) says more.
 
 ## Give each project its own tools
 
-A `project.nami` in a project's folder lists the tools, tasks and services it needs. Everyone who clones it gets the same versions, pinned in `nami.lock`, and none of it is installed for the whole computer.
+A `project.nami.yaml` in a project's folder lists the tools, tasks and services it needs. Everyone who clones it gets the same versions, pinned in `nami.lock`, and none of it is installed for the whole computer.
 
 <p align="center">
   <img src="docs/readme/project.gif" width="100%" alt="In ~/hello, cat project.nami shows nodejs 22 under packages and a task, test: node test.mjs. nami run test downloads the project's Node.js, writes nami.lock and runs the tests: 2 tests passed. nami shell opens a shell with nodejs 22.23.5, and node --version prints v22.23.5.">
 </p>
 
 ```yaml
-# project.nami
+# project.nami.yaml
 packages:
   - nodejs: 22
 tasks:
   dev: npm run dev
   test: npm test
 services:
-  - ./services/postgres.nami   # a database, run by nami: no containers or root
+  - ./services/postgres.nami.yaml   # a database, run by nami: no containers or root
 ```
 
 ```sh
@@ -156,7 +156,7 @@ Discover, and the apps you have:
 
 <a href="https://namios.dev/namios?ref=github#join"><img src="docs/readme/namios.png" width="100%" alt="namiOS, coming soon: the whole computer from one file. A declarative Linux distribution, built on nami: the desktop, apps and settings, ready from the first start. Join the namiOS Alpha. Beside it, the namiOS desktop: Now Playing, the quick settings, and the Dock."></a>
 
-The same files, one step further: on namiOS, `system.nami` holds the whole computer, its people, desktop and look as well as its apps. Change a line, or a setting in Settings, and it can be undone like any other change. [See namiOS](https://namios.dev/namios?ref=github), or [join the namiOS alpha](https://namios.dev/namios?ref=github#join) to try it first.
+The same files, one step further: on namiOS, `system.nami.yaml` holds the whole computer, its people, desktop and look as well as its apps. Change a line, or a setting in Settings, and it can be undone like any other change. [See namiOS](https://namios.dev/namios?ref=github), or [join the namiOS alpha](https://namios.dev/namios?ref=github#join) to try it first.
 
 ## Ship your app as one file
 
@@ -207,7 +207,7 @@ Never run a nami you built with `sudo` on your own computer: try it in a contain
 
 - **Any app, in any version.** Over 140,000 packages from nixpkgs, each with its own libraries, so nothing clashes with your distro. Ask for `nodejs: 22` or `python3@3.12` and get the newest of that line.
 - **Your distro stays as it was.** Apps go in `/nix` and nami's own files in `/nami`, not `/usr`, so apt, dnf and your distribution's updates carry on as before.
-- **The same setup on every computer.** Put your user.nami in git, or turn on `nami sync`, and add an app on your laptop to have it on your desktop too.
+- **The same setup on every computer.** Put your user.nami.yaml in git, or turn on `nami sync`, and add an app on your laptop to have it on your desktop too.
 - **Search is instant, and works offline.** The whole catalog is on your computer.
 
 ## How nami differs from Nix
@@ -216,7 +216,7 @@ nami is its own package manager, written in Rust. It uses nixpkgs' packages and 
 
 | | Nix | nami |
 |---|---|---|
-| Your setup | Written in the Nix language | One plain file, your user.nami, in YAML |
+| Your setup | Written in the Nix language | One plain file, your user.nami.yaml, in YAML |
 | Installing it | Nix, then often home-manager and flakes | One program; nothing else to install or learn |
 | Finding a package | Evaluates nixpkgs on your computer | A signed catalog, already evaluated: search is instant and works offline |
 | Picking a version | Pin a nixpkgs revision, or an overlay | `nodejs: 22`: the newest of that line |

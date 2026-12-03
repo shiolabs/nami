@@ -75,7 +75,7 @@ cd "$W/work"
 project() {
   name=$1 url=$2 version=$3 run=$4 says=$5
   wanted "$name" || return 0
-  check "$name: from-url writes its recipe" "nami recipe from-url $url --version $version --out $name >$name.recipe 2>&1 && grep -q '^version: \"*$version\"*$' $name/package.nami && grep -q '\"sha256\": \"[0-9a-f]\{64\}\"' $name/nami.lock && ! grep -q 'NOT FOUND' $name/package.nami"
+  check "$name: from-url writes its recipe" "nami recipe from-url $url --version $version --out $name >$name.recipe 2>&1 && grep -q '^version: \"*$version\"*$' $name/package.nami.yaml && grep -q '\"sha256\": \"[0-9a-f]\{64\}\"' $name/nami.lock && ! grep -q 'NOT FOUND' $name/package.nami.yaml"
   check "$name: builds with no edits" "nami build ./$name >$name.out 2>$name.log || { tail -15 $name.log; false; }"
   check "$name: $run says $says" "\$(cat $name.out)/bin/$run 2>&1 | grep -q -- '$says'"
 }
@@ -97,15 +97,15 @@ project marked https://github.com/markedjs/marked 18.3.0 "marked --version" "18.
 
 if [ -z "$only" ]; then
   echo "== what it found"
-  check "ripgrep: pcre2 from pcre2-sys in Cargo.lock" 'grep -q "^  - pcre2 .*Cargo.lock: pcre2-sys" ripgrep/package.nami'
-  check "tio: glib and the first Lua the catalog has" 'grep -q "^  - glib .*glib-2.0" tio/package.nami && grep -q "^  - lua5_4 .*lua-5.4" tio/package.nami'
-  check "htop: its release tarball, with configure made" 'grep -q "url: https://github.com/htop-dev/htop/releases/download/3.5.3/htop-3.5.3.tar.xz" htop/package.nami && grep -q "^  - ncurses" htop/package.nami'
-  check "black: its backend and its dependencies, the catalog's Python packages" 'grep -q "^  - python3Packages.hatchling" black/package.nami && grep -q "^  - python3Packages.click" black/package.nami'
-  check "the newest release when no --version" 'nami recipe from-url https://github.com/sharkdp/hexyl --out hexyl-newest && v=$(sed -n "s/^version: //p" hexyl-newest/package.nami) && [ -n "$v" ] && grep -q "refs/tags/v$v.tar.gz" hexyl-newest/package.nami'
+  check "ripgrep: pcre2 from pcre2-sys in Cargo.lock" 'grep -q "^  - pcre2 .*Cargo.lock: pcre2-sys" ripgrep/package.nami.yaml'
+  check "tio: glib and the first Lua the catalog has" 'grep -q "^  - glib .*glib-2.0" tio/package.nami.yaml && grep -q "^  - lua5_4 .*lua-5.4" tio/package.nami.yaml'
+  check "htop: its release tarball, with configure made" 'grep -q "url: https://github.com/htop-dev/htop/releases/download/3.5.3/htop-3.5.3.tar.xz" htop/package.nami.yaml && grep -q "^  - ncurses" htop/package.nami.yaml'
+  check "black: its backend and its dependencies, the catalog's Python packages" 'grep -q "^  - python3Packages.hatchling" black/package.nami.yaml && grep -q "^  - python3Packages.click" black/package.nami.yaml'
+  check "the newest release when no --version" 'nami recipe from-url https://github.com/sharkdp/hexyl --out hexyl-newest && v=$(sed -n "s/^version: //p" hexyl-newest/package.nami.yaml) && [ -n "$v" ] && grep -q "refs/tags/v$v.tar.gz" hexyl-newest/package.nami.yaml'
   check "a recipe there already isn't overwritten" '! nami recipe from-url https://github.com/sharkdp/hexyl --version 0.17.0 --out hexyl'
 
   echo "== a failed build, in plain words"
-  sed '/^  - glib /d' tio/package.nami > tio.nami && mkdir -p tio-noglib && mv tio.nami tio-noglib/package.nami && cp tio/nami.lock tio-noglib/
+  sed '/^  - glib /d' tio/package.nami.yaml > tio.nami && mkdir -p tio-noglib && mv tio.nami tio-noglib/package.nami && cp tio/nami.lock tio-noglib/
   check "a missing library: the line to add" '! nami build ./tio-noglib 2>err && cat err && grep -q "add \`glib\` to deps" err && grep -q "^  | .*glib-2.0" err'
   mkdir -p man/src man/recipe
   printf 'all:\n\tscdoc < tool.1.scd > tool.1\ninstall:\n\tinstall -Dm644 tool.1 $(out)/share/man/man1/tool.1\n' > man/src/Makefile
@@ -129,7 +129,7 @@ if [ -z "$only" ]; then
   printf '[package]\nname = "mytool"\nversion = "0.3.0"\nedition = "2021"\n\n[dependencies]\nmemchr = "2"\n' > mytool/Cargo.toml
   printf 'version = 4\n\n[[package]]\nname = "memchr"\nversion = "2.7.4"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\nchecksum = "78ca9ab1a0babb1e7d5695e3530886289c18cf2f87ec19a575a0abdce112e3a3"\n\n[[package]]\nname = "mytool"\nversion = "0.3.0"\ndependencies = [\n "memchr",\n]\n' > mytool/Cargo.lock
   printf 'fn main() { println!("mytool {} {:?}", env!("CARGO_PKG_VERSION"), memchr::memchr(b'"'"'l'"'"', b"hello")); }\n' > mytool/src/main.rs
-  check "a folder: its recipe, built" 'nami recipe new ./mytool --out mytool-recipe && grep -q "^  path: ../mytool" mytool-recipe/package.nami && nami build ./mytool-recipe >mt.out && $(cat mt.out)/bin/mytool | grep -qx "mytool 0.3.0 Some(2)"'
+  check "a folder: its recipe, built" 'nami recipe new ./mytool --out mytool-recipe && grep -q "^  path: ../mytool" mytool-recipe/package.nami.yaml && nami build ./mytool-recipe >mt.out && $(cat mt.out)/bin/mytool | grep -qx "mytool 0.3.0 Some(2)"'
 
   echo "== nami's examples, one per kind"
   for e in rust-hexyl go-fzf python-cowsay node-marked; do

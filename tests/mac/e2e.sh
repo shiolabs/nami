@@ -273,8 +273,8 @@ cask_whole() {
 grep -q "Downloading Rectangle " "$work/casks.log" || fail "nami didn't say it downloaded Rectangle"
 grep -qx "Added Rectangle to Applications." "$work/casks.log" || fail "nami didn't say it added Rectangle"
 # The person's file: a new one is in ~/.config/nami, not loose in the home folder.
-uf=$HOME/.config/nami/user.nami
-[ -f "$uf" ] && [ ! -e "$HOME/user.nami" ] || fail "the first install didn't write ~/.config/nami/user.nami (and only it)"
+uf=$HOME/.config/nami/user.nami.yaml
+[ -f "$uf" ] && [ ! -e "$HOME/user.nami" ] && [ ! -e "$HOME/.config/nami/user.nami" ] || fail "the first install didn't write ~/.config/nami/user.nami.yaml (and only it)"
 [ "$(cd / && nami config path)" = "$uf" ] || fail "nami config path isn't $uf"
 grep -q "cask:rectangle" "$uf" || fail "$uf doesn't list cask:rectangle"
 ls -la "$apps"
@@ -728,15 +728,16 @@ sudo /nix/var/nami/bin/nami update --refresh
 step "updates: manual in system.nami, and sudo nami apply: no daily update"
 # (system.nami as the Mac has it: written from everyone's apps when there's none yet.)
 sudo /nix/var/nami/bin/nami apply
-sudo cp /etc/nami/system.nami "$work/system.nami.was"
-printf 'updates: manual\n' | sudo tee -a /etc/nami/system.nami >/dev/null
+sf=/etc/nami/system.nami.yaml
+sudo cp "$sf" "$work/system.nami.was"
+printf 'updates: manual\n' | sudo tee -a "$sf" >/dev/null
 sudo /nix/var/nami/bin/nami apply
 [ ! -e "$upd" ] || fail "updates: manual left $upd"
 ! job || { cat "$work/job.txt"; fail "updates: manual left dev.namios.update loaded"; }
 sudo /nix/var/nami/bin/nami os-update --set-up | grep -q "off (updates: manual)" || fail "--set-up doesn't say updates are off"
 [ ! -e "$upd" ] || fail "--set-up put $upd back with updates: manual"
 # And on again: the line out, applied.
-sudo cp "$work/system.nami.was" /etc/nami/system.nami
+sudo cp "$work/system.nami.was" "$sf"
 sudo /nix/var/nami/bin/nami apply
 [ -f "$upd" ] || fail "without updates: manual, sudo nami apply didn't put $upd back"
 job || { cat "$work/job.txt"; fail "dev.namios.update isn't loaded again"; }
@@ -754,7 +755,7 @@ still "without sudo"
 rc=0; printf 'yes\n' | sudo nami self-uninstall > "$work/said.log" 2>&1 || rc=$?
 cat "$work/said.log"
 [ "$rc" = 1 ] && tail -1 "$work/said.log" | grep -q 'Nothing was removed.' || fail "'yes' typed didn't cancel (exit $rc)"
-grep -q 'This uninstalls nami itself from this Mac, not a package' "$work/said.log" && grep -q 'the Nix Store volume, /nix' "$work/said.log" && grep -q 'your nami files: your user.nami and ~/.config/nami' "$work/said.log" || fail "the warning didn't say what goes and what stays"
+grep -q 'This uninstalls nami itself from this Mac, not a package' "$work/said.log" && grep -q 'the Nix Store volume, /nix' "$work/said.log" && grep -q 'your nami files: your user.nami.yaml and ~/.config/nami' "$work/said.log" || fail "the warning didn't say what goes and what stays"
 still "'yes' typed"
 said sh -c "curl -fsSL '$base/uninstall' | sh -s -- firefox"
 [ "$rc" = 2 ] && grep -q 'To remove firefox, run: nami remove firefox' "$work/said.log" || fail "the web uninstaller took firefox for nami (exit $rc)"

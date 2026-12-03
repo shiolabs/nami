@@ -105,7 +105,7 @@ fn pick_script(scripts: &[Script], program: Option<&str>, name: &str) -> Result<
     match scripts {
         [] => bail!("pyproject.toml names no program: add one under [project.scripts] (a command) or [project.gui-scripts] (an app with a window), e.g.\n\n  [project.scripts]\n  {name} = \"{}.main:main\"", name.replace('-', "_")),
         [one] => Ok(one.clone()),
-        _ => scripts.iter().find(|s| s.name == name).cloned().with_context(|| format!("pyproject.toml has several programs: say which runs with --program, or `bundle: program:` in project.nami (one of: {})", names())),
+        _ => scripts.iter().find(|s| s.name == name).cloned().with_context(|| format!("pyproject.toml has several programs: say which runs with --program, or `bundle: program:` in project.nami.yaml (one of: {})", names())),
     }
 }
 

@@ -1,4 +1,4 @@
-//! Projects: your code's folders, each with the tools, tasks and services of its project.nami,
+//! Projects: your code's folders, each with the tools, tasks and services of its project.nami.yaml,
 //! and a new one from a starter.
 
 use std::collections::HashMap;
@@ -89,7 +89,7 @@ fn tool_search_changed(g: &mut Shell, cx: &mut Context<Shell>) {
     .detach();
 }
 
-/// Change a project's project.nami (`nami config json`), then look again.
+/// Change a project's project.nami.yaml (`nami config json`), then look again.
 fn change(g: &mut Shell, title: String, file: String, op: serde_json::Value, cx: &mut Context<Shell>) {
     g.start(&title, vec![(vec!["config".into(), "json".into(), op.to_string(), "--file".into(), file], None)], cx);
 }
@@ -373,11 +373,11 @@ fn detail(g: &Shell, i: usize, p: &Project, cx: &mut Context<Shell>) -> Div {
     let home = std::env::var("HOME").unwrap_or_default();
     let tilde = |d: &str| d.strip_prefix(&home).map(|r| format!("~{r}")).unwrap_or(d.to_string());
     let shown = tilde(&p.dir);
-    let file = if p.file.is_empty() { format!("{}/project.nami", p.dir) } else { p.file.clone() };
+    let file = if p.file.is_empty() { format!("{}/project.nami.yaml", p.dir) } else { p.file.clone() };
 
     let f = std::path::PathBuf::from(&file);
-    let show = grey(ElementId::NamedInteger("show-project-nami".into(), i as u64), "Show project.nami").on_click(cx.listener(move |g, _, _, cx| {
-        g.problem = crate::launch::open_text_file(&f, None).err().map(crate::Problem::under("Couldn't open project.nami."));
+    let show = grey(ElementId::NamedInteger("show-project-nami".into(), i as u64), "Show project.nami.yaml").on_click(cx.listener(move |g, _, _, cx| {
+        g.problem = crate::launch::open_text_file(&f, None).err().map(crate::Problem::under("Couldn't open project.nami.yaml."));
         cx.notify();
     }));
     let enter = format!("cd {shown} && nami shell");
@@ -598,7 +598,7 @@ fn version_row(g: &Shell, starter: &str, cx: &mut Context<Shell>) -> Option<Div>
 
 pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     use crate::ui::{grey, ink, letters, list_row, page_title, quiet};
-    let line = div().child("Each project's tools, services and tasks, from its project.nami. They're there only inside the project, so projects never clash.");
+    let line = div().child("Each project's tools, services and tasks, from its project.nami.yaml. They're there only inside the project, so projects never clash.");
     let new = grey("new-project", "New Project…").when(g.projects.new.is_none(), |b| {
         b.on_click(cx.listener(|g, _, _, cx| {
             g.projects.new = Some("node".into());
@@ -666,7 +666,7 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                             // ~ is your home (nami::home is ~/nami, where computers go).
                             let home = std::env::var("HOME").unwrap_or_default();
                             let folder = if folder.starts_with('~') { folder.replacen('~', &home, 1) } else { folder };
-                            let file = std::path::Path::new(&folder).join("project.nami").display().to_string();
+                            let file = std::path::Path::new(&folder).join("project.nami.yaml").display().to_string();
                             let mut cmds = vec![(vec!["new".into(), folder, "--from".into(), picked.clone()], None)];
                             if let Some(v) = g.projects.version.clone() {
                                 for attr in pins(&picked) {
@@ -694,7 +694,7 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
         Some(Ok(list)) => list,
     };
     if list.is_empty() {
-        return page.child(quiet("No projects yet. A project is a folder with a project.nami file. Create one with New Project, or run nami shell in a folder."));
+        return page.child(quiet("No projects yet. A project is a folder with a project.nami.yaml file. Create one with New Project, or run nami shell in a folder."));
     }
     let picked = g.projects.picked.clone().filter(|d| list.iter().any(|p| p.dir == *d)).unwrap_or_else(|| list[0].dir.clone());
     let home = std::env::var("HOME").unwrap_or_default();
@@ -716,7 +716,7 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                 })),
         );
     }
-    side = side.child(div().mt(px(8.)).p(px(12.)).rounded(px(11.)).border_1().border_color(ink(0x18)).text_size(px(text::META)).line_height(px(18.)).text_color(rgb(color::muted())).child("Clone a project with a project.nami, and it shows up here, ready to run."));
+    side = side.child(div().mt(px(8.)).p(px(12.)).rounded(px(11.)).border_1().border_color(ink(0x18)).text_size(px(text::META)).line_height(px(18.)).text_color(rgb(color::muted())).child("Clone a project with a project.nami.yaml, and it shows up here, ready to run."));
     let (i, p) = list.iter().enumerate().find(|(_, p)| p.dir == picked).expect("the picked one is listed");
     page.child(div().flex().when(narrow, |d| d.flex_col()).when(!narrow, |d| d.items_start()).gap(px(16.)).child(side).child(detail(g, i, p, cx)))
 }

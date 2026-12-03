@@ -136,7 +136,7 @@ files:
     Name=Default
     Inherits=Adwaita
   # Every installed font (fontconfig's own settings come with it): the computer's, and the
-  # ones a person installs for themselves (fonts in their user.nami).
+  # ones a person installs for themselves (fonts in their user.nami.yaml).
   /etc/fonts/conf.d/00-nami-fonts.conf: |
     <?xml version='1.0'?>
     <!DOCTYPE fontconfig SYSTEM 'urn:fontconfig:fonts.dtd'>

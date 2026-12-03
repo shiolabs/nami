@@ -109,7 +109,7 @@ pub trait NamiOs: Sync {
 
     fn history(&self, root: &Path) -> Result<Vec<Step>>;
     fn diff(&self, from: Option<u64>, to: Option<u64>, raw: bool, json: bool) -> Result<()>;
-    /// The apps of that system again, through system.nami.
+    /// The apps of that system again, through system.nami.yaml.
     fn undo(&self, store: &Store, profiles: &Profiles, generation: Option<u64>) -> Result<()>;
     fn current_system(&self, root: &Path) -> Option<(String, Vec<String>)>;
     fn roots(&self, root: &Path, except: &[u64]) -> Vec<String>;

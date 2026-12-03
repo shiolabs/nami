@@ -21,7 +21,7 @@
 #
 # Then: the daemon (dev.namios.daemon: it fetches into the store for everyone, so nobody
 # needs sudo to install), the daily update (dev.namios.update: `nami os-update` once a day,
-# unless /etc/nami/system.nami says `updates: manual`), shells (/etc/zshrc, /etc/bashrc,
+# unless /etc/nami/system.nami.yaml says `updates: manual`), shells (/etc/zshrc, /etc/bashrc,
 # /etc/paths.d) and completions.
 # And nami's app, /Applications/nami.app, when it's asked for (NAMI_APP=1) or there already.
 # uninstall-mac.sh takes all of it back.
@@ -214,7 +214,7 @@ done
 # ---------- the daily update ----------
 
 # /Library/LaunchDaemons/dev.namios.update.plist, made by nami itself (src/auto_update.rs), as
-# system.nami's `updates:` says: launchd runs `nami os-update` once a day (its log:
+# system.nami.yaml's `updates:` says: launchd runs `nami os-update` once a day (its log:
 # /var/log/nami-update.log). From a self-update too, so a Mac updating to this nami gets it.
 /nix/var/nami/bin/nami os-update --set-up || say "warning: nami won't update by itself; run: sudo nami os-update --set-up"
 
@@ -237,7 +237,7 @@ done
 unset _nami_d _nami_p
 export PATH
 export MANPATH="$HOME/.local/state/nami/profile/share/man:/nix/var/nami/profiles/default/share/man:${MANPATH:-}"
-# env: and aliases: from your user.nami
+# env: and aliases: from your user.nami.yaml
 if [ -r "$HOME/.config/nami/env.sh" ]; then . "$HOME/.config/nami/env.sh"; fi
 EOF
 chmod 644 /nix/var/nami/nami.sh

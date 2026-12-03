@@ -23,7 +23,7 @@ APPS_ROOT=${APPS_ROOT:-$HOME/.cache/tray-publish/apps-root}
 index=$(realpath "$1") icons=$(realpath -m "$2") cache=$(realpath -m "$3")
 nixpkgs=$(realpath "${4:-out/index-x86_64-linux.json.xz}")
 drvs=$(dirname "$nixpkgs")/drvs
-apps=${APPS:-$(for d in packaging/apps/*/; do if [ -e "$d/package.nami" ]; then basename "$d"; fi; done)}
+apps=${APPS:-$(for d in packaging/apps/*/; do if [ -e "$d/package.nami.yaml" ] || [ -e "$d/package.nami" ]; then basename "$d"; fi; done)}
 [ -n "$apps" ] || { echo "no recipes in packaging/apps"; exit 0; }
 if ! unshare -r true 2>/dev/null; then
   echo "can't build extra apps here (no user namespaces for unshare -r); left out: $apps"

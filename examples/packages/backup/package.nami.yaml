@@ -53,7 +53,7 @@ services:
   - nami-backup-notice.path:
       per-person: true
 files:
-  # The settings: none here; system.nami's backup.conf is its content.
+  # The settings: none here; system.nami.yaml's backup.conf is its content.
   /etc/nami-backup.conf:
     content: {}
   /etc/systemd/system/nami-backup.service: |

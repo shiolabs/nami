@@ -13,11 +13,11 @@ nami install firefox
 
 ```text
 Downloaded 297 packages · 1.5 GB
-✓ Installed firefox 160.0 · in your user.nami · 2.3 GB more on disk · opens from the launcher
+✓ Installed firefox 160.0 · in your user.nami.yaml · 2.3 GB more on disk · opens from the launcher
   Undo with nami undo
 ```
 
-```yaml file="~/.config/nami/user.nami" diff
+```yaml file="~/.config/nami/user.nami.yaml" diff
   packages:
 +   - firefox
 ```
@@ -70,7 +70,7 @@ nami list                      # what you have
 nami install vlc gimp ripgrep
 ```
 
-```yaml file="~/.config/nami/user.nami" diff
+```yaml file="~/.config/nami/user.nami.yaml" diff
   packages:
     - firefox
 +   - vlc
@@ -82,7 +82,7 @@ nami install vlc gimp ripgrep
 nami remove vlc
 ```
 
-```yaml file="~/.config/nami/user.nami" diff
+```yaml file="~/.config/nami/user.nami.yaml" diff
   packages:
     - firefox
 -   - vlc
@@ -102,18 +102,18 @@ An admin can install an app for everyone on the computer, without `sudo`.
 nami install --system vlc
 ```
 
-```yaml file="/etc/nami/system.nami" diff
+```yaml file="/etc/nami/system.nami.yaml" diff
   packages:
 +   - vlc
 ```
 
-`sudo nami undo` takes it back. Packages that set up the computer, like docker or tailscale, always go in that file. See [system.nami](system-nami.md).
+`sudo nami undo` takes it back. Packages that set up the computer, like docker or tailscale, always go in that file. See [system.nami.yaml](system-nami.md).
 
 ## Pin a version
 
 In your file, a name alone means the newest version. Add a version to stay on one.
 
-```yaml file="~/.config/nami/user.nami"
+```yaml file="~/.config/nami/user.nami.yaml"
 packages:
   - ripgrep            # the newest
   - firefox: 150       # the newest 150.x
@@ -145,7 +145,7 @@ Pick one: nami install firefox@159, or in a nami file: firefox: 159
 
 List the Python packages you want under `with:`. You get one Python that has them, the way nixpkgs' `python3.withPackages` makes one.
 
-```yaml file="~/.config/nami/user.nami"
+```yaml file="~/.config/nami/user.nami.yaml"
 packages:
   - python3:
       version: 3.13              # optional: the newest 3.13
@@ -155,11 +155,11 @@ packages:
         - django
 ```
 
-`python3 -c 'import numpy'` works, `pip list` lists the packages, and their commands, such as `django-admin`, are on your `PATH`. The packages come from the catalog's set for that Python (`python313Packages`), along with the Python packages they need, so they always match the interpreter. Find a package's name with `nami search <word> --all`: `python313Packages.numpy` is `numpy` here. It works the same in system.nami and in a project's project.nami.
+`python3 -c 'import numpy'` works, `pip list` lists the packages, and their commands, such as `django-admin`, are on your `PATH`. The packages come from the catalog's set for that Python (`python313Packages`), along with the Python packages they need, so they always match the interpreter. Find a package's name with `nami search <word> --all`: `python313Packages.numpy` is `numpy` here. It works the same in system.nami.yaml and in a project's project.nami.yaml.
 
 ## Edit the file, then apply
 
-You can edit your user.nami in any editor and make the computer match it.
+You can edit your user.nami.yaml in any editor and make the computer match it.
 
 ```sh
 nami apply --dry-run   # show what would change
@@ -190,7 +190,7 @@ nami search --flathub calculator
 nami install flathub:org.gnome.Calculator
 ```
 
-```yaml file="~/.config/nami/user.nami" diff
+```yaml file="~/.config/nami/user.nami.yaml" diff
   packages:
     - firefox
 +   - flathub:org.gnome.Calculator
@@ -207,7 +207,7 @@ nami install bundle:github:ada/myapp
 nami install ./myapp-x86_64
 ```
 
-```yaml file="~/.config/nami/user.nami" diff
+```yaml file="~/.config/nami/user.nami.yaml" diff
   packages:
     - firefox
 +   - bundle:github:ada/myapp:
@@ -220,7 +220,7 @@ nami install ./myapp-x86_64
 
 Steam, Spotify, VS Code and other apps that aren't free software are allowed unless you say otherwise.
 
-```yaml file="~/.config/nami/user.nami"
+```yaml file="~/.config/nami/user.nami.yaml"
 unfree: false     # refuse apps that aren't free software
 packages:
   - firefox
@@ -233,7 +233,7 @@ These apps aren't in the public binary cache, so nami builds them on your comput
 If nixpkgs renamed or dropped a package, `nami apply` leaves it out, says so, and sets up the rest.
 
 ```text
-user.nami: leaving out oldtool: it isn't in the catalog (did you mean `newtool`?)
+user.nami.yaml: leaving out oldtool: it isn't in the catalog (did you mean `newtool`?)
 ```
 
 For an app nixpkgs doesn't have, write [your own package](recipes.md). For apps that come only as a `.deb` or a download, see [Apps from other distributions](other-distributions.md).

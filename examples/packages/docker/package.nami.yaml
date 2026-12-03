@@ -1,8 +1,8 @@
 # Docker, as on Ubuntu after `apt install docker.io docker-compose-v2
 # docker-buildx` and `usermod -aG docker you`: `- docker` in
-# system.nami. `docker compose` and `docker buildx` come with it (and your
+# system.nami.yaml. `docker compose` and `docker buildx` come with it (and your
 # own CLI plugins, in ~/.docker/cli-plugins). Who runs docker without
-# sudo, and Docker's settings, are plain keys of system.nami. The admins
+# sudo, and Docker's settings, are plain keys of system.nami.yaml. The admins
 # are in the docker group already (below: they're root's equals anyway, as
 # the group makes whoever's in it); someone else, by name:
 #

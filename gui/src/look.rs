@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 
-/// Text size multiplier (`namios:` in user.nami).
+/// Text size multiplier (`namios:` in user.nami.yaml).
 static SCALE: AtomicU32 = AtomicU32::new(0x3f80_0000);
 
 pub fn scale() -> f32 {

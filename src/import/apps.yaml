@@ -283,7 +283,7 @@ windows:
 
 # Catalog packages that are more than an app on nami's computer (a daemon,
 # a group, settings): importing one into the computer's file includes the
-# nami file for it (layers/<file>.nami), which brings the package.
+# nami file for it (layers/<file>.nami.yaml), which brings the package.
 features:
   docker: docker
   docker-compose: docker

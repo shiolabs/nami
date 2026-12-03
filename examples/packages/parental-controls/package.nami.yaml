@@ -1,5 +1,5 @@
 # Parental controls, as Ubuntu has them (malcontent): a child on the
-# computer (users: <them>: { child: true } in system.nami) logs in only
+# computer (users: <them>: { child: true } in system.nami.yaml) logs in only
 # in their hours, and their session ends when the hours do; the apps in
 # their without: are off their menu and their desktop won't start them
 # (GNOME's; other desktops keep the hours only). nami gives each person's

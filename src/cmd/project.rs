@@ -75,7 +75,7 @@ pub(crate) fn list_projects(root: &std::path::Path, json: bool) -> Result<()> {
 }
 
 pub(crate) fn tasks(json: bool) -> Result<()> {
-    let file = project::find(&std::env::current_dir()?).context("no project.nami here or above")?;
+    let file = project::find(&std::env::current_dir()?).context("no project.nami.yaml here or above")?;
     let p = project::read(&file)?;
     if json {
         let tasks: Vec<serde_json::Value> = p.tasks.iter().map(|(name, t)| serde_json::json!({ "name": name, "run": t.run, "description": t.description, "depends": t.depends })).collect();
@@ -104,7 +104,7 @@ pub(crate) fn services(json: bool) -> Result<()> {
         return Ok(());
     }
     if status.is_empty() {
-        println!("no services in {}; add some:\n\n  services:\n    - ./services/postgres.nami   (nami new . --from postgres writes it)\n", file.display());
+        println!("no services in {}; add some:\n\n  services:\n    - ./services/postgres.nami.yaml   (nami new . --from postgres writes it)\n", file.display());
     }
     let ports: Vec<String> = status.iter().map(|s| if s.ports.is_empty() { String::new() } else { format!("port {}", s.ports.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(", ")) }).collect();
     let width = status.iter().map(|s| s.name.len()).max().unwrap_or(0);
@@ -132,7 +132,7 @@ pub(crate) fn up(root: &std::path::Path, names: Vec<String>, detach: bool, p: Op
 pub(crate) fn down(names: Vec<String>, p: Option<String>) -> Result<()> {
     let file = project::locate_local(p.as_deref())?;
     let dir = std::fs::canonicalize(file.parent().unwrap_or(std::path::Path::new(".")))?;
-    // A broken project.nami still stops what runs.
+    // A broken project.nami.yaml still stops what runs.
     let services = project::read(&file).and_then(|pr| up::resolve(&pr.services, &dir)).unwrap_or_default();
     up::down(&dir, &services, &names)
 }

@@ -19,7 +19,7 @@ use crate::store::{Store, STORE_DIR};
 #[serde(rename_all = "lowercase")]
 pub enum Part {
     Yours,
-    /// The computer's current apps (system.nami), for everyone; on namiOS, its systems too.
+    /// The computer's current apps (system.nami.yaml), for everyone; on namiOS, its systems too.
     Everyone,
     Projects,
     Others,
@@ -391,14 +391,15 @@ fn cleanup(store: &Store, graph: &Graph, w: &Whose, k: Keep) -> Result<Cleanup> 
     let (keep, keep_computer) = (k.yours, k.computers);
     let yours = w.me.as_ref().map(|m| pick(m, keep)).unwrap_or_default();
     let policy = profile::Prune { keep: Some(keep_computer), ..Default::default() };
-    // (On namiOS the computer's changes are its systems.)
-    let systems = if now && crate::nami_os::here() { crate::nami_os::require()?.pick(store.root(), &policy) } else { Vec::new() };
-    let computers = if !now { Vec::new() } else if crate::nami_os::here() { systems.clone() } else { pick(&w.system, keep_computer) };
+    // (On namiOS the computer's changes are its systems: this computer's, not a store elsewhere's.)
+    let on_namios = store.root() == std::path::Path::new("/") && crate::nami_os::here();
+    let systems = if now && on_namios { crate::nami_os::require()?.pick(store.root(), &policy) } else { Vec::new() };
+    let computers = if !now { Vec::new() } else if on_namios { systems.clone() } else { pick(&w.system, keep_computer) };
     let mut skip: Vec<(&Profiles, &[u64])> = Vec::new();
     if let Some(m) = &w.me {
         skip.push((m, &yours));
     }
-    if !crate::nami_os::here() {
+    if !on_namios {
         skip.push((&w.system, &computers));
     }
     let (paths, bytes) = graph.unused(&profile::all_roots_without(store, &skip, &systems)?);

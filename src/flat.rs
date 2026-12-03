@@ -273,17 +273,17 @@ mod tests {
     #[test]
     fn each_value_says_its_file() {
         let sources = vec![
-            ("packages/base/package.nami".to_string(), y("{ hostname: nami, timezone: UTC, packages: [bash, sudo] }")),
-            ("system.nami".to_string(), y("{ hostname: laptop, packages: [git, bash, firefox@150] }")),
+            ("packages/base/package.nami.yaml".to_string(), y("{ hostname: nami, timezone: UTC, packages: [bash, sudo] }")),
+            ("system.nami.yaml".to_string(), y("{ hostname: laptop, packages: [git, bash, firefox@150] }")),
         ];
         let merged = y("{ hostname: laptop, timezone: UTC, packages: [git, bash, firefox@150, sudo] }");
         let t = text(&merged, &sources);
-        assert!(t.contains("hostname: laptop  # system.nami\n"), "{t}");
-        assert!(t.contains("timezone: UTC  # packages/base/package.nami\n"), "{t}");
-        assert!(t.contains("  - git  # system.nami\n"), "{t}");
-        assert!(t.contains("  - bash  # system.nami\n"), "{t}");
-        assert!(t.contains("  - firefox: 150  # system.nami\n"), "{t}");
-        assert!(t.contains("  - sudo  # packages/base/package.nami\n"), "{t}");
+        assert!(t.contains("hostname: laptop  # system.nami.yaml\n"), "{t}");
+        assert!(t.contains("timezone: UTC  # packages/base/package.nami.yaml\n"), "{t}");
+        assert!(t.contains("  - git  # system.nami.yaml\n"), "{t}");
+        assert!(t.contains("  - bash  # system.nami.yaml\n"), "{t}");
+        assert!(t.contains("  - firefox: 150  # system.nami.yaml\n"), "{t}");
+        assert!(t.contains("  - sudo  # packages/base/package.nami.yaml\n"), "{t}");
     }
 
     #[test]
@@ -295,27 +295,27 @@ mod tests {
         let sealed = format!("{}YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBhYmMKZGVm", crate::secrets::MARK);
         merged.as_mapping_mut().unwrap().insert("wifi".into(), y("{ home: { password: x } }"));
         merged["wifi"]["home"]["password"] = sealed.clone().into();
-        let sources = vec![("layers/x.nami".to_string(), merged.clone())];
+        let sources = vec![("layers/x.nami.yaml".to_string(), merged.clone())];
         let t = text(&merged, &sources);
-        assert!(t.contains("  a.service: |  # layers/x.nami\n    [Service]\n"), "{t}");
+        assert!(t.contains("  a.service: |  # layers/x.nami.yaml\n    [Service]\n"), "{t}");
         assert!(t.contains("    password: !secret \"YWdl"), "{t}");
         let back = y(&t);
         assert_eq!(back["units"], merged["units"]);
         // A user's password hash isn't for everyone's eyes.
         let merged = y("users: { ada: { admin: true, password: \"$6$salt$hash\" } }");
-        let t = text(&merged, &[("system.nami".to_string(), merged.clone())]);
+        let t = text(&merged, &[("system.nami.yaml".to_string(), merged.clone())]);
         assert!(t.contains("password: (a hash; not shown)") && !t.contains("$6$"), "{t}");
     }
 
     #[test]
     fn file_options_come_from_the_file() {
         let sources = vec![
-            ("layers/a.nami".to_string(), y("files: { /etc/x: \"hi\\n\" }")),
-            ("system.nami".to_string(), y("files: { /etc/x: { restart: x.service } }")),
+            ("layers/a.nami.yaml".to_string(), y("files: { /etc/x: \"hi\\n\" }")),
+            ("system.nami.yaml".to_string(), y("files: { /etc/x: { restart: x.service } }")),
         ];
         let merged = y("files: { /etc/x: { content: \"hi\\n\", restart: x.service } }");
         let t = text(&merged, &sources);
-        assert!(t.contains("content: \"hi\\n\"  # layers/a.nami") || t.contains("content: |  # layers/a.nami"), "{t}");
-        assert!(t.contains("restart: x.service  # system.nami"), "{t}");
+        assert!(t.contains("content: \"hi\\n\"  # layers/a.nami.yaml") || t.contains("content: |  # layers/a.nami.yaml"), "{t}");
+        assert!(t.contains("restart: x.service  # system.nami.yaml"), "{t}");
     }
 }

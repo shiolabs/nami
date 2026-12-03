@@ -9,7 +9,7 @@ name: ARM Linux
 # x86_64's (musl, in Docker, the bundle runtimes attached), packs its tarball as a release has
 # x86_64's, and installs it for real with tests/arm/e2e.sh: the curl installer against a site
 # served on the runner (a test catalog, tests/arm, signed with a test key), the daemon, `nami
-# install`, a project, user.nami, undo, a bundle, nami's app (installed by the installer, opened
+# install`, a project, user.nami.yaml, undo, a bundle, nami's app (installed by the installer, opened
 # on a screen of its own, removed and installed again), and the uninstaller.
 #
 # A release asks for it by hand (Actions, ARM Linux, Run workflow, with the release's version
@@ -108,8 +108,8 @@ jobs:
         run: |
           sh packaging/gui-source.sh aarch64-linux "$(sha256sum "dist/nami-gui-$VERSION-aarch64-linux.tar.gz" | cut -d' ' -f1)"
           [ -z "$GUI_X86_64" ] || sh packaging/gui-source.sh x86_64-linux "$GUI_X86_64"
-          sed -n '/^version:/,/^build-deps:/p' examples/packages/nami-gui/package.nami
-          sha256sum examples/packages/nami-gui/package.nami
+          sed -n '/^version:/,/^build-deps:/p' examples/packages/nami-gui/package.nami.yaml
+          sha256sum examples/packages/nami-gui/package.nami.yaml
       - name: Build (static, musl, as ./build.sh builds a release)
         run: |
           ./build.sh
@@ -125,7 +125,7 @@ jobs:
           cp packaging/nixos/nami.nix "$b/nixos/"
           tar -C "$stage" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - "nami-$VERSION" | gzip -n > "out/nami-$VERSION-aarch64-linux.tar.gz"
           # (And the app's recipe it carries, for the release to check x86_64's nami carries the same.)
-          cp examples/packages/nami-gui/package.nami "out/nami-$VERSION-aarch64-linux.nami-gui.package.nami"
+          cp examples/packages/nami-gui/package.nami.yaml "out/nami-$VERSION-aarch64-linux.nami-gui.package.nami"
           ls -la out
       - uses: actions/upload-artifact@v4
         with:

@@ -165,7 +165,7 @@ pub struct Target {
     pub file: Option<std::path::PathBuf>,
     pub pick: Option<String>,
     pub listed: Vec<Value>,
-    /// system.nami from Your Apps: the app's everyone's already, or sets up the computer.
+    /// system.nami.yaml from Your Apps: the app's everyone's already, or sets up the computer.
     pub for_system: bool,
 }
 
@@ -173,7 +173,7 @@ impl Target {
     pub fn of(g: &Shell, system: bool) -> Target {
         let dir = g.file(system).and_then(|f| f.parent().map(|p| p.to_path_buf()));
         if let Some(pick) = g.own_target.clone().filter(|_| system) {
-            let file = dir.map(|d| d.join("../packages").join(&pick).join("package.nami"));
+            let file = dir.map(|d| nami::existing(d.join("../packages").join(&pick).join("package.nami.yaml")));
             let listed = file.as_ref().and_then(|f| nami::get(f).ok()).map(|v| packages(&v)).unwrap_or_default();
             return Target { file, pick: Some(pick), listed, for_system: false };
         }
@@ -185,7 +185,7 @@ impl Target {
         Target { file: g.file(system), pick: None, listed: packages(file_v), for_system: false }
     }
 
-    /// On Apps, system.nami. On Your Apps, yours, unless it's everyone's already or sets up
+    /// On Apps, system.nami.yaml. On Your Apps, yours, unless it's everyone's already or sets up
     /// the computer.
     pub fn for_app(g: &Shell, attr: &str) -> Target {
         if g.computer_page() {
@@ -250,7 +250,7 @@ pub fn put(g: &mut Shell, t: Target, attr: &str, value: Value, cx: &mut Context<
 /// computer's folder before it's listed. Whether it's there.
 pub fn copy_setup(g: &mut Shell, attr: &str, cx: &mut Context<Shell>) -> bool {
     let Some(dir) = g.file(true).and_then(|f| f.parent().map(|p| p.to_path_buf())) else { return false };
-    if !g.sets_up_system(attr) || dir.join("../packages").join(attr).join("package.nami").exists() {
+    if !g.sets_up_system(attr) || crate::nami::existing(dir.join("../packages").join(attr).join("package.nami.yaml")).exists() {
         return true;
     }
     let out = std::process::Command::new(std::env::var_os("NAMI").unwrap_or_else(|| "nami".into())).arg("new").arg(&dir).args(["--from", attr]).output();
@@ -1029,8 +1029,8 @@ mod tests {
 
     #[test]
     fn the_file_and_the_command_say_the_same() {
-        assert_eq!(file_lines("~/user.nami", "gimp", None), "~/user.nami\npackages:\n  - gimp");
-        assert_eq!(file_lines("/etc/nami/system.nami", "gimp", Some("2.10")), "/etc/nami/system.nami\npackages:\n  - gimp: \"2.10\"");
+        assert_eq!(file_lines("~/user.nami.yaml", "gimp", None), "~/user.nami.yaml\npackages:\n  - gimp");
+        assert_eq!(file_lines("/etc/nami/system.nami.yaml", "gimp", Some("2.10")), "/etc/nami/system.nami.yaml\npackages:\n  - gimp: \"2.10\"");
         assert_eq!(command_for("gimp", None, false), "nami install gimp");
         assert_eq!(command_for("gimp", Some("2.10"), true), "nami install --system gimp@2.10");
     }

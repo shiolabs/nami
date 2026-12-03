@@ -72,7 +72,7 @@ pub fn program() -> Option<PathBuf> {
 }
 
 fn needs_flatpak() -> anyhow::Error {
-    anyhow::anyhow!("Flathub's apps need Flatpak, and it isn't on this computer: on namiOS it comes with the flatpak package (`- flatpak` in system.nami); elsewhere, install the distribution's flatpak")
+    anyhow::anyhow!("Flathub's apps need Flatpak, and it isn't on this computer: on namiOS it comes with the flatpak package (`- flatpak` in system.nami.yaml); elsewhere, install the distribution's flatpak")
 }
 
 pub struct Flatpak {

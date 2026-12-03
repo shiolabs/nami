@@ -30,7 +30,7 @@ site=${1:-dist/site}
 # the same for a new release (publish.sh's RELEASE_ONLY), next to the catalog.
 # INSTALLER_ONLY=1: just the installer (publish.sh's INSTALLER_ONLY), one file.
 # SEARCH_ONLY=1: just the package search (search/, packaging/search-update.sh).
-[ -e "$site/install" ] || [ -n "${CATALOG_ONLY:-}${RELEASE_ONLY:-}${SEARCH_ONLY:-}" ] || { echo "no site in $site; run packaging/publish.sh first"; exit 1; }
+[ -e "$site/install" ] || [ -n "${CATALOG_ONLY:-}${RELEASE_ONLY:-}${SEARCH_ONLY:-}${NAMIOS_INSTALLER_ONLY:-}" ] || { echo "no site in $site; run packaging/publish.sh first"; exit 1; }
 api=https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID
 # The API sometimes answers with an HTML error page; ask again a few times.
 cf() {
@@ -77,7 +77,7 @@ export BUCKET RCLONE_CONFIG=/dev/null RCLONE_CONFIG_R2_TYPE=s3 RCLONE_CONFIG_R2_
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 : > "$work/new-objects"
 python3 -I packaging/catalog-objects.py --rules "$site/menu" > "$work/rules" 2>/dev/null || : > "$work/rules"
-if [ -d "$site/menu/objects" ] && [ -z "${INSTALLER_ONLY:-}${RELEASE_ONLY:-}" ]; then
+if [ -d "$site/menu/objects" ] && [ -z "${INSTALLER_ONLY:-}${RELEASE_ONLY:-}${NAMIOS_INSTALLER_ONLY:-}" ]; then
   rclone lsf "r2:$BUCKET/menu/objects" --files-only --fast-list | sort > "$work/have"
   ls "$site/menu/objects" | grep -E '^[0-9a-f]{64}$' | sort | comm -23 - "$work/have" > "$work/new-objects" || true
 fi
@@ -122,8 +122,8 @@ if [ -s "$work/new-objects" ]; then
   echo "$(wc -l < "$work/new-objects") new objects (of $(ls "$site/menu/objects" | wc -l))"
   rclone copy "$site/menu/objects" "r2:$BUCKET/menu/objects" $copy --files-from "$work/new-objects" --no-traverse --ignore-existing
 fi
-rclone copy "$site" "r2:$BUCKET" $copy --fast-list --exclude-from "$work/rules" --exclude 'menu/*' --exclude 'install' --exclude 'releases/latest' --exclude 'releases/latest-iso' --exclude 'releases/latest-image'
-rclone copy "$site" "r2:$BUCKET" $copy --fast-list --exclude-from "$work/rules" --exclude 'releases/latest-image'
+rclone copy "$site" "r2:$BUCKET" $copy --fast-list --exclude-from "$work/rules" --exclude 'menu/*' --exclude 'install' --exclude 'releases/latest' --exclude 'releases/latest-iso' --exclude 'releases/latest-image' --exclude 'installer/**'
+rclone copy "$site" "r2:$BUCKET" $copy --fast-list --exclude-from "$work/rules" --exclude 'releases/latest-image' --exclude 'installer/**'
 packaging/r2-prune.sh catalogs
 packaging/r2-prune.sh objects
 packaging/r2-prune.sh releases

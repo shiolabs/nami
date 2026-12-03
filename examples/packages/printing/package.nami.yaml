@@ -1,7 +1,7 @@
 # Printing, as Ubuntu has it: CUPS with the common drivers (Gutenprint,
 # HP's), printers on the network found by themselves (avahi, in base),
 # and Settings' Printers panel. desktop lists this. How CUPS runs
-# is in packages/cups/package.nami.
+# is in packages/cups/package.nami.yaml.
 packages:
   - cups
   - cups-filters

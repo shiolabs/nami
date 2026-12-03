@@ -125,7 +125,7 @@ make_bundles() {
       url=http://127.0.0.1:8471/feed
       ONLY= t busybox busybox -o busybox-x86_64
       ONLY= t update-1 /tmp/ud --update-url $url --publish-dir $u/feed-v1 --developer "Ada Lovelace" -o $u/v1/update-demo-x86_64
-      sed -i "s/1\.0/2.0/" /tmp/ud/src/demo.c /tmp/ud/package.nami
+      sed -i "s/1\.0/2.0/" /tmp/ud/src/demo.c /tmp/ud/package.nami.yaml
       ONLY= t update-2 /tmp/ud --update-url $url --publish-dir $u/feed --developer "Ada Lovelace" -o $u/v2/update-demo-x86_64
       # The same, signed by someone else (a key of their own).
       XDG_CONFIG_HOME=/tmp/other ONLY= t update-other /tmp/ud --update-url $url --publish-dir $u/evil -o /tmp/evil-x86_64
@@ -137,7 +137,7 @@ make_bundles() {
       # The developer hands their key over to a new one (signed by the old): 3.0 is signed with it.
       nami bundle --rotate-key >/tmp/rot.log 2>&1 || { cat /tmp/rot.log; exit 1; }
       echo "   --rotate-key: $(head -1 /tmp/rot.log | cut -d: -f1), the old one kept: $(ls /root/.config/nami)"
-      sed -i "s/2\.0/3.0/" /tmp/ud/src/demo.c /tmp/ud/package.nami
+      sed -i "s/2\.0/3.0/" /tmp/ud/src/demo.c /tmp/ud/package.nami.yaml
       ONLY= t update-3 /tmp/ud --update-url $url --publish-dir $u/feed-v3 --developer "Ada Lovelace" -o $u/v3/update-demo-x86_64
       ls $u/feed | sed "s/^/   /" ;;
     esac
@@ -251,7 +251,7 @@ projects() {
     said hello-meson "desktop .*installed by its build" "the .desktop file its build installs"
     test -s /out/hello-meson-x86_64.svg && ok "hello-meson: its icon, from its build" || bad "hello-meson: its icon, from its build"
     b make-hello /tmp/p/make-hello . -o /out/make-hello-x86_64
-    said make-hello "version +5\.0\.0 +\(project.nami\)" "the version, from project.nami"
+    said make-hello "version +5\.0\.0 +\(project.nami.yaml\)" "the version, from project.nami.yaml"
     # A release tarball, made with Ubuntu'"'"'s gcc: bundled as it is, and unpacked as a folder.
     sh /tmp/p/prebuilt-hello/build-on-ubuntu.sh /tmp
     b prebuilt-hello /tmp /tmp/prebuilt-hello-1.2.3-linux-x86_64.tar.gz -o /out/prebuilt-hello-x86_64

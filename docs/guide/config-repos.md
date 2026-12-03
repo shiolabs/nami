@@ -10,40 +10,40 @@ nami-config/
 ├── .nami-recipients     # who can open the secrets
 ├── packages/            # your own package folders
 ├── shared/
-│   ├── system.nami    # what every computer has
-│   └── user.nami        # you, on every computer
+│   ├── system.nami.yaml  # what every computer has
+│   └── user.nami.yaml   # you, on every computer
 └── laptop/              # named after the computer's hostname
-    ├── system.nami
+    ├── system.nami.yaml
     ├── nami.lock
     └── ada/
-        └── user.nami    # named after the login
+        └── user.nami.yaml  # named after the login
 ```
 
-Either file can be left out. On a distribution where nami doesn't manage the computer, `laptop/ada/user.nami` on its own is a fine repo.
+Either file can be left out. On a distribution where nami doesn't manage the computer, `laptop/ada/user.nami.yaml` on its own is a fine repo.
 
 ## Start a repo
 
 
-Make the repo in `~/.config/nami` (`git init` there), then move your user.nami into this computer's folder and link it back:
+Make the repo in `~/.config/nami` (`git init` there), then move your user.nami.yaml into this computer's folder and link it back:
 
 ```sh
 cd ~/.config/nami
 mkdir -p $(hostname)/$USER
-mv user.nami $(hostname)/$USER/
-ln -s $(hostname)/$USER/user.nami user.nami
+mv user.nami.yaml $(hostname)/$USER/
+ln -s $(hostname)/$USER/user.nami.yaml user.nami.yaml
 ```
 
-If your file is `~/user.nami`, from an earlier nami, move that one instead: `mv ~/user.nami ~/.config/nami/$(hostname)/$USER/`.
+If your file is `~/user.nami.yaml`, from an earlier nami, move that one instead: `mv ~/user.nami.yaml ~/.config/nami/$(hostname)/$USER/`.
 
-nami keeps files that belong to this computer alone out of git for you: your secrets key `age.key`, and the `user.nami` link at the top. Back up `age.key` somewhere safe.
+nami keeps files that belong to this computer alone out of git for you, in `.git/info/exclude`: your secrets key `age.key`, and the link to your file at the top, with the line `/user.nami*`. Back up `age.key` somewhere safe.
 
 ## Share what your computers have in common
 
 A file builds on another by listing its path in `packages:`. What it lists goes underneath, and the file itself wins:
 
-```yaml file="laptop/system.nami"
+```yaml file="laptop/system.nami.yaml"
 packages:
-  - ../shared/system.nami     # what every computer has
+  - ../shared/system.nami.yaml  # what every computer has
   - steam                       # and this one's own
 hostname: laptop
 users:
@@ -51,9 +51,9 @@ users:
     admin: true
 ```
 
-```yaml file="laptop/ada/user.nami"
+```yaml file="laptop/ada/user.nami.yaml"
 packages:
-  - ../../shared/user.nami
+  - ../../shared/user.nami.yaml
   - obs-studio
 ```
 
@@ -64,7 +64,7 @@ A file listed this way is a set. A set can list a set of its own, up to eight de
 `nami show --flat` prints a file merged with everything it lists, each line marked with the file it came from:
 
 ```sh
-nami show --flat laptop/system.nami
+nami show --flat laptop/system.nami.yaml
 ```
 
 Lists are joined, maps are merged key by key, and a single value such as `timezone:` comes from the nearest file that sets it.
@@ -73,13 +73,13 @@ Lists are joined, maps are merged key by key, and a single value such as `timezo
 
 A set can live in anyone's git repo. List it by its address:
 
-```yaml file="system.nami"
+```yaml file="system.nami.yaml"
 packages:
-  - github:alice/os/system.nami   # a layer, pinned to a commit
+  - github:alice/os/system.nami.yaml  # a layer, pinned to a commit
   - htop
 ```
 
-Every git address in nami has the form `repo[/path][@ref][#name]`, such as `github:alice/os/gaming.nami@v2` or `git+https://codeberg.org/bob/os.git#gaming.nami`. Private repos work over ssh or https the way git does for you.
+Every git address in nami has the form `repo[/path][@ref][#name]`, such as `github:alice/os/gaming.nami.yaml@v2` or `git+https://codeberg.org/bob/os.git#gaming.nami.yaml`. Private repos work over ssh or https the way git does for you.
 
 A set can change anything on the computer, so the first time nami reads one, it pins it to the commit it found, in `nami.lock`. Commit the lock with the file. Read a set before you use it.
 
@@ -92,7 +92,7 @@ nami layers
 ```
 
 ```text
-github:alice/os/system.nami  1a2b3c4d5e6f  https://github.com/alice/os.git
+github:alice/os/system.nami.yaml  1a2b3c4d5e6f  https://github.com/alice/os.git
 ```
 
 `nami layers --update` moves each pin to the newest commit:
@@ -123,7 +123,7 @@ nami apply github:ada/nami-config
 nami apply github:ada/nami-config/laptop@main    # a computer's folder, on a branch
 ```
 
-nami picks the folder named after this computer's hostname unless you name one. If you're an admin, that folder's `system.nami` becomes the computer's file. Your `<login>/user.nami` is linked as `~/.config/nami/user.nami` and applied. A user.nami of your own that's already there stays yours, and nami says so. To install nami and set up in one go, see [Install nami](install.md).
+nami picks the folder named after this computer's hostname unless you name one. If you're an admin, that folder's `system.nami.yaml` becomes the computer's file. Your `<login>/user.nami.yaml` is linked as `~/.config/nami/user.nami.yaml` and applied. The link takes the name of the file it links to, so a repo that still has a `user.nami` gets a `~/.config/nami/user.nami` link. A user.nami.yaml of your own that's already there stays yours, and nami says so. To install nami and set up in one go, see [Install nami](install.md).
 
 ## Change and push
 

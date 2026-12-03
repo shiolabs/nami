@@ -98,7 +98,7 @@ fn podman() -> Result<PathBuf> {
     let found = std::env::var_os("PATH").and_then(|p| std::env::split_paths(&p).map(|d| d.join("podman")).find(|p| p.is_file()));
     found.context(
         "nami bundle --test runs the bundle on each distribution in a container, with podman, which isn't here.\n\
-         Get it with `nami install podman`, or add podman to the packages in your project.nami, then run this again.\n\
+         Get it with `nami install podman`, or add podman to the packages in your project.nami.yaml, then run this again.\n\
          It runs rootless: no root and no daemon needed.",
     )
 }

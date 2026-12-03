@@ -45,7 +45,9 @@ env:
 services:
   - worker:
       run: echo "worker sees $STRIPE_KEY / $DB_PASSWORD" > {state}/seen; sleep 300
-      env: { DB_PASSWORD: !secret "pw with spaces", QUEUE: default }
+      env:
+        DB_PASSWORD: !secret "pw with spaces"
+        QUEUE: default
 EOF
 cp "$P/project.nami" "$W/before.nami"
 $A git init -q
@@ -64,7 +66,7 @@ check "sealed values are one line each" "[ \$(grep -c '!secret \"YWdl' $P/projec
 sed 's/!secret "[^"]*"/S/' "$P/project.nami" > "$W/after-masked"
 sed 's/!secret sk_test_abc123/S/; s/!secret "pw with spaces"/S/' "$W/before.nami" > "$W/before-masked"
 check "everything else byte for byte" "cmp $W/before-masked $W/after-masked"
-check "the comments and order are kept" "head -1 $P/project.nami | grep -q '^# The shop' && grep -q '   # from the dashboard\$' $P/project.nami && grep -q ', QUEUE: default }\$' $P/project.nami"
+check "the comments and order are kept" "head -1 $P/project.nami | grep -q '^# The shop' && grep -q '   # from the dashboard\$' $P/project.nami && grep -q '^        QUEUE: default\$' $P/project.nami"
 check "sealing again changes nothing" "cp $P/project.nami $W/sealed.nami && $A nami secret seal project.nami && cmp $P/project.nami $W/sealed.nami"
 check "the commit goes through now" "$A git add -A && $A git commit -qm one"
 
@@ -135,17 +137,19 @@ S=$W/cfg/laptop
 mkdir -p "$S"
 $A git -C "$W/cfg" init -q
 cat > "$S/system.nami" <<'EOF'
-packages: [htop]
+packages:
+  - htop
 hostname: laptop
 wifi:
-  home: { password: !secret "home pass 1" }   # the router's
+  home:
+    password: !secret "home pass 1"   # the router's
   cafe: {}
 EOF
-check "seal: the password, in place" "$A nami secret seal $S/system.nami && grep -q '^  home: { password: !secret \"YWdl.*\" }   # the router.s\$' $S/system.nami && grep -q '^alice age1' $W/cfg/.nami-recipients"
+check "seal: the password, in place" "$A nami secret seal $S/system.nami && grep -q '^    password: !secret \"YWdl.*\"   # the router.s\$' $S/system.nami && grep -q '^alice age1' $W/cfg/.nami-recipients"
 check "show: by its place, or its name" "[ \"\$($A nami secret show $S/system.nami wifi.home.password)\" = 'home pass 1' ] && [ \"\$($A nami secret show $S/system.nami home.password)\" = 'home pass 1' ]"
-check "nami check: no problems, and alice can open it" "$A nami check $S/system.nami </dev/null >$W/out2 2>&1; grep -q 'system.nami:4: note: wifi.home.password: you can open it here' $W/out2 && grep -q 'No problems' $W/out2"
-sed 's/  cafe: {}/  cafe: { pasword: x }/' "$S/system.nami" > "$S/typo.nami"
-check "a typo in it: said, with its line" "! $A nami check $S/typo.nami >$W/out2 2>&1; grep -q 'typo.nami:3: error: wifi.cafe: pasword: did you mean password?' $W/out2"
+check "nami check: no problems, and alice can open it" "$A nami check $S/system.nami </dev/null >$W/out2 2>&1; grep -q 'system.nami:6: note: wifi.home.password: you can open it here' $W/out2 && grep -q 'No problems' $W/out2"
+sed 's/  cafe: {}/  cafe:\n    pasword: x/' "$S/system.nami" > "$S/typo.nami"
+check "a typo in it: said, with its line" "! $A nami check $S/typo.nami >$W/out2 2>&1; grep -q 'typo.nami:4: error: wifi.cafe: pasword: did you mean password?' $W/out2"
 rm -f "$S/typo.nami"
 # The computer's own key, kept where nami usb keeps it.
 LAPTOP=$(env HOME="$W/laptop" XDG_CONFIG_HOME="$W/laptop/.config" "$T" secret key 2>/dev/null)

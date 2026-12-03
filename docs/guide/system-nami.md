@@ -1,9 +1,9 @@
 ---
-title: "system.nami on your distribution"
-description: "As an administrator, install apps for everyone, run services and write files in /etc from one file, /etc/nami/system.nami."
+title: "system.nami.yaml on your distribution"
+description: "As an administrator, install apps for everyone, run services and write files in /etc from one file, /etc/nami/system.nami.yaml."
 ---
 
-`/etc/nami/system.nami` is the computer's file: what everyone on it gets. On Ubuntu, Fedora or any other distribution it holds apps, services and `/etc` files, and the distribution keeps its own users, kernel and settings.
+`/etc/nami/system.nami.yaml` is the computer's file: what everyone on it gets. On Ubuntu, Fedora or any other distribution it holds apps, services and `/etc` files, and the distribution keeps its own users, kernel and settings.
 
 ## Install an app for everyone
 
@@ -13,7 +13,7 @@ Anyone in your distribution's admin group (`sudo`, `wheel` or `admin`) can chang
 nami install --system htop
 ```
 
-```yaml file="/etc/nami/system.nami" diff
+```yaml file="/etc/nami/system.nami.yaml" diff
   packages:
 +   - htop
 ```
@@ -24,7 +24,7 @@ nami's daemon asks for your password and makes the change as root, and everyone 
 
 The command above only writes a line in the file. You can write it yourself:
 
-```yaml file="/etc/nami/system.nami"
+```yaml file="/etc/nami/system.nami.yaml"
 packages:
   - htop
   - steam          # not free software: nami builds it here the first time
@@ -34,14 +34,14 @@ packages:
 sudo nami apply
 ```
 
-Without `sudo`, `nami apply` is your own user.nami. Each apply is a [change](changes.md) you can undo, with `sudo nami undo`.
+Without `sudo`, `nami apply` is your own user.nami.yaml. Each apply is a [change](changes.md) you can undo, with `sudo nami undo`.
 Keys for a whole system, such as `users:`, `hostname:` and `timezone:`, are skipped here with a warning: your distribution keeps its own.
 
 ## Run a service
 
 List a service under `services:` and `sudo nami apply` turns it on:
 
-```yaml file="/etc/nami/system.nami"
+```yaml file="/etc/nami/system.nami.yaml"
 services:
   - syncthing@ada          # the unit the package ships, for ada
   - tailscaled:
@@ -51,13 +51,13 @@ services:
 
 nami installs each package with its unit and starts it with the computer. Take a line out and apply, and the service stops and its unit goes. Services need systemd; without it, nami sets up everything else and says so.
 
-The same entries in your user.nami run as your own services, in your session (`systemctl --user`). To keep them running when you're logged out, run `loginctl enable-linger` once.
+The same entries in your user.nami.yaml run as your own services, in your session (`systemctl --user`). To keep them running when you're logged out, run `loginctl enable-linger` once.
 
 ### Change a package's service
 
 Settings under an entry go into a drop-in, and the package's own unit stays as it is:
 
-```yaml file="/etc/nami/system.nami"
+```yaml file="/etc/nami/system.nami.yaml"
 services:
   - syncthing@ada:
       env:
@@ -73,7 +73,7 @@ Other keys are `enable: false`, `description:`, `dir:` and `user:`. Every key is
 
 Give an entry `run:` and nami writes the unit for you:
 
-```yaml file="/etc/nami/system.nami"
+```yaml file="/etc/nami/system.nami.yaml"
 services:
   - myapp:
       run: myapp-server --port 8080     # one command line
@@ -91,7 +91,7 @@ It runs as a user made up for it, with `/var/lib/myapp` for its data, starts wit
 
 `script:` runs several lines with `bash -e`, and `at:` starts it on a schedule instead of with the computer:
 
-```yaml file="/etc/nami/system.nami"
+```yaml file="/etc/nami/system.nami.yaml"
 services:
   - backup:
       script: |
@@ -127,7 +127,7 @@ A service whose unit didn't change keeps running. Units go in `/etc/systemd/syst
 
 Most programs read their settings from `/etc`. Write those files under `files:`:
 
-```yaml file="/etc/nami/system.nami"
+```yaml file="/etc/nami/system.nami.yaml"
 files:
   /etc/ssh/sshd_config.d/10-nami.conf:
     content: "PasswordAuthentication no\n"

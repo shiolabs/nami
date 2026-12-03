@@ -140,7 +140,7 @@ Messages, `--help`, docs and examples follow
 - Headings in the docs say what you can do: "Pin a version", "Share builds".
 - The example person is Ada (`ada`), the example project `myapp`, the example
   repo `github:ada/nami-config`.
-- The files are `user.nami`, `system.nami` and `project.nami`; the flags
+- The files are `user.nami.yaml`, `system.nami.yaml` and `project.nami.yaml`; the flags
   `--user` and `--system`.
 
 ## In scope, out of scope

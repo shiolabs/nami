@@ -46,7 +46,7 @@ fi
 # own), /nix/var/nami, as before 0.20. nami decides, and moves an older install's folder
 # there, /nix/var/nami left a link to it (`nami migrate`; docs/rename-migration.md).
 mkdir -p /nix/store /nix/var
-"$bin" migrate || echo "warning: nami's folder wasn't made or moved; nami does it when it next runs as root"
+"$bin" migrate --places || echo "warning: nami's folder wasn't made or moved; nami does it when it next runs as root"
 [ -d /nix/var/nami ] || mkdir -p /nix/var/nami
 # (Where it is: /nami, or /nix/var/nami. /nix/var/nami reaches it either way.)
 V=$(cd /nix/var/nami && pwd -P)
@@ -254,7 +254,7 @@ else
 fi
 
 # Updates by themselves, once a day (nami-update.timer: nami, the catalog and the
-# computer's apps), unless /etc/nami/system.nami says `updates: manual`. A computer
+# computer's apps), unless /etc/nami/system.nami.yaml says `updates: manual`. A computer
 # with an older nami gets it here, as it updates to this one (setup.sh runs this).
 if command -v systemctl >/dev/null && [ -d /etc/systemd ]; then
   $V/bin/nami os-update --set-up || echo "warning: nami won't update by itself; run: sudo nami os-update --set-up"

@@ -59,7 +59,19 @@ enum Leaf {
     Value(String),
 }
 
+/// A secret, either way it's written: `!secret x`, or a map whose only key is `!secret`.
+fn is_secret(v: &Value) -> bool {
+    match v {
+        Value::Tagged(t) => t.tag == "!secret",
+        Value::Mapping(m) => m.len() == 1 && m.contains_key("!secret"),
+        _ => false,
+    }
+}
+
 fn scalar(v: &Value) -> String {
+    if is_secret(v) {
+        return "(a secret)".into();
+    }
     match v {
         Value::Null => "~".into(),
         Value::Bool(b) => b.to_string(),
@@ -89,6 +101,10 @@ fn item(v: &Value) -> Option<(String, Option<&Value>)> {
 }
 
 fn leaves(v: &Value, path: &mut Vec<String>, out: &mut Vec<(Vec<String>, Leaf)>) {
+    if is_secret(v) {
+        out.push((path.clone(), Leaf::Value("(a secret)".into())));
+        return;
+    }
     match v {
         Value::Mapping(m) if !m.is_empty() => {
             for (k, val) in m {
@@ -615,8 +631,8 @@ mod tests {
 
     #[test]
     fn comments_alone_are_no_change() {
-        let before = "namios:\n  appearance:\n    blur: off  # system.nami\n";
-        let after = "# Generated\nnamios:\n  appearance:\n    blur: off  # ../shared/user.nami\n";
+        let before = "namios:\n  appearance:\n    blur: off  # system.nami.yaml\n";
+        let after = "# Generated\nnamios:\n  appearance:\n    blur: off  # ../shared/user.nami.yaml\n";
         assert!(changes(before, after).unwrap().is_empty());
         assert!(!unified(before, after, "a", "b").is_empty());
     }
@@ -625,8 +641,8 @@ mod tests {
     fn the_raw_diff() {
         let before = "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\n";
         let after = "a\nb\nc\nD\ne\nf\ng\nh\ni\nj\nk\n";
-        let d = unified(before, after, "change 3/user.nami", "now/user.nami");
-        assert!(d.starts_with("--- change 3/user.nami\n+++ now/user.nami\n@@ -1,"), "{d}");
+        let d = unified(before, after, "change 3/user.nami.yaml", "now/user.nami.yaml");
+        assert!(d.starts_with("--- change 3/user.nami.yaml\n+++ now/user.nami.yaml\n@@ -1,"), "{d}");
         assert!(d.contains("-d\n+D\n"), "{d}");
         assert!(d.contains("+k\n"), "{d}");
         assert_eq!(unified(before, before, "a", "b"), "");
@@ -637,7 +653,7 @@ mod tests {
         let before: String = (0..6000).map(|i| format!("k{i}: {i}\n")).collect();
         let after = before.replace("k3000: 3000", "k3000: changed");
         let t = std::time::Instant::now();
-        let d = file("system.nami", &before, &after, "a", "b");
+        let d = file("system.nami.yaml", &before, &after, "a", "b");
         assert!(t.elapsed().as_secs() < 2);
         assert_eq!(d.sections[0].rows.len(), 1);
         assert!(d.raw.contains("-k3000: 3000\n+k3000: changed\n"), "{}", d.raw);
@@ -657,13 +673,13 @@ mod tests {
     #[test]
     fn printed() {
         let mut out = String::new();
-        print(&file("system.nami", "unfree: true\n", "unfree: false\n", "change 2", "now"), &mut out);
-        assert_eq!(out, "system.nami\n  General\n      Apps that aren't free: on → off\n");
+        print(&file("system.nami.yaml", "unfree: true\n", "unfree: false\n", "change 2", "now"), &mut out);
+        assert_eq!(out, "system.nami.yaml\n  General\n      Apps that aren't free: on → off\n");
     }
 
     #[test]
     fn not_yaml_is_raw_only() {
-        let d = file("user.nami", "a: 1\n", "a: [\n", "x", "y");
+        let d = file("user.nami.yaml", "a: 1\n", "a: [\n", "x", "y");
         assert!(d.unreadable.is_some());
         assert!(!d.raw.is_empty());
     }
