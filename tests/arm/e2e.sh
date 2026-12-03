@@ -11,7 +11,7 @@
 #                                           (with --no-app, when the release has the app)
 #   nami install ripgrep jq                 as themselves, through the daemon
 #   a project: nami shell -c, nami run <task>, nami env; one that builds with stdenv's gcc
-#   nami undo, user.nami: apply / history / diff / undo
+#   nami undo, user.nami.yaml: apply / history / diff / undo
 #   nami bundle jq                          a bundle for ARM computers, made and run here
 #   curl -fsSL <site>/install | sh          again, for nami's app (nami-gui): built from its
 #                                           recipe, opened on screens of its own (Xvfb, cage)
@@ -84,7 +84,7 @@ i=0; until curl -fsS "$base/releases/latest" >/dev/null 2>&1; do i=$((i + 1)); [
 sudo mkdir -p /usr/share/wayland-sessions
 [ -e /usr/share/wayland-sessions/nami-e2e.desktop ] || { printf '[Desktop Entry]\nName=Desktop\nExec=true\n' | sudo tee /usr/share/wayland-sessions/nami-e2e.desktop >/dev/null; desktop_file=1; }
 trap 'kill $server 2>/dev/null || true; [ -z "${desktop_file:-}" ] || sudo rm -f /usr/share/wayland-sessions/nami-e2e.desktop' EXIT
-gui_listed() { sudo grep -qE '^[[:space:]]*-[[:space:]]*(/etc/nami/packages/)?nami-gui[[:space:]]*$' /etc/nami/system.nami 2>/dev/null; }
+gui_listed() { sudo grep -qE '^[[:space:]]*-[[:space:]]*(/etc/nami/packages/)?nami-gui[[:space:]]*$' /etc/nami/system.nami.yaml 2>/dev/null; }
 
 if [ -n "$gui" ]; then
   step "curl -fsSL $base/install | sh -s -- --no-app"
@@ -191,9 +191,9 @@ file hi
 file hi | grep -q 'ARM aarch64' || fail "cc didn't build for aarch64"
 cd "$work"
 
-step "user.nami: apply, history, diff, undo"
+step "user.nami.yaml: apply, history, diff, undo"
 # (In ~/.config/nami, where nami keeps a new one.)
-uf=$HOME/.config/nami/user.nami
+uf=$HOME/.config/nami/user.nami.yaml
 mkdir -p "$HOME/.config/nami"
 cat > "$uf" <<'EOF'
 packages:
@@ -247,7 +247,7 @@ if [ -n "$gui" ]; then
   curl -fsSL "$base/install" | NAMI_TEST=1 sh 2>&1 | tee "$work/app.log"
   grep -q "nami's app is in your app menu" "$work/app.log" || fail "the installer didn't install nami's app"
   grep -q "Remove it with: sudo nami remove nami-gui" "$work/app.log" || fail "the installer didn't say how to remove the app"
-  gui_listed || fail "system.nami doesn't list nami-gui"
+  gui_listed || fail "system.nami.yaml doesn't list nami-gui"
   sudo cmp "$repo/examples/packages/nami-gui/package.nami.yaml" /etc/nami/packages/nami-gui/package.nami.yaml || fail "/etc/nami/packages/nami-gui isn't this nami's recipe"
   sudo sed -n '/^source:/,/^build-deps:/p' /etc/nami/packages/nami-gui/package.nami.yaml
   ours nami-gui
@@ -286,13 +286,13 @@ if [ -n "$gui" ]; then
 
   step "sudo nami remove nami-gui"
   sudo "$V/bin/nami" remove nami-gui
-  ! gui_listed || fail "system.nami still lists nami-gui"
+  ! gui_listed || fail "system.nami.yaml still lists nami-gui"
   gone nami-gui "after sudo nami remove nami-gui"
 
   step "sudo nami install nami-gui"
   sudo "$V/bin/nami" install nami-gui
-  gui_listed || fail "system.nami doesn't list nami-gui again"
-  [ "$(sudo grep -c nami-gui /etc/nami/system.nami)" = 1 ] || fail "system.nami lists nami-gui more than once"
+  gui_listed || fail "system.nami.yaml doesn't list nami-gui again"
+  [ "$(sudo grep -c nami-gui /etc/nami/system.nami.yaml)" = 1 ] || fail "system.nami.yaml lists nami-gui more than once"
   ours nami-gui
   [ "$(nami-gui --version)" = "nami-gui $version" ] || fail "nami-gui --version says $(nami-gui --version)"
   sudo "$V/bin/nami" install nami-gui 2>&1 | grep -q 'already installed' || fail "installing it again isn't \"already installed\""
