@@ -30,8 +30,11 @@ name: Catalogs
 # workflow has no pull_request trigger, publish runs on main alone, and the environment
 # allows main alone.
 on:
+  # Twice a day: GitHub may start a scheduled run late or not at all, and a run with no
+  # newer nixpkgs release than the live catalog's stops after its check.
   schedule:
     - cron: "41 5 * * *"
+    - cron: "41 17 * * *"
   workflow_dispatch:
     inputs:
       systems:
