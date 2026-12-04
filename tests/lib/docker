@@ -1,6 +1,6 @@
 #!/bin/sh
 # `docker`, for the tests on machines without it: the real docker when it's
-# installed, else rootless podman from nixpkgs with the little config podman
+# installed, else rootless podman (installed, or run by `nami try`) with the little config podman
 # needs when the NixOS podman module isn't enabled (policy, registries,
 # storage under ~/.local/share). Same command line either way.
 # Put this directory first on PATH: `PATH=$PWD/tests/lib:$PATH tests/x.sh`.
@@ -25,7 +25,6 @@ mkdir -p "$conf"
 # containers live there too (~/.config/nami-tests/home/.local/share).
 export HOME="$base/home" XDG_CONFIG_HOME="$base/home/.config" XDG_DATA_HOME="$base/home/.local/share"
 mkdir -p "$XDG_CONFIG_HOME" && ln -sfn "$conf" "$XDG_CONFIG_HOME/containers"
-podman=$(command -v podman) || podman=$(nix build --no-link --print-out-paths 'nixpkgs#podman^out' 2>/dev/null)/bin/podman
 # newuidmap/newgidmap are setuid wrappers on NixOS; podman finds them on PATH.
 export PATH="/run/wrappers/bin:$PATH"
 # `-u <you>`, as for docker: rootless, the container's root is you, and its
@@ -42,4 +41,6 @@ if [ "${1:-}" = run ]; then
 fi
 # docker's is fine with a volume that's there; podman's needs telling.
 [ "${1:-} ${2:-}" != "volume create" ] || { shift 2; set -- volume create --ignore "$@"; }
-exec "$podman" "$@"
+# podman where it's installed; else nami fetches it into the store and runs it, installing nothing.
+if podman=$(command -v podman); then exec "$podman" "$@"; fi
+exec nami try podman "$@"

@@ -225,6 +225,9 @@ jobs:
         with:
           pattern: catalog-*
           path: ${{ runner.temp }}/built
+          # Every catalog straight into built/, however many changed (with one, the action would
+          # put it there anyway, and with several in folders of their own).
+          merge-multiple: true
       - name: Sign, check and upload
         env:
           SYSTEMS: ${{ needs.built.outputs.systems }}
@@ -251,7 +254,7 @@ jobs:
           for system in x86_64-linux aarch64-linux aarch64-darwin x86_64-darwin; do
             case " $SYSTEMS " in *" $system "*) ;; *) continue ;; esac
             echo "::group::$system"
-            if nix develop -c tar -C "$work" -I zstd -xf "$RUNNER_TEMP/built/catalog-$system/catalog-$system.tar.zst" &&
+            if nix develop -c tar -C "$work" -I zstd -xf "$RUNNER_TEMP/built/catalog-$system.tar.zst" &&
                env WORK="$work" SYSTEM="$system" CHECKOUT="$GITHUB_WORKSPACE" BUILT=1 KEY_FILE="$secrets/catalog.key" \
                  ENV_FILE="$secrets/cloudflare.env" SIGNED_ONLY="$DRY_RUN" sh packaging/catalog-update.sh; then
               echo "::endgroup::"
