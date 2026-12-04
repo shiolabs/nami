@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs a command with the catalog's tools from nami (index/project.nami), on
+# Runs a command with the catalog's tools from nami (index/project.nami.yaml), on
 # a computer without Nix or Docker (namiOS). build-index.sh and
 # packaging/catalog-update.sh use it:
 #   nami run --project index -- sh index/nami-env.sh <command...>

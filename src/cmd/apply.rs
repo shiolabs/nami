@@ -648,6 +648,11 @@ pub(crate) fn said_file(file: &std::path::Path, profiles: &Profiles) -> String {
     if profiles.is_system() { name } else { format!("your {name}") }
 }
 
+/// The same file, by its path or where it leads (a ~/.config/nami that's a link to a dotfiles repo).
+fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
+    a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y)
+}
+
 pub(crate) fn finish(file: &std::path::Path, profiles: &Profiles) {
     log::settle();
     let paint = style::out();
@@ -656,8 +661,12 @@ pub(crate) fn finish(file: &std::path::Path, profiles: &Profiles) {
     }
 }
 
-/// A nami file as an apply names it: `system.nami.yaml`, or where it is (`~/.config/nami/user.nami.yaml`).
+/// A nami file as an apply names it: `system.nami.yaml`, `your user.nami.yaml` (the person's own,
+/// as nami install says it), or where it is (`~/Projects/website/project.nami.yaml`).
 pub(crate) fn applied_file(file: &std::path::Path, profiles: &Profiles) -> String {
+    if !profiles.is_system() && same_file(file, &crate::cmd::files::personal_config()) {
+        return said_file(file, profiles);
+    }
     if profiles.is_system() {
         // By the name it has (system.nami until it's renamed).
         return file.file_name().map(|n| n.to_string_lossy().into_owned()).filter(|n| oldnames::is_named(n, crate::config::SYSTEM_FILE)).unwrap_or_else(|| crate::config::SYSTEM_FILE.to_string());

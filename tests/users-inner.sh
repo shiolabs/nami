@@ -82,7 +82,7 @@ check "nami history is hers; --system the computer's" "as_carol 'nami history' |
 check "nami undo --system: the computer's (figlet)" "as_carol 'nami undo --system' && ! as_carol 'command -v figlet' && [ -e $M/cowsay ]"
 printf 'packages:\n  - ripgrep\n' > /home/carol/.config/nami/user.nami.yaml && chown carol /home/carol/.config/nami/user.nami.yaml
 printf 'packages:\n  - hello\n  - jq\n' > /etc/nami/system.nami.yaml
-check "nami apply: her file, and it says so" "as_carol 'nami apply' 2>&1 | grep -q 'Applied ~/.config/nami/user.nami' && [ -e $M/rg ] && ! test -e /nix/var/nami/profiles/default/bin/jq"
+check "nami apply: her file, and it says so" "as_carol 'nami apply' 2>&1 | grep -q 'Applied your user.nami' && [ -e $M/rg ] && ! test -e /nix/var/nami/profiles/default/bin/jq"
 check "nami apply --system: the system's, and it says so" "as_carol 'nami apply --system' 2>&1 | grep -q \"Applied system.nami\" && test -e /nix/var/nami/profiles/default/bin/jq"
 check "root's nami apply: the system's" "printf 'packages:\n  - hello\n' > /etc/nami/system.nami.yaml && nami apply 2>&1 | grep -q \"system.nami\" && ! test -e /nix/var/nami/profiles/default/bin/jq && [ -e $M/rg ]"
 

@@ -18,7 +18,8 @@ Apps
   ~ firefox 150.0 → 150.0.2
 Files
   + ~/.gitconfig
-✓ Done in 12 s · change 13 · 58 MB more on disk · nami undo
+✓ Applied your user.nami.yaml in 12 s · change 13 · 58 MB more on disk
+  Undo with nami undo
 ```
 
 A change holds your packages, dotfiles, desktop settings, services and `/etc` files, and the file it came from. If the file has a mistake, nothing changes. A package that can't be found is left out and named at the end.
@@ -69,7 +70,7 @@ nami undo
 ```text
 Apps
   − ripgrep 15.2.0
-✓ Back at change 12 · user.nami.yaml and nami.lock are as they were then
+✓ Back at change 12 · your user.nami.yaml and nami.lock are as they were then
   Go forward again with nami undo 13
 ```
 

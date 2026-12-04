@@ -29,7 +29,7 @@
 # histories and adds only the releases since (minutes); SEED=<a menu/<rev>
 # folder or URL> starts from another's, SEED=no from scratch (a day or two).
 #
-# Without Docker or Nix (namiOS), nami brings Nix and the rest (index/project.nami,
+# Without Docker or Nix (namiOS), nami brings Nix and the rest (index/project.nami.yaml,
 # index/nami-env.sh: with a store of its own, never the system's), and it
 # all runs at the lowest CPU and disk priority, on half the cores
 # (WORKERS), so the computer stays usable through the hours it takes.

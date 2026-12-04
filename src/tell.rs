@@ -303,8 +303,7 @@ pub fn finish(file: &str, computer: bool) -> Vec<String> {
             let mut parts = vec![format!("✓ Updated {}", count(o.changed, "app", "apps"))];
             parts.extend(o.generation.map(|g| format!("change {g}")));
             parts.extend(disk(&o));
-            parts.push(undo_cmd.into());
-            let mut out = vec![parts.join(" · ")];
+            let mut out = vec![parts.join(" · "), undo];
             out.extend(freeable(o.size_removed, true));
             out
         }
@@ -315,8 +314,7 @@ pub fn finish(file: &str, computer: bool) -> Vec<String> {
             }];
             parts.extend(o.generation.map(|g| format!("change {g}")));
             parts.extend(disk(&o));
-            parts.push(undo_cmd.into());
-            vec![parts.join(" · ")]
+            vec![parts.join(" · "), undo]
         }
     }
 }
@@ -467,10 +465,10 @@ mod tests {
         set_intent(Intent::Install { names: vec!["/etc/nami/packages/nami-gui".into()], file: "system.nami.yaml".into() });
         assert_eq!(finish("system.nami.yaml", true), vec!["✓ nami-gui is already installed · in system.nami.yaml".to_string()]);
         set_outcome(Outcome { generation: Some(4), size_added: 104_400_000, ..Default::default() });
-        assert_eq!(finish("~/user.nami.yaml", false), vec!["✓ Applied ~/user.nami.yaml · change 4 · 104 MB more on disk · nami undo".to_string()]);
+        assert_eq!(finish("~/user.nami.yaml", false), vec!["✓ Applied ~/user.nami.yaml · change 4 · 104 MB more on disk".to_string(), "  Undo with nami undo".into()]);
         assert_eq!(finish("~/user.nami.yaml", false), vec!["✓ Nothing to change · ~/user.nami.yaml is in effect".to_string()]);
         set_outcome(Outcome { generation: Some(5), ..Default::default() });
-        assert_eq!(finish("system.nami.yaml", true), vec!["✓ Applied system.nami.yaml · change 5 · sudo nami undo".to_string()]);
+        assert_eq!(finish("system.nami.yaml", true), vec!["✓ Applied system.nami.yaml · change 5".to_string(), "  Undo with sudo nami undo".into()]);
         // A removal says what it can free. In one test, since the words are process-wide.
         set_cleanup(Some("30 days".into()), true);
         set_intent(Intent::Remove { names: vec!["brave".into()], file: "system.nami.yaml".into() });

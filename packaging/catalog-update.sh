@@ -25,7 +25,7 @@
 # the same release.
 #
 # Needs: Nix, or nami (namiOS: the tools come from the checkout's
-# project.nami, the catalog's from index/project.nami), the catalog key, and
+# project.nami.yaml, the catalog's from index/project.nami.yaml), the catalog key, and
 # the Cloudflare settings for packaging/deploy-r2.sh (CLOUDFLARE_API_TOKEN and
 # CLOUDFLARE_ACCOUNT_ID, in the environment or as NAME=value lines in
 # ENV_FILE); for a Mac's, gh signed in to GitHub (to read the public repo's
@@ -150,7 +150,7 @@ fi
 git log -1 --format='   %h %s' 2>/dev/null || true
 [ ! -d nami ] || cd nami
 # The checkout's tools: its dev shell, or where there's no Nix, nami's
-# projects: project.nami (to build nami), index/project.nami (the rest).
+# projects: project.nami.yaml (to build nami), index/project.nami.yaml (the rest).
 tools() {
   project=$1; shift
   if command -v nix >/dev/null 2>&1; then nix develop -c "$@"
