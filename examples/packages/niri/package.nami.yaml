@@ -10,8 +10,8 @@
 name: niri
 version: 26.04-nami.1
 source:
-  url: https://namios.dev/releases/0.22.11/niri-26.04-nami.1-x86_64-linux.tar.gz
-  sha256: 9e1efe06e1dc33145a3cff888ada6f0f713fd7a1ac2e836485cd0f8ee7238a09
+  url: https://namios.dev/releases/0.23.0/niri-26.04-nami.1-x86_64-linux.tar.gz
+  sha256: 116fe8ade377d2290e4871f07d73947e6fd5dddc774a0d718a80fc540f62fa20
 build-deps:
   - autoPatchelfHook
 deps:
