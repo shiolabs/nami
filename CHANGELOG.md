@@ -5,7 +5,7 @@ full notes, the ones the nami app shows in Updates.
 
 ## [0.23.0](docs/releases/0.23.0.md) · 2026-12-05
 
-namiOS looks and works more like a Mac: a clear menu bar, a glass Dock you can resize and hide, calmer Settings, and the lid and second screens as you'd expect. nami installs on Fedora Atomic desktops again.
+namiOS gets a clear menu bar, a glass Dock you can resize and hide, calmer Settings, and the lid and second screens as you'd expect. nami installs on Fedora Atomic desktops again.
 
 ## [0.22.11](docs/releases/0.22.11.md) · 2026-12-03
 
