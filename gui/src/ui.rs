@@ -502,9 +502,10 @@ pub fn level_glyph(icon: &str) -> Div {
     div().absolute().top_0().left_0().w(px(GLYPH_ROOM)).h(px(TRACK)).flex().items_center().justify_center().child(crate::icons::glyph(icon, 14., color::on_accent()))
 }
 
-// The quiet look, as a Mac's store and settings: the accent for what's on or picked (switches,
-// checkboxes, the sidebar's pick, the default button), every other button grey; counts and
-// tags grey. Colour only where it means something.
+// The quiet look, as a Mac's store and settings: the accent only for what's on or picked as a
+// small mark (a switch, a checkbox, a slider's fill, a picked tile's ring, the default button);
+// selections are grey (the sidebar's pick, a segment, a list's line); counts and tags grey.
+// Colour only where it means something.
 
 fn dark() -> bool {
     color::DARK.load(std::sync::atomic::Ordering::Relaxed)
@@ -520,19 +521,24 @@ thread_local! {
     static IN_FRONT: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
 }
 
-/// Said by the window as it's drawn: the sidebar's pick is in the accent while it's in front,
-/// grey while another is, as on a Mac.
+/// Said by the window as it's drawn: the sidebar's pick is a step quieter while another
+/// window is in front, as on a Mac.
 pub fn set_in_front(in_front: bool) {
     IN_FRONT.with(|f| f.set(in_front));
 }
 
-/// A sidebar line picked, in the accent (the window's in front).
+/// A sidebar line picked in the window in front.
 fn side_lit(picked: bool) -> bool {
     picked && IN_FRONT.with(|f| f.get())
 }
 
-/// A sidebar line: picked, the accent with white words while the window's in front, a soft
-/// grey behind another; else its hover.
+/// High Contrast keeps its strong pick: the accent, white on it.
+fn side_strong(picked: bool) -> bool {
+    side_lit(picked) && color::high_contrast()
+}
+
+/// A sidebar line: picked, a lifted grey pill with the words as they are (as a Mac's System
+/// Settings; High Contrast's is its accent), a step quieter behind another window; else its hover.
 pub fn side_row(id: impl Into<ElementId>, picked: bool) -> Stateful<Div> {
     let row = div()
         .id(id)
@@ -546,21 +552,21 @@ pub fn side_row(id: impl Into<ElementId>, picked: bool) -> Stateful<Div> {
         .text_size(px(text::BODY))
         .font_weight(FontWeight::MEDIUM)
         .text_color(rgb(color::text()));
-    if side_lit(picked) {
+    if side_strong(picked) {
         row.bg(rgb(color::accent_fill())).text_color(rgb(color::on_accent())).press_row()
     } else if picked {
-        row.bg(ink(if dark() { 0x1f } else { 0x16 })).press_row()
+        row.bg(color::side_picked(side_lit(picked))).press_row()
     } else {
         row.hover(|s| s.bg(color::hover_pill())).press_row()
     }
 }
 
-/// A sidebar icon's colour: white on the accent, the text's when picked behind another
-/// window, quiet otherwise, faint when not `on`.
+/// A sidebar icon's colour: the text's when picked (white on High Contrast's accent), quiet
+/// otherwise, faint when not `on`.
 pub fn side_icon(picked: bool, on: bool) -> u32 {
     if !on {
         color::faint()
-    } else if side_lit(picked) {
+    } else if side_strong(picked) {
         color::on_accent()
     } else if picked {
         color::text()
@@ -588,17 +594,17 @@ pub fn badge(n: usize) -> Div {
         .child(n.to_string())
 }
 
-/// A sidebar line's count: `badge`, white on the accent when the line's lit.
 /// A line's value at its end (the network it's on, "On", "82%"): grey, quieter than its name,
-/// as a Mac's and an iPad's have them; on the accent, its white, a little fainter.
+/// as a Mac's and an iPad's have them; on High Contrast's accent, its white, a little fainter.
 pub fn side_value(said: impl Into<gpui::SharedString>, picked: bool) -> Div {
-    let colour = if side_lit(picked) { gpui::rgba((color::on_accent() << 8) | 0xcc) } else { gpui::rgba((color::side_muted() << 8) | 0xff) };
+    let colour = if side_strong(picked) { gpui::rgba((color::on_accent() << 8) | 0xcc) } else { gpui::rgba((color::side_muted() << 8) | 0xff) };
     // (What room there is after the name, which never gives way: cut short there, at the right.)
     div().flex_1().min_w_0().flex().justify_end().child(div().min_w_0().truncate().text_size(px(text::CALLOUT)).font_weight(FontWeight::NORMAL).text_color(colour).child(said.into()))
 }
 
+/// A sidebar line's count: `badge`, white on High Contrast's accent when the line's lit.
 pub fn side_badge(n: usize, picked: bool) -> Div {
-    if side_lit(picked) {
+    if side_strong(picked) {
         badge(n).bg(gpui::rgba((color::on_accent() << 8) | 0x33)).text_color(rgb(color::on_accent()))
     } else {
         badge(n)

@@ -480,6 +480,26 @@ fn open_with(parent: AnyWindowHandle, anchor: Bounds<Pixels>, place: Place, entr
     let keep = open_now.iter().position(|m| *m == parent).map_or(0, |at| at + 1);
     let going = open_now.split_off(keep);
     close(&going, cx);
+    let options = popup_options(parent, anchor, place, WIDTH, height(&list.entries));
+    let opened = cx.open_window(options, |window, cx| {
+        crate::menu_theme(window, cx);
+        cx.new(|cx| {
+            let focus = cx.focus_handle();
+            window.focus(&focus, cx);
+            note(1, list.lit.map(|i| list.entries[i].label.as_str()));
+            crate::tip::menu_opened(cx);
+            Menu { list, chosen, focus, open_child: None, waiting: 0, pointer: None, nested }
+        })
+    });
+    if let Ok(menu) = opened {
+        open_now.push(menu.into());
+    }
+    cx.default_global::<Open>().0 = open_now;
+}
+
+/// A pop-up window for a menu `width` by `height` (its card), placed by `anchor` in `parent`,
+/// with room around it for its shadow. It has the pointer and the keys while it's open.
+pub fn popup_options(parent: AnyWindowHandle, anchor: Bounds<Pixels>, place: Place, width: f32, height: f32) -> WindowOptions {
     let (corner, gravity, offset) = match place {
         Place::Beside => (PopupAnchor::TopRight, PopupGravity::BottomRight, point(px(2. - MARGIN), px(-PADDING - MARGIN))),
         Place::Below => (PopupAnchor::BottomLeft, PopupGravity::BottomRight, point(px(-MARGIN), px(4. - MARGIN))),
@@ -487,8 +507,8 @@ fn open_with(parent: AnyWindowHandle, anchor: Bounds<Pixels>, place: Place, entr
         Place::RightOf => (PopupAnchor::TopRight, PopupGravity::BottomRight, point(px(8. - MARGIN), px(-MARGIN))),
         Place::LeftOf => (PopupAnchor::TopLeft, PopupGravity::BottomLeft, point(px(-8. + MARGIN), px(-MARGIN))),
     };
-    let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::new(Point::default(), size(px(WIDTH + 2. * MARGIN), px(height(&list.entries) + 2. * MARGIN))))),
+    WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(Point::default(), size(px(width + 2. * MARGIN), px(height + 2. * MARGIN))))),
         titlebar: None,
         focus: true,
         show: true,
@@ -504,21 +524,31 @@ fn open_with(parent: AnyWindowHandle, anchor: Bounds<Pixels>, place: Place, entr
             grab: true,
         }),
         ..Default::default()
-    };
-    let opened = cx.open_window(options, |window, cx| {
-        crate::menu_theme(window, cx);
-        cx.new(|cx| {
-            let focus = cx.focus_handle();
-            window.focus(&focus, cx);
-            note(1, list.lit.map(|i| list.entries[i].label.as_str()));
-            crate::tip::menu_opened(cx);
-            Menu { list, chosen, focus, open_child: None, waiting: 0, pointer: None, nested }
-        })
-    });
-    if let Ok(menu) = opened {
-        open_now.push(menu.into());
     }
-    cx.default_global::<Open>().0 = open_now;
+}
+
+/// The room around a menu's card, for its shadow.
+pub const SHADOW_ROOM: f32 = MARGIN;
+
+/// A menu drawn its own way (`picker`) is opening: the tooltip and the menus open go first, and
+/// the press that opens it isn't a drag onto a row.
+pub fn opening(cx: &mut App) {
+    crate::tip::hide(cx);
+    HELD.set(None);
+    close_all(cx);
+}
+
+/// It's open: it goes with the others (`close_all`).
+pub fn opened(menu: AnyWindowHandle, cx: &mut App) {
+    cx.default_global::<Open>().0.push(menu);
+    note(1, None);
+    crate::tip::menu_opened(cx);
+}
+
+/// It's gone (from its `Drop`).
+pub fn closed() {
+    note(-1, None);
+    crate::tip::menu_closed();
 }
 
 fn close_from(window: &mut Window, cx: &mut App) {

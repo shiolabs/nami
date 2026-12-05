@@ -176,7 +176,7 @@ fn setup_part(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
 
     if !s.on {
         let mut card = crate::look::group().flex().flex_col().gap(px(10.)).p(px(18.))
-            .child(div().flex().items_center().gap(px(10.)).child(glyph("sync", 20., color::accent())).child(title("Keep This Setup on All Your Computers")))
+            .child(div().flex().items_center().gap(px(10.)).child(glyph("sync", 20., color::muted())).child(title("Keep This Setup on All Your Computers")))
             .child(muted("Your apps and settings stay the same on each computer you turn this on, on namiOS and other Linux distributions alike. They're kept in a private repository of your own, in your GitHub account or on any Git server, and nowhere else."));
         if g.sync.other_repo {
             card = card
@@ -212,7 +212,7 @@ fn setup_part(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     let busy = g.sync.busy;
     let mut card = crate::look::group().flex().flex_col().gap(px(12.)).p(px(18.))
         .child(div().flex().items_center().gap(px(12.))
-            .child(glyph("sync", 20., color::accent()))
+            .child(glyph("sync", 20., color::muted()))
             .child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.))
                 .child(title("Keep This Setup on All Your Computers"))
                 .child(muted(busy.map(str::to_string).unwrap_or(state))))

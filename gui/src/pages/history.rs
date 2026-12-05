@@ -340,7 +340,7 @@ fn changes(g: &Shell, n: u64, cx: &mut Context<Shell>) -> Div {
                         .flex()
                         .items_baseline()
                         .gap(px(8.))
-                        .child(div().w(px(10.)).flex_none().text_size(px(text::CALLOUT)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(color::accent())).child(mark))
+                        .child(div().w(px(10.)).flex_none().text_size(px(text::CALLOUT)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(color::muted())).child(mark))
                         .child(div().flex_1().min_w_0().text_size(px(text::CALLOUT)).when(r.mark == Mark::Removed, |d| d.text_color(rgb(color::muted()))).child(row_text(g, s, r)))
                 }))
         };

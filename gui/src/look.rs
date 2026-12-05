@@ -166,6 +166,13 @@ pub mod color {
     pub static DARK: AtomicBool = AtomicBool::new(false);
     /// Set when this program draws mostly on glass (bar, Dock, panels): `muted` gets stronger.
     pub static ON_GLASS: AtomicBool = AtomicBool::new(false);
+    /// Set while the High Contrast theme's on (`themes::apply`): picks keep its strong accent.
+    pub static HIGH_CONTRAST: AtomicBool = AtomicBool::new(false);
+
+    #[allow(dead_code)]
+    pub fn high_contrast() -> bool {
+        HIGH_CONTRAST.load(Ordering::Relaxed)
+    }
 
     /// Theme overrides (`themes`); `OWN` means namiOS's own colour.
     const OWN: u32 = u32::MAX;
@@ -225,10 +232,11 @@ pub mod color {
     #[allow(dead_code)]
     pub fn deep() -> u32 { pick(0x2a3650, 0xc2cfe4) }
     // The accent, as a Mac has its one: slate unless another's picked (themes::DEFAULT_ACCENT).
-    // It's for what's on or picked: a switch on, a checkbox ticked, a radio picked, a slider's
-    // filled part, the focus ring and selected text, the default button, the sidebar's pick in
-    // the window in front, a menu's lit line, a Control Center button that's on. The rest stays
-    // grey, `fill()` too (the neutral ink of charts and levels).
+    // It's for what's on or picked, as a small mark: a switch on, a checkbox ticked, a radio
+    // picked, a slider's filled part, a picked tile's ring, the focus ring and selected text,
+    // the default button, a menu's lit line, a Control Center button that's on. Selections are
+    // grey (the sidebar's pick, a segment, a list's line: `side_picked`, `segment_on`,
+    // `row_picked`), `fill()` too (the neutral ink of charts and levels).
 
     /// Blue: on light (white words read on it), and pale, for words on dark (themes::ACCENTS).
     #[allow(dead_code)]
@@ -313,6 +321,12 @@ pub mod color {
     }
     pub fn hover_pill() -> gpui::Rgba {
         gpui::rgba(pick(0x0000000c, 0xffffff10))
+    }
+    /// The sidebar's pick: a lifted grey pill, a step deeper than the hover; quieter while
+    /// another window's in front. Tests keep the words at AA on it.
+    #[allow(dead_code)]
+    pub fn side_picked(in_front: bool) -> gpui::Rgba {
+        gpui::rgba((text() << 8) | if in_front { pick(0x1a, 0x1e) } else { pick(0x10, 0x15) })
     }
     /// Grey, not slate: slate is for what's on. Tests keep the words at AA on it.
     #[allow(dead_code)]
@@ -415,6 +429,24 @@ pub mod color {
     /// The microphone in use, orange as iOS's dot.
     #[allow(dead_code)]
     pub fn island_listening() -> u32 { 0xff9f0a }
+
+    /// The colours as if the desktop were dark (or light) while it's held, then as they were:
+    /// what's drawn straight on the wallpaper (the clear menu bar) reads by the picture under
+    /// it, not by the desktop's look. Only for what's built while it's held: a colour asked
+    /// for later (an animation's) is as the desktop is.
+    #[allow(dead_code)]
+    pub struct AsIf(bool);
+
+    #[allow(dead_code)]
+    pub fn as_if_dark(dark: bool) -> AsIf {
+        AsIf(DARK.swap(dark, Ordering::Relaxed))
+    }
+
+    impl Drop for AsIf {
+        fn drop(&mut self) {
+            DARK.store(self.0, Ordering::Relaxed);
+        }
+    }
 }
 
 /// One geometry for every window: a radius family, gutters, one soft shadow.
@@ -1113,8 +1145,10 @@ pub fn side_row(id: impl Into<ElementId>, picked: bool) -> Stateful<Div> {
         .gap(px(10.))
         .rounded(px(shape::ROW))
         .text_size(px(text::BODY));
-    if picked {
+    if picked && color::high_contrast() {
         row.bg(rgb(color::accent_fill())).text_color(rgb(color::on_accent())).font_weight(FontWeight::MEDIUM).press()
+    } else if picked {
+        row.bg(color::side_picked(true)).text_color(rgb(color::text())).font_weight(FontWeight::MEDIUM).press()
     } else {
         row.hover(|s| s.bg(color::hover_pill())).press_row()
     }
@@ -1122,7 +1156,7 @@ pub fn side_row(id: impl Into<ElementId>, picked: bool) -> Stateful<Div> {
 
 #[allow(dead_code)]
 pub fn side_icon(picked: bool, on: bool) -> u32 {
-    if !on { color::faint() } else if picked { color::on_accent() } else { color::side_muted() }
+    if !on { color::faint() } else if picked && color::high_contrast() { color::on_accent() } else if picked { color::text() } else { color::side_muted() }
 }
 
 /// Sentence case: "THIS COMPUTER" becomes "This computer".
@@ -1875,6 +1909,30 @@ mod tests {
                             let r = ratio(text, on);
                             assert!(r >= least, "{glass:?} dark={dark} over {behind}: {r:.1}");
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_sidebars_grey_pick_reads_and_shows() {
+        // The sidebar's pick is grey, not the accent (`side_picked`): its words stay AA on it
+        // over the frosted sidebar, it's a step deeper than the hover (`hover_pill`), and
+        // quieter behind another window.
+        for (dark, text, ground, hover, front, behind) in [(false, 0x18181b, 0xfafafa, 0x0c, 0x1a, 0x10), (true, 0xf2f3f6, 0x13161d, 0x10, 0x1e, 0x15)] {
+            assert!(front > behind && behind > hover, "dark={dark}");
+            for glass in Glass::ALL {
+                for back in [0., 64., 128., 192., 255.] {
+                    // (Strong is as see-through as it says: 3:1 over anything there.)
+                    let least = if back == 0. || back == 255. || glass == Glass::Strong { 3. } else { 4.5 };
+                    let side = over(ground, glass.alpha(Pane::Sidebar, dark), back);
+                    for pill in [front, behind] {
+                        let a = f64::from(pill) / 255.;
+                        let c = [text >> 16, (text >> 8) & 255, text & 255].map(f64::from);
+                        let on = [0, 1, 2].map(|i| c[i] * a + side[i] * (1. - a));
+                        let r = ratio(text, on);
+                        assert!(r >= least, "{glass:?} dark={dark} over {back}: {r:.1}");
                     }
                 }
             }

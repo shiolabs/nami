@@ -109,6 +109,7 @@ pub fn chosen(theme: Option<&str>, accent: Option<&str>) -> Option<(Eight, Eight
 }
 
 pub fn apply(theme: Option<&str>, accent: Option<&str>) {
+    color::HIGH_CONTRAST.store(theme == Some(HIGH_CONTRAST), std::sync::atomic::Ordering::Relaxed);
     let colours = chosen(theme, accent);
     // namiOS's own colours stay its own with an accent, its fill too (the neutral ink of charts
     // and levels): only what's in the accent changes.

@@ -3,9 +3,9 @@
 What's new in each release of nami, newest first. Each version links to its
 full notes, the ones the nami app shows in Updates.
 
-## [0.22.12](docs/releases/0.22.12.md) · 2026-12-05
+## [0.23.0](docs/releases/0.23.0.md) · 2026-12-05
 
-nami installs on Fedora Atomic desktops again, and namiOS starts without text on the screen.
+namiOS looks and works more like a Mac: a clear menu bar, a glass Dock you can resize and hide, calmer Settings, and the lid and second screens as you'd expect. nami installs on Fedora Atomic desktops again.
 
 ## [0.22.11](docs/releases/0.22.11.md) · 2026-12-03
 
