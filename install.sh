@@ -27,7 +27,36 @@ Options=bind
 [Install]
 WantedBy=local-fs.target
 EOF
-    chattr -i / 2>/dev/null || true; mkdir -p /nix; chattr +i / 2>/dev/null || true
+    chattr -i / 2>/dev/null || true; mkdir -p /nix 2>/dev/null || true; chattr +i / 2>/dev/null || true
+    # Fedora Atomic from 42 on (composefs): / is a read-only mount, not just immutable.
+    # From the next start it's an overlay, read-only too, that root can open in a
+    # namespace of its own (ostree's root.transient-ro), to make /nix there at each start.
+    if [ ! -d /nix ] && [ -e /run/ostree-booted ] && command -v rpm-ostree >/dev/null; then
+      conf=/etc/ostree/prepare-root.conf
+      if ! grep -qs '^transient-ro *= *true' $conf; then
+        { [ -f $conf ] && cat $conf || cat /usr/lib/ostree/prepare-root.conf 2>/dev/null; } | sed '/^transient\(-ro\)\? *=/d' > $conf.new
+        printf '\n[root]\ntransient-ro = true\n' >> $conf.new
+        mkdir -p /etc/ostree && mv $conf.new $conf
+      fi
+      cat > /etc/systemd/system/nix-dir.service <<EOF
+[Unit]
+Description=Make /nix on the read-only /
+DefaultDependencies=no
+Before=nix.mount
+ConditionPathIsDirectory=!/nix
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/unshare -m sh -c 'mount -o remount,bind,rw / && mkdir -p /nix'
+[Install]
+RequiredBy=nix.mount
+EOF
+      systemctl daemon-reload && systemctl enable nix-dir.service nix.mount
+      rpm-ostree initramfs-etc --track=$conf >&2
+      echo "/ is read-only here: /nix is made at the next start." >&2
+      echo "Restart the computer, then run the installer again." >&2
+      exit 3
+    fi
+    mkdir -p /nix
     systemctl daemon-reload && systemctl enable --now nix.mount
   else
     echo "/ is read-only and there is no systemd to bind-mount /nix"; exit 1
@@ -69,6 +98,11 @@ if command -v semanage >/dev/null && command -v restorecon >/dev/null; then
   # and nami itself as a program, so systemd may start its daemon (default_t: it can't)
   semanage fcontext -a -t bin_t "$V/bin(/.*)?" 2>/dev/null || true
   restorecon -R /nix "$V" 2>/dev/null || true
+elif command -v chcon >/dev/null && command -v selinuxenabled >/dev/null && selinuxenabled; then
+  # No semanage (Fedora CoreOS, some Atomic images): label them as they are; what's
+  # added later takes its folder's label.
+  chcon -R -t usr_t /nix/store 2>/dev/null || true
+  chcon -R -t bin_t "$V/bin" 2>/dev/null || true
 fi
 
 P=$V/profiles/default

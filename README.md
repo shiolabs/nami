@@ -18,7 +18,7 @@
 
 **nami is a declarative package manager for Linux and macOS.** You list the apps you want in one plain file, your user.nami.yaml, and nami makes your computer match it. It's YAML, so there's no new language to learn. It works on the distribution you already have (Ubuntu, Fedora, Debian, Mint, Arch and the others), next to apt or dnf, and on a Mac, and you can undo every change.
 
-**Built on Nix:** the packages are [nixpkgs](https://github.com/NixOS/nixpkgs)': over 140,000, in the version you ask for, ready-built and signed. You don't install or learn Nix, and your setup is YAML, not the Nix language ([how nami differs from Nix](#how-nami-differs-from-nix)). On a Mac, nami also installs Mac apps from Homebrew's casks, like `cask:rectangle`, into your Applications folder, without Homebrew.
+**Built on Nix:** the packages are [nixpkgs](https://github.com/NixOS/nixpkgs)': over 140,000, in the version you ask for, ready-built and signed. You don't install or learn Nix, and your setup is YAML, not the Nix language ([how nami relates to Nix](#how-does-nami-relate-to-nix)). On a Mac, nami also installs Mac apps from Homebrew's casks, like `cask:rectangle`, into your Applications folder, without Homebrew.
 
 <p align="center">
   <img src="docs/readme/try.gif" width="100%" alt="A terminal on Ubuntu 24.04. nami search firefox lists firefox 160.0 and similar apps instantly. nami install firefox ripgrep downloads them and prints: Installed firefox 160.0 and ripgrep 15.2.0, in your user.nami. cat ~/user.nami shows the two lines nami wrote.">
@@ -210,7 +210,7 @@ Never run a nami you built with `sudo` on your own computer: try it in a contain
 - **The same setup on every computer.** Put your user.nami.yaml in git, or turn on `nami sync`, and add an app on your laptop to have it on your desktop too.
 - **Search is instant, and works offline.** The whole catalog is on your computer.
 
-## How nami differs from Nix
+## How does nami relate to Nix?
 
 nami is its own package manager, written in Rust. It uses nixpkgs' packages and their ready-built, signed downloads from cache.nixos.org, and works next to Nix and on NixOS. What's different:
 

@@ -193,7 +193,9 @@ echo
 # (NAMI_APP: a Mac's app, nami.app, comes in the release, and install-mac.sh puts it in
 # /Applications unless you said --no-app.)
 ( $SUDO env NAMI_CHANNEL="$BASE/menu/$CHANNEL" NAMI_KEY="$cat_key" NAMI_TEST="${test:+1}" NAMI_APP="${app:+1}" \
-    sh "$tmp/nami-$version/setup.sh" 2>&1 && echo 0 > "$tmp/status" || echo 1 > "$tmp/status" ) | sed "s/^/    ${D}│${N} /"
+    sh "$tmp/nami-$version/setup.sh" 2>&1 && echo 0 > "$tmp/status" || echo $? > "$tmp/status" ) | sed "s/^/    ${D}│${N} /"
+# 3: / is read-only until a restart makes /nix (Fedora Atomic: install.sh).
+[ "$(cat "$tmp/status")" != 3 ] || fail "Not installed yet: restart the computer, then run the installer again."
 [ "$(cat "$tmp/status")" = 0 ] || fail "Installing didn't finish (see above). Run the installer again to retry."
 # nami's folder: /nami, or /nix/var/nami where / can't hold it (/nix/var/nami reaches it).
 V=$(cd /nix/var/nami && pwd -P)

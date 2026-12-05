@@ -12,9 +12,9 @@ NAMI_CHANNEL=${NAMI_CHANNEL:-${TRAY_CHANNEL:-}}; NAMI_KEY=${NAMI_KEY:-${TRAY_KEY
 # nami was tray: its places become nami's first; and nami's own folder is /nami, at
 # the top (since 0.20; /nix/var/nami where / can't hold it): moved there, the old
 # place left a link to it (docs/rename-migration.md), or made there on a new computer.
-# (A Mac's / is read-only: before install-mac.sh has made the /nix volume, there's nothing to move.)
-if [ "$(id -u)" -eq 0 ] && { [ "$(uname -s)" != Darwin ] || [ -d /nix/var ]; }; then
-  mkdir -p /nix/var 2>/dev/null || true
+# (A Mac's / is read-only: before install-mac.sh has made the /nix volume, there's nothing to move.
+# Nor where a read-only / has no /nix yet: install.sh makes it, then moves them.)
+if [ "$(id -u)" -eq 0 ] && { [ "$(uname -s)" != Darwin ] || [ -d /nix/var ]; } && mkdir -p /nix/var 2>/dev/null; then
   ./nami migrate --places || echo "warning: nami's files weren't moved to their places; nami moves them when it next runs as root"
 fi
 # A .deb or .rpm of tray's: removing it runs /opt/tray/uninstall.sh, which would

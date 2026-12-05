@@ -3,6 +3,10 @@
 What's new in each release of nami, newest first. Each version links to its
 full notes, the ones the nami app shows in Updates.
 
+## [0.22.12](docs/releases/0.22.12.md) · 2026-12-05
+
+nami installs on Fedora Atomic desktops again, and namiOS starts without text on the screen.
+
 ## [0.22.11](docs/releases/0.22.11.md) · 2026-12-03
 
 nami's files end in .nami.yaml now, so your editor opens them as YAML and can check them as you type.
