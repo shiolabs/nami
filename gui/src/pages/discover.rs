@@ -40,7 +40,7 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     if g.explore.app.is_some() {
         return explore::app_page(g, cx);
     }
-    let page = div().flex().flex_col().gap(px(22.)).pt(px(16.)).child(search_field(g, cx));
+    let page = div().flex().flex_col().gap(px(22.)).pt(px(16.)).child(search_field(g, cx)).children(explore::offline_note());
     if g.text(&g.search, cx).chars().count() >= 2 {
         return page.child(results(g, cx));
     }

@@ -65,7 +65,8 @@ pub enum Doing {
     Pending { install: bool },
     Waiting,
     Going { label: String, note: Option<String> },
-    Failed { what: String },
+    /// `download`: trying again downloads (an install, not a removal).
+    Failed { what: String, download: bool },
     Done { what: String },
 }
 
@@ -319,6 +320,7 @@ impl Explorer for Shell {
                         Some(why) => format!("Couldn't {} {name}: {why}", j.kind.plain()),
                         None => format!("Couldn't {} {name}", j.kind.plain()),
                     },
+                    download: crate::jobs::needs_download(j.kind),
                 },
                 crate::jobs::State::Done => Doing::Done { what: format!("{name} is {}.", j.kind.done()) },
             });
@@ -395,6 +397,44 @@ pub fn small_action(id: ElementId, text: String) -> Stateful<Div> {
     div().id(id).px(px(12.)).h(px(28.)).flex().flex_none().items_center().rounded_full().bg(color::push()).text_size(px(text::META)).font_weight(FontWeight::SEMIBOLD).cursor_pointer().press_row().hover(|s| s.bg(color::round_off())).child(text)
 }
 
+/// Greyed, as a button that can't be pressed now (offline): there, not hidden, and a press on
+/// it doesn't open the app's page under it either.
+pub fn small_action_off(id: ElementId, text: String) -> Stateful<Div> {
+    div().id(id).px(px(12.)).h(px(28.)).flex().flex_none().items_center().rounded_full().bg(color::push()).text_size(px(text::META)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(color::faint())).opacity(0.6).on_click(|_, _, cx| cx.stop_propagation()).child(text)
+}
+
+/// Offline (crate::online): why what downloads is greyed, and what to do. None online.
+pub fn offline_why() -> Option<String> {
+    crate::online::now().why("install apps")
+}
+
+/// An app's page's Install: "on", "off" (there, greyed: offline), or "none" (not there: it's
+/// installed, on its way, or can't be).
+pub fn install_shown(listed: bool, may: bool, busy: bool, unavailable: bool, offline: bool) -> &'static str {
+    match () {
+        _ if listed || !may || busy || unavailable => "none",
+        _ if offline => "off",
+        _ => "on",
+    }
+}
+
+/// Under a greyed Install on an app's page: why, with the network's icon.
+fn offline_line(why: String) -> Div {
+    div().flex().items_start().gap(px(8.)).text_size(px(text::META)).line_height(px(18.)).text_color(rgb(color::muted()))
+        .child(div().pt(px(1.)).child(crate::icons::glyph("wifi-off", 14., color::muted())))
+        .child(div().flex_1().min_w_0().child(why))
+}
+
+/// Over Discover and a search's apps, offline: a line that says why Install is greyed.
+pub fn offline_note() -> Option<Div> {
+    let why = offline_why()?;
+    Some(
+        crate::ui::sheet().flex().items_center().gap(px(12.)).px(px(16.)).py(px(12.))
+            .child(crate::icons::glyph("wifi-off", 18., color::muted()))
+            .child(div().flex_1().min_w_0().text_size(px(text::CALLOUT)).text_color(rgb(color::text())).child(why)),
+    )
+}
+
 pub fn card<V: Explorer>(g: &V, n: usize, f: &Found, cx: &mut Context<V>) -> Stateful<Div> {
     let action = action_of(g, ElementId::NamedInteger("card-add".into(), n as u64), f, cx);
     let (found, attr) = (f.clone(), f.attr.clone());
@@ -461,6 +501,7 @@ pub fn doing_button<V: Explorer>(id: ElementId, doing: &Doing, attr: &str, cx: &
         Doing::Pending { install } => changing_pill(if *install { "Will install" } else { "Will remove" }.into()).into_any_element(),
         Doing::Waiting => busy_pill(spin, "Waiting", false).into_any_element(),
         Doing::Going { label, .. } => busy_pill(spin, label, true).into_any_element(),
+        Doing::Failed { download: true, .. } if crate::online::offline() => small_action_off(id, "Try Again".into()).into_any_element(),
         Doing::Failed { .. } => {
             let a = attr.to_string();
             small_action(id, "Try Again".into())
@@ -478,7 +519,7 @@ pub fn doing_button<V: Explorer>(id: ElementId, doing: &Doing, attr: &str, cx: &
 pub fn line_of_app<V: Explorer>(g: &V, id: ElementId, f: &Found, stacked: bool, cx: &mut Context<V>) -> AnyElement {
     match g.doing(f) {
         Some(Doing::Going { note: Some(note), .. }) => div().child(crate::tip::cut(note)).into_any_element(),
-        Some(Doing::Failed { what }) => {
+        Some(Doing::Failed { what, .. }) => {
             let a = f.attr.clone();
             div().flex().when(stacked, |d| d.flex_col()).when(!stacked, |d| d.items_center().gap(px(6.))).min_w_0()
                 // Cut short so Details always shows.
@@ -508,6 +549,7 @@ pub fn action_of<V: Explorer>(g: &V, id: ElementId, f: &Found, cx: &mut Context<
             .into_any_element();
     }
     match g.card_action(f) {
+        Ok(label) if crate::online::offline() => small_action_off(id, label).into_any_element(),
         Ok(label) => {
             let attr = f.attr.clone();
             small_action(id, label)
@@ -754,6 +796,8 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     let narrow = crate::fit::narrower(640.);
     let mut install = sheet().when(!narrow, |d| d.w(px(300.)).flex_none()).when(narrow, |d| d.w_full()).p(px(16.)).flex().flex_col().gap(px(10.));
     let full = |b: gpui::Stateful<Div>| b.w_full().h(px(38.)).text_size(px(text::BODY));
+    let offline = offline_why();
+    g.note_install(install_shown(listed.is_some(), g.action(&f).is_ok(), busy || matches!(doing, Some(Doing::Pending { .. })) || asking, f.unavailable.is_some(), offline.is_some()));
     match (&listed, g.action(&f)) {
         _ if busy => {
             let (label, turning) = match &doing {
@@ -761,6 +805,10 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                 _ => ("Waiting", false),
             };
             install = install.child(busy_pill("app-spin".into(), label, turning).h(px(38.)).justify_center().text_size(px(text::BODY)));
+        }
+        _ if matches!(doing, Some(Doing::Failed { download: true, .. })) && offline.is_some() => {
+            install = install.child(full(main_button("app-retry", "Try Again", false)));
+            install = install.child(offline_line(offline.clone().unwrap_or_default()));
         }
         _ if matches!(doing, Some(Doing::Failed { .. })) => {
             let a = attr.clone();
@@ -804,6 +852,10 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
             install = install.child(full(grey("app-ask-off", "Remove")).on_click(cx.listener(move |this, _, _, cx| this.ask_remove(Some(&a), cx)))).child(quiet(text).text_size(px(text::META)));
         }
         (None, Ok(_)) if f.unavailable.is_some() => install = install.child(quiet(f.unavailable.clone().unwrap_or_default())),
+        // Offline: Install greyed, and why, in place of who it's for.
+        (None, Ok(label)) if offline.is_some() => {
+            install = install.child(full(main_button("app-add", label, false))).child(offline_line(offline.clone().unwrap_or_default()));
+        }
         (None, Ok(label)) => {
             let a = attr.clone();
             let version = g.explore.pick.clone();
@@ -1009,6 +1061,31 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn offline_install_is_there_greyed_not_hidden_and_back_when_online() {
+        assert_eq!(install_shown(false, true, false, false, true), "off");
+        assert_eq!(install_shown(false, true, false, false, false), "on");
+        // Installed (Remove works offline), on its way, or not for this computer: no Install.
+        assert_eq!(install_shown(true, true, false, false, true), "none");
+        assert_eq!(install_shown(false, true, true, false, true), "none");
+        assert_eq!(install_shown(false, true, false, true, true), "none");
+        assert_eq!(install_shown(false, false, false, false, true), "none");
+    }
+
+    #[test]
+    fn offline_it_says_why_and_comes_back() {
+        crate::online::set_for_test(crate::online::Net::None);
+        assert_eq!(offline_why().as_deref(), Some("No internet connection. Connect to the internet to install apps."));
+        assert!(offline_note().is_some());
+        crate::online::set_for_test(crate::online::Net::Portal);
+        assert_eq!(offline_why().as_deref(), Some("This network needs you to sign in. Sign in to the network in your browser to install apps."));
+        crate::online::set_for_test(crate::online::Net::Limited);
+        assert_eq!(offline_why(), None);
+        crate::online::set_for_test(crate::online::Net::Full);
+        assert_eq!(offline_why(), None);
+        assert!(offline_note().is_none());
+    }
 
     fn v(version: &str, date: &str) -> Version {
         serde_json::from_value(json!({ "version": version, "date": date })).unwrap()

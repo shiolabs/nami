@@ -387,6 +387,7 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
         },
     };
     let id = info.id.clone();
+    let offline = if info.format.as_deref() == Some("bundle") { None } else { crate::online::now().why("install this app") };
     let main: AnyElement = match &state {
         State::Installing(_) | State::Removing => crate::pages::explore::busy_pill("file-spin".into(), if state == State::Removing { "Removing" } else { "Installing" }, true).h(px(36.)).px(px(16.)).text_size(px(text::BODY)).into_any_element(),
         _ if info.blocked.is_some() => div().into_any_element(),
@@ -399,6 +400,19 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                     cx.notify();
                 })))
                 .child(crate::look::destructive_button("file-off", "Remove").on_click(cx.listener(move |this, _, _, cx| remove(this, &id, cx))))
+                .into_any_element()
+        }
+        // Offline: a package for another distribution may need libraries from the catalog, so
+        // it isn't started to fail part way. (A nami bundle has all it needs in it.)
+        State::Failed(_) | State::Idle if offline.is_some() && !(state == State::Idle && info.installed.is_some() && same) => {
+            let label = match state {
+                State::Failed(_) => "Try Again",
+                _ if info.installed.is_some() => "Install This Version",
+                _ => "Install",
+            };
+            div().flex().flex_col().items_start().gap(px(8.))
+                .child(button("file-add", label, true, false))
+                .child(div().flex().items_center().gap(px(6.)).text_size(px(text::META)).text_color(rgb(color::muted())).child(crate::icons::glyph("wifi-off", 14., color::muted())).child(offline.clone().unwrap_or_default()))
                 .into_any_element()
         }
         State::Failed(_) => button("file-retry", "Try Again", true, true).on_click(cx.listener(|this, _, _, cx| install(this, cx))).into_any_element(),

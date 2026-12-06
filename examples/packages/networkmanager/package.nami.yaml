@@ -24,6 +24,16 @@ files:
   /etc/NetworkManager/conf.d/default-wifi-powersave-on.conf: |
     [connection]
     wifi.powersave = 3
+  # Whether the internet is really there, as Ubuntu and GNOME check it: a small
+  # page fetched as a network connects (and every 5 minutes), so a hotel's
+  # sign-in page isn't taken for the internet: Settings greys an app's Install
+  # then. (Only "limited", the check failing, leaves Install as it is: a
+  # company's network may block it.) `nmcli networking connectivity`.
+  /etc/NetworkManager/conf.d/connectivity.conf: |
+    [connectivity]
+    uri=http://nmcheck.gnome.org/check_network_status.txt
+    response=NetworkManager is online
+    interval=300
   /etc/tmpfiles.d/networkmanager.conf: |
     d /var/lib/NetworkManager 0700 root root -
     d /etc/NetworkManager/system-connections 0700 root root -

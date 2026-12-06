@@ -82,7 +82,7 @@ impl Job {
             return Some("nami's background service isn't running");
         }
         // The last two are Flatpak's.
-        ["Dns Failed", "Network is unreachable", "failed to lookup address", "Connection refused", "timed out", "Could not resolve host", "Couldn't resolve host"].iter().any(|w| log.contains(w)).then_some("no internet connection")
+        ["no internet connection", "Dns Failed", "Network is unreachable", "failed to lookup address", "Connection refused", "timed out", "Could not resolve host", "Couldn't resolve host"].iter().any(|w| log.contains(w)).then_some("no internet connection")
     }
 
     pub fn note(&self) -> Option<String> {
@@ -97,6 +97,14 @@ impl Job {
             mb => format!("Downloading {} MB…", mb.round()),
         })
     }
+}
+
+/// What a job says that wasn't started for want of the internet (`Job::reason` reads it).
+pub const OFFLINE: &str = "no internet connection";
+
+/// Whether a job's kind downloads: an install, or another version. (Removing an app doesn't.)
+pub fn needs_download(kind: Kind) -> bool {
+    kind != Kind::Remove
 }
 
 /// A file set aside while a job runs: its text meanwhile, as last applied, and after (job ok or failed).
@@ -142,6 +150,15 @@ impl Shell {
         self.jobs.retain(|j| j.attr != attr);
         // A new change drops the last one's Undo.
         self.undo = None;
+        // Offline, what needs a download isn't started, to fail part way: it's said at once.
+        // (Its button is greyed then; this is for the launcher's, asked as the network went.)
+        if needs_download(kind) && crate::online::offline() {
+            self.next_id += 1;
+            self.jobs.push(Job { id: self.next_id, attr: attr.to_string(), file, ops, kind, state: State::Failed(OFFLINE.into()), lines: Vec::new(), since: Instant::now(), settling: None, asked: crate::installs::now_ms() });
+            self.tell_desktop();
+            cx.notify();
+            return;
+        }
         // Known from the page it was picked on, so its name and icon show at once.
         if !self.catalog.contains_key(attr) {
             if let Some(f) = self.seen(attr) {
@@ -168,6 +185,11 @@ impl Shell {
 
     pub fn retry(&mut self, attr: &str, cx: &mut Context<Self>) {
         if let Some(j) = self.jobs.iter_mut().find(|j| j.attr == attr && matches!(j.state, State::Failed(_))) {
+            if needs_download(j.kind) && crate::online::offline() {
+                j.state = State::Failed(OFFLINE.into());
+                cx.notify();
+                return;
+            }
             j.state = State::Waiting;
             j.lines.clear();
             j.settling = None;
@@ -543,5 +565,13 @@ mod tests {
         assert_eq!(failed("error: the nami daemon isn't running").reason(), Some("nami's background service isn't running"));
         assert_eq!(failed("fetching https://x/y: Dns Failed: resolve dns name 'x:443'").reason(), Some("no internet connection"));
         assert_eq!(failed("x doesn't exist").reason(), None);
+    }
+
+    #[test]
+    fn offline_an_install_isnt_started_and_says_why_but_a_removal_is() {
+        assert_eq!(failed(OFFLINE).reason(), Some("no internet connection"));
+        assert!(needs_download(Kind::Install));
+        assert!(needs_download(Kind::Change));
+        assert!(!needs_download(Kind::Remove));
     }
 }

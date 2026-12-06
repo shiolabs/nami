@@ -266,7 +266,7 @@ pub fn render(g: &mut Shell, system: bool, cx: &mut Context<Shell>) -> Div {
             );
     }
 
-    page = page.child(section("Find Apps").mt(px(10.))).child(div().mt(px(-6.)).child(super::discover::search_field(g, cx)));
+    page = page.child(section("Find Apps").mt(px(10.))).child(div().mt(px(-6.)).child(super::discover::search_field(g, cx))).children(explore::offline_note());
     if let Some(pick) = g.own_target.clone().filter(|_| system) {
         page = page.child(
             div().mt(px(-8.)).flex().items_center().gap(px(8.))

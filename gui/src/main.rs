@@ -48,6 +48,7 @@ mod nami;
 mod mac;
 mod fit;
 mod motion;
+mod online;
 mod page_times;
 mod levels;
 mod picker;

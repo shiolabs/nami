@@ -11,3 +11,6 @@
 "VPN: NetworkManager's list of plugins, each with its program":
   run: for f in /etc/NetworkManager/VPN/*.name; do p=$(sed -n 's/^program=//p' "$f"); [ -x "$p" ] && echo "PLUGIN ${f##*/}"; done
   expect: "PLUGIN nm-"
+"it checks the internet is really there (a sign-in page isn't the internet)":
+  run: echo "uri=$(NetworkManager --print-config | sed -n '/^\[connectivity\]/,/^\[/p' | grep -c '^uri=http')"
+  expect: "^uri=1$"

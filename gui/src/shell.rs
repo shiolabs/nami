@@ -204,6 +204,8 @@ pub struct Shell {
     next_title: Option<String>,
     pub undo: Option<Undo>,
     told_status: String,
+    /// An app's page's Install, for nami-gui-status: on, off (offline), none.
+    install_note: &'static str,
     pub unlock: Unlock,
     /// The apps each of those files listed then: what's installed.
     pub was: Vec<(PathBuf, Vec<String>)>,
@@ -306,6 +308,17 @@ impl Shell {
                 }
                 // At the end, so the first look is at once.
                 cx.background_executor().timer(std::time::Duration::from_secs(1)).await;
+            }
+        })
+        .detach();
+        // The internet gone or back: Install greyed or not, at once (crate::online).
+        let mut net = crate::online::changes();
+        cx.spawn(async move |this, cx| {
+            use futures::StreamExt;
+            while net.next().await.is_some() {
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    return;
+                }
             }
         })
         .detach();
@@ -413,6 +426,7 @@ impl Shell {
             next_title: None,
             undo: None,
             told_status: String::new(),
+            install_note: "none",
             unlock: Unlock::default(),
             was: Vec::new(),
             problem: None,

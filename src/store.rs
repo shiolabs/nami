@@ -318,10 +318,14 @@ impl Store {
             if paths.iter().all(|p| self.is_valid(base_name(p))) {
                 return Ok(());
             }
+            self.can_download(paths)?;
             return crate::daemon::client::realise(socket, paths);
         }
         if let Some(nix) = &self.nix {
             return self.realise_with_nix(nix, paths);
+        }
+        if !paths.iter().all(|p| self.is_valid(base_name(p))) {
+            self.can_download(paths)?;
         }
         // 1. Walk the closure via narinfo References, stopping at valid paths.
         let mut seen: HashSet<String> = HashSet::new();
@@ -364,6 +368,7 @@ impl Store {
         let have = nix.valid(&missing)?;
         let fetch: Vec<String> = missing.iter().filter(|p| !have.contains(*p)).cloned().collect();
         if !fetch.is_empty() {
+            self.can_download(&fetch)?;
             crate::say!("fetching {} paths through Nix", fetch.len());
             nix.realise(&fetch, &caches)?;
         }
@@ -376,6 +381,18 @@ impl Store {
             write_atomic(&self.db_entry(base_name(&i.path)), &serde_json::to_vec(&entry)?)?;
         }
         Ok(())
+    }
+
+    /// Before a download, when some of `paths` aren't here: one plain line when there's surely
+    /// no way to the internet (no route out, and every cache is out there), not a network error
+    /// per path after trying. Where it can't be told (a Mac), or a cache is on this computer,
+    /// it's tried as before.
+    fn can_download(&self, paths: &[String]) -> Result<()> {
+        if crate::net::way_out() != Some(false) || self.caches().iter().any(|c| on_this_computer(&c.url)) {
+            return Ok(());
+        }
+        let wanted: Vec<&str> = paths.iter().map(|p| base_name(p)).filter(|b| !self.is_valid(b)).collect();
+        Err(crate::errors::coded(crate::errors::Code::Network, no_internet(&command_run(), &wanted)))
     }
 
     /// An error when it can't be told, never "no cache has it", which would leave the package
@@ -631,6 +648,43 @@ pub fn valid_store_name(name: &str) -> bool {
         && name.chars().all(|c| c.is_ascii_alphanumeric() || "+-._?=".contains(c))
 }
 
+/// A cache that works without the internet: a folder, or a server on this computer.
+fn on_this_computer(url: &str) -> bool {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let host = rest.split(['/', '?']).next().unwrap_or_default();
+    let host = host.rsplit_once('@').map_or(host, |(_, h)| h);
+    let host = host.strip_prefix('[').and_then(|h| h.split_once(']')).map_or_else(|| host.split(':').next().unwrap_or_default(), |(h, _)| h);
+    url.starts_with('/') || url.starts_with("file:") || host == "localhost" || host.starts_with("127.") || host == "::1"
+}
+
+/// The nami command that's running (`install`, `apply`), to say what needs the download.
+fn command_run() -> String {
+    std::env::args().skip(1).find(|a| !a.starts_with('-')).unwrap_or_else(|| "nami".into())
+}
+
+/// "no internet connection: nami install needs to download firefox" (the store paths' names,
+/// without their hashes and versions; a few, then how many more).
+fn no_internet(command: &str, bases: &[&str]) -> String {
+    let mut names: Vec<String> = Vec::new();
+    for b in bases {
+        let name = b.split_once('-').map_or(*b, |(_, n)| n);
+        let words: Vec<&str> = name.split('-').take_while(|w| !w.starts_with(|c: char| c.is_ascii_digit())).collect();
+        let name = if words.is_empty() { name.to_string() } else { words.join("-") };
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    let what = match names.len() {
+        0 => "what it needs".to_string(),
+        1 => names[0].clone(),
+        2 => format!("{} and {}", names[0], names[1]),
+        3 => format!("{}, {} and {}", names[0], names[1], names[2]),
+        n => format!("{}, {} and {} more", names[0], names[1], n - 2),
+    };
+    let who = if command == "nami" { "nami".to_string() } else { format!("nami {command}") };
+    format!("no internet connection: {who} needs to download {what}")
+}
+
 pub fn base_name(path: &str) -> &str {
     path.trim_start_matches(STORE_DIR).trim_start_matches('/')
 }
@@ -730,5 +784,24 @@ mod tests {
         // Nothing listens on port 9 here: the connection is refused.
         let e = crate::net::get("http://127.0.0.1:9/abc.narinfo").call().unwrap_err();
         assert_eq!(super::retry_said("http://127.0.0.1:9/abc.narinfo", &e, 2), "127.0.0.1:9: no connection to it; trying again in 2 s");
+    }
+
+    #[test]
+    fn offline_it_says_what_needed_the_download_in_one_line() {
+        let firefox = "s8b2l0yq2q3k8w6xj9a1v3m7d0h4f5c2-firefox-133.0";
+        assert_eq!(super::no_internet("install", &[firefox]), "no internet connection: nami install needs to download firefox");
+        assert_eq!(super::no_internet("install", &[firefox, "aaaa-firefox-133.0-man", "bbbb-gtk+3-3.24.43"]), "no internet connection: nami install needs to download firefox and gtk+3");
+        assert_eq!(super::no_internet("apply", &["a-vlc-3.0.21", "b-gimp-3.0", "c-python3-3.12.8-env", "d-hello-2.12"]), "no internet connection: nami apply needs to download vlc, gimp and 2 more");
+        assert_eq!(super::no_internet("nami", &["a-user-environment"]), "no internet connection: nami needs to download user-environment");
+    }
+
+    #[test]
+    fn a_cache_on_this_computer_works_offline() {
+        for here in ["/var/cache/nami", "file:///srv/cache", "http://localhost:8080", "http://127.0.0.1:5000/c", "http://[::1]:80", "http://u:p@localhost/x"] {
+            assert!(super::on_this_computer(here), "{here}");
+        }
+        for out in ["https://cache.nixos.org", "http://10.0.2.2:8080", "https://localhost.example.com/c", "https://[2001:db8::1]/"] {
+            assert!(!super::on_this_computer(out), "{out}");
+        }
     }
 }

@@ -375,6 +375,38 @@ impl std::error::Error for Transport {
     }
 }
 
+/// Whether the computer has a way out to the internet at all: a default route (IPv4's or
+/// IPv6's) through a device that isn't loopback, as the kernel's tables say. Some(false) means
+/// surely offline (nothing here goes through a proxy from the environment); None, it can't be
+/// told this way (not Linux). A route says nothing of a captive portal: NetworkManager does.
+#[allow(dead_code)]
+pub fn way_out() -> Option<bool> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let v4 = std::fs::read_to_string("/proc/net/route").ok();
+    let v6 = std::fs::read_to_string("/proc/net/ipv6_route").ok();
+    if v4.is_none() && v6.is_none() {
+        return None;
+    }
+    Some(has_default_route(v4.as_deref().unwrap_or_default(), v6.as_deref().unwrap_or_default()))
+}
+
+/// A default route in the kernel's tables: IPv4's (`wlan0  00000000  0102A8C0 ...`, the
+/// destination and its mask 0), or IPv6's (`::/0` not through `lo`, which is the one for
+/// nowhere).
+fn has_default_route(v4: &str, v6: &str) -> bool {
+    let four = v4.lines().skip(1).any(|line| {
+        let f: Vec<&str> = line.split_whitespace().collect();
+        matches!(f[..], [device, "00000000", _, _, _, _, _, "00000000", ..] if device != "lo")
+    });
+    let six = v6.lines().any(|line| {
+        let f: Vec<&str> = line.split_whitespace().collect();
+        f.len() >= 10 && f[0].bytes().all(|b| b == b'0') && f[1] == "00" && f[9] != "lo"
+    });
+    four || six
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -506,5 +538,20 @@ mod tests {
     fn a_url_with_a_space_is_escaped() {
         assert_eq!(parse("https://x.org/a b/c\"d").unwrap().to_string(), "https://x.org/a%20b/c%22d");
         assert_eq!(parse("https://x.org/a%20b?q=1").unwrap().to_string(), "https://x.org/a%20b?q=1");
+    }
+    #[test]
+    fn a_way_out_is_a_default_route_not_through_loopback() {
+        let head = "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n";
+        let wifi = format!("{head}wlan0\t00000000\t0102A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0\nwlan0\t0002A8C0\t00000000\t0001\t0\t0\t600\t00FFFFFF\t0\t0\t0\n");
+        assert!(has_default_route(&wifi, ""));
+        // Only the local network's: no way out.
+        let local = format!("{head}wlan0\t0002A8C0\t00000000\t0001\t0\t0\t600\t00FFFFFF\t0\t0\t0\n");
+        assert!(!has_default_route(&local, ""));
+        assert!(!has_default_route(head, ""));
+        // IPv6's ::/0, and the one for nowhere through lo.
+        let six = "00000000000000000000000000000000 00 00000000000000000000000000000000 00 fe800000000000000000000000000001 00000400 00000001 00000000 00000003 enp1s0\n";
+        assert!(has_default_route(head, six));
+        let nowhere = "00000000000000000000000000000000 00 00000000000000000000000000000000 00 00000000000000000000000000000000 ffffffff 00000001 00000000 00200200 lo\n";
+        assert!(!has_default_route(head, nowhere));
     }
 }

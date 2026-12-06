@@ -819,8 +819,11 @@ impl Shell {
             _ => None,
         }).collect::<String>();
         let (read, glance, wifi_password) = Active::status(self, cx);
+        if self.explore.app.is_none() {
+            self.install_note = "none";
+        }
         let now = format!(
-            "bar={bar}\nsaid={}\nundo={}\npage={:?}\nread={}\nglance={}\nsidebar={sidebar}\nwifi_password={}\n",
+            "bar={bar}\nsaid={}\nundo={}\npage={:?}\nread={}\nglance={}\nsidebar={sidebar}\nwifi_password={}\ninstall={}\n",
             if bar == "none" { "" } else { said },
             undo as u8,
             self.page,
@@ -828,11 +831,29 @@ impl Shell {
             glance as u8,
             // Whether it's asked, and dots or shown; never the password itself.
             wifi_password,
+            self.install_note,
         );
         if now == self.told_status {
             return;
         }
         self.told_status = now;
+        if let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR") {
+            let _ = std::fs::write(Path::new(&dir).join("nami-gui-status"), &self.told_status);
+        }
+    }
+}
+
+impl Shell {
+    /// An app's page's Install as it's drawn (on; off, offline; none), in nami-gui-status at once.
+    pub fn note_install(&mut self, now: &'static str) {
+        if self.install_note == now {
+            return;
+        }
+        self.install_note = now;
+        if self.told_status.is_empty() {
+            return;
+        }
+        self.told_status = self.told_status.lines().map(|l| if l.starts_with("install=") { format!("install={now}\n") } else { format!("{l}\n") }).collect();
         if let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR") {
             let _ = std::fs::write(Path::new(&dir).join("nami-gui-status"), &self.told_status);
         }

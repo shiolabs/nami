@@ -3,6 +3,10 @@
 What's new in each release of nami, newest first. Each version links to its
 full notes, the ones the nami app shows in Updates.
 
+## [0.24.1](docs/releases/0.24.1.md) · 2026-12-06
+
+Laptops sleep more soundly and never run flat while asleep, the menu bar stays clear over any wallpaper, and Install waits until you're online.
+
 ## [0.24.0](docs/releases/0.24.0.md) · 2026-12-06
 
 namiOS starts in a third of the time, sets up a new computer one question at a time, and gets new icons, a new Search, Control Center and All Apps. Share files with nearby devices, see your phone's notifications and battery, and the computer does less while idle.
