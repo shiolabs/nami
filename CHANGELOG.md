@@ -3,6 +3,10 @@
 What's new in each release of nami, newest first. Each version links to its
 full notes, the ones the nami app shows in Updates.
 
+## [0.24.0](docs/releases/0.24.0.md) · 2026-12-06
+
+namiOS starts in a third of the time, sets up a new computer one question at a time, and gets new icons, a new Search, Control Center and All Apps. Share files with nearby devices, see your phone's notifications and battery, and the computer does less while idle.
+
 ## [0.23.0](docs/releases/0.23.0.md) · 2026-12-05
 
 namiOS gets a clear menu bar, a glass Dock you can resize and hide, calmer Settings, and the lid and second screens as you'd expect. nami installs on Fedora Atomic desktops again.

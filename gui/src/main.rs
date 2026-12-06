@@ -300,15 +300,17 @@ fn main() {
         #[cfg(target_os = "macos")]
         mac::menus(cx);
         // Apps' pictures are made sharp for their size in the background: redraw as they come.
+        // (As they're made, not looked for: those made together, a quarter second apart at
+        // most, are drawn once.)
         cx.spawn(async move |cx| {
-            let mut seen = pictures::made();
-            loop {
+            use futures::StreamExt;
+            let mut made = pictures::changes();
+            while made.next().await.is_some() {
                 cx.background_executor().timer(std::time::Duration::from_millis(250)).await;
-                let now = pictures::made();
-                if now != seen {
-                    seen = now;
-                    let _ = cx.update(|cx| cx.refresh_windows());
-                }
+                while made.try_recv().is_ok() {}
+                let _ = cx.update(|cx| cx.refresh_windows());
+                // (And the files they were made from, drawn till then, let go of.)
+                let _ = cx.update(pictures::forget_replaced);
             }
         })
         .detach();

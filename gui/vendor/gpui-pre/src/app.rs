@@ -3023,6 +3023,19 @@ impl App {
         self.loading_assets.remove(&asset_id);
     }
 
+    /// namiOS: forget an asset that has loaded, giving back what it was (an image, to take out
+    /// of each window's atlas too). One still loading is left to load.
+    pub fn forget_loaded_asset<A: Asset>(&mut self, source: &A::Source) -> Option<A::Output> {
+        let asset_id = (TypeId::of::<A>(), hash(source));
+        let loaded = self
+            .loading_assets
+            .get(&asset_id)?
+            .downcast_ref::<CachedLoad<A::Output>>()?
+            .get()?;
+        self.loading_assets.remove(&asset_id);
+        Some(loaded)
+    }
+
     /// Check whether an asset is present in GPUI's cache (loading or loaded),
     /// without fetching it.
     #[cfg(any(test, feature = "test-support"))]

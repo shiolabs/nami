@@ -117,8 +117,9 @@ pub const SPRING: SpringConfig = SpringConfig::new(157.91, 20.11, 1.);
 /// niri's own workspace spring (damping-ratio 1, stiffness 1000): the bar moves as the screen does.
 pub const WORKSPACE: SpringConfig = SpringConfig::new(1000., 63.25, 1.);
 
-/// The island resizing on the bar: critically damped, so it never overshoots.
-pub const ISLAND: SpringConfig = SpringConfig::new(400., 40., 1.);
+/// The island resizing on the bar (and its card from one tab to the next): critically damped,
+/// so it never overshoots, and quick: most of the way in a quarter of a second.
+pub const ISLAND: SpringConfig = response(0.28, 1.);
 
 /// A value on a spring for what's drawn by hand (the island's outline). Retargeted, it keeps
 /// its position and speed.

@@ -24,6 +24,11 @@ files:
         sleep 1
       done
       mkswap -q /dev/zram0 && swapon -p 100 /dev/zram0
+  # Swapped pages read back one at a time: with compressed memory there's no disk to read
+  # ahead from, and the 8 read around each (the kernel's default, for disks) only cost time
+  # and memory. (As ChromeOS and Pop!_OS have it.)
+  /etc/sysctl.d/60-nami-zram.conf: |
+    vm.page-cluster = 0
   /etc/systemd/system/nami-zram.service: |
     [Unit]
     Description=Swap in compressed memory (zram)

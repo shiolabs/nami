@@ -445,6 +445,16 @@ fn whats_new(g: &mut Shell, cx: &mut Context<Shell>) -> Vec<Div> {
             card = card.child(div().pt(px(8.)).child(show_all("updates-notes-all", "Show All".into(), cx, |g| g.updates.all_notes = true)));
         }
         out.push(div().flex().flex_col().gap(px(6.)).child(crate::look::group_heading(&format!("What's New in {} {v}", product(g)))).child(card));
+    } else if <crate::os::Active as crate::os::Os>::has_whats_new() {
+        // Nothing coming: what's new in the version that's running, in its own window (as after
+        // the update that brought it).
+        let running = u.started.clone().or_else(|| u.nami.as_ref().and_then(|t| t.as_ref().ok()).map(|t| t.current.clone()));
+        let label = match running {
+            Some(v) => format!("What's New in {} {v}", product(g)),
+            None => format!("What's New in {}", product(g)),
+        };
+        let open = crate::ui::link("updates-whats-new", label).text_size(px(text::BODY)).on_click(|_, _, _| <crate::os::Active as crate::os::Os>::open_whats_new());
+        out.push(crate::look::group().child(crate::look::group_row(true).child(open)));
     }
     let apps = g.updates.app_list().to_vec();
     if !apps.is_empty() {

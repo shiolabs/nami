@@ -354,7 +354,9 @@ fn run(cli: Parsed) -> Result<()> {
         // Without nami's lock: it runs nami doctor and nami history.
         Command::Report { message, yes, no_files, show, json } => return cmd::misc::send_report(&root, message, yes, no_files, show, json),
         // Not under the lock: the new release's setup.sh runs nami commands that take it.
-        Command::SelfUpdate { check, json } if profile::is_root() || !profile::is_admin() || check => return cmd::misc::self_update(&root, check, json),
+        // What's New, offline: namiOS's window after an update shows it (no store, no daemon).
+        Command::SelfUpdate { notes: true, json, .. } => return cmd::misc::self_update_notes(json),
+        Command::SelfUpdate { check, json, .. } if profile::is_root() || !profile::is_admin() || check => return cmd::misc::self_update(&root, check, json),
         // Not under the lock: it runs `nami let-go`, which takes it.
         Command::SelfUninstall { yes, packages } => return cmd::self_uninstall::run(&root, yes, packages),
         // `nami remove` or `nami uninstall` with nothing named.

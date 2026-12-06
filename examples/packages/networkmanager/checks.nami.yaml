@@ -2,6 +2,9 @@
 "the network (NetworkManager)":
   run: nmcli -t -f STATE general; systemctl is-active systemd-networkd
   expect: "^connected"
+"Wi-Fi saves power, as on Ubuntu":
+  run: NetworkManager --print-config | sed -n '/^\[connection\]/,/^\[/p' | grep -x 'wifi.powersave=3'
+  expect: "^wifi.powersave=3$"
 "one network manager (not systemd-networkd too)":
   run: systemctl is-active systemd-networkd || true
   expect: "^inactive"

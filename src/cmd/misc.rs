@@ -167,6 +167,21 @@ pub(crate) fn self_update(root: &std::path::Path, check: bool, json: bool) -> Re
     Ok(())
 }
 
+/// This version's release notes, as they came with it (built in: nothing's fetched). With
+/// --json, `{"version", "notes"}`, notes null for a version that has none.
+pub(crate) fn self_update_notes(json: bool) -> Result<()> {
+    let notes = selfupdate::NOTES.map(str::trim).filter(|n| !n.is_empty());
+    if json {
+        println!("{}", serde_json::json!({ "version": selfupdate::CURRENT, "notes": notes }));
+        return Ok(());
+    }
+    match notes {
+        Some(n) => println!("{n}"),
+        None => anyhow::bail!("nami {} has no release notes", selfupdate::CURRENT),
+    }
+    Ok(())
+}
+
 pub(crate) fn doctor(store: &Store, profiles: &Profiles, json: bool) -> Result<()> {
     // --json: JSON lines alone. Else a card: ✓ fine, ⚠ worth a look, ✗ wrong.
     let paint = style::out();

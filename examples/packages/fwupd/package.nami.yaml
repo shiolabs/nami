@@ -2,3 +2,11 @@
 # fetched now and then.
 services:
   - fwupd-refresh.timer
+files:
+  # Not as the computer starts: fwupd's own timer makes up for an hour missed while it was off
+  # at once (Persistent), and reading the whole list is half a minute of fwupd's work beside the
+  # login screen and the desktop starting. Ten minutes in instead, then each hour as before.
+  /etc/systemd/system/fwupd-refresh.timer.d/nami.conf: |
+    [Timer]
+    Persistent=false
+    OnBootSec=10min

@@ -1,6 +1,8 @@
 # How to tell cryptsetup works, on a computer nami made (tests/usb.sh runs these).
 "encrypted disks: cryptsetup, in the boot archive":
-  run: grep -ac 'cryptsetup' /run/booted-system/initrd | sed 's/^/N=/'
+  # (Its own archive is compressed, after the processor's updates: zstd's, from where its frame
+  # starts; the first place that reads as one.)
+  run: f=/run/booted-system/initrd; n=$(grep -ac cryptsetup $f); for o in $(LC_ALL=C grep -obUa "$(printf '\050\265\057\375')" $f | cut -f1 -d:); do [ "$n" = 0 ] || break; n=$(tail -c +$((o + 1)) $f | zstd -dcq 2>/dev/null | grep -ac cryptsetup); done; echo "N=$n"
   expect: "N=[1-9]"
 "encrypted disks: the device mapper's udev rules":
   run: ls /etc/udev/rules.d/

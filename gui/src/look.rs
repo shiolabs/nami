@@ -315,6 +315,25 @@ pub mod color {
         super::frosted(ground(), super::Pane::Sidebar)
     }
     pub fn side_muted() -> u32 { pick(0x52525b, 0xb4bac7) }
+    /// A text field's placeholder (TextInput's): AA wherever a field is, on every glass step,
+    /// light and dark (tests). On glass the field's fill is `steadied`.
+    pub fn placeholder() -> u32 { pick(0x45454d, 0xc8cdd8) }
+    /// Under a field's fill on glass: steadies what shows through, so what's in it (its
+    /// placeholder, a shortcut in `side_muted()`) keeps AA on every glass step (tests).
+    pub fn search_ground() -> gpui::Rgba {
+        gpui::rgba(pick(0xffffff60, 0x13161d80))
+    }
+    /// A field's fill (`tint`) over `search_ground()`, as one colour: what's behind shows
+    /// through both the same.
+    pub fn steadied(tint: gpui::Rgba) -> gpui::Rgba {
+        layered(tint, search_ground())
+    }
+    /// `top` over `under`, both see-through, as one colour.
+    pub fn layered(top: gpui::Rgba, under: gpui::Rgba) -> gpui::Rgba {
+        let a = top.a + under.a * (1. - top.a);
+        let mix = |t: f32, u: f32| if a == 0. { 0. } else { (t * top.a + u * under.a * (1. - top.a)) / a };
+        gpui::Rgba { r: mix(top.r, under.r), g: mix(top.g, under.g), b: mix(top.b, under.b), a }
+    }
     #[allow(dead_code)]
     pub fn picked_pill() -> gpui::Rgba {
         gpui::rgba(pick(0xffffffc8, 0xffffff1f))
@@ -1196,10 +1215,30 @@ pub fn search_pill(glass: impl IntoElement, field: impl IntoElement, shortcut: &
         .pl(px(8.))
         .pr(px(8.))
         .rounded(px(shape::ROW))
-        .bg(color::push())
+        .bg(color::steadied(color::push()))
         .child(glass)
         .child(div().flex_1().min_w_0().child(field))
         .child(div().flex_none().text_size(px(text::CAPTION)).text_color(rgb(color::side_muted())).child(shortcut.to_string()))
+}
+
+/// How many of four bars a Wi-Fi signal (0 to 100) is.
+#[allow(dead_code)]
+pub fn bars(strength: u32) -> u32 {
+    match strength {
+        0..=30 => 1,
+        31..=50 => 2,
+        51..=75 => 3,
+        _ => 4,
+    }
+}
+
+/// A network's signal as four bars, as a Mac shows it (Control Center's, Settings').
+#[allow(dead_code)]
+pub fn signal_bars(strength: u32) -> Div {
+    let lit = bars(strength);
+    div().flex().flex_none().items_end().gap(px(2.)).h(px(12.)).children((1..=4).map(|i| {
+        div().w(px(3.)).h(px(3. * i as f32)).rounded(px(1.)).bg(rgb(if i <= lit { color::text() } else { color::faint() })).when(i > lit, |d| d.opacity(0.5))
+    }))
 }
 
 #[allow(dead_code)]
@@ -1747,6 +1786,55 @@ mod tests {
                     assert!(r >= 3., "{glass:?} muted dark={dark}: {r:.1}");
                     assert!(ratio(side_muted, over(ground, glass.alpha(Pane::Sidebar, dark), 128.)) >= 3., "{glass:?} sidebar muted dark={dark}");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn placeholders_read_wherever_a_field_is() {
+        let lay = |under: [f64; 3], colour: u32, alpha: u32| {
+            let a = f64::from(alpha) / 255.;
+            let c = [colour >> 16, (colour >> 8) & 255, colour & 255].map(f64::from);
+            [0, 1, 2].map(|i| c[i] * a + under[i] * (1. - a))
+        };
+        // light, dark: ground, panel, text, placeholder, side_muted, search_ground (colour, alpha).
+        for (dark, ground, panel, text, holder, quiet, base, base_alpha) in [(false, 0xfafafa, 0xffffff, 0x18181b, 0x45454d, 0x52525b, 0xffffff, 0x60), (true, 0x13161d, 0x191d26, 0xf2f3f6, 0xc8cdd8, 0xb4bac7, 0x13161d, 0x80)] {
+            // On a window's own ground: a boxed field (the panel's white), an inset one (push()
+            // over a card over the ground).
+            let card = lay([ground >> 16, (ground >> 8) & 255, ground & 255].map(f64::from), 0xffffff, if dark { 0x10 } else { 0xb8 });
+            for under in [[panel >> 16, (panel >> 8) & 255, panel & 255].map(f64::from), lay(card, text, 0x14)] {
+                assert!(ratio(holder, under) >= 4.5, "on a window dark={dark}: {:.2}", ratio(holder, under));
+            }
+            // On glass, in a field's fill (push(), a well, round_off()) steadied: the sidebar's,
+            // the desktop's panes. 4.5:1 over greys, 3:1 over black or white, every step.
+            for glass in Glass::ALL {
+                for behind in [0., 64., 128., 192., 255.] {
+                    let least = if behind == 0. || behind == 255. { 3. } else { 4.5 };
+                    let grounds = [(ground, Pane::Sidebar), (panel, Pane::Bar), (panel, Pane::Panel), (panel, Pane::Controls), (panel, Pane::Widget)];
+                    for (colour, pane) in grounds {
+                        for tint in [0x14, 0x1f] {
+                            let fill = lay(lay(over(colour, glass.alpha(pane, dark), behind), base, base_alpha), text, tint);
+                            for (what, ink) in [("placeholder", holder), ("typed", text), ("shortcut", quiet)] {
+                                // (The shortcut's only in the sidebar's search, on push().)
+                                if what == "shortcut" && (pane != Pane::Sidebar || tint != 0x14) {
+                                    continue;
+                                }
+                                let r = ratio(ink, fill);
+                                assert!(r >= least, "{what} {glass:?} {pane:?} tint={tint:x} dark={dark} over {behind}: {r:.2}");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // steadied()'s one colour is the two layers, over anything.
+        let (tint, ground) = (gpui::rgba(0x18181b14), gpui::rgba(0x13161d80));
+        let one = color::layered(tint, ground);
+        for behind in [0f32, 0.3, 0.75, 1.] {
+            let on = |c: gpui::Rgba, under: f32| [c.r, c.g, c.b].map(|v| v * c.a + under * (1. - c.a));
+            let two = on(tint, 0.).iter().zip(on(ground, behind)).map(|(t, g)| t + g * (1. - tint.a)).collect::<Vec<_>>();
+            for (x, y) in on(one, behind).iter().zip(two) {
+                assert!((x - y).abs() < 1e-5, "{x} {y}");
             }
         }
     }

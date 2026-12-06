@@ -34,6 +34,11 @@ pub trait Os {
     fn open_own_window(_cx: &mut App) -> bool {
         false
     }
+    /// Whether the version that's running has a What's New window of its own (namiOS's).
+    fn has_whats_new() -> bool {
+        false
+    }
+    fn open_whats_new() {}
 
     /// What its pages show, asked as the program starts, beside gpui's start (`crate::early`).
     fn early() {}

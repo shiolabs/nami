@@ -13,7 +13,9 @@
 #
 # A package whose program others connect to brings its own file in
 # /etc/firewall/allow.d (tailscale's, steam's, KDE Connect's), with the
-# same [allow] lines: `name = tcp 22`, `name = udp 5000-5010`.
+# same [allow] lines: `name = tcp 22`, `name = udp 5000-5010`. What's let
+# in only for now goes in /run/firewall/allow.d instead (gone at the next
+# start), and the firewall's reloaded: namiOS's Receiving, while it's on.
 #
 # Always let in, firewall or not: this computer itself; its own containers,
 # VMs and tailnet (Docker's and Podman's bridges, libvirt's, tailscale0:
@@ -39,11 +41,12 @@ files:
   /etc/firewall/firewall.sh: |
     # firewall.service: the firewall's rules, from firewall.conf and what
     # packages allow in allow.d. `stop`: none; `print`: the rules, not
-    # loaded. (FIREWALL_CONF and FIREWALL_DIR: other files, to try.)
+    # loaded. (FIREWALL_CONF, FIREWALL_DIR and FIREWALL_NOW: other files, to try.)
     set -eu
     PATH=/run/current-system/sw/bin:$PATH
     conf=${FIREWALL_CONF:-/etc/firewall/firewall.conf}
     dir=${FIREWALL_DIR:-/etc/firewall/allow.d}
+    now=${FIREWALL_NOW:-/run/firewall/allow.d}
     what=${1:-start}
     off() { nft delete table inet nami_firewall 2>/dev/null || true; }
     if [ "$what" = stop ]; then off; exit 0; fi
@@ -57,7 +60,7 @@ files:
     # What's allowed in: `name = tcp 22` in an [allow] section. Anything
     # else is said, and left out: one wrong line never leaves it open.
     allowed() {
-      for f in "$conf" "$dir"/*.conf; do
+      for f in "$conf" "$dir"/*.conf "$now"/*.conf; do
         [ -r "$f" ] || continue
         awk -v file="$f" '
           /^\[/ { on = ($0 == "[allow]"); next }

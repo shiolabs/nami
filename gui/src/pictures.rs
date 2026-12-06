@@ -34,8 +34,23 @@ pub fn scale_now() -> f32 {
     SCALE.load(Ordering::Relaxed) as f32 / 100. * crate::look::scale()
 }
 
+/// (The desktop's All Apps draws again as it changes.)
+#[allow(dead_code)]
 pub fn made() -> u64 {
     MADE.load(Ordering::Acquire)
+}
+
+/// Who's told as pictures are made (`changes`).
+static TOLD: Mutex<Vec<futures::channel::mpsc::UnboundedSender<()>>> = Mutex::new(Vec::new());
+
+/// A word each time a picture's been made, to draw again then: nothing's asked while none are
+/// being made (not a look every so often, all day).
+pub fn changes() -> futures::channel::mpsc::UnboundedReceiver<()> {
+    let (tell, heard) = futures::channel::mpsc::unbounded();
+    if let Ok(mut told) = TOLD.lock() {
+        told.push(tell);
+    }
+    heard
 }
 
 fn pixels_for(size: f32, scale: f32) -> Option<u32> {
@@ -56,6 +71,50 @@ pub fn sharp(path: &Path, size: f32) -> PathBuf {
     }
     ask((path.clone(), pixels));
     sizes.range(pixels..).find_map(|(_, made)| made.clone()).unwrap_or(path)
+}
+
+/// gpui keeps each picture it has loaded, decoded at the file's own size (a 512 px icon is
+/// 1 MB, an SVG twice its size), in memory and in the textures of each window that drew it,
+/// until it's told to forget it. A file drawn only until the one made for its size was ready
+/// is forgotten: one with a picture made at every size asked for (not one that's best as it
+/// is), once nothing new has been made for a few seconds, so whatever drew it meanwhile has
+/// what was made by then. Called as often as wanted: it does nothing until something's made.
+#[allow(dead_code)]
+pub fn forget_replaced(cx: &mut gpui::App) {
+    use std::time::{Duration, Instant};
+    static STILL: Mutex<Option<(u64, Instant)>> = Mutex::new(None);
+    static SWEPT: AtomicU64 = AtomicU64::new(0);
+    let now = made();
+    if now == SWEPT.load(Ordering::Relaxed) {
+        return;
+    }
+    {
+        let Ok(mut still) = STILL.lock() else { return };
+        match *still {
+            Some((seen, since)) if seen == now => {
+                if since.elapsed() < Duration::from_secs(5) {
+                    return;
+                }
+            }
+            _ => {
+                *still = Some((now, Instant::now()));
+                return;
+            }
+        }
+    }
+    SWEPT.store(now, Ordering::Relaxed);
+    for file in replaced() {
+        let Some(Ok(image)) = cx.forget_loaded_asset::<gpui::ImgResourceLoader>(&gpui::Resource::Path(file.into())) else { continue };
+        for window in cx.windows() {
+            let _ = window.update(cx, |_, window, _| window.drop_image(image.clone()));
+        }
+    }
+}
+
+/// The files that pictures made for them stand in for, at every size asked for.
+fn replaced() -> Vec<PathBuf> {
+    let Ok(known) = KNOWN.lock() else { return Vec::new() };
+    known.iter().flatten().filter(|(_, sizes)| !sizes.is_empty() && sizes.values().all(Option::is_some)).map(|(file, _)| file.clone()).collect()
 }
 
 /// For the desktop, which shows apps at known sizes; Settings only makes what it draws.
@@ -104,6 +163,9 @@ fn ask(key: (PathBuf, u32)) {
                     a.get_or_insert_with(HashSet::new).remove(&(path, pixels));
                 }
                 MADE.fetch_add(1, Ordering::Release);
+                if let Ok(mut told) = TOLD.lock() {
+                    told.retain(|t| t.unbounded_send(()).is_ok());
+                }
             }
         });
         send
@@ -190,6 +252,19 @@ mod tests {
         let picture = drawn(svg, 48).unwrap();
         assert_eq!((picture.width(), picture.height()), (48, 24));
         assert_eq!(picture.get_pixel(10, 10).0, [0x45, 0x57, 0x7a, 255]);
+    }
+
+    #[test]
+    fn a_file_is_let_go_of_only_once_made_at_every_size_asked_for() {
+        let made = |p: &str| Some(PathBuf::from(p));
+        if let Ok(mut known) = KNOWN.lock() {
+            let known = known.get_or_insert_with(HashMap::new);
+            known.insert("/test/made.png".into(), BTreeMap::from([(48, made("/c/made-48.png")), (72, made("/c/made-72.png"))]));
+            known.insert("/test/small.png".into(), BTreeMap::from([(48, made("/c/small-48.png")), (16, None)]));
+        }
+        let replaced = replaced();
+        assert!(replaced.contains(&PathBuf::from("/test/made.png")));
+        assert!(!replaced.contains(&PathBuf::from("/test/small.png")));
     }
 
     #[test]

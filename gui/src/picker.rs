@@ -330,7 +330,7 @@ impl Render for Choices {
                             .h(px(SEARCH))
                             .px(px(8.))
                             .rounded(px(menu::MENU_ROW_RADIUS))
-                            .bg(color::push())
+                            .bg(color::steadied(color::push()))
                             .child(glyph("search", 13., color::muted()))
                             .child(div().flex_1().min_w_0().child(self.search.clone())),
                     )

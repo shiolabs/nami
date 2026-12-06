@@ -922,6 +922,9 @@ pub(crate) enum Command {
         /// Print JSON
         #[arg(long)]
         json: bool,
+        /// Print this version's release notes, which come with it (nothing is fetched)
+        #[arg(long, conflicts_with = "check")]
+        notes: bool,
     },
     /// Uninstall nami itself from this computer
     ///

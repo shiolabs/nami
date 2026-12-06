@@ -2,3 +2,6 @@
 "swap: compressed memory (zram)":
   run: swapon --show=NAME,TYPE --noheadings
   expect: "/dev/zram0 +partition"
+"swap: compressed memory read back a page at a time, not 8 as from a disk":
+  run: cat /proc/sys/vm/page-cluster
+  expect: "^0$"

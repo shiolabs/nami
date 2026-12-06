@@ -18,6 +18,12 @@ files:
     [main]
     plugins=keyfile
     dns=systemd-resolved
+  # Wi-Fi saves power between packets (the radio dozes, waking for the
+  # router's beacons), as Ubuntu ships it: NetworkManager alone leaves it to
+  # the driver. A connection can still turn it off (802-11-wireless.powersave 2).
+  /etc/NetworkManager/conf.d/default-wifi-powersave-on.conf: |
+    [connection]
+    wifi.powersave = 3
   /etc/tmpfiles.d/networkmanager.conf: |
     d /var/lib/NetworkManager 0700 root root -
     d /etc/NetworkManager/system-connections 0700 root root -

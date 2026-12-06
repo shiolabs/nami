@@ -21,7 +21,7 @@ pub(crate) fn changes_system(command: &Command) -> bool {
         Command::Rollback { system: true, .. } | Command::Gc { dry_run: false, auto: false, mine: false, .. } | Command::SystemInit { .. } | Command::SystemUse { .. } => true,
         Command::Upgrade { dry_run, system, .. } => !dry_run && *system,
         Command::OsUpdate { set_up } => !set_up,
-        Command::SelfUpdate { check, .. } => !check,
+        Command::SelfUpdate { check, notes, .. } => !check && !notes,
         Command::Update { from, .. } => from.is_some(),
         Command::Apply { file, system, .. } => file.as_ref().map_or(*system, |f| is_system_config(f)),
         Command::Layers { file, update: true, .. } => is_system_config(&layers_file(file.clone())),

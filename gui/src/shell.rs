@@ -297,9 +297,12 @@ impl Shell {
                 }
                 // Whether its window floats (Super+G): its buttons follow. On a thread of its own,
                 // so `nami` waiting for the store on the background threads doesn't hold this up.
-                let windows = crate::bounded::apart(|| niri(serde_json::json!("Windows"))).await.flatten();
-                if windows.is_some_and(|w| crate::look::follow_floating(&w["Ok"]["Windows"], "nami-gui")) {
-                    let _ = this.update(cx, |_, cx| cx.notify());
+                // (Only while it's the window in use: Super+G is pressed in it.)
+                if cx.update(in_use) {
+                    let windows = crate::bounded::apart(|| niri(serde_json::json!("Windows"))).await.flatten();
+                    if windows.is_some_and(|w| crate::look::follow_floating(&w["Ok"]["Windows"], "nami-gui")) {
+                        let _ = this.update(cx, |_, cx| cx.notify());
+                    }
                 }
                 // At the end, so the first look is at once.
                 cx.background_executor().timer(std::time::Duration::from_secs(1)).await;
@@ -310,9 +313,10 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(std::time::Duration::from_millis(300)).await;
-                // Only once `known`: before that, the first look opens it.
+                // Only once `known`: before that, the first look opens it. (Not read till then:
+                // reading it takes it, and the first look would find nothing.)
                 let gone = this.update(cx, |this, cx| {
-                    let asked = asked_page().filter(|_| this.known);
+                    let asked = if this.known { asked_page() } else { None };
                     if let Some(page) = asked.as_deref() {
                         this.go_asked(page, cx);
                         if cx.windows().is_empty() {
@@ -551,7 +555,7 @@ impl Shell {
                 self.go_asked(asked.as_deref().unwrap_or_default(), cx);
                 None
             }
-            Some(a) if a.starts_with("app:") || a.starts_with("find:") || a.starts_with("file:") || a.starts_with("install-file:") || a.starts_with("remove:") => {
+            Some(a) if a.starts_with("app:") || a.starts_with("find:") || a.starts_with("search:") || a.starts_with("file:") || a.starts_with("install-file:") || a.starts_with("remove:") => {
                 self.go_asked(a, cx);
                 None
             }
@@ -1308,6 +1312,12 @@ impl Shell {
 }
 
 /// As a package manager, updates are Installed's and there's no System Apps.
+/// Whether one of its windows is the one in use (focused). What only shows while it's looked at
+/// is asked for then: in the background, or with the screen locked or off, it waits.
+pub fn in_use(cx: &mut App) -> bool {
+    cx.windows().into_iter().any(|w| w.update(cx, |_, window, _| window.is_window_active()).unwrap_or(false))
+}
+
 pub(crate) fn app_page(name: &str, store: bool) -> Option<Page> {
     Some(match name {
         // (On namiOS, Apps: User; System by its own names.)

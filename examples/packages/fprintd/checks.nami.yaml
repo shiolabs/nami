@@ -1,6 +1,8 @@
 # How to tell fprintd works, on a computer nami made (tests/usb.sh runs these).
 "fingerprint login: fprintd answers (started by D-Bus)":
-  run: timeout 30 busctl --system call net.reactivated.Fprint /net/reactivated/Fprint/Manager net.reactivated.Fprint.Manager GetDevices
+  # (Again after a moment if it was just then going, idle: it stops on its own after a while,
+  # and a call as it stops isn't answered.)
+  run: for i in 1 2 3; do timeout 30 busctl --system call net.reactivated.Fprint /net/reactivated/Fprint/Manager net.reactivated.Fprint.Manager GetDevices && break; sleep 2; done
   expect: "^ao "
 "fingerprint login: tried first by sudo and the admin questions, not by the text console":
   run: grep -c pam_fprintd /etc/pam.d/sudo /etc/pam.d/polkit-1 /etc/pam.d/login | tr '\n' ' '

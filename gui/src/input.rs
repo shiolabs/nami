@@ -145,6 +145,11 @@ impl TextInput {
         self.revealed
     }
 
+    /// Whether some of what's typed is picked: what Ctrl+C copies.
+    pub fn has_selection(&self) -> bool {
+        !self.selected_range.is_empty()
+    }
+
     pub fn pick_all(&mut self, cx: &mut Context<Self>) {
         self.selected_range = 0..self.content.len();
         self.selection_reversed = false;
@@ -297,6 +302,10 @@ impl TextInput {
             cx.write_to_clipboard(ClipboardItem::new_string(
                 self.content[self.selected_range.clone()].to_string(),
             ));
+        } else {
+            // (Nothing picked here: what it's in may copy something of its own, as the
+            // launcher copies its line.)
+            cx.propagate();
         }
     }
     fn cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {
@@ -593,7 +602,7 @@ impl Element for TextElement {
         let style = window.text_style();
 
         let (display_text, text_color) = if content.is_empty() {
-            (input.placeholder.clone(), rgb(crate::ui::color::faint()).into())
+            (input.placeholder.clone(), rgb(crate::ui::color::placeholder()).into())
         } else if input.hidden() {
             (SharedString::from("•".repeat(content.chars().count())), style.color)
         } else {
