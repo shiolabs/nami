@@ -219,6 +219,14 @@ fn files_at(src: &Source, rev: &str) -> Result<PathBuf> {
     Ok(dest)
 }
 
+/// A recipe folder from a repo, as the file next to `lock` has it pinned, if it's here:
+/// what `nami remove` reads to say what goes.
+pub fn pinned_folder(lock: &Path, inc: &str) -> Option<PathBuf> {
+    let src = parse(inc).ok()?;
+    let pin = crate::lock::load(lock).ok()?.layers.get(&src.key)?.clone();
+    Some(files_here(&src, &pin.rev)?.join(&src.layer)).filter(|d| d.is_dir())
+}
+
 pub fn layer_file(root: &Path, layer: &str) -> Option<PathBuf> {
     let layer = if layer.is_empty() { DEFAULT_LAYER } else { layer };
     let f = crate::oldnames::find(&root.join(format!("{layer}.nami.yaml")));
@@ -313,7 +321,7 @@ impl Session {
                 let rev = look_up(&src)?;
                 let what = src.git_ref.as_deref().map_or("its default branch".to_string(), |r| r.to_string());
                 let can = if recipe {
-                    "a recipe builds and sets up what it says; read it first"
+                    "a package builds and sets up what it says; read it first"
                 } else if self.project {
                     "a layer runs code in the project (its tools, tasks and services); read it first"
                 } else {

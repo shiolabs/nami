@@ -222,7 +222,7 @@ pub(super) fn plan(store: &Store, index: &Index, opts: &super::Options) -> Resul
              Say how it's built in its project.nami.yaml:\n\n  bundle:\n    build: make && make install PREFIX=$PREFIX DESTDIR=$DESTDIR\n\n\
              (or `output: path/to/the/program` instead of installing), or write a recipe (package.nami.yaml): {}",
             dir.display(),
-            crate::site::docs_url("nami/recipes")
+            crate::site::docs_url("nami/packages")
         );
     };
     let p = Project { store, index, dir: dir.clone(), kind, settings, hints: hints.clone(), program, from_archive, archive: from_archive.then(|| path.to_path_buf()) };

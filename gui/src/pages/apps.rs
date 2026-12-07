@@ -184,8 +184,9 @@ fn own_row(g: &Shell, n: usize, attr: &str, entry: Option<Value>, system: bool, 
                 .child(
                     div().id(id("ask-off")).px(px(10.)).h(px(28.)).flex().items_center().rounded_full().text_size(px(text::META)).text_color(rgb(color::muted())).cursor_pointer().press_row().hover(|s| s.text_color(rgb(color::text())).bg(color::push())).child("Remove").on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
-                        this.asking_remove = Some(a.clone());
-                        cx.notify();
+                        // Asked with exactly what goes (pages/community.rs).
+                        let t = explore::Target::file(this, system);
+                        crate::pages::community::ask_remove(this, t, &a, cx);
                     })),
                 )
                 .children(open.map(|entry| {
@@ -279,31 +280,19 @@ pub fn render(g: &mut Shell, system: bool, cx: &mut Context<Shell>) -> Div {
     }
     let have: Vec<String> = packages(&file).iter().map(entry_name).collect();
     let pick_file = |name: &str| dir.as_ref().map(|d| crate::nami::existing(d.join("../packages").join(name).join("package.nami.yaml")));
-    let (found_here, community) = super::discover::split_recipes(g.found.clone());
+    // One list: the catalog's and the community's, each with its source's mark.
+    let found_here = g.found.clone();
     match &found_here {
-        Some((q, Ok(found))) if found.is_empty() && community.is_empty() => page = page.child(div().text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).child(format!("No results for “{q}”. Try a different search."))),
+        Some((q, Ok(found))) if found.is_empty() => page = page.child(div().text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).child(format!("No results for “{q}”. Try a different search."))),
         Some((_, Ok(found))) => {
             let mut list = div().flex().flex_col();
-            for (n, f) in found.iter().take(8).cloned().enumerate() {
+            for (n, f) in found.iter().take(10).cloned().enumerate() {
                 let action = explore::action_of(g, ElementId::NamedInteger("found-add".into(), n as u64), &f, cx);
                 let line = explore::line_of_app(g, ElementId::NamedInteger("found-line".into(), n as u64), &f, false, cx);
                 let (found, attr) = (f.clone(), f.attr.clone());
                 list = list.child(app_row_with(ElementId::NamedInteger("found".into(), n as u64), &f, Some(line), action).on_click(cx.listener(move |this, _, _, cx| explore::open(this, Some(found.clone()), attr.clone(), cx))));
             }
             page = page.child(list);
-            if !community.is_empty() {
-                let mut list = div().flex().flex_col();
-                for (n, f) in community.iter().take(4).cloned().enumerate() {
-                    let action = explore::action_of(g, ElementId::NamedInteger("community-add".into(), n as u64), &f, cx);
-                    let line = explore::line_of_app(g, ElementId::NamedInteger("community-line".into(), n as u64), &f, false, cx);
-                    let (found, attr) = (f.clone(), f.attr.clone());
-                    list = list.child(app_row_with(ElementId::NamedInteger("community".into(), n as u64), &f, Some(line), action).on_click(cx.listener(move |this, _, _, cx| explore::open(this, Some(found.clone()), attr.clone(), cx))));
-                }
-                page = page
-                    .child(section("Recipes").mt(px(6.)))
-                    .child(div().mt(px(-8.)).text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).child(super::discover::RECIPES))
-                    .child(list);
-            }
         }
         Some((_, Err(why))) => {
             page = page.child(super::failed("search-again", "Couldn't search the catalog.", why.clone(), |g, cx| {

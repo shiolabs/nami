@@ -256,6 +256,7 @@ pub(crate) fn info(root: &std::path::Path, packages: Vec<String>, json: bool, sc
             i.screenshots = query::fetch_screenshots(store.http(), &i.screenshots);
         }
     }
+    crate::effects::add_to(&mut items);
     if json {
         println!("{}", serde_json::to_string(&items)?);
     } else {
@@ -291,7 +292,7 @@ pub(crate) fn search_community(root: &std::path::Path, term: String, json: bool)
     if json {
         println!("{}", serde_json::to_string(&items)?);
     } else if items.is_empty() {
-        println!("No community recipes{}.", if term.trim().is_empty() { " here yet".to_string() } else { format!(" match “{}”", term.trim()) });
+        println!("No community packages{}.", if term.trim().is_empty() { " here yet".to_string() } else { format!(" match “{}”", term.trim()) });
     } else {
         let listed = listed_in_files(&profiles);
         print!("{}", show::search(&show::Term::out(), &items, |i| listed.contains(&i.attr), term.trim(), 0));
@@ -299,7 +300,8 @@ pub(crate) fn search_community(root: &std::path::Path, term: String, json: bool)
     Ok(())
 }
 
-pub(crate) fn search(root: &std::path::Path, term: String, all: bool, category: Option<String>, json: bool, with_flathub: bool) -> Result<()> {
+pub(crate) fn search(root: &std::path::Path, term: String, all: bool, category: Option<String>, json: bool, with_flathub: bool, source: Option<String>) -> Result<()> {
+    let with_flathub = with_flathub || source.as_deref() == Some("flathub");
     let store = Store::open_direct_readonly(&root)?;
     let profiles = Profiles::for_current_user(&store)?;
     let index = Index::load(&store)?;
@@ -324,6 +326,14 @@ pub(crate) fn search(root: &std::path::Path, term: String, all: bool, category: 
     if category.is_none() {
         let listed = listed_in_files(&profiles);
         community::add_to_search(&store, Some(&index), &mut items, &term, 10, &listed);
+    }
+    crate::effects::add_to(&mut items);
+    if let Some(src) = source.as_deref() {
+        items.retain(|i| match src {
+            "nixpkgs" => matches!(show::source_tag(i), "nixpkgs" | "nami"),
+            "homebrew" => show::source_tag(i) == "cask",
+            other => show::source_tag(i) == other,
+        });
     }
     if json {
         println!("{}", serde_json::to_string(&items)?);
@@ -435,6 +445,32 @@ pub(crate) fn remove(store: &Store, profiles: &Profiles, packages: Vec<String>) 
             }
             ops.extend(these);
         }
+        // What goes with them: their units, files, shell lines and groups, exactly.
+        let system = profiles.is_system();
+        for p in &packages {
+            let name = config_name(p, &dir);
+            let text = if community::is_recipe_address(&name) {
+                crate::layers::pinned_folder(&crate::lock::path_for(&file), &name).and_then(|d| std::fs::read_to_string(crate::oldnames::find_in(&d, crate::build::RECIPE_FILE)).ok())
+            } else if crate::build::Builder::is_recipe(&name) {
+                std::fs::read_to_string(crate::oldnames::find_in(&dir.join(&name), crate::build::RECIPE_FILE)).ok()
+            } else {
+                None
+            };
+            let effects = match text {
+                Some(t) => {
+                    let scope = if system { crate::effects::Scope::System } else { crate::effects::Scope::User };
+                    crate::effects::here(crate::effects::of_text(&t, scope, index::MAC), crate::nami_os::here(), !matches!(crate::services::backend(store.root()), crate::services::Backend::Unsupported(_)))
+                }
+                None => crate::effects::of_catalog(&name),
+            };
+            let gone: Vec<String> = effects.iter().filter_map(crate::effects::removed_line).collect();
+            if !gone.is_empty() {
+                eprintln!("{}", style::err().bold(&format!("Removing {} takes away:", community::folder_name(&name).unwrap_or_else(|| index::split_version(&name).0.to_string()))));
+                for g in gone {
+                    eprintln!("  {g}");
+                }
+            }
+        }
         tell::set_intent(tell::Intent::Remove { names: packages.clone(), file: said_file(&file, &profiles) });
         return edit_and_apply(&store, &profiles, &file, &ops, false);
     }
@@ -535,29 +571,47 @@ pub(crate) fn list(store: &Store, profiles: &Profiles, json: bool) -> Result<()>
     Ok(())
 }
 
-/// Before a recipe from someone's repo goes in a file: what it builds, downloads and sets up,
-/// and a yes. Once it's listed there, it isn't asked again. Without a terminal (or with
-/// --json), --yes says it.
-pub(crate) fn confirm_recipes(root: &std::path::Path, packages: &[String], system: bool, json: bool) -> Result<()> {
+/// Whether installing `p` asks first: a community package always, one with effects here too.
+pub(crate) fn asks_first(p: &str) -> bool {
+    community::is_recipe_address(p) || (config::is_plain_entry(p) && !crate::effects::of_catalog(p).is_empty())
+}
+
+/// Before a package that does more than install its program goes in a file: what it does, and
+/// a yes. A community package asks with No as the answer by default, and without a terminal
+/// (or with --json) only --yes says it; one of nami's with effects asks with Yes by default,
+/// and a script's install goes on after saying them. Once it's listed, it isn't asked again.
+pub(crate) fn confirm_packages(root: &std::path::Path, packages: &[String], system: bool, json: bool) -> Result<()> {
     use std::io::{IsTerminal, Write};
     let store = Store::open_to_look(root)?;
     let file = if system { system_config() } else { Store::open_direct_readonly(root).ok().and_then(|s| Profiles::personal(&s).ok()?.managed_config().ok().flatten()).unwrap_or_else(personal_config) };
     let listed: Vec<String> = config::listed_packages(&std::fs::read_to_string(&file).unwrap_or_default()).into_iter().map(|(n, _)| n).collect();
-    for p in packages.iter().filter(|p| community::is_recipe_address(p) && !listed.contains(p)) {
-        let shown = community::show(&store, p, system)?;
+    let terminal = !json && std::io::stdin().is_terminal();
+    for p in packages.iter().filter(|p| asks_first(p) && !listed.iter().any(|l| index::split_version(l).0 == index::split_version(p).0)) {
+        let community = community::is_recipe_address(p);
+        let shown = if community { community::show(&store, p, system)? } else { community::show_catalog(&store, p, system)? };
         eprint!("{}", community::said(&shown, style::err()));
-        if json || !std::io::stdin().is_terminal() {
-            return Err(errors::coded_hint(
-                errors::Code::NeedsInput,
-                format!("{p} is a recipe from someone's repo; nothing was changed"),
-                format!("Read what it does above, then: nami install --yes {p}"),
-            ));
+        if !terminal {
+            if community {
+                return Err(errors::coded_hint(
+                    errors::Code::NeedsInput,
+                    format!("{p} is a community package, from someone's repo; nothing was changed"),
+                    format!("Read what it does above, then: nami install --yes {p}"),
+                ));
+            }
+            continue;
         }
-        eprint!("Install the {} recipe from {}? [y/N] ", community::folder_name(p).unwrap_or_default(), shown.repo);
+        let name = community::folder_name(p).unwrap_or_else(|| index::split_version(p).0.to_string());
+        if community {
+            eprint!("Install {name} from {}? [y/N] ", shown.repo);
+        } else {
+            eprint!("Install {name}? [Y/n] ");
+        }
         std::io::stderr().flush()?;
         let mut answer = String::new();
         std::io::stdin().read_line(&mut answer)?;
-        if !matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
+        let a = answer.trim().to_lowercase();
+        let yes = if community { matches!(a.as_str(), "y" | "yes") } else { !matches!(a.as_str(), "n" | "no") };
+        if !yes {
             anyhow::bail!("not installed; nothing was changed");
         }
     }

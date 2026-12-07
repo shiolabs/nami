@@ -1,4 +1,4 @@
-"""Tests for packages-data.py's community recipes: python3 -I packaging/packages-data-test.py"""
+"""Tests for packages-data.py's community packages: python3 -I packaging/packages-data-test.py"""
 import json
 import lzma
 import os
@@ -13,7 +13,7 @@ SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "packages-data
 CATALOG = {
     "ripgrep": {"name": "ripgrep-15.1.0", "mainProgram": "rg", "description": "Searches files", "license": "MIT", "popularity": 9},
     "fzf": {"name": "fzf-0.70.0", "mainProgram": "fzf", "description": "A fuzzy finder", "license": "MIT", "popularity": 5},
-    # nami's own recipe (packaging/extra-apps.py): it has a publisher.
+    # nami's own package (packaging/extra-apps.py): it has a publisher.
     "notebook": {"name": "notebook-2.1.0", "description": "Notes", "publisher": "Ada Lovelace", "popularity": 1},
 }
 # The app pages' {attr: [title, icon, page]} (packaging/apps-data.py).
@@ -33,16 +33,18 @@ def recipe(name, repo, stars=0, **more):
 
 
 COMMUNITY = {"format": 1, "made": "2026-12-07T05:41:00Z", "recipes": [
-    recipe("fzf", "ada/nami-recipes", stars=12, version="0.75.0", forks=1, services=["fzfd.service"],
+    recipe("fzf", "ada/nami-packages", stars=12, version="0.75.0", forks=1, services=["fzfd.service"],
            icon="fzf", kinds=["shell", "newer"], catalog_version="0.70.0", systems=["x86_64-linux", "aarch64-darwin"],
            files={"package.nami.yaml": "# fzf\nservices:\n  - fzfd.service\n", "checks.nami.yaml": "fzf:\n  run: fzf --version\n"},
-           files_left_out=["big.patch (80 KB, over 64 KB)"]),
-    # A copy of a listed recipe: under it (the search shows the original).
-    recipe("fzf", "ada/more-recipes", forked_from="github:ada/nami-recipes/packages/fzf"),
+           files_left_out=["big.patch (80 KB, over 64 KB)"],
+           effects=[{"kind": "unit", "scope": "system", "name": "fzfd.service", "enabled": True, "starts": "boot", "runs_as": None}],
+           effect_tags=["service"]),
+    # A copy of a listed package: under it (the search shows the original).
+    recipe("fzf", "ada/more-packages", forked_from="github:ada/nami-packages/packages/fzf"),
     # A copy of one that isn't listed: shown, with where it's from.
-    recipe("tidy", "ada/more-recipes", stars=3, forked_from="github:ada/gone/packages/tidy"),
-    recipe("broken", "ada/nami-recipes", stars=40, status="failed", reason="doesn't build: no source"),
-    recipe("notes", "ada/nami-recipes", stars=3, license=None, version=""),
+    recipe("tidy", "ada/more-packages", stars=3, forked_from="github:ada/gone/packages/tidy"),
+    recipe("broken", "ada/nami-packages", stars=40, status="failed", reason="doesn't build: no source"),
+    recipe("notes", "ada/nami-packages", stars=3, license=None, version=""),
 ]}
 
 
@@ -90,20 +92,20 @@ class PackagesData(unittest.TestCase):
         self.assertNotIn("community", live)
         self.assertEqual(sorted(files), ["about.json", "apps.json", "names.json", "platforms.json"])
 
-    def test_no_listed_recipe_is_no_community(self):
+    def test_no_listed_package_is_no_community(self):
         live, _ = self.run_it("failed", {"format": 1, "recipes": [COMMUNITY["recipes"][3]]})
         self.assertNotIn("community", live)
 
-    def test_community_recipes(self):
+    def test_community_packages(self):
         _, before = self.run_it("none")
         live, files = self.run_it("with", COMMUNITY)
         name = live["community"]
         self.assertRegex(name, r"^community-[0-9a-f]{12}\.json$")
         # The catalog's files are as they were.
         shown = json.loads(files[name])
-        # Each recipe's own files in a file of their own, named in its entry.
+        # Each package's own files in a file of their own, named in its entry.
         text = shown[0].pop("text")
-        self.assertRegex(text, r"^recipe-[0-9a-f]{12}\.json$")
+        self.assertRegex(text, r"^package-[0-9a-f]{12}\.json$")
         self.assertEqual(json.loads(files[text]), {
             "files": {"package.nami.yaml": "# fzf\nservices:\n  - fzfd.service\n", "checks.nami.yaml": "fzf:\n  run: fzf --version\n"},
             "files_left_out": ["big.patch (80 KB, over 64 KB)"]})
@@ -111,15 +113,17 @@ class PackagesData(unittest.TestCase):
         # The catalog's files are as they were.
         self.assertEqual({k: v for k, v in files.items() if k not in (name, text)}, before)
         self.assertEqual([(r["repo"], r["name"]) for r in shown],
-                         [("ada/nami-recipes", "fzf"), ("ada/nami-recipes", "notes"), ("ada/more-recipes", "tidy"), ("ada/more-recipes", "fzf")])
+                         [("ada/nami-packages", "fzf"), ("ada/nami-packages", "notes"), ("ada/more-packages", "tidy"), ("ada/more-packages", "fzf")])
         fzf, notes, tidy, copy = shown
         self.assertEqual(fzf, {
-            "name": "fzf", "version": "0.75.0", "description": "fzf, from ada/nami-recipes",
-            "address": "github:ada/nami-recipes/packages/fzf", "repo": "ada/nami-recipes", "path": "packages/fzf",
+            "name": "fzf", "version": "0.75.0", "description": "fzf, from ada/nami-packages",
+            "address": "github:ada/nami-packages/packages/fzf", "repo": "ada/nami-packages", "path": "packages/fzf",
             "commit": "a" * 40, "committed": "2026-12-01", "stars": 12, "license": "MIT", "builds": True,
             "tested": ["parses", "builds"], "icon": "fzf.png", "catalog_version": "0.70.0",
-            "kinds": ["shell", "newer"], "systems": ["x86_64-linux", "aarch64-darwin"], "services": ["fzfd.service"], "forks": 1})
-        self.assertEqual(copy["under"], "github:ada/nami-recipes/packages/fzf")
+            "kinds": ["shell", "newer"], "systems": ["x86_64-linux", "aarch64-darwin"], "services": ["fzfd.service"], "forks": 1,
+            "effects": [{"kind": "unit", "scope": "system", "name": "fzfd.service", "enabled": True, "starts": "boot", "runs_as": None}],
+            "effect_tags": ["service"]})
+        self.assertEqual(copy["under"], "github:ada/nami-packages/packages/fzf")
         self.assertEqual(tidy["forked_from"], "github:ada/gone/packages/tidy")
         self.assertNotIn("under", tidy)
         self.assertNotIn("forks", tidy)
@@ -128,10 +132,10 @@ class PackagesData(unittest.TestCase):
         self.assertEqual(notes["version"], "")
         self.assertNotIn("services", notes)
 
-    def test_nami_recipes_are_marked(self):
+    def test_nami_packages_are_marked(self):
         live, files = self.run_it("marked")
         names = {l.split("\t")[0]: l.split("\t")[3] for l in json.loads(files["names.json"]).split("\n")}
-        self.assertEqual(names["notebook"], "r")
+        self.assertEqual(names["notebook"], "n")
         self.assertEqual(names["ripgrep"], "")
         self.assertEqual(names["fzf"], "a")
 

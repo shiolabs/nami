@@ -82,6 +82,20 @@ pub fn hostname() -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
+/// A group's id by its name (a Mac's are in Directory Services too).
+pub fn group_id(name: &str) -> Option<u32> {
+    let c = CString::new(name).ok()?;
+    let mut gr: libc::group = unsafe { std::mem::zeroed() };
+    let mut buf = vec![0 as libc::c_char; 16384];
+    let mut out: *mut libc::group = std::ptr::null_mut();
+    // SAFETY: the buffer and struct outlive the call; `out` is null or `&mut gr`.
+    let rc = unsafe { libc::getgrnam_r(c.as_ptr(), &mut gr, buf.as_mut_ptr(), buf.len(), &mut out) };
+    if rc != 0 || out.is_null() {
+        return None;
+    }
+    Some(gr.gr_gid)
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Made by nami from /etc/nami/system.nami.yaml (services.backup); changes here are replaced on the next apply. -->
+<!-- backup (nami) -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>dev.namios.svc.backup</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/sh</string>
+    <string>-c</string>
+    <string>/bin/wait4path /nix/store &amp;&amp; /bin/mkdir -p /var/lib/backup &amp;&amp; exec "$@"</string>
+    <string>sh</string>
+    <string>/usr/bin/env</string>
+    <string>bash</string>
+    <string>-e</string>
+    <string>-c</string>
+    <string>cd /srv
+echo "$HOME" 100% \ 'done' $((1+1))
+tar czf /backup/srv.tgz .
+</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/nix/var/nami/profiles/default/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/run/current-system/sw/bin</string>
+    <key>STATE_DIRECTORY</key>
+    <string>/var/lib/backup</string>
+  </dict>
+  <key>StartCalendarInterval</key>
+  <array>
+    <dict>
+      <key>Hour</key>
+      <integer>0</integer>
+      <key>Minute</key>
+      <integer>0</integer>
+    </dict>
+  </array>
+  <key>Nice</key>
+  <integer>10</integer>
+  <key>StandardOutPath</key>
+  <string>/Library/Logs/nami/backup.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Library/Logs/nami/backup.log</string>
+</dict>
+</plist>

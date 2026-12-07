@@ -1,7 +1,7 @@
-//! `nami recipe fork`: a recipe of your own to change, copied from a community recipe (its
+//! `nami package fork`: a package of your own to change, copied from a community package (its
 //! folder in someone's repo) or started from a catalog package (`extends:` it), in your
 //! packages/ folder, with a `forked-from:` line saying where it came from; your file lists the
-//! copy instead. `nami recipe diff` says what changed there since.
+//! copy instead. `nami package diff` says what changed there since.
 
 use std::path::{Path, PathBuf};
 
@@ -67,9 +67,9 @@ fn copy_dir(from: &Path, to: &Path) -> Result<()> {
 /// A catalog package as a recipe to change: what you add goes on top of its own build.
 pub fn starter(name: &str, version: &str) -> String {
     format!(
-        "# {name} from nami's catalog, as a recipe of your own: what you add here (patches,\n\
-         # deps, flags, build steps) goes on top of the catalog's build. `nami recipe diff {name}`\n\
-         # says when the catalog has a newer version.\n\
+        "# {name} from nami's catalog, as a package of your own: setup steps you add here\n\
+         # (services, files, shell lines) go with the catalog's program; patches, deps or flags\n\
+         # rebuild it with them. `nami package diff {name}` says when the catalog has a newer version.\n\
          {FORKED_FROM}: {name}@{version}\n\
          extends: {name}\n"
     )
@@ -80,7 +80,7 @@ pub fn starter(name: &str, version: &str) -> String {
 /// `commit` (None for a catalog package, which takes `version`).
 pub fn fork_into(file: &Path, what: &str, fetched: Option<(&Path, &str)>, version: Option<&str>) -> Result<Forked> {
     let name = match fetched {
-        Some(_) => crate::community::folder_name(what).ok_or_else(|| anyhow!("{what}: which recipe?"))?,
+        Some(_) => crate::community::folder_name(what).ok_or_else(|| anyhow!("{what}: which package?"))?,
         None => crate::index::split_version(what).0.to_string(),
     };
     ensure!(crate::gitref::name_ok(&name), "{name:?} isn't a folder's name");
@@ -152,12 +152,12 @@ pub fn find_copy(what: &str, file: &Path) -> Result<PathBuf> {
         return Ok(p.to_path_buf());
     }
     let d = packages_dir(file).join(what);
-    ensure!(d.is_dir(), "no recipe called {what} in {}", packages_dir(file).display());
+    ensure!(d.is_dir(), "no package called {what} in {}", packages_dir(file).display());
     Ok(d)
 }
 
 pub fn forked_from(dir: &Path) -> Result<String> {
-    let text = std::fs::read_to_string(crate::oldnames::find_in(dir, crate::build::RECIPE_FILE)).with_context(|| format!("no recipe in {}", dir.display()))?;
+    let text = std::fs::read_to_string(crate::oldnames::find_in(dir, crate::build::RECIPE_FILE)).with_context(|| format!("no package file in {}", dir.display()))?;
     let v: serde_yaml::Value = crate::yaml_text::from_str(&text)?;
     v.get(FORKED_FROM).and_then(|f| f.as_str()).map(String::from).ok_or_else(|| anyhow!("{} says nothing of where it was copied from (no {FORKED_FROM}: line)", dir.display()))
 }
@@ -230,20 +230,20 @@ mod tests {
     fn a_community_recipe_copied_and_listed() {
         let home = scratch("community");
         let file = home.join("user.nami.yaml");
-        std::fs::write(&file, "packages:\n  - firefox\n  - github:ada/nami-recipes/packages/fzf\n").unwrap();
-        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/community/ada-nami-recipes/packages/fzf");
+        std::fs::write(&file, "packages:\n  - firefox\n  - github:ada/nami-packages/packages/fzf\n").unwrap();
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/community/ada-nami-packages/packages/fzf");
         let sha = "0123456789abcdef0123456789abcdef01234567";
-        let f = fork_into(&file, "github:ada/nami-recipes/packages/fzf", Some((&src, sha)), None).unwrap();
+        let f = fork_into(&file, "github:ada/nami-packages/packages/fzf", Some((&src, sha)), None).unwrap();
         assert_eq!(f.folder, home.join("packages/fzf"));
         assert_eq!(f.listed, "./packages/fzf");
-        assert_eq!(f.forked_from, format!("github:ada/nami-recipes/packages/fzf@{sha}"));
+        assert_eq!(f.forked_from, format!("github:ada/nami-packages/packages/fzf@{sha}"));
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "packages:\n  - firefox\n  - ./packages/fzf\n");
         assert!(home.join("packages/fzf/checks.nami.yaml").is_file() && home.join("packages/fzf/nami.lock").is_file());
         assert_eq!(forked_from(&f.folder).unwrap(), f.forked_from);
         let real = |p: &Path| std::fs::canonicalize(p).unwrap();
         assert_eq!(real(&find_copy("fzf", &file).unwrap()), real(&f.folder));
         // Once only.
-        assert!(fork_into(&file, "github:ada/nami-recipes/packages/fzf", Some((&src, sha)), None).unwrap_err().to_string().contains("there already"));
+        assert!(fork_into(&file, "github:ada/nami-packages/packages/fzf", Some((&src, sha)), None).unwrap_err().to_string().contains("there already"));
         // The copy changed upstream: what changed is said, file by file.
         let newer = scratch("newer");
         copy_dir(&src, &newer).unwrap();
@@ -264,8 +264,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "packages:\n  - ./packages/jq\n");
         let text = std::fs::read_to_string(f.folder.join("package.nami.yaml")).unwrap();
         assert!(text.contains("forked-from: jq@1.7.1\nextends: jq\n"), "{text}");
-        let (build, _) = crate::build::split_package(&text).unwrap();
-        assert!(build.is_some(), "it builds: extends: jq");
+        assert_eq!(crate::build::program_of(&text).as_deref(), Some("jq"), "the catalog's jq, until it changes the build");
         let root = home.join("root");
         let store = Store::open_direct(&root, false).unwrap();
         let up = upstream(&f.folder, &store, |_| Some("1.8.1".into())).unwrap();

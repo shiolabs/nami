@@ -850,26 +850,26 @@ fn finish(moved: &mut Moved, _root: &Path, out: &Path, repo: Option<&str>, recip
         let dir = out.join(&host).join("packages").join(&name);
         let rel = format!("./packages/{name}");
         if crate::oldnames::is_file(&dir.join("package.nami.yaml")) {
-            moved.system.package(&rel, "your recipe");
+            moved.system.package(&rel, "your package file");
             continue;
         }
         let Some(make) = recipe else {
-            let hint = if asked_recipes { "" } else { " (`--recipes` writes a recipe for it from Ubuntu's package)" };
+            let hint = if asked_recipes { "" } else { " (`--recipes` writes a package file for it from Ubuntu's package)" };
             moved.system.skip(format!("apt package {name}"), format!("not in the catalog{hint}"));
             continue;
         };
         let what = deb.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| name.clone());
         match make(&what, &dir) {
             Ok(()) => {
-                moved.system.package(&rel, "a recipe from its .deb");
+                moved.system.package(&rel, "a package file from its .deb");
                 made.push(name);
             }
-            Err(e) => moved.system.skip(format!("apt package {name}"), format!("not in the catalog, and no recipe could be made: {e:#}")),
+            Err(e) => moved.system.skip(format!("apt package {name}"), format!("not in the catalog, and no package file could be made: {e:#}")),
         }
     }
     if !made.is_empty() {
-        moved.brought(&format!("recipes from .deb packages, in {}", out.join(&host).join("packages").display()), &made);
-        moved.note(&format!("check the recipes (NOT FOUND marks what they still need), then `nami build {host}/packages/<name>`"));
+        moved.brought(&format!("package files from .deb packages, in {}", out.join(&host).join("packages").display()), &made);
+        moved.note(&format!("check the package files (NOT FOUND marks what they still need), then `nami build {host}/packages/<name>`"));
     }
     let repo = repo.map(String::from).or_else(|| git_remote(out)).filter(|r| crate::machine::is_repo(r));
     let p = moved.person.clone();

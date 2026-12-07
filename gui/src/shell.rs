@@ -569,7 +569,7 @@ impl Shell {
                 self.go_asked(asked.as_deref().unwrap_or_default(), cx);
                 None
             }
-            Some(a) if a.starts_with("app:") || a.starts_with("ask-install:") || a.starts_with("find:") || a.starts_with("search:") || a.starts_with("file:") || a.starts_with("install-file:") || a.starts_with("remove:") => {
+            Some(a) if a.starts_with("app:") || a.starts_with("ask-install:") || a.starts_with("ask-remove:") || a.starts_with("find:") || a.starts_with("search:") || a.starts_with("file:") || a.starts_with("install-file:") || a.starts_with("remove:") => {
                 self.go_asked(a, cx);
                 None
             }
@@ -710,7 +710,12 @@ impl Shell {
                 self.explore.app = None;
                 pages::install_file::open(self, PathBuf::from(&page["file:".len()..]), cx);
             }
-            // For the docs' pictures: a community recipe's page asking "Install fzf?".
+            // For the docs' pictures: a package's page asking "Install syncthing?", or "Remove…?".
+            _ if page.starts_with("ask-remove:") => {
+                let attr = page["ask-remove:".len()..].to_string();
+                self.go_asked(&format!("app:{attr}"), cx);
+                pages::explore::Explorer::ask_remove(self, Some(&attr), cx);
+            }
             _ if page.starts_with("ask-install:") => {
                 let attr = page["ask-install:".len()..].to_string();
                 self.go_asked(&format!("app:{attr}"), cx);

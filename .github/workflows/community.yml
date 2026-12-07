@@ -1,11 +1,11 @@
-name: Community recipes
+name: Community packages
 
-# The community recipes' list (menu/community.json): public repos with the topic
-# nami-recipes, each recipe read, built in nami's sandbox and checked, then signed with the
+# The community packages' list (menu/community.json): public repos with the topic
+# nami-packages, each package read, built in nami's sandbox and checked, then signed with the
 # catalog key and published next to the catalog (packaging/community-update.sh says how).
 #   test     no secrets: finds the repos with this workflow's own token (read-only, public
 #            repos), builds and checks what's new or changed, and keeps community.json as an
-#            artifact. Recipes are other people's code: nothing here can publish.
+#            artifact. Packages are other people's code: nothing here can publish.
 #   publish  in the `catalog` environment, from main only: signs the list, checks it as a nami
 #            that trusts only its own keys would, uploads it, then the site's package search.
 #            A dry run signs and checks, and uploads nothing.
@@ -47,9 +47,9 @@ jobs:
       - name: nami
         run: |
           nix develop -c cargo build --release -q
-          # nami builds recipes as root of a user namespace: Ubuntu's AppArmor allows it only when told.
+          # nami builds packages as root of a user namespace: Ubuntu's AppArmor allows it only when told.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - name: Find, build and check the recipes
+      - name: Find, build and check the packages
         env:
           WORK: ${{ runner.temp }}/community
           GITHUB_TOKEN: ${{ github.token }}

@@ -98,7 +98,7 @@ pub(crate) fn recipe_from_deb(store: &Store, what: String, out: Option<PathBuf>,
 
 pub(crate) fn recipe_from_source(store: &Store, how: &str, what: String, version: Option<String>, out: Option<PathBuf>) -> Result<()> {
     let index = Index::load(store)?;
-    let mut command = format!("nami recipe {how} {what}");
+    let mut command = format!("nami package {how} {what}");
     if let Some(v) = &version {
         command += &format!(" --version {v}");
     }
@@ -196,7 +196,7 @@ pub(crate) fn push(store: &Store, profiles: &Profiles, dest: PathBuf, targets: V
 /// `nami recipe show <address>`: what a recipe in a repo does, before it's installed.
 pub(crate) fn recipe_show(root: &std::path::Path, address: &str, system: bool, json: bool) -> Result<()> {
     let store = Store::open_to_look(root)?;
-    let shown = crate::community::show(&store, address, system)?;
+    let shown = if crate::community::is_recipe_address(address) { crate::community::show(&store, address, system)? } else { crate::community::show_catalog(&store, address, system)? };
     if json {
         println!("{}", serde_json::to_string(&shown)?);
     } else {
@@ -225,12 +225,12 @@ pub(crate) fn recipe_fork(root: &std::path::Path, what: &str, system: bool, json
     let store = Store::open_to_look(root)?;
     let file = recipe_file(root, system);
     let forked = if crate::community::is_recipe_address(what) {
-        let (repo, path) = crate::community::repo_and_path(what).context("a recipe in a repo is github:owner/repo/packages/<name>")?;
+        let (repo, path) = crate::community::repo_and_path(what).context("a community package is github:owner/repo/packages/<name>")?;
         let at = crate::gitref::parse(what, crate::gitref::Use::Repo)?.git_ref.map(|r| format!("@{r}")).unwrap_or_default();
         let (dir, sha, _) = crate::project::fetch_github(&store, &format!("{repo}/{path}{at}"))?;
         recipe::fork::fork_into(&file, what, Some((&dir, &sha)), None)?
     } else {
-        anyhow::ensure!(!what.contains(':') && !what.contains('/'), "{what}: fork a catalog package by its name, or a recipe in a repo as github:owner/repo/packages/<name>");
+        anyhow::ensure!(!what.contains(':') && !what.contains('/'), "{what}: fork a catalog package by its name, or a community package as github:owner/repo/packages/<name>");
         let index = Index::load(&store)?;
         let name = index::split_version(what).0;
         let pkg = index.get(name)?;
@@ -241,7 +241,7 @@ pub(crate) fn recipe_fork(root: &std::path::Path, what: &str, system: bool, json
     } else {
         let o = style::out();
         println!("{}", o.line(&format!("✓ Copied to {} · {} lists {} now", forked.folder.display(), forked.file.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default(), forked.listed)));
-        println!("  {}", o.dim(&format!("Change it, then `nami apply`. `nami recipe diff {}` shows what changes where it came from.", forked.folder.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default())));
+        println!("  {}", o.dim(&format!("Change it, then `nami apply`. `nami package diff {}` shows what changes where it came from.", forked.folder.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default())));
     }
     Ok(())
 }
@@ -286,7 +286,7 @@ pub(crate) fn community(store: &Store, repos: PathBuf, out: PathBuf, previous: O
     let list = crate::community::make(&found, before.as_ref(), &made, index.as_ref(), builder.as_ref());
     std::fs::write(&out, serde_json::to_vec_pretty(&list)?)?;
     let listed = list.recipes.iter().filter(|r| r.listed()).count();
-    println!("{} recipes listed, {} left out, from {} repos", listed, list.recipes.len() - listed, found.len());
+    println!("{} packages listed, {} left out, from {} repos", listed, list.recipes.len() - listed, found.len());
     for r in list.recipes.iter().filter(|r| !r.listed()) {
         println!("  left out: {}: {}", r.address, r.reason.as_deref().unwrap_or("?"));
     }

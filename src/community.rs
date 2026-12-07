@@ -1,7 +1,7 @@
 //! Community recipes: recipes people publish in their own GitHub repos, found by
 //! `nami search` after the catalog's.
 //!
-//! A public repo with the topic `nami-recipes` is listed: each `packages/<name>/` in it
+//! A public repo with the topic `nami-packages` is listed: each `packages/<name>/` in it
 //! (and `examples/packages/<name>/`) whose package.nami.yaml reads, builds and passes its
 //! checks.nami.yaml. The list, community.json, is made on GitHub's runners (`nami catalog
 //! community`, packaging/community-discover.py) and signed with the catalog's key, so a
@@ -71,6 +71,10 @@ pub struct Recipe {
     pub files: BTreeMap<String, String>,
     /// Those too big to carry ("big.yaml (80 KB, over 64 KB)").
     pub files_left_out: Vec<String>,
+    /// What it does besides installing its program, installed for everyone (crate::effects).
+    pub effects: Vec<crate::effects::Effect>,
+    /// Their compact tags: service, system files, shell init, builds.
+    pub effect_tags: Vec<String>,
 }
 
 impl Recipe {
@@ -127,6 +131,10 @@ pub struct Listing {
     pub files: BTreeMap<String, String>,
     #[serde(default)]
     pub files_left_out: Vec<String>,
+    #[serde(default)]
+    pub effects: Vec<crate::effects::Effect>,
+    #[serde(default)]
+    pub effect_tags: Vec<String>,
 }
 
 fn without_ref(address: &str) -> &str {
@@ -255,7 +263,7 @@ pub fn load(store: &Store) -> Option<List> {
                 Some(list)
             }
             Err(e) => {
-                eprintln!("{}", crate::style::err().dim(&format!("Community recipes left out: {e:#}")));
+                eprintln!("{}", crate::style::err().dim(&format!("Community packages left out: {e:#}")));
                 None
             }
         },
@@ -374,7 +382,11 @@ pub fn item(r: &Recipe, installed: bool, index: Option<&crate::index::Index>) ->
             systems: r.systems.clone(),
             files: r.files.clone(),
             files_left_out: r.files_left_out.clone(),
+            effects: r.effects.clone(),
+            effect_tags: r.effect_tags.clone(),
         }),
+        effects: r.effects.clone(),
+        effect_tags: r.effect_tags.clone(),
     }
 }
 
@@ -434,7 +446,12 @@ pub struct Shown {
     pub extends: Option<String>,
     /// Its own files, to read: package.nami.yaml, checks.nami.yaml (`files` is what it writes).
     pub recipe_files: BTreeMap<String, String>,
+    /// The same: its own files, by the name people read (the package file).
+    pub package_files: BTreeMap<String, String>,
     pub files_left_out: Vec<String>,
+    /// What it does besides installing its program, here (crate::effects).
+    pub effects: Vec<crate::effects::Effect>,
+    pub effect_tags: Vec<String>,
 }
 
 /// The most of one file a recipe's entry carries.
@@ -470,6 +487,11 @@ fn strings(v: Option<&Value>) -> Vec<String> {
         Some(Value::String(s)) => vec![s.clone()],
         _ => Vec::new(),
     }
+}
+
+/// The URLs a `source:` downloads on this kind of computer.
+pub fn source_urls_here(v: Option<&Value>, out: &mut Vec<String>) {
+    source_urls(v, out)
 }
 
 fn source_urls(v: Option<&Value>, out: &mut Vec<String>) {
@@ -512,7 +534,7 @@ pub fn top_comment(text: &str) -> String {
 /// What the package.nami.yaml in `dir` does. Doesn't fetch anything.
 pub fn read_folder(dir: &Path) -> Result<Shown> {
     let file = crate::oldnames::find_in(dir, crate::build::RECIPE_FILE);
-    let text = std::fs::read_to_string(&file).with_context(|| format!("no recipe at {}", dir.display()))?;
+    let text = std::fs::read_to_string(&file).with_context(|| format!("no package file at {}", dir.display()))?;
     let value: Value = crate::yaml_text::from_str(&text).with_context(|| format!("in {}", file.display()))?;
     let (build, setup) = crate::build::split_package(&text).with_context(|| format!("in {}", file.display()))?;
     let get = |k: &str| value.get(k);
@@ -548,6 +570,7 @@ pub fn read_folder(dir: &Path) -> Result<Shown> {
         forked_from: get(crate::build::FORKED_FROM).and_then(Value::as_str).map(String::from),
         extends: get("extends").and_then(Value::as_str).map(String::from),
         recipe_files: own_files(dir).0,
+        package_files: own_files(dir).0,
         files_left_out: own_files(dir).1,
         systems: get("source")
             .and_then(Value::as_mapping)
@@ -561,7 +584,7 @@ pub fn read_folder(dir: &Path) -> Result<Shown> {
 /// The recipe at `address`, at its newest commit (or the one it names): fetched as `nami
 /// install` will, and read. `system`: for system.nami.yaml.
 pub fn show(store: &Store, address: &str, system: bool) -> Result<Shown> {
-    anyhow::ensure!(is_recipe_address(address), "{address}: a recipe in a repo is written github:owner/repo/packages/<name>");
+    anyhow::ensure!(is_recipe_address(address), "{address}: a community package is written github:owner/repo/packages/<name>");
     let (repo, path) = repo_and_path(address).ok_or_else(|| anyhow!("{address}: not a GitHub repo's folder"))?;
     let at = crate::gitref::parse(address, crate::gitref::Use::Repo)?.git_ref.map(|r| format!("@{r}")).unwrap_or_default();
     let (dir, sha, _) = crate::project::fetch_github(store, &format!("{repo}/{path}{at}"))?;
@@ -577,90 +600,67 @@ pub fn show(store: &Store, address: &str, system: bool) -> Result<Shown> {
         shown.version = crate::query::version_of(&p);
     }
     shown.as_root = system;
+    let text = std::fs::read_to_string(crate::oldnames::find_in(&dir, crate::build::RECIPE_FILE)).unwrap_or_default();
+    let scope = if system { crate::effects::Scope::System } else { crate::effects::Scope::User };
+    let mut effects = crate::effects::of_text(&text, scope, crate::index::MAC);
+    crate::effects::resolve_programs(&mut effects, crate::index::Index::load(store).ok().as_ref());
+    effects.push(crate::effects::Effect::Source { address: address.to_string(), commit: shown.commit.clone(), reviewed: false });
+    shown.effects = crate::effects::here(effects, crate::nami_os::here(), !matches!(crate::services::backend(store.root()), crate::services::Backend::Unsupported(_)));
+    shown.effect_tags = crate::effects::tags(&shown.effects);
     shown.file = if system { crate::config::SYSTEM_FILE.into() } else { crate::config::USER_FILE.into() };
     Ok(shown)
 }
 
+/// What a catalog package (or a package folder of your own) does here, for `nami package show <name>`.
+pub fn show_catalog(store: &Store, name: &str, system: bool) -> Result<Shown> {
+    let index = crate::index::Index::load(store).ok();
+    let base = crate::index::split_version(name).0;
+    let pkg = index.as_ref().and_then(|i| i.get(base).ok());
+    let text = crate::new::package_text(base);
+    anyhow::ensure!(pkg.is_some() || text.is_some(), "no package in the catalog is called {base}");
+    let effects = if system || crate::nami_os::here() { crate::effects::of_catalog(base) } else { Vec::new() };
+    let (files, left): (BTreeMap<String, String>, Vec<String>) = text.map(|t| ([(crate::build::RECIPE_FILE.to_string(), t.to_string())].into_iter().collect(), Vec::new())).unwrap_or_default();
+    Ok(Shown {
+        address: base.to_string(),
+        name: base.to_string(),
+        version: pkg.map(|p| crate::query::version_of(&p.name)).unwrap_or_default(),
+        listed: true,
+        as_root: system,
+        file: if system { crate::config::SYSTEM_FILE.into() } else { crate::config::USER_FILE.into() },
+        effect_tags: crate::effects::tags(&effects),
+        effects,
+        recipe_files: files.clone(),
+        package_files: files,
+        files_left_out: left,
+        ..Default::default()
+    })
+}
+
 /// The question before an install, in words.
-fn count(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
-}
-
-/// What it does, in one line: "Builds 1 package, starts 1 service as root, writes 1 file."
-pub fn summary(s: &Shown) -> String {
-    let mut parts = vec![if s.builds { "builds 1 package".to_string() } else { format!("sets up nami's {}", s.name) }];
-    if !s.downloads.is_empty() {
-        parts.push(format!("downloads {}", count(s.downloads.len(), "file", "files")));
-    }
-    if !s.services.is_empty() {
-        parts.push(format!("starts {}{}", count(s.services.len(), "service", "services"), if s.as_root { " as root" } else { "" }));
-    }
-    if !s.files.is_empty() {
-        parts.push(format!("writes {}", count(s.files.len(), "file", "files")));
-    }
-    if !s.groups.is_empty() {
-        parts.push(format!("adds {}", count(s.groups.len(), "group", "groups")));
-    }
-    if s.other.iter().any(|o| o == "shell") {
-        parts.push("adds lines to your shell".to_string());
-    }
-    let rest: Vec<&str> = s.other.iter().map(String::as_str).filter(|o| *o != "shell").collect();
-    if !rest.is_empty() {
-        parts.push(format!("sets {}", rest.join(", ")));
-    }
-    let line = match parts.len() {
-        1 => parts[0].clone(),
-        n => format!("{} and {}", parts[..n - 1].join(", "), parts[n - 1]),
-    };
-    let mut c = line.chars();
-    c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default() + "."
-}
-
-/// The question before an install (and `nami recipe show`), in words: what it is and who
-/// vouches for it, a line that sums it up, then each fact under a label.
+/// What a package does, in words (`nami package show`, the question before an install,
+/// `nami info`): what it is and who vouches for it, then each effect, exactly.
 pub fn said(s: &Shown, paint: crate::style::Paint) -> String {
     let p = paint;
     let mut out = String::new();
     let what = if s.version.is_empty() { s.name.clone() } else { format!("{} {}", s.name, s.version) };
     let folder = folder_name(&s.address).unwrap_or_else(|| s.name.clone());
-    out += &format!("{} {}\n", p.bold(&folder), p.dim(&format!("recipe from {}", s.repo)));
-    let trust = if s.listed { "Community recipe: tested automatically, not reviewed by nami." } else { "Not in nami's catalog or the community list: nobody has tested it." };
-    out += &format!("{}\n", p.dim(trust));
-    out += &format!("{}\n\n", summary(s));
-    let mut rows: Vec<(&str, String)> = Vec::new();
-    if s.builds {
-        let how = s.build_system.as_deref().map(|b| format!(", with {b}")).unwrap_or_default();
-        match &s.extends {
-            Some(e) => rows.push(("Builds", format!("{what}: nixpkgs' {e} with changes, on this computer{how}"))),
-            None => rows.push(("Builds", format!("{what} on this computer{how}"))),
-        }
+    if s.repo.is_empty() {
+        out += &format!("{} {}\n", p.bold(&folder), p.dim(&what));
     } else {
-        rows.push(("Installs", format!("{} from nami's catalog", s.name)));
+        out += &format!("{} {}\n", p.bold(&folder), p.dim(&format!("· community package from {}", s.repo)));
+        let trust = if s.listed { "Tested automatically, not reviewed by nami." } else { "Not in nami's catalog or the community list: nobody has tested it." };
+        out += &format!("{}\n", p.dim(trust));
     }
-    for d in &s.downloads {
-        rows.push(("Downloads", d.clone()));
+    if s.effects.is_empty() {
+        out += "Installs its program, and nothing else.\n";
+    } else {
+        out += &format!("{}\n", p.bold("Effects"));
+        for e in &s.effects {
+            out += &format!("  {}\n", crate::effects::line(e));
+        }
     }
-    for sv in &s.services {
-        rows.push(("Starts", if s.as_root { format!("{sv} · as root, for everyone") } else { sv.clone() }));
-    }
-    for f in &s.files {
-        rows.push(("Writes", f.clone()));
-    }
-    if !s.groups.is_empty() {
-        rows.push(("Groups", s.groups.join(", ")));
-    }
-    if !s.other.is_empty() {
-        rows.push(("Also sets", s.other.join(", ")));
-    }
-    rows.push(("Goes into", s.file.clone()));
-    rows.push(("Commit", format!("{} · github.com/{}", &s.commit[..s.commit.len().min(12)], s.repo)));
-    let w = rows.iter().map(|(l, _)| l.len()).max().unwrap_or(0);
-    let mut last = "";
-    for (label, value) in &rows {
-        // A label once, for the lines under it.
-        let shown = if *label == last { String::new() } else { label.to_string() };
-        last = label;
-        out += &format!("  {}  {value}\n", p.dim(&format!("{shown:<w$}")));
+    if !s.file.is_empty() {
+        out += &format!("{}\n", p.dim(&format!("Goes into {}{}", s.file, if s.as_root { ", for everyone on this computer" } else { "" })));
     }
     out
 }
@@ -838,9 +838,20 @@ pub fn make(found: &[Found], before: Option<&List>, made: &str, index: Option<&c
                 systems: shown.systems.clone(),
                 files: shown.recipe_files.clone(),
                 files_left_out: shown.files_left_out.clone(),
+                effects: {
+                    let mut e = crate::effects::of_text(&text, crate::effects::Scope::System, false);
+                    crate::effects::resolve_programs(&mut e, index);
+                    e
+                },
+                effect_tags: Vec::new(),
             });
             let r = recipes.last_mut().unwrap();
+            // A package that only sets up the catalog's program is at its version.
+            if r.version.is_empty() {
+                r.version = r.catalog_version.clone().unwrap_or_default();
+            }
             r.kinds = kinds_of(r);
+            r.effect_tags = crate::effects::tags(&r.effects);
         }
     }
     // How many listed copies each has.
@@ -913,31 +924,31 @@ mod tests {
 
     #[test]
     fn a_recipe_address() {
-        assert!(is_recipe_address("github:ada/nami-recipes/packages/fzf"));
-        assert!(is_recipe_address("github:ada/nami-recipes/packages/fzf@v2"));
-        assert!(is_recipe_address("github:ada/nami-recipes/examples/packages/fzf"));
-        assert!(!is_recipe_address("github:ada/nami-recipes"));
+        assert!(is_recipe_address("github:ada/nami-packages/packages/fzf"));
+        assert!(is_recipe_address("github:ada/nami-packages/packages/fzf@v2"));
+        assert!(is_recipe_address("github:ada/nami-packages/examples/packages/fzf"));
+        assert!(!is_recipe_address("github:ada/nami-packages"));
         assert!(!is_recipe_address("github:acme/tools#greet"));
         assert!(!is_recipe_address("github:ada/os/gaming.nami.yaml"));
         assert!(!is_recipe_address("github:acme/tools/tools/greet"));
         assert!(!is_recipe_address("./packages/fzf"));
-        assert_eq!(folder_name("github:ada/nami-recipes/packages/fzf@v2").as_deref(), Some("fzf"));
-        assert_eq!(repo_and_path("github:ada/nami-recipes/packages/fzf"), Some(("ada/nami-recipes".into(), "packages/fzf".into())));
+        assert_eq!(folder_name("github:ada/nami-packages/packages/fzf@v2").as_deref(), Some("fzf"));
+        assert_eq!(repo_and_path("github:ada/nami-packages/packages/fzf"), Some(("ada/nami-packages".into(), "packages/fzf".into())));
         assert_eq!(without_ref("github:ada/r/packages/fzf@abc"), "github:ada/r/packages/fzf");
         assert_eq!(without_ref("github:ada/r/packages/fzf"), "github:ada/r/packages/fzf");
     }
 
     #[test]
     fn what_a_folder_does() {
-        let s = read_folder(&fixture().join("ada-nami-recipes/packages/fzf")).unwrap();
+        let s = read_folder(&fixture().join("ada-nami-packages/packages/fzf")).unwrap();
         assert_eq!((s.name.as_str(), s.version.as_str(), s.builds), ("fzf", "0.75.0", true));
         assert_eq!(s.downloads, vec!["https://github.com/junegunn/fzf/archive/refs/tags/v0.75.0.tar.gz".to_string()]);
         assert!(s.services.is_empty() && s.files.is_empty());
-        let s = read_folder(&fixture().join("ada-nami-recipes/packages/hello-service")).unwrap();
+        let s = read_folder(&fixture().join("ada-nami-packages/packages/hello-service")).unwrap();
         assert_eq!(s.services, vec!["hello-greeter.service".to_string()]);
         assert_eq!(s.files, vec!["/etc/systemd/system/hello-greeter.service".to_string()]);
         let s = read_folder(&fixture().join("bob-recipes/packages/fzf")).unwrap();
-        assert_eq!(s.forked_from.as_deref(), Some("github:ada/nami-recipes/packages/fzf@0123456789abcdef0123456789abcdef01234567"));
+        assert_eq!(s.forked_from.as_deref(), Some("github:ada/nami-packages/packages/fzf@0123456789abcdef0123456789abcdef01234567"));
         assert!(top_comment("# fzf, the fuzzy finder\n# More.\nname: fzf\n").starts_with("fzf, the fuzzy finder"));
     }
 
@@ -945,7 +956,7 @@ mod tests {
     fn the_list_from_the_fixture() {
         let list = make(&found(), None, "2026-12-07T00:00:00Z", None, None);
         let by = |a: &str| list.recipes.iter().find(|r| r.address == a).unwrap_or_else(|| panic!("{a} not listed"));
-        let fzf = by("github:ada/nami-recipes/packages/fzf");
+        let fzf = by("github:ada/nami-packages/packages/fzf");
         assert!(fzf.listed() && fzf.builds && fzf.tested == vec!["parses".to_string()]);
         assert_eq!(fzf.forks, 1);
         assert_eq!(fzf.description, "fzf, the command-line fuzzy finder, built from its source.");
@@ -954,14 +965,14 @@ mod tests {
         assert!(fzf.files["package.nami.yaml"].starts_with("# fzf, the command-line fuzzy finder") && fzf.files["checks.nami.yaml"].contains("fzf --version"), "{:?}", fzf.files.keys());
         assert!(fzf.files_left_out.is_empty());
         // Starter recipes that only set the catalog's package up: listed, checked on a computer.
-        let z = by("github:ada/nami-recipes/packages/zoxide");
+        let z = by("github:ada/nami-packages/packages/zoxide");
         assert!(z.listed() && !z.builds && z.sets_up == vec!["shell".to_string()], "{z:?}");
-        let caddy = by("github:ada/nami-recipes/packages/caddy");
+        let caddy = by("github:ada/nami-packages/packages/caddy");
         assert!(caddy.listed() && caddy.services == vec!["caddy".to_string()] && caddy.kinds.contains(&"self-hosting".to_string()), "{caddy:?}");
-        let svc = by("github:ada/nami-recipes/packages/hello-service");
+        let svc = by("github:ada/nami-packages/packages/hello-service");
         assert_eq!(svc.sets_up, vec!["services".to_string(), "files".to_string()]);
         let copy = by("github:bob/recipes/packages/fzf");
-        assert_eq!(copy.forked_from.as_deref(), Some("github:ada/nami-recipes/packages/fzf"));
+        assert_eq!(copy.forked_from.as_deref(), Some("github:ada/nami-packages/packages/fzf"));
         let broken = by("github:bob/recipes/packages/broken");
         assert_eq!(broken.status, "failed");
         assert!(broken.reason.as_deref().unwrap().starts_with("doesn't read:"), "{:?}", broken.reason);
@@ -971,14 +982,14 @@ mod tests {
         let mut again = found();
         again[0].dir = None;
         let kept = make(&again, Some(&list), "later", None, None);
-        assert_eq!(kept.recipes.iter().filter(|r| r.repo == "ada/nami-recipes").count(), list.recipes.iter().filter(|r| r.repo == "ada/nami-recipes").count());
+        assert_eq!(kept.recipes.iter().filter(|r| r.repo == "ada/nami-packages").count(), list.recipes.iter().filter(|r| r.repo == "ada/nami-packages").count());
     }
 
     #[test]
     fn search_groups_copies_under_their_original() {
         let list = make(&found(), None, "", None, None);
         let names: Vec<&str> = search(&list, "fzf", 10).iter().map(|r| r.address.as_str()).collect();
-        assert_eq!(names[0], "github:ada/nami-recipes/packages/fzf", "by its name first");
+        assert_eq!(names[0], "github:ada/nami-packages/packages/fzf", "by its name first");
         assert!(!names.contains(&"github:bob/recipes/packages/fzf"), "{names:?}");
         // Only the copy matches: it's shown.
         let names: Vec<&str> = search(&list, "bob", 10).iter().map(|r| r.address.as_str()).collect();
@@ -1011,18 +1022,21 @@ mod tests {
 
     #[test]
     fn the_question_says_root_and_what_it_starts() {
-        let mut s = read_folder(&fixture().join("ada-nami-recipes/packages/hello-service")).unwrap();
-        s.address = "github:ada/nami-recipes/packages/hello-service".into();
-        s.repo = "ada/nami-recipes".into();
+        let mut s = read_folder(&fixture().join("ada-nami-packages/packages/hello-service")).unwrap();
+        s.address = "github:ada/nami-packages/packages/hello-service".into();
+        s.repo = "ada/nami-packages".into();
         s.commit = "0123456789abcdef0123456789abcdef01234567".into();
         s.listed = true;
         s.as_root = true;
         s.file = "system.nami.yaml".into();
+        let file = std::fs::read_to_string(fixture().join("ada-nami-packages/packages/hello-service/package.nami.yaml")).unwrap();
+        s.effects = crate::effects::of_text(&file, crate::effects::Scope::System, false);
+        s.effects.push(crate::effects::Effect::Source { address: s.address.clone(), commit: s.commit.clone(), reviewed: false });
         let text = said(&s, crate::style::Paint(false));
-        assert!(text.contains("tested automatically, not reviewed by nami"), "{text}");
-        assert!(text.contains("Builds 1 package, starts 1 service as root and writes 1 file."), "{text}");
-        assert!(text.contains("  Starts     hello-greeter.service · as root, for everyone"), "{text}");
-        assert!(text.contains("  Writes     /etc/systemd/system/hello-greeter.service"), "{text}");
-        assert!(text.contains("  Commit     0123456789ab · github.com/ada/nami-recipes"), "{text}");
+        assert!(text.contains("Tested automatically, not reviewed by nami."), "{text}");
+        assert!(text.contains("  systemd system unit hello-greeter.service — enabled, started at boot\n"), "{text}");
+        assert!(text.contains("  writes /etc/systemd/system/hello-greeter.service (0644 root:root)"), "{text}");
+        assert!(text.contains("  source github:ada/nami-packages/packages/hello-service @ 0123456, not reviewed by nami"), "{text}");
+        assert!(text.contains("Goes into system.nami.yaml, for everyone on this computer"), "{text}");
     }
 }

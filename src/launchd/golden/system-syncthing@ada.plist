@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Made by nami from /etc/nami/system.nami.yaml (services.syncthing@ada); changes here are replaced on the next apply. -->
+<!-- Syncthing - Open Source Continuous File Synchronization for ada -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>dev.namios.svc.syncthing@ada</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/sh</string>
+    <string>-c</string>
+    <string>/bin/wait4path /nix/store &amp;&amp; exec "$@"</string>
+    <string>sh</string>
+    <string>/nix/store/ggrqycka75klbq8ng6byp5n8q6ynnr5a-syncthing-2.1.7/bin/syncthing</string>
+    <string>serve</string>
+    <string>--no-browser</string>
+    <string>--no-restart</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key>
+    <string>/Users/ada</string>
+    <key>LOGNAME</key>
+    <string>ada</string>
+    <key>STLOGFORMATLEVELSTRING</key>
+    <string>false</string>
+    <key>STLOGFORMATLEVELSYSLOG</key>
+    <string>true</string>
+    <key>STLOGFORMATTIMESTAMP</key>
+    <string></string>
+    <key>USER</key>
+    <string>ada</string>
+  </dict>
+  <key>UserName</key>
+  <string>ada</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
+  <key>ThrottleInterval</key>
+  <integer>1</integer>
+  <key>Umask</key>
+  <integer>23</integer>
+  <key>StandardOutPath</key>
+  <string>/Library/Logs/nami/syncthing@ada.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Library/Logs/nami/syncthing@ada.log</string>
+</dict>
+</plist>

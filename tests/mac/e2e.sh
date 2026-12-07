@@ -20,6 +20,7 @@
 #                                           with cask:maccy and a plain `rectangle`
 #   a project: nami shell -c 'node --version', nami run <task>, nami env
 #   nami undo, user.nami: apply / history / diff / undo
+#   services: in user.nami and system.nami  launchd jobs, running, restarted, undone (services.sh)
 #   the daily update                        launchd's dev.namios.update: sudo nami os-update, the
 #                                           job kickstarted, `updates: manual` takes it away; casks
 #                                           served here: one at its newer version, as the person,
@@ -741,6 +742,9 @@ sudo cp "$work/system.nami.was" "$sf"
 sudo /nix/var/nami/bin/nami apply
 [ -f "$upd" ] || fail "without updates: manual, sudo nami apply didn't put $upd back"
 job || { cat "$work/job.txt"; fail "dev.namios.update isn't loaded again"; }
+
+step "services: launchd jobs, yours and the computer's (tests/mac/services.sh)"
+sh "$here/services.sh"
 
 step "what doesn't uninstall nami: an app's name, no sudo, any answer but the word"
 # (Each said, then checked: `rc` is what it ended with.)

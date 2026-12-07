@@ -5,7 +5,7 @@ description: "Build something once, sign it, and let your other computers downlo
 
 ## Make a signing key
 
-Almost everything nami installs comes ready-built from cache.nixos.org, but your own recipes and apps that aren't free are built on each computer. To build them once, you first need a key to sign them with.
+Almost everything nami installs comes ready-built from cache.nixos.org, but your own packages and apps that aren't free are built on each computer. To build them once, you first need a key to sign them with.
 
 ```sh
 nami keygen ada-1
@@ -22,7 +22,7 @@ The printed line is the public key, safe to share. The secret key stays in `~/.c
 `nami push` writes what this computer built, with everything it needs, into a folder, compressed and signed.
 
 ```sh
-nami push ~/cache ./packages/mytool     # a recipe, built first if needed
+nami push ~/cache ./packages/mytool     # a package of your own, built first if needed
 nami push ~/cache                       # everything built for your current change
 ```
 

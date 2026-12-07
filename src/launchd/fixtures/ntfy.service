@@ -1,0 +1,16 @@
+# ntfy's server/ntfy.service from its source (nixpkgs' ntfy-sh ships none).
+[Unit]
+Description=ntfy server
+After=network.target
+
+[Service]
+User=ntfy
+Group=ntfy
+ExecStart=/usr/bin/ntfy serve
+ExecReload=/bin/kill --signal HUP $MAINPID
+Restart=on-failure
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+LimitNOFILE=20500
+
+[Install]
+WantedBy=multi-user.target

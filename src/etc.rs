@@ -216,6 +216,16 @@ pub fn run_on_change(what: &str, on: &OnChange) -> Vec<String> {
     for c in &on.reload {
         run(std::process::Command::new("sh").arg("-c").arg(c), c);
     }
+    // A Mac's: the launchd job nami runs by that name (crate::launchd).
+    if crate::index::MAC {
+        for u in &on.restart {
+            said.push(match crate::launchd::restart_named(u) {
+                Ok(shown) => format!("{what} changed: {shown}"),
+                Err(why) => format!("{what} changed; {why}, so nothing restarted"),
+            });
+        }
+        return said;
+    }
     for u in &on.restart {
         run(crate::services::systemctl().args(["try-restart", u]), &format!("systemctl try-restart {u}"));
     }
@@ -334,7 +344,8 @@ pub fn changes(root: &Path, var_dir: &Path, new: Option<&EtcState>) -> Vec<Strin
 /// now the way the distro would, on the real system only.
 pub fn apply_now(root: &Path, changed: &[String]) -> Vec<String> {
     let mut said = Vec::new();
-    if root != Path::new("/") {
+    // (A Mac reads none of these.)
+    if root != Path::new("/") || crate::index::MAC {
         return said;
     }
     let run = |said: &mut Vec<String>, cmd: &str, args: &[&str], what: &str| match std::process::Command::new(cmd).args(args).output() {

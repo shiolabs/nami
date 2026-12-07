@@ -33,7 +33,7 @@ On a computer with a desktop, the installer adds [the nami app](nami-app.md) on 
 
 Some things aren't on ARM yet:
 
-- A package the binary cache has no ARM build of says it isn't ready-built for ARM Linux. That includes apps that aren't free software, which nami builds on x86_64 computers. Your own recipes build as they do on x86_64, but recipes that use `extends:` don't yet.
+- A package the binary cache has no ARM build of says it isn't ready-built for ARM Linux. That includes apps that aren't free software, which nami builds on x86_64 computers. Your own packages build as they do on x86_64, but package files that change an `extends:` build don't yet.
 - Earlier versions, like `nami install nodejs@22`, and app icons in `nami search` aren't in the ARM catalog yet.
 - Bundles you make on ARM are for ARM computers. `--update-url` and `--appimage` are for x86_64 bundles so far, and `nami bundle --test` leaves out Arch Linux and Linux Mint, which have no ARM images.
 - The offline installer and the .deb and .rpm downloads are for x86_64.
@@ -54,6 +54,7 @@ Open a new Terminal window and try `nami install ripgrep`. Your apps, your user.
 |---|---|
 | Apps from the catalog | `nami install`, `remove`, `search`, `info`, `list`, `upgrade`, `update` |
 | Your user.nami.yaml | `nami apply`, `history`, `diff`, `undo`, with `packages:`, `env:`, `aliases:` and files in your home folder |
+| Services | `services:` in your user.nami.yaml and in system.nami.yaml, run by launchd ([On a Mac](system-nami.md#on-a-mac)) |
 | Projects | `project.nami.yaml`, `nami shell`, `nami run` and its tasks, `nami env`, `nami hook` |
 | Apps with a window | In Applications, in a folder named nami Apps |
 | Mac apps from Homebrew's casks | `nami install cask:rectangle`, or `- cask:rectangle` in your user.nami.yaml |
@@ -83,8 +84,8 @@ The installer also puts [the nami app](nami-app.md) in your Applications folder,
 
 Some things work differently on a Mac, or aren't there yet:
 
-- Every package comes ready-built from the binary cache. nami doesn't build packages on a Mac, so a package without a Mac build, an app that isn't free software, or your own recipe says it isn't ready-built for Mac. For many Mac apps, Homebrew's casks have one.
-- `services:`, desktop `settings:`, Flathub apps and bundles are Linux features. nami leaves them out and says so, so one user.nami.yaml works on both.
+- Every package comes ready-built from the binary cache. nami doesn't build packages on a Mac, so a package without a Mac build, an app that isn't free software, or a package of your own says it isn't ready-built for Mac. For many Mac apps, Homebrew's casks have one.
+- Desktop `settings:`, Flathub apps and bundles are Linux features. nami leaves them out and says so, so one user.nami.yaml works on both.
 - The nami app shows what nami does on a Mac: Discover, Installed, Your Setup, Projects and History. Sync and a project's services aren't on a Mac yet.
 - The nami app isn't notarized by Apple yet. Installed with the installer, it opens without a warning. A copy downloaded with a browser is stopped the first time: open **System Settings > Privacy & Security** and click **Open Anyway** under the message about nami.
 - Earlier versions, like `nami install nodejs@22`, aren't in the Mac catalog yet.
@@ -238,7 +239,7 @@ Import merges into the file and applies nothing, so run `nami apply` next. What 
 | `nixos-rebuild switch`, `home-manager switch` | `nami apply` |
 | `nix develop`, direnv's `use flake` | `nami shell`, `nami hook` |
 | generations, `--rollback` | `nami history`, `nami undo` |
-| `overrideAttrs`, `stdenv.mkDerivation` | `extends:`, a [recipe](recipes.md) |
+| `overrideAttrs`, `stdenv.mkDerivation` | `extends:`, a [package file](packages.md) |
 | `environment.etc`, `home.file`, `dconf.settings` | `files:`, `settings:` |
 
 nami and an installed Nix share one `/nix/store`. Set `NAMI_NIX=off` to make nami ignore Nix.

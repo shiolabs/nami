@@ -24,6 +24,8 @@
 //! /etc/systemd/system (or ~/.config/systemd/user): units are read at boot, maybe
 //! before /nix is mounted, and a dangling unit link makes systemd forget the service.
 //! Enabling is nami's own `.wants/` links, tracked in a state file so undo is exact.
+//!
+//! On a Mac, launchd runs them instead: crate::launchd reads these same units as launchd jobs.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -37,7 +39,7 @@ use serde_yaml::{Mapping, Value};
 use crate::profile::Entry;
 use crate::store::{write_atomic, Store};
 
-pub const KEYS: &[&str] = &["enable", "run", "script", "at", "package", "user", "env", "after", "restart", "restart-on", "description", "dir", "systemd"];
+pub const KEYS: &[&str] = &["enable", "run", "script", "at", "package", "user", "env", "after", "restart", "restart-on", "description", "dir", "systemd", "macos"];
 const SECTIONS: &[&str] = &["Unit", "Service", "Install", "Timer"];
 pub const RESTART: &[&str] = &["no", "on-success", "on-failure", "on-abnormal", "on-watchdog", "on-abort", "always"];
 const COMPANIONS: &[&str] = &["socket", "timer", "path"];
@@ -75,7 +77,8 @@ pub struct Service {
 
 impl Service {
     pub fn package_name(&self) -> Option<String> {
-        if self.unit.is_some() {
+        // (Your own has one only as a package's unit with a command for Macs: parse_for.)
+        if self.unit.is_some() || self.is_custom() {
             return self.package.clone();
         }
         (!self.is_custom()).then(|| self.package.clone().unwrap_or_else(|| self.name.split('@').next().unwrap_or(&self.name).to_string()))
@@ -116,8 +119,72 @@ fn text(v: &Value, what: &str) -> Result<String> {
     }
 }
 
+/// An entry as this computer runs it: on a Mac, with its `macos:` settings in place of the
+/// same ones (crate::launchd).
 pub fn parse(key: &str, value: &Value) -> Result<Service> {
-    let s = parse_entry(key, value)?;
+    parse_for(key, value, crate::index::MAC)
+}
+
+/// `macos:` holds settings for a Mac alone: they replace the entry's own there (`env:` and
+/// `systemd:`'s sections add to its own, and `run:` and `script:` replace each other), and
+/// Linux leaves them out. Both
+/// check them, so a mistake shows wherever the file is applied.
+pub fn parse_for(key: &str, value: &Value, mac: bool) -> Result<Service> {
+    let name = key.strip_suffix(".service").unwrap_or(key);
+    let (plain, on_mac) = match value {
+        Value::Mapping(m) if m.contains_key("macos") => {
+            let mut plain = m.clone();
+            let over = plain.remove("macos").unwrap();
+            let over = over.as_mapping().ok_or_else(|| anyhow!("services.{name}.macos: settings for a Mac, like run: or env:"))?;
+            let mut merged = plain.clone();
+            for (k, v) in over {
+                let k_str = k.as_str().ok_or_else(|| anyhow!("services.{name}.macos: keys must be names"))?;
+                ensure!(k_str != "macos" && !k_str.starts_with('/') && !k_str.starts_with("~/"), "services.{name}.macos.{k_str}: a service's files are the same on a Mac; give them under the service");
+                match (k_str, merged.get_mut(k), v) {
+                    ("env", Some(Value::Mapping(mine)), Value::Mapping(theirs)) => mine.extend(theirs.clone()),
+                    ("systemd", Some(Value::Mapping(mine)), Value::Mapping(theirs)) => {
+                        for (section, keys) in theirs {
+                            match (mine.get_mut(section), keys) {
+                                (Some(Value::Mapping(a)), Value::Mapping(b)) => a.extend(b.clone()),
+                                _ => {
+                                    mine.insert(section.clone(), keys.clone());
+                                }
+                            }
+                        }
+                    }
+                    _ => {
+                        let other = match k_str {
+                            "run" => Some("script"),
+                            "script" => Some("run"),
+                            _ => None,
+                        };
+                        if let Some(o) = other {
+                            merged.remove(o);
+                        }
+                        merged.insert(k.clone(), v.clone());
+                    }
+                }
+            }
+            (Value::Mapping(plain), Value::Mapping(merged))
+        }
+        _ => (value.clone(), value.clone()),
+    };
+    if on_mac == plain {
+        return parse_one(key, &plain, false);
+    }
+    let linux = parse_one(key, &plain, false)?;
+    let mut mac_side = parse_one(key, &on_mac, true).map_err(|e| anyhow!("{e} (with its macos: settings)"))?;
+    // A package's unit on Linux, a command on a Mac: the package is still installed for it.
+    if mac_side.is_custom() && !linux.is_custom() {
+        mac_side.package = linux.package_name();
+    }
+    Ok(if mac { mac_side } else { linux })
+}
+
+/// `macos`: the entry with its `macos:` settings in place, where launchd doesn't mind a name
+/// with an instance (`syncthing@ada`) on your own command.
+fn parse_one(key: &str, value: &Value, macos: bool) -> Result<Service> {
+    let s = parse_entry(key, value, macos)?;
     if s.is_custom() {
         return Ok(s);
     }
@@ -129,7 +196,7 @@ pub fn parse(key: &str, value: &Value) -> Result<Service> {
 
 pub const UNIT_TYPES: &[&str] = &[".service", ".socket", ".path", ".timer", ".target"];
 
-fn parse_entry(key: &str, value: &Value) -> Result<Service> {
+fn parse_entry(key: &str, value: &Value, macos: bool) -> Result<Service> {
     let name = key.strip_suffix(".service").unwrap_or(key);
     let at = format!("services.{name}");
     ensure!(valid_unit_name(name), "{at}: not a valid unit name (letters, digits, and : - _ . @)");
@@ -204,7 +271,7 @@ fn parse_entry(key: &str, value: &Value) -> Result<Service> {
     if let Some(script) = &s.script {
         ensure!(!script.trim().is_empty(), "{at}.script is empty");
         ensure!(s.package.is_none(), "{at}: either `script:` (your own service) or `package:` (a package's unit), not both");
-        ensure!(!name.contains('@'), "{at}: instances (name@x) are for packages' template units; give your service a plain name");
+        ensure!(macos || !name.contains('@'), "{at}: instances (name@x) are for packages' template units; give your service a plain name");
     }
     if let Some(when) = &s.at {
         ensure!(s.is_custom(), "{at}.at: a timer starts your own service (run: or script:)");
@@ -214,7 +281,7 @@ fn parse_entry(key: &str, value: &Value) -> Result<Service> {
         ensure!(!run.trim().is_empty(), "{at}.run is empty");
         ensure!(!run.contains('\n'), "{at}.run: one command line (for more, write a script and run that)");
         ensure!(s.package.is_none(), "{at}: either `run:` (your own service) or `package:` (a package's unit), not both");
-        ensure!(!name.contains('@'), "{at}: instances (name@x) are for packages' template units; give your service a plain name");
+        ensure!(macos || !name.contains('@'), "{at}: instances (name@x) are for packages' template units; give your service a plain name");
     }
     if let Some(p) = &s.package {
         ensure!(!p.is_empty() && !p.contains(['/', ' ']), "{at}.package: a catalog name, like syncthing");
@@ -274,7 +341,7 @@ pub struct ServicesState {
     pub units: Vec<Unit>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Unit {
     pub name: String,
     pub service: String,
@@ -284,6 +351,9 @@ pub struct Unit {
     pub install: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub restart_on: Vec<String>,
+    /// On a Mac, a launchd job's: what's made for it before it starts (crate::launchd).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mac: Option<crate::launchd::Prepare>,
 }
 
 fn header(source: &str, name: &str) -> String {
@@ -535,30 +605,15 @@ pub fn build(store: &Store, services: &[Service], packages: &[Entry], user_units
                     let tname = format!("{}.timer", s.name);
                     let tinstall = install_dirs(&timer, &tname, user_units);
                     add(&mut files, tname.clone(), timer)?;
-                    units.push(Unit { name: name.clone(), service: s.name.clone(), files: vec![name], hash: String::new(), enable: false, install, restart_on: Vec::new() });
-                    units.push(Unit { name: tname.clone(), service: s.name.clone(), files: vec![tname], hash: String::new(), enable: s.enable, install: tinstall, restart_on: s.restart_on.clone() });
+                    units.push(Unit { name: name.clone(), service: s.name.clone(), files: vec![name], hash: String::new(), enable: false, install, restart_on: Vec::new(), mac: None });
+                    units.push(Unit { name: tname.clone(), service: s.name.clone(), files: vec![tname], hash: String::new(), enable: s.enable, install: tinstall, restart_on: s.restart_on.clone(), mac: None });
                 }
-                None => units.push(Unit { name: name.clone(), service: s.name.clone(), files: vec![name], hash: String::new(), enable: s.enable, install, restart_on: s.restart_on.clone() }),
+                None => units.push(Unit { name: name.clone(), service: s.name.clone(), files: vec![name], hash: String::new(), enable: s.enable, install, restart_on: s.restart_on.clone(), mac: None }),
             }
             continue;
         }
-        if let Some(unit) = &s.unit {
-            let (file, instance) = match unit.split_once('@') {
-                Some((b, rest)) => {
-                    let (inst, kind) = rest.rsplit_once('.').unwrap_or((rest, "service"));
-                    (format!("{b}@.{kind}"), Some(inst.to_string()))
-                }
-                None => (unit.clone(), None),
-            };
-            let from: Vec<&Entry> = packages.iter().filter(|e| s.package.as_ref().is_none_or(|p| e.attr == *p)).collect();
-            let file_ref = &file;
-            let text = from.iter().flat_map(|e| e.paths.iter()).flat_map(|p| unit_dirs(user_units).into_iter().map(move |d| store.phys(p).join(d).join(file_ref))).find_map(|f| fs::read_to_string(f).ok());
-            let Some(text) = text else {
-                let whose = s.package.as_ref().map_or("none of the installed packages".to_string(), |p| format!("the package {p}"));
-                bail!("services.{}: {whose} has the unit {file}", s.name);
-            };
+        for (file, name, text) in package_units(store, s, packages, user_units)? {
             check_package_unit(&s.name, &file, &text)?;
-            let name = instance.as_ref().map_or(file.clone(), |i| file.replacen("@.", &format!("@{i}."), 1));
             let mut own = vec![file.clone()];
             add(&mut files, file.clone(), text.clone())?;
             if let Some(d) = dropin(s, user_units, source) {
@@ -568,67 +623,86 @@ pub fn build(store: &Store, services: &[Service], packages: &[Entry], user_units
             }
             let install = install_dirs(&text, &name, user_units);
             ensure!(!units.iter().any(|u| u.name == name), "services.{}: {name} is made twice", s.name);
+            // A socket or timer goes with its service; the service restarts.
             let restart_on = if name.ends_with(".service") { s.restart_on.clone() } else { Vec::new() };
-            units.push(Unit { name, service: s.name.clone(), files: own, hash: String::new(), enable: s.enable, install, restart_on });
-            continue;
+            units.push(Unit { name, service: s.name.clone(), files: own, hash: String::new(), enable: s.enable, install, restart_on, mac: None });
         }
-        let pkg = s.package_name().unwrap_or_default();
-        let entry = packages.iter().find(|e| e.attr == pkg).ok_or_else(|| anyhow!("services.{}: the package {pkg} isn't installed", s.name))?;
-        let (base, instance) = match s.name.split_once('@') {
-            Some((b, i)) => (b.to_string(), Some(i.to_string())),
-            None => (s.name.clone(), None),
+    }
+    store_units(store, files, units, user_units)
+}
+
+/// The units a package's service is made of, as (file, unit, its text): the one named whole
+/// (`cups.socket`, `getty@tty1.service`), or the package's `<name>.service` with the socket,
+/// timer or path unit that goes with it, or a template's instance.
+pub fn package_units(store: &Store, s: &Service, packages: &[Entry], user_units: bool) -> Result<Vec<(String, String, String)>> {
+    if let Some(unit) = &s.unit {
+        let (file, instance) = match unit.split_once('@') {
+            Some((b, rest)) => {
+                let (inst, kind) = rest.rsplit_once('.').unwrap_or((rest, "service"));
+                (format!("{b}@.{kind}"), Some(inst.to_string()))
+            }
+            None => (unit.clone(), None),
         };
-        let wanted: Vec<String> = match &instance {
-            Some(_) => vec![format!("{base}@.service")],
-            None => std::iter::once("service").chain(COMPANIONS.iter().copied()).map(|t| format!("{base}.{t}")).collect(),
+        let from: Vec<&Entry> = packages.iter().filter(|e| s.package.as_ref().is_none_or(|p| e.attr == *p)).collect();
+        let file_ref = &file;
+        let text = from.iter().flat_map(|e| e.paths.iter()).flat_map(|p| unit_dirs(user_units).into_iter().map(move |d| store.phys(p).join(d).join(file_ref))).find_map(|f| fs::read_to_string(f).ok());
+        let Some(text) = text else {
+            let whose = s.package.as_ref().map_or("none of the installed packages".to_string(), |p| format!("the package {p}"));
+            bail!("services.{}: {whose} has the unit {file}", s.name);
         };
-        let mut found = Vec::new();
-        let mut shipped = BTreeSet::new();
-        for p in &entry.paths {
-            for d in unit_dirs(user_units) {
-                let dir = store.phys(p).join(&d);
-                for e in fs::read_dir(&dir).into_iter().flatten().flatten() {
-                    shipped.insert(e.file_name().to_string_lossy().into_owned());
-                }
-                for w in &wanted {
-                    if !found.iter().any(|(n, _): &(String, String)| n == w) && dir.join(w).is_file() {
-                        found.push((w.clone(), fs::read_to_string(dir.join(w))?));
-                    }
+        let name = instance.as_ref().map_or(file.clone(), |i| file.replacen("@.", &format!("@{i}."), 1));
+        return Ok(vec![(file, name, text)]);
+    }
+    let pkg = s.package_name().unwrap_or_default();
+    let entry = packages.iter().find(|e| e.attr == pkg).ok_or_else(|| anyhow!("services.{}: the package {pkg} isn't installed", s.name))?;
+    let (base, instance) = match s.name.split_once('@') {
+        Some((b, i)) => (b.to_string(), Some(i.to_string())),
+        None => (s.name.clone(), None),
+    };
+    let wanted: Vec<String> = match &instance {
+        Some(_) => vec![format!("{base}@.service")],
+        None => std::iter::once("service").chain(COMPANIONS.iter().copied()).map(|t| format!("{base}.{t}")).collect(),
+    };
+    let mut found = Vec::new();
+    let mut shipped = BTreeSet::new();
+    for p in &entry.paths {
+        for d in unit_dirs(user_units) {
+            let dir = store.phys(p).join(&d);
+            for e in fs::read_dir(&dir).into_iter().flatten().flatten() {
+                shipped.insert(e.file_name().to_string_lossy().into_owned());
+            }
+            for w in &wanted {
+                if !found.iter().any(|(n, _): &(String, String)| n == w) && dir.join(w).is_file() {
+                    found.push((w.clone(), fs::read_to_string(dir.join(w))?));
                 }
             }
         }
-        if found.is_empty() {
-            let kind = if user_units { "user" } else { "system" };
-            let shipped: Vec<String> = shipped.into_iter().filter(|f| f.contains('.')).collect();
-            let hint = if shipped.is_empty() {
-                format!("it ships no systemd {kind} units; write your own with `run:`")
-            } else {
-                let templates: Vec<&String> = shipped.iter().filter(|f| f.contains("@.")).collect();
-                format!("it ships {}{}", shipped.join(", "), if templates.is_empty() { String::new() } else { format!(" (a template: name an instance, like {}ada)", templates[0].split('@').next().unwrap_or("x").to_string() + "@") })
-            };
-            bail!("services.{}: {pkg} has no {} {kind} unit; {hint}", s.name, wanted[0]);
-        }
-        for (file, text) in &found {
-            check_package_unit(&s.name, file, text)?;
+    }
+    if found.is_empty() {
+        let kind = if user_units { "user" } else { "system" };
+        let shipped: Vec<String> = shipped.into_iter().filter(|f| f.contains('.')).collect();
+        let hint = if shipped.is_empty() {
+            format!("it ships no systemd {kind} units; write your own with `run:`")
+        } else {
+            let templates: Vec<&String> = shipped.iter().filter(|f| f.contains("@.")).collect();
+            format!("it ships {}{}", shipped.join(", "), if templates.is_empty() { String::new() } else { format!(" (a template: name an instance, like {}ada)", templates[0].split('@').next().unwrap_or("x").to_string() + "@") })
+        };
+        bail!("services.{}: {pkg} has no {} {kind} unit; {hint}", s.name, wanted[0]);
+    }
+    Ok(found
+        .into_iter()
+        .map(|(file, text)| {
             let name = match &instance {
                 Some(i) => file.replacen("@.", &format!("@{i}."), 1),
                 None => file.clone(),
             };
-            let mut own = vec![file.clone()];
-            add(&mut files, file.clone(), text.clone())?;
-            if let Some(d) = dropin(s, user_units, source) {
-                let rel = format!("{name}.d/50-nami.conf");
-                add(&mut files, rel.clone(), d)?;
-                own.push(rel);
-            }
-            let install = install_dirs(text, &name, user_units);
-            ensure!(!units.iter().any(|u| u.name == name), "services.{}: {name} is made twice", s.name);
-            // A socket or timer goes with its service; the service restarts.
-            let restart_on = if name.ends_with(".service") { s.restart_on.clone() } else { Vec::new() };
-            units.push(Unit { name, service: s.name.clone(), files: own, hash: String::new(), enable: s.enable, install, restart_on });
-        }
-    }
+            (file, name, text)
+        })
+        .collect())
+}
 
+/// The units' files, into one store path, and each unit's hash of its own.
+pub fn store_units(store: &Store, files: BTreeMap<String, String>, units: Vec<Unit>, user_units: bool) -> Result<ServicesState> {
     let dir = store.cache_dir().join(format!("units-build-{}", std::process::id()));
     if dir.symlink_metadata().is_ok() {
         crate::store::remove_tree(&dir)?;
@@ -778,7 +852,8 @@ pub fn backend(root: &Path) -> Backend {
     if root != Path::new("/") {
         return Backend::Offline;
     }
-    if root.join("run/systemd/system").is_dir() {
+    // A Mac's are launchd's jobs (crate::launchd).
+    if crate::index::MAC || root.join("run/systemd/system").is_dir() {
         return Backend::Live;
     }
     let exists = |p: &str| root.join(p).exists();
@@ -803,6 +878,8 @@ pub struct Target {
     pub root: PathBuf,
     /// Where the distro or an admin keeps units of this scope that ours override.
     pub vendor: Vec<String>,
+    /// A Mac's: launchd jobs' plists in LaunchDaemons or ~/Library/LaunchAgents.
+    pub launchd: bool,
 }
 
 const SYSTEM_VENDOR: &[&str] = &["/usr/local/lib/systemd/system", "/usr/lib/systemd/system", "/lib/systemd/system"];
@@ -830,6 +907,7 @@ impl Target {
             live: backend(root) == Backend::Live,
             root: root.to_path_buf(),
             vendor,
+            launchd: false,
         }
     }
 
@@ -843,6 +921,37 @@ impl Target {
             live: backend(root) == Backend::Live,
             root: root.to_path_buf(),
             vendor: USER_VENDOR.iter().map(|d| d.to_string()).collect(),
+            launchd: false,
+        }
+    }
+
+    /// A Mac's computer services: LaunchDaemons, run as root or their `user:`.
+    pub fn mac_system(root: &Path, var_dir: &Path) -> Target {
+        let logical = "/Library/LaunchDaemons";
+        Target {
+            dir: root.join(logical.trim_start_matches('/')),
+            logical: logical.into(),
+            state_file: var_dir.join("units.json"),
+            user: false,
+            live: root == Path::new("/") && crate::index::MAC,
+            root: root.to_path_buf(),
+            vendor: Vec::new(),
+            launchd: true,
+        }
+    }
+
+    /// A person's services on a Mac: their LaunchAgents, run as them while they're logged in.
+    pub fn mac_user(root: &Path, home: &Path) -> Target {
+        let dir = home.join("Library/LaunchAgents");
+        Target {
+            logical: dir.display().to_string(),
+            dir,
+            state_file: home.join(".local/state/nami/units.json"),
+            user: true,
+            live: root == Path::new("/") && crate::index::MAC,
+            root: root.to_path_buf(),
+            vendor: Vec::new(),
+            launchd: true,
         }
     }
 
@@ -911,6 +1020,11 @@ impl<'a> Activation<'a> {
 
     fn run(&self, verb: &str, units: &[String]) {
         if units.is_empty() || !self.target.live {
+            return;
+        }
+        if self.target.launchd {
+            let new: Vec<&Unit> = self.new.map(|n| n.units.iter().collect()).unwrap_or_default();
+            crate::launchd::run(&self.target, verb, units, &new, &self.plan.because);
             return;
         }
         let mut args = vec![verb];
@@ -992,7 +1106,7 @@ impl<'a> Activation<'a> {
         }
         write_atomic(&target.state_file, &serde_json::to_vec_pretty(&Installed { files: new_files.clone(), units })?)?;
 
-        if target.live && changed
+        if target.live && changed && !target.launchd
             && let Err(e) = target.systemctl(&["daemon-reload"]) {
                 let hint = if target.user { " (log in again, or `loginctl enable-linger` to run your services without a session)" } else { "" };
                 said.push(format!("warning: systemctl daemon-reload failed: {e}{hint}; the units are installed, nothing was started"));
@@ -1019,6 +1133,9 @@ pub fn systemctl() -> std::process::Command {
 pub fn states(target: &Target, units: &[String]) -> Vec<String> {
     if !target.live || units.is_empty() {
         return units.iter().map(|_| "unknown".to_string()).collect();
+    }
+    if target.launchd {
+        return units.iter().map(|u| crate::launchd::state(target, u)).collect();
     }
     let mut cmd = systemctl();
     if target.user {
@@ -1165,7 +1282,7 @@ mod tests {
             path: "/nix/store/x-nami-units".into(),
             user: false,
             files: units.iter().map(|(n, h, _)| (n.to_string(), h.to_string())).collect(),
-            units: units.iter().map(|(n, h, e)| Unit { name: n.to_string(), service: n.to_string(), files: vec![n.to_string()], hash: h.to_string(), enable: *e, install: vec!["multi-user.target.wants".into()], restart_on: Vec::new() }).collect(),
+            units: units.iter().map(|(n, h, e)| Unit { name: n.to_string(), service: n.to_string(), files: vec![n.to_string()], hash: h.to_string(), enable: *e, install: vec!["multi-user.target.wants".into()], restart_on: Vec::new(), mac: None }).collect(),
         }
     }
 
@@ -1216,7 +1333,7 @@ mod tests {
             s.units[0].hash = h;
             (base, s)
         };
-        let target = || Target { dir: tmp.join("etc/systemd/system"), logical: "/etc/systemd/system".into(), state_file: tmp.join("units.json"), user: false, live: false, root: tmp.clone(), vendor: Vec::new() };
+        let target = || Target { dir: tmp.join("etc/systemd/system"), logical: "/etc/systemd/system".into(), state_file: tmp.join("units.json"), user: false, live: false, root: tmp.clone(), vendor: Vec::new(), launchd: false };
         fs::create_dir_all(tmp.join("etc/systemd/system")).unwrap();
         fs::write(tmp.join("etc/systemd/system/a.service"), "mine").unwrap(); // in the way
         let (b1, s1) = generation(1, "one");

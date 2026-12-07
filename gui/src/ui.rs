@@ -356,7 +356,7 @@ fn from_elsewhere(name: &str) -> bool {
 
 /// The letter an app without a picture is shown with: its name's first, never its source's
 /// (`cask:google-chrome` is G; `flathub:org.gimp.GIMP`, the id's last part, G; a community
-/// recipe's, its folder's: github:ada/nami-recipes/packages/fzf is F).
+/// package's, its folder's: github:ada/nami-packages/packages/fzf is F).
 pub fn letter(name: &str) -> String {
     letter_source(name).chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().to_string()).unwrap_or_default()
 }
@@ -379,7 +379,7 @@ fn an_apps_letter_is_its_names() {
     assert_eq!(letter("cask:1password"), "1");
     assert_eq!(letter("flathub:org.gimp.GIMP"), "G");
     assert_eq!(letter("flathub:com.visualstudio.code"), "C");
-    assert_eq!(letter("github:ada/nami-recipes/packages/fzf"), "F");
+    assert_eq!(letter("github:ada/nami-packages/packages/fzf"), "F");
     assert_eq!(letter("gimp"), "G");
     assert_eq!(letter("_private-tool"), "P");
     assert_eq!(letter("iTerm2"), "I");
@@ -464,22 +464,20 @@ pub fn app_row(id: ElementId, f: &crate::nami::Found, action: Result<Stateful<Di
     app_row_with(id, f, None, action)
 }
 
-/// A recipe's label, with its glyph: "Recipe" (nami's own) or "Community Recipe" (someone's
-/// on GitHub). Grey, beside the source's mark: recipes build or set something up.
-pub fn recipe_label(community: bool) -> Div {
-    div().flex_none().flex().items_center().gap(px(3.)).h(px(18.)).px(px(6.)).rounded(px(5.)).border_1().border_color(color::hairline()).text_size(px(text::CAPTION)).font_weight(FontWeight::MEDIUM).text_color(rgb(color::muted()))
-        .child(crate::icons::glyph("scroll", 11., color::muted()))
-        .child(if community { "Community Recipe" } else { "Recipe" })
+/// A small grey tag: what a package does besides installing its program ("service",
+/// "system files", "shell init", "builds"), or "Community" where a trust word is needed.
+pub fn effect_tag(label: impl Into<gpui::SharedString>) -> Div {
+    div().flex_none().h(px(18.)).px(px(6.)).flex().items_center().rounded(px(5.)).border_1().border_color(color::hairline()).text_size(px(text::CAPTION)).font_weight(FontWeight::MEDIUM).text_color(rgb(color::muted())).child(label.into())
 }
 
-/// After a name: where it comes from (its source's mark), and for a recipe, its label and who
-/// made it. `key` keeps each mark's tooltip its own.
+/// After a name: where it comes from (its source's mark; a community package's repo too), and
+/// its effects' tags when it has any. `key` keeps each mark's tooltip its own.
 pub fn marks(key: &str, f: &crate::nami::Found) -> Div {
     let origin = f.origin();
     let mark = crate::icons::source_mark(ElementId::Name(format!("src-{key}-{}", f.attr).into()), origin.mark(), origin.said(), 13., color::muted());
-    div().flex().flex_none().items_center().gap(px(6.)).child(mark).when(f.recipe(), |d| {
-        d.child(recipe_label(f.community())).when(f.community(), |d| d.children(f.maker().map(|m| div().text_size(px(text::META)).text_color(rgb(color::muted())).child(m))))
-    })
+    div().flex().flex_none().items_center().gap(px(6.)).child(mark)
+        .when(f.community(), |d| d.children(f.repo().map(|r| div().text_size(px(text::META)).text_color(rgb(color::muted())).child(r))))
+        .children(f.effect_tags.iter().map(|t| effect_tag(t.clone())))
 }
 
 /// The small label on an app from Flathub.

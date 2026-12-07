@@ -377,7 +377,7 @@ fn check_file(text: &str, name: &str, base: &Path, index: Option<&Index>) -> Vec
                 let bad = msg.strip_prefix("unknown field `").and_then(|r| r.split('`').next()).map(String::from);
                 let key = bad.clone().or(key).unwrap_or_default();
                 let hint = bad.map(|b| unknown_key_hint(closest(&b, &crate::schema::recipe_keys())));
-                let message = if msg.starts_with("unknown field") { format!("its recipe: unknown key `{key}`") } else { format!("its recipe: {key}: {}", plain_message(&msg)) };
+                let message = if msg.starts_with("unknown field") { format!("its build: unknown key `{key}`") } else { format!("its build: {key}: {}", plain_message(&msg)) };
                 out.push(diag(find_line(text, None, &key), Severity::Error, message, hint));
             }
             if let Some(kind) = recipe.get("build-system").and_then(Value::as_str)
@@ -393,6 +393,28 @@ fn check_file(text: &str, name: &str, base: &Path, index: Option<&Index>) -> Vec
             }
             if !setup.is_empty() {
                 out.extend(check(&serde_yaml::to_string(&setup).unwrap_or_default(), name, base, index));
+            }
+            return out;
+        }
+        // Setup alone, for the catalog's program `extends:` names (or the folder's): its setup.
+        if let Ok((None, setup)) = crate::build::split_package(text)
+            && crate::yaml_text::from_str(text).ok().and_then(|v: Value| v.get("extends").cloned()).is_some()
+        {
+            let mut out = check(&serde_yaml::to_string(&setup).unwrap_or_default(), name, base, index);
+            // (Read from the setup alone: its lines are the file's.)
+            for d in &mut out {
+                let key = d.message.split([':', ' ']).next().unwrap_or("");
+                d.line = find_line(text, None, key);
+            }
+            if let (Some(index), Some(e)) = (index, crate::yaml_text::from_str(text).ok().and_then(|v: Value| v.get("extends")?.as_str().map(String::from))) {
+                let (base_name, want) = crate::index::split_version(&e);
+                match index.get(base_name) {
+                    Err(_) => out.push(diag(find_line(text, None, "extends"), Severity::Error, format!("extends: {base_name} isn't in the catalog"), None)),
+                    Ok(_) if want.is_some_and(|w| index.versions(base_name).is_ok_and(|v| !v.iter().any(|x| crate::index::version_matches(&x.0, w)))) => {
+                        out.push(diag(find_line(text, None, "extends"), Severity::Error, format!("extends: {e}: the catalog has had no {base_name} {}", want.unwrap_or_default()), Some(format!("`nami versions {base_name}` lists them."))))
+                    }
+                    Ok(_) => {}
+                }
             }
             return out;
         }

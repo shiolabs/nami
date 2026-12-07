@@ -47,6 +47,11 @@ pub struct Item {
     /// A community recipe's repo, what it sets up and what was tested (`source: community`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub community: Option<crate::community::Listing>,
+    /// What it does besides installing its program (crate::effects); none for a plain package.
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub effects: Vec<crate::effects::Effect>,
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub effect_tags: Vec<String>,
 }
 
 /// The kinds of app people browse: key, name, and the freedesktop categories each takes in.
@@ -144,6 +149,8 @@ pub fn item(attr: &str, pkg: Option<&Package>, name: &str, installed: &[Entry], 
         source: None,
         unavailable: None,
         community: None,
+        effects: Vec::new(),
+        effect_tags: Vec::new(),
     }
 }
 
@@ -297,7 +304,7 @@ pub fn list(index: Option<&Index>, profiles: &Profiles) -> Result<Vec<Item>> {
                 it.program = Some(bin.join("python3")).filter(|p| p.exists()).map(|p| p.display().to_string());
             }
             if e.attr.starts_with('/') {
-                it.description = Some(format!("Built from your recipe at {}", e.attr));
+                it.description = Some(format!("Built from your package file at {}", e.attr));
                 let pname = e.name.strip_suffix(&format!("-{}", it.version)).unwrap_or(&e.name);
                 it.program = Some(bin.join(pname)).filter(|p| p.exists()).map(|p| p.display().to_string());
             }

@@ -178,7 +178,7 @@
     }
   },
   "build": {
-    "about": "Build a package recipe",
+    "about": "Build a package file",
     "after_help": null,
     "aliases": [],
     "args": [
@@ -188,7 +188,7 @@
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
     "hidden": false,
-    "long_about": "Build a package recipe\n\nBuild a package recipe (a directory with package.nami.yaml) and print its store path",
+    "long_about": "Build a package file\n\nBuild a package file (a directory with package.nami.yaml) and print its store path",
     "subcommands": {}
   },
   "bundle": {
@@ -196,7 +196,7 @@
     "after_help": "Examples:\n  # This folder's project as one file\n  $ nami bundle .\n\n  # A package from the catalog\n  $ nami bundle jq\n\n  # Then test it on seven distributions\n  $ nami bundle . --test",
     "aliases": [],
     "args": [
-      "Arg { id: \"what\", help: Some(StyledStr(\"A project folder (`.`: Rust, Go, CMake, Meson, or programs already built), a release tarball, a recipe folder, a package, a store path, or a program\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), r_unless: [\"verify\", \"show_signing_key\", \"rotate_key\"], val_names: [\"WHAT\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
+      "Arg { id: \"what\", help: Some(StyledStr(\"A project folder (`.`: Rust, Go, CMake, Meson, or programs already built), a release tarball, a package folder, a package, a store path, or a program\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), r_unless: [\"verify\", \"show_signing_key\", \"rotate_key\"], val_names: [\"WHAT\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"out\", help: Some(StyledStr(\"The file to write (default: ./<program>-x86_64)\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(0), short: Some('o'), long: Some(\"out\"), disp_ord: Some(0), val_names: [\"OUT\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"program\", help: Some(StyledStr(\"Which of the package's programs runs (default: its main one)\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"program\"), disp_ord: Some(1), val_names: [\"PROGRAM\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"mesa\", help: Some(StyledStr(\"Also carry nixpkgs' Mesa, for computers with no graphics driver the bundle can use (bigger)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"mesa\"), disp_ord: Some(2), val_names: [\"MESA\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
@@ -226,7 +226,7 @@
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
     "hidden": false,
-    "long_about": "Make your program one file that runs on any Linux\n\nMake your program one file that runs on any Linux distribution (glibc, x86_64), with nothing to install first\n\nFrom a recipe folder (`nami bundle ./myapp`), a package from the\ncatalog (`nami bundle jq`), a store path, or a program you built\n(`nami bundle ./target/release/myapp`). The file carries the\nprogram's whole closure, glibc\nand its loader too; started, it unpacks itself once into ~/.cache\nand runs from there, with the computer's own graphics drivers,\nfonts, locale and certificates. With --update-url, it updates itself.\n`<file> --nami-bundle-help` lists what the file itself can do.",
+    "long_about": "Make your program one file that runs on any Linux\n\nMake your program one file that runs on any Linux distribution (glibc, x86_64), with nothing to install first\n\nFrom a package folder (`nami bundle ./myapp`), a package from the\ncatalog (`nami bundle jq`), a store path, or a program you built\n(`nami bundle ./target/release/myapp`). The file carries the\nprogram's whole closure, glibc\nand its loader too; started, it unpacks itself once into ~/.cache\nand runs from there, with the computer's own graphics drivers,\nfonts, locale and certificates. With --update-url, it updates itself.\n`<file> --nami-bundle-help` lists what the file itself can do.",
     "subcommands": {}
   },
   "catalog": {
@@ -257,14 +257,14 @@
         "subcommands": {}
       },
       "community": {
-        "about": "The community recipes' list (community.json) from the repos packaging/community-discover.py found: each recipe read, built (--build, in this store) and its checks run; failing ones are kept with why, and not shown",
+        "about": "The community packages' list (community.json) from the repos packaging/community-discover.py found: each package read, built (--build, in this store) and its checks run; failing ones are kept with why, and not shown",
         "after_help": null,
         "aliases": [],
         "args": [
           "Arg { id: \"repos\", help: Some(StyledStr(\"The repos found (repos.json)\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(1), long: Some(\"repos\"), disp_ord: Some(0), val_names: [\"REPOS\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
           "Arg { id: \"out\", help: Some(StyledStr(\"Where to write community.json\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(1), long: Some(\"out\"), disp_ord: Some(1), val_names: [\"OUT\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
           "Arg { id: \"previous\", help: Some(StyledStr(\"The list before: a repo at the same commit keeps its entries, not built again\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(0), long: Some(\"previous\"), disp_ord: Some(2), val_names: [\"PREVIOUS\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"build\", help: Some(StyledStr(\"Build each recipe and run its checks (else: only read)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"build\"), disp_ord: Some(3), val_names: [\"BUILD\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"build\", help: Some(StyledStr(\"Build each package and run its checks (else: only read)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"build\"), disp_ord: Some(3), val_names: [\"BUILD\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
@@ -1186,7 +1186,7 @@
       "Arg { id: \"out\", help: Some(StyledStr(\"A computer: the config repo to write (default ~/nami-config); run again, it merges\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(0), long: Some(\"out\"), disp_ord: Some(0), val_names: [\"OUT\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"user\", help: Some(StyledStr(\"A computer: whose settings, when several people use it\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"user\"), disp_ord: Some(1), val_names: [\"USER\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"repo\", help: Some(StyledStr(\"A computer: the repo's address once pushed (github:you/nami-config), for your first login\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"repo\"), disp_ord: Some(2), val_names: [\"REPO\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
-      "Arg { id: \"recipes\", help: Some(StyledStr(\"A computer: write recipes from Ubuntu's packages for apt apps the catalog doesn't have\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"recipes\"), disp_ord: Some(3), val_names: [\"RECIPES\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+      "Arg { id: \"recipes\", help: Some(StyledStr(\"A computer: write package files from Ubuntu's packages for apt apps the catalog doesn't have\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"recipes\"), disp_ord: Some(3), val_names: [\"RECIPES\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"home\", help: Some(StyledStr(\"A computer: how to move your files; with a folder (or host:folder), copy them there\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"home\"), disp_ord: Some(4), val_names: [\"TARGET\"], num_vals: Some(0..=1), help_heading: Some(None), default_missing_vals: [\"\"] } conflicts: []",
       "Arg { id: \"only\", help: Some(StyledStr(\"A computer, with --home: only these of your files (`Documents,firefox`; --home --json lists them)\")), action: Some(Append), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"only\"), disp_ord: Some(5), val_names: [\"ONLY\"], num_vals: Some(1), val_delim: Some(','), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"to\", help: Some(StyledStr(\"Which file it goes into (default: by what it is)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(0), long: Some(\"to\"), disp_ord: Some(6), val_names: [\"TO\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
@@ -1222,15 +1222,15 @@
     "after_help": "Examples:\n  # Install two apps for yourself\n  $ nami install firefox gimp\n\n  # For the system: everyone on this computer (administrators)\n  $ nami install --system docker\n\n  # An app from Flathub, or a download\n  $ nami install flathub:org.gimp.GIMP ./app.deb",
     "aliases": [],
     "args": [
-      "Arg { id: \"packages\", help: Some(StyledStr(\"Apps: names from the catalog, flathub:<app id>, cask:<token> (a Mac), ./recipe folders, recipes in a repo (github:owner/repo/packages/<name>) or downloads (.deb, .rpm, AppImage)\")), action: Some(Append), value_parser: Some(ValueParser::string), settings: ArgFlags(0), val_names: [\"PACKAGES\"], num_vals: Some(1..), index: Some(1), help_heading: Some(None) } conflicts: []",
+      "Arg { id: \"packages\", help: Some(StyledStr(\"Apps: names from the catalog, flathub:<app id>, cask:<token> (a Mac), ./package folders, community packages (github:owner/repo/packages/<name>) or downloads (.deb, .rpm, AppImage)\")), action: Some(Append), value_parser: Some(ValueParser::string), settings: ArgFlags(0), val_names: [\"PACKAGES\"], num_vals: Some(1..), index: Some(1), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"system\", help: Some(StyledStr(\"For the system: everyone on this computer, in system.nami.yaml (administrators)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"system\"), aliases: [(\"for-everyone\", false), (\"everyone\", false)], disp_ord: Some(0), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON: {\\\"ok\\\": true} once it's done; an error as {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}}\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"json\"), disp_ord: Some(1), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
-      "Arg { id: \"yes\", help: Some(StyledStr(\"Install a recipe from a repo without asking first (for scripts)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), short: Some('y'), long: Some(\"yes\"), disp_ord: Some(2), val_names: [\"YES\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+      "Arg { id: \"yes\", help: Some(StyledStr(\"Install without asking first, a package that sets things up or a community one (for scripts)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), short: Some('y'), long: Some(\"yes\"), disp_ord: Some(2), val_names: [\"YES\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
     "hidden": false,
-    "long_about": "Install apps\n\nThey go into your user.nami.yaml, for you alone: apps from nami's catalog by name, from Flathub as flathub:<app id>, a recipe folder (./path), or a download (.deb, .rpm, AppImage). On a Mac, apps from Homebrew's casks too, as cask:<token> (cask:rectangle).\n\nWhat sets up the computer (a service, files in /etc, drivers: docker, steam, tailscale) is installed for everyone on it, in system.nami.yaml, by an administrator.",
+    "long_about": "Install apps\n\nThey go into your user.nami.yaml, for you alone: apps from nami's catalog by name, from Flathub as flathub:<app id>, a package folder (./path), or a download (.deb, .rpm, AppImage). On a Mac, apps from Homebrew's casks too, as cask:<token> (cask:rectangle).\n\nWhat sets up the computer (a service, files in /etc, drivers: docker, steam, tailscale) is installed for everyone on it, in system.nami.yaml, by an administrator.",
     "subcommands": {}
   },
   "keygen": {
@@ -1408,6 +1408,134 @@
     "hidden": true,
     "long_about": "Run the daily update of your casks\n\nAs a person on a Mac (launchd's dev.namios.update runs it as each one with nami apps of their own): their apps from Homebrew's casks at their newest, except apps that update themselves and apps that are open; the rest of their file stays as it is",
     "subcommands": {}
+  },
+  "package": {
+    "about": "Package files: write, show, copy or update one",
+    "after_help": null,
+    "aliases": [
+      "recipe"
+    ],
+    "args": [
+      "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
+      "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
+    ],
+    "hidden": false,
+    "long_about": "Package files: write, show, copy or update one\n\nA package file (package.nami.yaml) written for you, ready for `nami build`: from source code (`nami package from-url <repo or tarball URL>`, `nami package new <folder>`) or a Debian package (`nami package from-deb <url | file.deb | Ubuntu package>`); what a package does besides installing its program (`nami package show <name>`); a copy of one to change (`nami package fork`) and what changed since (`nami package diff`); one moved to its newest release (`nami package update <dir>`). `nami recipe` is the same, for now.",
+    "subcommands": {
+      "diff": {
+        "about": "What changed where your copy of a package came from, since you copied it",
+        "after_help": null,
+        "aliases": [],
+        "args": [
+          "Arg { id: \"name\", help: Some(StyledStr(\"The copy: its name in your packages/ folder, or its folder\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(1), val_names: [\"NAME\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"system\", action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"system\"), disp_ord: Some(0), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"json\", action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"json\"), disp_ord: Some(1), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
+        ],
+        "hidden": false,
+        "long_about": null,
+        "subcommands": {}
+      },
+      "fork": {
+        "about": "A copy of a package to change: a community package (github:owner/repo/packages/<name>) or a catalog package (a package file that extends it), in your packages/ folder, with a forked-from: line; your file lists the copy instead",
+        "after_help": null,
+        "aliases": [],
+        "args": [
+          "Arg { id: \"what\", action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(1), val_names: [\"WHAT\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"system\", help: Some(StyledStr(\"Into system.nami.yaml's packages/ folder\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"system\"), disp_ord: Some(0), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"json\", action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"json\"), disp_ord: Some(1), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
+        ],
+        "hidden": false,
+        "long_about": null,
+        "subcommands": {}
+      },
+      "from-deb": {
+        "about": "A package file from a Debian package: a URL, a .deb file, or a package in Ubuntu's archive by name. Writes <dir>/package.nami.yaml to check and build",
+        "after_help": null,
+        "aliases": [],
+        "args": [
+          "Arg { id: \"what\", action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(1), val_names: [\"WHAT\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"out\", help: Some(StyledStr(\"Where to write it (default: ./<package name>)\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(0), short: Some('o'), long: Some(\"out\"), disp_ord: Some(0), val_names: [\"OUT\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"release\", help: Some(StyledStr(\"The Ubuntu release to look a name up in\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"release\"), disp_ord: Some(1), val_names: [\"RELEASE\"], num_vals: Some(1), default_vals: [\"resolute\"], help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
+        ],
+        "hidden": false,
+        "long_about": null,
+        "subcommands": {}
+      },
+      "from-url": {
+        "about": "A package file from source code at a URL: a GitHub, GitLab or Codeberg repository (its latest release, or its newest tag), a release or tag's page, or any tarball. Writes <dir>/package.nami.yaml, and the source's sha256 in nami.lock next to it",
+        "after_help": null,
+        "aliases": [],
+        "args": [
+          "Arg { id: \"url\", action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(1), val_names: [\"URL\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"version\", help: Some(StyledStr(\"A version (or tag) other than the newest\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"version\"), disp_ord: Some(0), val_names: [\"VERSION\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"out\", help: Some(StyledStr(\"Where to write it (default: ./<name>)\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(0), short: Some('o'), long: Some(\"out\"), disp_ord: Some(1), val_names: [\"OUT\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
+        ],
+        "hidden": false,
+        "long_about": null,
+        "subcommands": {}
+      },
+      "help": {
+        "about": "Print this message or the help of the given subcommand(s)",
+        "after_help": null,
+        "aliases": [],
+        "args": [],
+        "hidden": false,
+        "long_about": null,
+        "subcommands": {}
+      },
+      "new": {
+        "about": "A package file for source code in a folder (default: this one)",
+        "after_help": null,
+        "aliases": [],
+        "args": [
+          "Arg { id: \"folder\", action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(0), val_names: [\"FOLDER\"], num_vals: Some(1), default_vals: [\".\"], index: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"out\", help: Some(StyledStr(\"Where to write it (default: ./<name>)\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(0), short: Some('o'), long: Some(\"out\"), disp_ord: Some(0), val_names: [\"OUT\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
+        ],
+        "hidden": false,
+        "long_about": null,
+        "subcommands": {}
+      },
+      "show": {
+        "about": "What a package does besides installing its program: the units it starts, the files it writes, its shell lines and groups, what it builds and downloads (a catalog name, or github:owner/repo/packages/<name> at its newest commit)",
+        "after_help": null,
+        "aliases": [],
+        "args": [
+          "Arg { id: \"address\", action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(1), val_names: [\"ADDRESS\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"system\", help: Some(StyledStr(\"As it would be for everyone, in system.nami.yaml\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"system\"), disp_ord: Some(0), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"json\", action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"json\"), disp_ord: Some(1), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
+        ],
+        "hidden": false,
+        "long_about": null,
+        "subcommands": {}
+      },
+      "update": {
+        "about": "Move a package file to its project's newest release (or --version), with its source's sha256 and every other hash it records made again. One line per field it changed",
+        "after_help": null,
+        "aliases": [],
+        "args": [
+          "Arg { id: \"dir\", action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(0), val_names: [\"DIR\"], num_vals: Some(1), default_vals: [\".\"], index: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"version\", help: Some(StyledStr(\"A version (or tag) other than the newest\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"version\"), disp_ord: Some(0), val_names: [\"VERSION\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"refetch\", help: Some(StyledStr(\"Fetch its sources again at the same version, and record their hashes: for a file that changed upstream, when that's right\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"refetch\"), disp_ord: Some(1), val_names: [\"REFETCH\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
+        ],
+        "hidden": false,
+        "long_about": null,
+        "subcommands": {}
+      }
+    }
   },
   "package-info": {
     "about": "Describe a download before installing it",
@@ -1608,132 +1736,6 @@
     "long_about": "Upload what this computer built to a cache\n\nUpload what this machine built to a cache directory (serve it anywhere)",
     "subcommands": {}
   },
-  "recipe": {
-    "about": "Write a recipe for you, or update one",
-    "after_help": null,
-    "aliases": [],
-    "args": [
-      "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
-      "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
-    ],
-    "hidden": false,
-    "long_about": "Write a recipe for you, or update one\n\nWrite a recipe (package.nami.yaml) for you, ready for `nami build`: from source code (`nami recipe from-url <repo or tarball URL>`, `nami recipe new <folder>`) or a Debian package (`nami recipe from-deb <url | file.deb | Ubuntu package>`); move one to its newest release (`nami recipe update <dir>`)",
-    "subcommands": {
-      "diff": {
-        "about": "What changed where your copy of a recipe came from, since you copied it",
-        "after_help": null,
-        "aliases": [],
-        "args": [
-          "Arg { id: \"name\", help: Some(StyledStr(\"The copy: its name in your packages/ folder, or its folder\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(1), val_names: [\"NAME\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"system\", action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"system\"), disp_ord: Some(0), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
-          "Arg { id: \"json\", action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"json\"), disp_ord: Some(1), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
-          "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
-        ],
-        "hidden": false,
-        "long_about": null,
-        "subcommands": {}
-      },
-      "fork": {
-        "about": "A copy of a recipe to change: a community recipe (github:owner/repo/packages/<name>) or a catalog package (as a recipe that extends it), in your packages/ folder, with a forked-from: line; your file lists the copy instead",
-        "after_help": null,
-        "aliases": [],
-        "args": [
-          "Arg { id: \"what\", action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(1), val_names: [\"WHAT\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"system\", help: Some(StyledStr(\"Into system.nami.yaml's packages/ folder\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"system\"), disp_ord: Some(0), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
-          "Arg { id: \"json\", action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"json\"), disp_ord: Some(1), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
-          "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
-        ],
-        "hidden": false,
-        "long_about": null,
-        "subcommands": {}
-      },
-      "from-deb": {
-        "about": "A recipe from a Debian package: a URL, a .deb file, or a package in Ubuntu's archive by name. Writes <dir>/package.nami.yaml to check and build",
-        "after_help": null,
-        "aliases": [],
-        "args": [
-          "Arg { id: \"what\", action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(1), val_names: [\"WHAT\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"out\", help: Some(StyledStr(\"Where to write it (default: ./<package name>)\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(0), short: Some('o'), long: Some(\"out\"), disp_ord: Some(0), val_names: [\"OUT\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"release\", help: Some(StyledStr(\"The Ubuntu release to look a name up in\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"release\"), disp_ord: Some(1), val_names: [\"RELEASE\"], num_vals: Some(1), default_vals: [\"resolute\"], help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
-        ],
-        "hidden": false,
-        "long_about": null,
-        "subcommands": {}
-      },
-      "from-url": {
-        "about": "A recipe from source code at a URL: a GitHub, GitLab or Codeberg repository (its latest release, or its newest tag), a release or tag's page, or any tarball. Writes <dir>/package.nami.yaml, and the source's sha256 in nami.lock next to it",
-        "after_help": null,
-        "aliases": [],
-        "args": [
-          "Arg { id: \"url\", action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(1), val_names: [\"URL\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"version\", help: Some(StyledStr(\"A version (or tag) other than the newest\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"version\"), disp_ord: Some(0), val_names: [\"VERSION\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"out\", help: Some(StyledStr(\"Where to write it (default: ./<name>)\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(0), short: Some('o'), long: Some(\"out\"), disp_ord: Some(1), val_names: [\"OUT\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
-        ],
-        "hidden": false,
-        "long_about": null,
-        "subcommands": {}
-      },
-      "help": {
-        "about": "Print this message or the help of the given subcommand(s)",
-        "after_help": null,
-        "aliases": [],
-        "args": [],
-        "hidden": false,
-        "long_about": null,
-        "subcommands": {}
-      },
-      "new": {
-        "about": "A recipe for source code in a folder (default: this one)",
-        "after_help": null,
-        "aliases": [],
-        "args": [
-          "Arg { id: \"folder\", action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(0), val_names: [\"FOLDER\"], num_vals: Some(1), default_vals: [\".\"], index: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"out\", help: Some(StyledStr(\"Where to write it (default: ./<name>)\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(0), short: Some('o'), long: Some(\"out\"), disp_ord: Some(0), val_names: [\"OUT\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
-        ],
-        "hidden": false,
-        "long_about": null,
-        "subcommands": {}
-      },
-      "show": {
-        "about": "What a recipe in a repo builds, downloads and sets up, before you install it (github:owner/repo/packages/<name>, at its newest commit)",
-        "after_help": null,
-        "aliases": [],
-        "args": [
-          "Arg { id: \"address\", action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(1), val_names: [\"ADDRESS\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"system\", help: Some(StyledStr(\"As it would be for everyone, in system.nami.yaml\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"system\"), disp_ord: Some(0), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
-          "Arg { id: \"json\", action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"json\"), disp_ord: Some(1), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
-          "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
-        ],
-        "hidden": false,
-        "long_about": null,
-        "subcommands": {}
-      },
-      "update": {
-        "about": "Move a recipe to its project's newest release (or --version), with its source's sha256 and every other hash it records made again. One line per field it changed",
-        "after_help": null,
-        "aliases": [],
-        "args": [
-          "Arg { id: \"dir\", action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(0), val_names: [\"DIR\"], num_vals: Some(1), default_vals: [\".\"], index: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"version\", help: Some(StyledStr(\"A version (or tag) other than the newest\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"version\"), disp_ord: Some(0), val_names: [\"VERSION\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"refetch\", help: Some(StyledStr(\"Fetch its sources again at the same version, and record their hashes: for a file that changed upstream, when that's right\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"refetch\"), disp_ord: Some(1), val_names: [\"REFETCH\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
-          "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
-        ],
-        "hidden": false,
-        "long_about": null,
-        "subcommands": {}
-      }
-    }
-  },
   "remove": {
     "about": "Remove apps",
     "after_help": "Examples:\n  # Remove an app\n  $ nami remove gimp\n\n  # The same, as other package managers say it\n  $ nami uninstall gimp",
@@ -1793,7 +1795,8 @@
       "Arg { id: \"category\", help: Some(StyledStr(\"Only one kind of app: office, graphics, audio-video, games, internet, coding, learning, tools\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"category\"), disp_ord: Some(1), val_names: [\"CATEGORY\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"json\"), disp_ord: Some(2), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"flathub\", help: Some(StyledStr(\"Flathub's apps too, after the catalog's (`flathub:<app id>`; those the catalog has are left out)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"flathub\"), disp_ord: Some(3), val_names: [\"FLATHUB\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
-      "Arg { id: \"community\", help: Some(StyledStr(\"Only community recipes (people's, from GitHub): those that match, or every one\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"community\"), disp_ord: Some(4), val_names: [\"COMMUNITY\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+      "Arg { id: \"community\", help: Some(StyledStr(\"Only community packages (people's, from GitHub): those that match, or every one\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(4), long: Some(\"community\"), disp_ord: Some(4), val_names: [\"COMMUNITY\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+      "Arg { id: \"source\", help: Some(StyledStr(\"Only from one source: nixpkgs, homebrew, flathub or community\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(0), long: Some(\"source\"), disp_ord: Some(5), val_names: [\"SOURCE\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
@@ -2213,7 +2216,7 @@
       "Arg { id: \"trust\", help: Some(StyledStr(\"Trust this catalog signing key (name:base64, from `nami keygen`)\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"trust\"), disp_ord: Some(2), val_names: [\"TRUST\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"unsigned\", help: Some(StyledStr(\"Accept a catalog without a signature (one you built yourself)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"unsigned\"), disp_ord: Some(3), val_names: [\"UNSIGNED\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"icons\", help: Some(StyledStr(\"Where the app icons (icons.tar) are: a URL or file. Default: next to --from\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"icons\"), disp_ord: Some(4), val_names: [\"ICONS\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
-      "Arg { id: \"drvs\", help: Some(StyledStr(\"Where build definitions live (dir or URL), for `extends:` recipes\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"drvs\"), disp_ord: Some(5), val_names: [\"DRVS\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+      "Arg { id: \"drvs\", help: Some(StyledStr(\"Where build definitions live (dir or URL), for package files with `extends:`\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"drvs\"), disp_ord: Some(5), val_names: [\"DRVS\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON: {\\\"ok\\\": true} once it's done; an error as {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}}\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"json\"), disp_ord: Some(6), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"

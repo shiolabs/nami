@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Made by nami from /etc/nami/system.nami.yaml (services.myapp); changes here are replaced on the next apply. -->
+<!-- myapp (nami) -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>dev.namios.svc.myapp</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/sh</string>
+    <string>-c</string>
+    <string>/bin/wait4path /nix/store &amp;&amp; /bin/mkdir -p /var/lib/myapp /var/run/myapp &amp;&amp; /usr/sbin/chown myapp:300 /var/lib/myapp /var/run/myapp &amp;&amp; exec /usr/sbin/chroot -u myapp -g 300 / "$@"</string>
+    <string>sh</string>
+    <string>/opt/myapp/bin/server</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key>
+    <string>/var/myapp</string>
+    <key>LOGNAME</key>
+    <string>myapp</string>
+    <key>PATH</key>
+    <string>/nix/var/nami/profiles/default/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/run/current-system/sw/bin</string>
+    <key>RUNTIME_DIRECTORY</key>
+    <string>/var/run/myapp</string>
+    <key>STATE_DIRECTORY</key>
+    <string>/var/lib/myapp</string>
+    <key>USER</key>
+    <string>myapp</string>
+  </dict>
+  <key>WorkingDirectory</key>
+  <string>/srv/myapp</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>Nice</key>
+  <integer>5</integer>
+  <key>Umask</key>
+  <integer>23</integer>
+  <key>StandardOutPath</key>
+  <string>/Library/Logs/nami/myapp.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Library/Logs/nami/myapp.log</string>
+</dict>
+</plist>

@@ -27,10 +27,10 @@ Path=/home/ada/Downloads
 
 ## Install an app that's only a .deb
 
-Some apps are only in Ubuntu's archive or on their maker's site as a `.deb`. `nami recipe from-deb` turns one into a package you can install on any distribution.
+Some apps are only in Ubuntu's archive or on their maker's site as a `.deb`. `nami package from-deb` turns one into a package you can install on any distribution.
 
 ```sh
-nami recipe from-deb dctrl-tools
+nami package from-deb dctrl-tools
 nami build ./dctrl-tools
 nami install ./dctrl-tools
 ```
@@ -41,5 +41,5 @@ nami install ./dctrl-tools
 +   - ./dctrl-tools
 ```
 
-[Your own packages](recipes.md#package-a-deb) explains what it writes and how to fix what it couldn't match.
+[Your own packages](packages.md#package-a-deb) explains what it writes and how to fix what it couldn't match.
 

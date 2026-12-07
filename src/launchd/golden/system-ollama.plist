@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Made by nami from /etc/nami/system.nami.yaml (services.ollama); changes here are replaced on the next apply. -->
+<!-- ollama (nami) -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>dev.namios.svc.ollama</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/sh</string>
+    <string>-c</string>
+    <string>/bin/wait4path /nix/store &amp;&amp; /bin/mkdir -p /var/lib/ollama &amp;&amp; exec "$@"</string>
+    <string>sh</string>
+    <string>/nix/store/abc-ollama/bin/ollama</string>
+    <string>serve</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key>
+    <string>/var/lib/ollama</string>
+    <key>OLLAMA_HOST</key>
+    <string>127.0.0.1:11434</string>
+    <key>OLLAMA_MODELS</key>
+    <string>/var/lib/ollama/models</string>
+    <key>PATH</key>
+    <string>/nix/var/nami/profiles/default/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/run/current-system/sw/bin</string>
+    <key>STATE_DIRECTORY</key>
+    <string>/var/lib/ollama</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>/Library/Logs/nami/ollama.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Library/Logs/nami/ollama.log</string>
+</dict>
+</plist>

@@ -409,7 +409,8 @@ pub(super) fn inside(mut value: Value, mine: &Value, name: &str) -> anyhow::Resu
                     let Some(unit) = k.as_str().filter(|n| crate::services::UNIT_TYPES.iter().any(|t| n.ends_with(t))) else { return true };
                     match v {
                         Value::Bool(true) if !listed.contains_key(k) => start.push(Value::from(unit)),
-                        Value::Mapping(o) if o.len() == 1 && o.get("per-person") == Some(&Value::Bool(true)) => each.push(Value::from(unit)),
+                        // (Its `macos:` is a Mac's, and each person's is namiOS's.)
+                        Value::Mapping(o) if o.get("per-person") == Some(&Value::Bool(true)) && o.keys().all(|k| matches!(k.as_str(), Some("per-person" | "macos"))) => each.push(Value::from(unit)),
                         _ => return true,
                     }
                     false
@@ -653,7 +654,10 @@ pub(super) fn personal_part(mut value: Value, label: &str) -> Value {
         let mut theirs = Vec::new();
         for (name, v) in entries {
             if v.get("per-person").and_then(Value::as_bool) == Some(true) {
-                theirs.push(name);
+                // Its other settings (`macos:`) stay with it.
+                let mut rest = v.as_mapping().cloned().unwrap_or_default();
+                rest.remove("per-person");
+                theirs.push((name, if rest.is_empty() { Value::Bool(true) } else { Value::Mapping(rest) }));
             } else {
                 left.push(name.as_str().unwrap_or_default().to_string());
             }
@@ -661,7 +665,7 @@ pub(super) fn personal_part(mut value: Value, label: &str) -> Value {
         if theirs.is_empty() {
             m.remove("services");
         } else {
-            m.insert("services".into(), Value::Mapping(theirs.into_iter().map(|n| (n, Value::Bool(true))).collect()));
+            m.insert("services".into(), Value::Mapping(theirs.into_iter().collect()));
         }
     }
     let keys: Vec<Value> = m.keys().filter(|k| k.as_str().is_some_and(|k| COMPUTER_KEYS.contains(&k) || PACKAGE_KEYS.contains(&k))).cloned().collect();

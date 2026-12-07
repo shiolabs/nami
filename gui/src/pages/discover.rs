@@ -8,7 +8,7 @@ use crate::look::px;
 use crate::look::text;
 
 use super::explore::{self, KINDS};
-use crate::nami::Found;
+use crate::nami::{Found, Origin};
 use crate::ui::{app_icon, app_row_with, color, filter, filters, ink, sheet};
 use crate::Shell;
 
@@ -16,26 +16,23 @@ const POPULAR: usize = 8;
 const MAC_WINDOWS: &str = "Apps with a window install too. nami adds them to Applications, in a folder named nami Apps, so you can open them from Spotlight, the Dock or Finder.";
 pub const MAC_CASKS: &str = "From Homebrew's casks. nami downloads each app from its developer, checks it, and adds it to Applications, in nami Apps. macOS asks before you open it the first time.";
 const PAGE: usize = 24;
-/// Under Packages and Recipes: what each kind is.
-pub const PACKAGES: &str = "Ready-built, as nixpkgs, Flathub and Homebrew have them.";
-pub const RECIPES: &str = "Recipes build or set something up on this computer: nami's own, and ones people share on GitHub, tested automatically but not reviewed by nami.";
-
-/// A search's packages, and its recipes apart (nami's own and the community's).
-pub fn split_recipes(found: Option<(String, Result<Vec<Found>, String>)>) -> (Option<(String, Result<Vec<Found>, String>)>, Vec<Found>) {
-    match found {
-        Some((q, Ok(all))) => {
-            let (recipes, packages): (Vec<Found>, Vec<Found>) = all.into_iter().partition(Found::recipe);
-            (Some((q, Ok(packages))), recipes)
-        }
-        other => (other, Vec::new()),
-    }
+/// The sources a search's results can be narrowed to, on this computer (Homebrew's casks on a
+/// Mac, Flathub on Linux).
+pub fn sources() -> Vec<Origin> {
+    if crate::look::MAC { vec![Origin::Nixpkgs, Origin::Homebrew, Origin::Community] } else { vec![Origin::Nixpkgs, Origin::Flathub, Origin::Community] }
 }
 
-/// A kind's heading: Packages, Recipes; what it is under it.
-pub fn kind_heading(title: &str, said: &str) -> Div {
-    div().flex().flex_col().gap(px(3.))
-        .child(div().text_size(px(22.)).line_height(px(28.)).font_weight(FontWeight::BOLD).child(title.to_string()))
-        .child(div().text_size(px(text::CALLOUT)).line_height(px(18.)).text_color(rgb(color::muted())).child(said.to_string()))
+/// A search's results as one list, in nami's order (the catalog's, then Flathub's or
+/// Homebrew's, then the community's), narrowed to one source when one is picked. nami's own
+/// apps count as nixpkgs': the catalog has both.
+pub fn one_list(found: &[Found], more: &[Found], source: Option<Origin>) -> Vec<Found> {
+    let (community, catalog): (Vec<&Found>, Vec<&Found>) = found.iter().partition(|f| f.community());
+    let all = catalog.into_iter().chain(more).chain(community);
+    let of = |f: &Found| match f.origin() {
+        Origin::Nami => Origin::Nixpkgs,
+        o => o,
+    };
+    all.filter(|f| source.is_none_or(|s| of(f) == s)).cloned().collect()
 }
 
 pub fn search_field(g: &Shell, cx: &mut Context<Shell>) -> Div {
@@ -175,12 +172,10 @@ fn browse(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
             if let Some(f) = g.explore.featured.clone() {
                 out = out.child(hero(&f, cx));
             }
-            // Whole rows only: six in three columns, eight in four. Packages here; recipes below.
+            // Whole rows only: six in three columns, eight in four.
             let cols = crate::fit::columns(crate::fit::APP_TILE, 12., 4);
             let shown = POPULAR / cols * cols;
-            let tiles: Vec<_> = list.iter().filter(|f| !f.recipe()).take(shown).enumerate().map(|(n, f)| tile(g, "top", n, f, cx)).collect();
-            let own: Vec<Found> = list.iter().filter(|f| f.recipe()).take(cols).cloned().collect();
-            out = out.child(kind_heading("Packages", PACKAGES));
+            let tiles: Vec<_> = list.iter().take(shown).enumerate().map(|(n, f)| tile(g, "top", n, f, cx)).collect();
             // A Mac's: well-known casks, then tools, all shown (nami::MAC_POPULAR_APPS and MAC_POPULAR).
             let mac = crate::look::MAC;
             if mac {
@@ -224,16 +219,8 @@ fn browse(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
             if mac {
                 out = out.child(crate::look::footnote(MAC_WINDOWS));
             }
-            // Recipes: nami's own, then the community's, by kind.
-            let community = super::community::featured(g, cx);
-            if !own.is_empty() || community.is_some() {
-                out = out.child(div().pt(px(12.)).child(kind_heading("Recipes", "They build or set something up on this computer: nami's own, and ones people share on GitHub.")));
-            }
-            if !own.is_empty() {
-                let tiles: Vec<_> = own.iter().enumerate().map(|(n, f)| tile(g, "own-recipe", n, f, cx)).collect();
-                out = out.child(div().flex().flex_col().gap(px(12.)).child(div().text_size(px(text::SECTION)).font_weight(FontWeight::SEMIBOLD).child("From nami")).child(grid(tiles)));
-            }
-            out = out.children(community);
+            // People's packages, by kind.
+            out = out.children(super::community::featured(g, cx));
         }
         Some(Ok(list)) => {
             let title = if kind.is_none() { "Popular" } else { KINDS.iter().find(|(k, _)| Some(*k) == kind).map_or("", |(_, n)| *n) };
@@ -274,14 +261,32 @@ fn results(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
         sheet().flex().flex_col().children(rows)
     };
     let mut out = div().flex().flex_col().gap(px(12.));
-    // Packages first, then recipes, each under its own heading.
-    let (found, recipes) = split_recipes(g.found.clone());
-    let flathub = g.found_flathub.clone().filter(|(w, f)| *w == words && !f.is_empty()).map(|(_, f)| f);
-    let section = |title: &str| div().pt(px(6.)).text_size(px(text::SECTION)).font_weight(FontWeight::SEMIBOLD).child(title.to_string());
-    match found {
-        Some((q, Ok(found))) if found.is_empty() && recipes.is_empty() && flathub.is_none() => out = out.child(super::community::nothing_found(&q)),
-        Some((_, Ok(found))) if found.is_empty() => {}
-        Some((_, Ok(found))) => out = out.child(section("Packages")).child(rows(g, "found", found.into_iter().take(16).collect(), cx)),
+    // One list, each with its source's mark; narrowed to one source when one's picked.
+    let more = g.found_flathub.clone().filter(|(w, _)| *w == words).map(|(_, f)| f).unwrap_or_default();
+    let source = g.explore.source;
+    let picker = |cx: &mut Context<Shell>| {
+        let pill = |n: u64, label: &'static str, on: Option<Origin>, cx: &mut Context<Shell>| {
+            crate::ui::filter(ElementId::NamedInteger("source".into(), n), label, source == on, false).on_click(cx.listener(move |this, _, _, cx| {
+                this.explore.source = on;
+                cx.notify();
+            }))
+        };
+        let mut pills = crate::ui::filters(false).child(pill(0, "All", None, cx));
+        for (n, o) in sources().into_iter().enumerate() {
+            pills = pills.child(pill(n as u64 + 1, o.name(), Some(o), cx));
+        }
+        div().flex().items_center().gap(px(10.)).child(div().text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).child("Source")).child(pills)
+    };
+    match g.found.clone() {
+        Some((q, Ok(found))) => {
+            let list = one_list(&found, &more, source);
+            out = out.child(picker(cx));
+            out = if list.is_empty() { out.child(super::community::nothing_found(&q, source)) } else { out.child(rows(g, "found", list.into_iter().take(24).collect(), cx)) };
+            // Flathub's (or Homebrew's) come a moment later: said under them, where they are.
+            if !more.is_empty() && source.is_none_or(|s| s == Origin::Flathub || s == Origin::Homebrew) {
+                out = out.child(crate::ui::quiet(if crate::look::MAC { MAC_CASKS } else { "Flathub's packages are published by their developers. Each runs in its own sandbox, and is installed only for you." }).text_size(px(text::META)));
+            }
+        }
         Some((_, Err(why))) => {
             out = out.child(super::failed("search-again", "Couldn't search the catalog.", why, |g: &mut Shell, cx| {
                 g.found = None;
@@ -289,25 +294,6 @@ fn results(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
             }, cx))
         }
         None => out = out.child(super::looking("search-looking")),
-    }
-    // Flathub's are packages too: under the catalog's, before any recipe. On a Mac these are
-    // Homebrew's casks (nami::search_flathub).
-    if let Some(flathub) = flathub {
-        let (title, said) = if crate::look::MAC {
-            ("Packages from Homebrew", MAC_CASKS)
-        } else {
-            ("Packages from Flathub", "Published by their developers. Each runs in its own sandbox, and is installed only for you.")
-        };
-        out = out
-            .child(section(title))
-            .child(crate::ui::quiet(said))
-            .child(rows(g, "flathub", flathub.into_iter().take(6).collect(), cx));
-    }
-    if !recipes.is_empty() {
-        out = out
-            .child(section("Recipes"))
-            .child(crate::ui::quiet(RECIPES))
-            .child(rows(g, "recipe", recipes.into_iter().take(8).collect(), cx));
     }
     out
 }

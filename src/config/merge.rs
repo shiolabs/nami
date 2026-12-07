@@ -316,10 +316,12 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
             };
             let (build, setup) = crate::build::split_package(&text).map_err(|e| anyhow::anyhow!("{name}: {path}/package.nami.yaml: {e}"))?;
             if build.is_none() {
+                // The program: what `extends:` names (at its version: `syncthing@2.1`), else its name.
+                let program = crate::build::program_of(&text);
                 let own_name = crate::yaml_text::from_str(&text).ok().and_then(|v| v.get("name")?.as_str().map(String::from));
                 let folder = dir.canonicalize().ok().and_then(|d| d.file_name().map(|f| f.to_string_lossy().into_owned()));
-                let pkg = own_name.or(folder).ok_or_else(|| anyhow::anyhow!("{name}: {path}: which package? (name:)"))?;
-                FOLDERS.with(|f| f.borrow_mut().insert(pkg.clone(), setup.clone()));
+                let pkg = program.clone().or(own_name).or(folder).ok_or_else(|| anyhow::anyhow!("{name}: {path}: which package? (name:)"))?;
+                FOLDERS.with(|f| f.borrow_mut().insert(crate::index::split_version(&pkg).0.to_string(), setup.clone()));
                 *p = Value::String(pkg);
             } else if let Some(folder) = dir.canonicalize().ok().and_then(|d| d.file_name().map(|f| f.to_string_lossy().into_owned())) {
                 // One that builds its program can still be a desktop, like niri.

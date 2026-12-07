@@ -8,7 +8,7 @@ again for a new catalog), a line per package in the same order, best first
                          [TAB title TAB icon TAB app page]
       flags: the platforms it's on, if not all of them (below), then
       a (an app), u (unfree), b (not ready-built for Linux: it's built
-      on the computer), r (a recipe of nami's own: one with a publisher,
+      on the computer), n (nami's own package: one with a publisher,
       packaging/extra-apps.py, not nixpkgs'); title, icon and page for apps with a page (/apps)
   search/<v>/about.json  description TAB homepage TAB licence
   search/<v>/platforms.json  line TAB version for each other
@@ -20,7 +20,7 @@ again for a new catalog), a line per package in the same order, best first
                          the apps with a page (or [version], with no older
                          line): what an app page loads, to say the live
                          catalog's version rather than its build's
-  search/<v>/community-<hash>.json  the community's recipes (below), when
+  search/<v>/community-<hash>.json  the community packages (below), when
                          there are any
   search/live            {"v": <v>, "platforms": "x86_64-linux ...", "count": N
                          [, "community": "community-<hash>.json"]}:
@@ -48,22 +48,26 @@ A package's version, program, description and the rest are Linux's, or
 the first platform's that has it; the versions where the others differ
 (a Mac's catalog is made from another nixpkgs) are in platforms.json.
 
-The community's recipes are the listed ones in menu/community.json (the
-index of recipes people publish on GitHub, tested but not reviewed), after
-the catalog's in the search: a JSON list, the most starred first, of
+The community packages are the listed ones in menu/community.json (the
+index of packages people publish on GitHub, tested but not reviewed), in
+the search with the catalog's: a JSON list, the most starred first, of
   {"name", "version", "description", "address", "repo", "path", "commit",
    "committed", "stars", "license", "builds", "tested", ["icon"], ["kinds"],
    ["catalog_version"], ["systems"], ["services"], ["sets_up"], ["downloads"],
-   ["forked_from"], ["under"], ["forks"], ["text"]}
-(the bracketed ones only when there are some). A recipe's own files (its
-package.nami.yaml and checks.nami.yaml as the index tested them, and the
-ones too big to carry) are in a file of their own beside it, "text":
-recipe-<hash>.json, {"files": {name: text}, "files_left_out": [...]}, so
-the search's file stays small and only a recipe's page loads them. "icon" is the file in
-/apps/icons of the catalog package the index names for it, when that has
-an app page. A copy of a listed recipe has "under": that recipe's address,
-and the search shows only the original (its page lists the copies); one
-whose original isn't listed is shown on its own.
+   ["effects"], ["effect_tags"], ["forked_from"], ["under"], ["forks"], ["text"]}
+(the bracketed ones only when there are some). "effects" is what the package
+does besides installing its program (its services, files, shell lines,
+groups, builds, downloads), as the index works it out, and "effect_tags"
+its short tags (service, system files, shell init, builds). A package's
+own files (its package file, package.nami.yaml, and checks.nami.yaml as the
+index tested them, and the ones too big to carry) are in a file of their
+own beside it, "text": package-<hash>.json, {"files": {name: text},
+"files_left_out": [...]}, so the search's file stays small and only a
+package's page loads them. "icon" is the file in /apps/icons of the
+catalog package the index names for it, when that has an app page. A copy
+of a listed package has "under": that package's address, and the search
+shows only the original (its page lists the copies); one whose original
+isn't listed is shown on its own.
 Its file is named by its contents, so a new index is a new file (and the
 same catalogs' folder gets it). Without menu/community.json, or with none
 listed, there's no such file and search/live has no "community".
@@ -146,21 +150,21 @@ every = sum(bit for _, bit, _, _ in catalogs)
 others = [(bit, index) for _, bit, _, index in catalogs[1:]]
 
 
-texts = {}  # each recipe's own files, by the file they're written to (community())
+texts = {}  # each community package's own files, by the file they're written to (community())
 
 
 def community():
-    """The listed community recipes, as the search shows them (above)."""
+    """The listed community packages, as the search shows them (above)."""
     try:
         index = json.loads(get(f"{source}/menu/community.json"))
-        recipes = [r for r in index.get("recipes") or [] if isinstance(r, dict) and r.get("status") == "listed" and r.get("address") and r.get("name")]
+        packages = [r for r in index.get("packages") or index.get("recipes") or [] if isinstance(r, dict) and r.get("status") == "listed" and r.get("address") and r.get("name")]
     except (OSError, ValueError, AttributeError) as e:
-        print(f"package search: no community recipes ({e})")
+        print(f"package search: no community packages ({e})")
         return []
-    listed = {r["address"] for r in recipes}
+    listed = {r["address"] for r in packages}
     out = []
     texts.clear()
-    for r in recipes:
+    for r in packages:
         e = {k: clean(r.get(k)) for k in ("name", "version", "description", "address", "repo", "path", "commit", "committed")}
         e["stars"] = int(r.get("stars") or 0)
         e["license"] = clean(r.get("license")) or None
@@ -171,7 +175,9 @@ def community():
             e["icon"] = icon
         if r.get("catalog_version"):
             e["catalog_version"] = clean(r["catalog_version"])
-        for k in ("kinds", "systems", "services", "sets_up", "downloads"):
+        if r.get("effects"):
+            e["effects"] = [x for x in r["effects"] if isinstance(x, dict) and x.get("kind")]
+        for k in ("kinds", "systems", "services", "sets_up", "downloads", "effect_tags"):
             if r.get(k):
                 e[k] = [clean(x) for x in r[k]]
         if r.get("forked_from"):
@@ -184,7 +190,7 @@ def community():
         left = [clean(x) for x in r.get("files_left_out") or []]
         if files or left:
             text = json.dumps({"files": files, "files_left_out": left}, separators=(",", ":"), ensure_ascii=False)
-            e["text"] = f"recipe-{hashlib.sha256(text.encode()).hexdigest()[:12]}.json"
+            e["text"] = f"package-{hashlib.sha256(text.encode()).hexdigest()[:12]}.json"
             texts[e["text"]] = text
         out.append(e)
     return sorted(out, key=lambda e: (-e["stars"], e["name"].lower(), e["address"]))
@@ -201,7 +207,7 @@ names, about, versions = [], [], []
 for i, a in enumerate(attrs):
     p, on = entry[a], where[a]
     version = version_of(p.get("name", ""))
-    flags = (str(on) if on != every else "") + ("a" if p.get("apps") or a in pages else "") + ("u" if p.get("unfree") else "") + ("b" if p.get("uncached") else "") + ("r" if p.get("publisher") and not p.get("source") else "")
+    flags = (str(on) if on != every else "") + ("a" if p.get("apps") or a in pages else "") + ("u" if p.get("unfree") else "") + ("b" if p.get("uncached") else "") + ("n" if p.get("publisher") and not p.get("source") else "")
     line = [a, version, clean(p.get("mainProgram")), flags]
     page = pages.get(a)
     if page:
@@ -245,4 +251,4 @@ if shared:
         write(os.path.join(folder, name), t)
 write(os.path.join(out, "live"), json.dumps(live))
 counts = ", ".join(f"{sum(1 for a in attrs if where[a] & bit):,} on {system}" for system, bit, _, _ in catalogs)
-print(f"package search {v}: {len(names):,} packages ({counts}), {len(pages)} with an app page, {len(shared)} community recipes")
+print(f"package search {v}: {len(names):,} packages ({counts}), {len(pages)} with an app page, {len(shared)} community packages")

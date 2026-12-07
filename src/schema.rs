@@ -18,13 +18,13 @@ const RECIPE: &[(&str, &str)] = &[
     ("extends", "Rebuild this nixpkgs package with the changes here instead of starting from scratch: lists (patches, deps, flags) are added to its own."),
     ("name", "The package's name, for a build of its own."),
     ("version", "Its version."),
-    ("source", "Where it's built from: `url:` and `sha256:`, or `path:` (in the recipe's folder), several Debian packages unpacked together, or one of those for each kind of computer (`x86_64-linux:`, `aarch64-linux:`)."),
+    ("source", "Where it's built from: `url:` and `sha256:`, or `path:` (in the package's folder), several Debian packages unpacked together, or one of those for each kind of computer (`x86_64-linux:`, `aarch64-linux:`)."),
     ("bundle", "Debian packages whose libraries go in its lib, for libraries nixpkgs has no fitting version of."),
     ("build-system", "How it's built, when its files shouldn't decide: cargo, go, python, node, meson, cmake, autotools or make. Without it, nami works it out from the source."),
     ("deps", "Libraries and what it needs when it runs (nixpkgs' buildInputs)."),
     ("build-deps", "Tools needed only while building (nixpkgs' nativeBuildInputs)."),
     ("runtime-deps", "Libraries a prebuilt program loads itself (dlopen): added to its RPATH."),
-    ("patches", "Patches to apply, in the recipe's folder."),
+    ("patches", "Patches to apply, in the package's folder."),
     ("configure-flags", "Flags for ./configure."),
     ("cmake-flags", "Flags for cmake."),
     ("meson-flags", "Flags for meson."),
@@ -37,7 +37,7 @@ const RECIPE: &[(&str, &str)] = &[
     ("check", "Shell commands that test the build."),
     ("install", "Shell commands that put the result in $out."),
     ("build-env", "Environment variables for the build."),
-    ("forked-from", "Where this recipe was copied from (`nami recipe fork` writes it): the repo's folder and commit, or the catalog's package and version. `nami recipe diff` shows what changed there since."),
+    ("forked-from", "Where this package was copied from (`nami package fork` writes it): the repo's folder and commit, or the catalog's package and version. `nami package diff` shows what changed there since."),
 ];
 
 /// Keys no nami file has, though they look like one would.
@@ -52,7 +52,7 @@ const PROJECT: &[(&str, &str)] = &[
     ("develop", "A full build environment, like `nix develop`: a compiler, make, pkg-config, and the packages' headers and libraries. Unset: on when the project lists a compiler, a build tool or a library."),
     ("tasks", "Named commands: `nami run test` runs `tasks.test` with the project's tools. A task is a command, or `run:`, `description:` and `depends:` under its name: `depends:` are tasks run first, each once; `description:` is what `nami project tasks` shows."),
     ("bundle", "How `nami bundle .` makes the project (Rust, Go, C or C++, Python, Node.js, Electron, Zig, Flutter, .NET) one file that runs on any Linux distribution, where its own files don't say: `name`, `version`, `program` (which of its programs runs), `icon` (.png or .svg), `desktop` (its .desktop file), or a build of its own: `build` (a command, run with the project's tools; install into $DESTDIR$PREFIX) and `output` (instead, the program or folder it makes). `developer` is your name, shown with the key that signs its updates; `sandbox` runs it in bubblewrap where the computer has it, with only what you list: `network: true`, `files:` (documents, downloads...) and `devices:` (gpu, audio...)."),
-    ("provides", "Tools this project shares, a name and its recipe in the repo: anyone installs one with `nami install github:owner/repo#name`."),
+    ("provides", "Tools this project shares, a name and its package file in the repo: anyone installs one with `nami install github:owner/repo#name`."),
 ];
 
 const SERVICE: &[(&str, &str)] = &[

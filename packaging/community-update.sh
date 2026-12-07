@@ -1,13 +1,13 @@
 #!/bin/sh
-# The community recipes' list (menu/community.json): public GitHub repos with the topic
-# nami-recipes, each recipe read, built and checked, then the list signed with the catalog
+# The community packages' list (menu/community.json): public GitHub repos with the topic
+# nami-packages, each package read, built and checked, then the list signed with the catalog
 # key and put next to the catalog's channels, where `nami search` finds it.
 #
 # How it runs: on GitHub's runners, daily (.github/workflows/community.yml), in two jobs.
 #   STEP=test     no secrets: finds the repos (packaging/community-discover.py, with the
 #                 workflow's own read-only token), builds and checks each new or changed
 #                 one with nami in a scratch store (`nami catalog community --build`), and
-#                 leaves WORK/community.json. Recipes are people's code: they're built in
+#                 leaves WORK/community.json. Packages are people's code: they're built in
 #                 nami's sandbox, and nothing of the publishing is in this job.
 #   STEP=publish  in the `catalog` environment: signs WORK/community.json with the catalog
 #                 key (KEY_FILE), checks it as a nami that trusts only its own keys would,
@@ -35,7 +35,7 @@ case ${STEP:-} in
     python3 -I packaging/community-discover.py --out "$WORK/repos" $prev ${FIXTURE:+--fixture "$FIXTURE"}
     # The token is for the search alone: nothing after this sees it.
     unset GITHUB_TOKEN GH_TOKEN
-    # A store of its own, with the live catalog: what recipes build with.
+    # A store of its own, with the live catalog: what packages build with.
     root=$WORK/root
     [ -n "${NO_BUILD:-}" ] || [ -e "$root/nix/var/nami/index.json" ] || NAMI_ROOT=$root "$NAMI" update --from "$BASE_URL/menu/nixos-unstable" >/dev/null
     # NO_BUILD=1: only read each (to try the rest quickly).

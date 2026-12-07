@@ -47,7 +47,7 @@ pub fn apply(builder: &Builder, index: &Index, base: &Path, plan: &Plan, package
     for (lib, with) in wanted {
         let old = index.get(lib).with_context(|| format!("replace: {lib}"))?;
         let new: BTreeMap<String, String> = if Builder::is_recipe(with) {
-            let dir = base.join(with).canonicalize().with_context(|| format!("replace: {lib}: no recipe at {with}"))?;
+            let dir = base.join(with).canonicalize().with_context(|| format!("replace: {lib}: no package file at {with}"))?;
             builder.build(&dir)?.outputs
         } else {
             builder.ensure_catalog(with)?;
@@ -57,7 +57,7 @@ pub fn apply(builder: &Builder, index: &Index, base: &Path, plan: &Plan, package
         ensure!(!pairs.is_empty(), "replace: {lib}: {with} has none of {lib}'s outputs ({})", old.outputs.keys().cloned().collect::<Vec<_>>().join(", "));
         for (o, n) in &pairs {
             let (o, n) = (&base_name(o)[33..], &base_name(n)[33..]);
-            ensure!(o.len() == n.len(), "replace: {lib}: {with} is {n}, and {lib} is {o}: the names must be as long, so the paths can be written over (a recipe that says no name: and a version: as long as the old one's keeps it)");
+            ensure!(o.len() == n.len(), "replace: {lib}: {with} is {n}, and {lib} is {o}: the names must be as long, so the paths can be written over (a package file that says no name: and a version: as long as the old one's keeps it)");
         }
         let pairs: Vec<(String, String)> = pairs.into_iter().filter(|(o, n)| o != n).collect();
         swaps.insert((lib.clone(), with.clone()), pairs);

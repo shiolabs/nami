@@ -66,6 +66,7 @@ pub(crate) fn warning(p: style::Paint, here: Here) -> String {
         s += "  - nami's command, the nami app in Applications, and nami's background service\n";
         s += &apps;
         s += "  - the apps nami put in Applications, in the nami Apps folders (what's yours there stays)\n";
+        s += "  - the services and /etc files nami set up, everyone's (files they replaced come back)\n";
         s += "  - nami's lines in the shells' startup files, and its Tab completion\n";
     } else {
         s += "  - nami's command, the nami app, and nami's background service and daily update\n";

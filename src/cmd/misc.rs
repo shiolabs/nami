@@ -208,6 +208,7 @@ pub(crate) fn doctor(store: &Store, profiles: &Profiles, json: bool) -> Result<(
             say(&format!("✓ NVIDIA driver {v}"));
         }
         match services::backend(store.root()) {
+            services::Backend::Live if crate::index::MAC => say("✓ Services · launchd starts them"),
             services::Backend::Live => say("✓ Services · systemd starts them"),
             services::Backend::Offline => say(&format!("⚠ Services · set up, not started: {} is a scratch root", store.root().display())),
             services::Backend::Unsupported(why) => say(&format!("⚠ Services · {why}")),

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Made by nami from /etc/nami/system.nami.yaml (services.ollama); changes here are replaced on the next apply. -->
+<!-- Ollama Service -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>dev.namios.svc.ollama</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/sh</string>
+    <string>-c</string>
+    <string>/bin/wait4path /nix/store &amp;&amp; exec "$@"</string>
+    <string>sh</string>
+    <string>/usr/bin/ollama</string>
+    <string>serve</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key>
+    <string>/Users/ada</string>
+    <key>LOGNAME</key>
+    <string>ada</string>
+    <key>PATH</key>
+    <string>$PATH</string>
+    <key>USER</key>
+    <string>ada</string>
+  </dict>
+  <key>UserName</key>
+  <string>ada</string>
+  <key>GroupName</key>
+  <string>ollama</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>3</integer>
+  <key>StandardOutPath</key>
+  <string>/Library/Logs/nami/ollama.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Library/Logs/nami/ollama.log</string>
+</dict>
+</plist>

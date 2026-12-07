@@ -202,6 +202,8 @@ services:
 
 It starts when you apply and each time you log in. How to write your own is in [system.nami.yaml](system-nami.md#run-a-service).
 
+On a Mac, your services are LaunchAgents in `~/Library/LaunchAgents`, and each one's output is in `~/Library/Logs/nami`. [On a Mac](system-nami.md#on-a-mac) has what's different there.
+
 ## Change your file from the command line
 
 These commands keep your file's comments and layout.

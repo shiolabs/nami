@@ -37,7 +37,7 @@ pub(crate) enum Command {
         /// Where the app icons (icons.tar) are: a URL or file. Default: next to --from
         #[arg(long)]
         icons: Option<String>,
-        /// Where build definitions live (dir or URL), for `extends:` recipes
+        /// Where build definitions live (dir or URL), for package files with `extends:`
         #[arg(long)]
         drvs: Option<String>,
         /// Print JSON: {"ok": true} once it's done; an error as {"error": {"code", "message", "hint"}}
@@ -193,7 +193,7 @@ pub(crate) enum Command {
         /// A computer: the repo's address once pushed (github:you/nami-config), for your first login
         #[arg(long)]
         repo: Option<String>,
-        /// A computer: write recipes from Ubuntu's packages for apt apps the catalog doesn't have
+        /// A computer: write package files from Ubuntu's packages for apt apps the catalog doesn't have
         #[arg(long)]
         recipes: bool,
         /// A computer: how to move your files; with a folder (or host:folder), copy them there
@@ -447,9 +447,9 @@ pub(crate) enum Command {
         #[command(subcommand)]
         command: SecretCommand,
     },
-    /// Build a package recipe
+    /// Build a package file
     ///
-    /// Build a package recipe (a directory with package.nami.yaml) and print its store path
+    /// Build a package file (a directory with package.nami.yaml) and print its store path
     Build {
         recipe: PathBuf,
         /// Keep the build directory when the build fails
@@ -460,7 +460,7 @@ pub(crate) enum Command {
     ///
     /// Make your program one file that runs on any Linux distribution (glibc, x86_64), with nothing to install first
     ///
-    /// From a recipe folder (`nami bundle ./myapp`), a package from the
+    /// From a package folder (`nami bundle ./myapp`), a package from the
     /// catalog (`nami bundle jq`), a store path, or a program you built
     /// (`nami bundle ./target/release/myapp`). The file carries the
     /// program's whole closure, glibc
@@ -470,7 +470,7 @@ pub(crate) enum Command {
     /// `<file> --nami-bundle-help` lists what the file itself can do.
     #[command(verbatim_doc_comment)]
     Bundle {
-        /// A project folder (`.`: Rust, Go, CMake, Meson, or programs already built), a release tarball, a recipe folder, a package, a store path, or a program
+        /// A project folder (`.`: Rust, Go, CMake, Meson, or programs already built), a release tarball, a package folder, a package, a store path, or a program
         #[arg(required_unless_present_any = ["verify", "show_signing_key", "rotate_key"])]
         what: Option<String>,
         /// The file to write (default: ./<program>-x86_64)
@@ -554,9 +554,10 @@ pub(crate) enum Command {
     /// Put the bundle runtime in a nami binary (build.sh does, after building)
     #[command(hide = true)]
     AttachBundleRuntime { nami: PathBuf, runtime: PathBuf, net: Option<PathBuf>, arm: Option<PathBuf>, arm_net: Option<PathBuf> },
-    /// Write a recipe for you, or update one
+    /// Package files: write, show, copy or update one
     ///
-    /// Write a recipe (package.nami.yaml) for you, ready for `nami build`: from source code (`nami recipe from-url <repo or tarball URL>`, `nami recipe new <folder>`) or a Debian package (`nami recipe from-deb <url | file.deb | Ubuntu package>`); move one to its newest release (`nami recipe update <dir>`)
+    /// A package file (package.nami.yaml) written for you, ready for `nami build`: from source code (`nami package from-url <repo or tarball URL>`, `nami package new <folder>`) or a Debian package (`nami package from-deb <url | file.deb | Ubuntu package>`); what a package does besides installing its program (`nami package show <name>`); a copy of one to change (`nami package fork`) and what changed since (`nami package diff`); one moved to its newest release (`nami package update <dir>`). `nami recipe` is the same, for now.
+    #[command(name = "package", alias = "recipe")]
     Recipe {
         #[command(subcommand)]
         command: RecipeCommand,
@@ -652,14 +653,14 @@ pub(crate) enum Command {
     /// Install apps
     ///
     /// They go into your user.nami.yaml, for you alone: apps from nami's catalog by
-    /// name, from Flathub as flathub:<app id>, a recipe folder (./path), or a
+    /// name, from Flathub as flathub:<app id>, a package folder (./path), or a
     /// download (.deb, .rpm, AppImage). On a Mac, apps from Homebrew's casks too,
     /// as cask:<token> (cask:rectangle).
     ///
     /// What sets up the computer (a service, files in /etc, drivers: docker, steam, tailscale)
     /// is installed for everyone on it, in system.nami.yaml, by an administrator.
     Install {
-        /// Apps: names from the catalog, flathub:<app id>, cask:<token> (a Mac), ./recipe folders, recipes in a repo (github:owner/repo/packages/<name>) or downloads (.deb, .rpm, AppImage)
+        /// Apps: names from the catalog, flathub:<app id>, cask:<token> (a Mac), ./package folders, community packages (github:owner/repo/packages/<name>) or downloads (.deb, .rpm, AppImage)
         packages: Vec<String>,
         /// For the system: everyone on this computer, in system.nami.yaml (administrators)
         #[arg(long = "system", aliases = ["for-everyone", "everyone"])]
@@ -667,7 +668,7 @@ pub(crate) enum Command {
         /// Print JSON: {"ok": true} once it's done; an error as {"error": {"code", "message", "hint"}}
         #[arg(long)]
         json: bool,
-        /// Install a recipe from a repo without asking first (for scripts)
+        /// Install without asking first, a package that sets things up or a community one (for scripts)
         #[arg(long, short)]
         yes: bool,
     },
@@ -733,9 +734,12 @@ pub(crate) enum Command {
         json: bool,
         /// Flathub's apps too, after the catalog's (`flathub:<app id>`; those the catalog has are left out)
         #[arg(long)]
-        flathub: bool,        /// Only community recipes (people's, from GitHub): those that match, or every one
-        #[arg(long)]
+        flathub: bool,        /// Only community packages (people's, from GitHub): those that match, or every one
+        #[arg(long, hide = true)]
         community: bool,
+        /// Only from one source: nixpkgs, homebrew, flathub or community
+        #[arg(long, value_parser = ["nixpkgs", "homebrew", "flathub", "community"])]
+        source: Option<String>,
     },
     /// Show details about packages
     ///
@@ -1091,7 +1095,7 @@ pub(crate) enum ProposalsCommand {
 
 #[derive(Subcommand)]
 pub(crate) enum RecipeCommand {
-    /// A recipe from source code at a URL: a GitHub, GitLab or Codeberg
+    /// A package file from source code at a URL: a GitHub, GitLab or Codeberg
     /// repository (its latest release, or its newest tag), a release or
     /// tag's page, or any tarball. Writes <dir>/package.nami.yaml, and the
     /// source's sha256 in nami.lock next to it.
@@ -1104,7 +1108,7 @@ pub(crate) enum RecipeCommand {
         #[arg(long, short)]
         out: Option<PathBuf>,
     },
-    /// A recipe for source code in a folder (default: this one)
+    /// A package file for source code in a folder (default: this one)
     New {
         #[arg(default_value = ".", value_hint = clap::ValueHint::DirPath)]
         folder: PathBuf,
@@ -1112,7 +1116,7 @@ pub(crate) enum RecipeCommand {
         #[arg(long, short)]
         out: Option<PathBuf>,
     },
-    /// Move a recipe to its project's newest release (or --version), with
+    /// Move a package file to its project's newest release (or --version), with
     /// its source's sha256 and every other hash it records made again.
     /// One line per field it changed.
     Update {
@@ -1126,8 +1130,9 @@ pub(crate) enum RecipeCommand {
         #[arg(long)]
         refetch: bool,
     },
-    /// What a recipe in a repo builds, downloads and sets up, before you install it
-    /// (github:owner/repo/packages/<name>, at its newest commit)
+    /// What a package does besides installing its program: the units it starts, the files it
+    /// writes, its shell lines and groups, what it builds and downloads (a catalog name, or
+    /// github:owner/repo/packages/<name> at its newest commit)
     Show {
         address: String,
         /// As it would be for everyone, in system.nami.yaml
@@ -1136,8 +1141,8 @@ pub(crate) enum RecipeCommand {
         #[arg(long)]
         json: bool,
     },
-    /// A copy of a recipe to change: a community recipe (github:owner/repo/packages/<name>)
-    /// or a catalog package (as a recipe that extends it), in your packages/ folder, with a
+    /// A copy of a package to change: a community package (github:owner/repo/packages/<name>)
+    /// or a catalog package (a package file that extends it), in your packages/ folder, with a
     /// forked-from: line; your file lists the copy instead
     Fork {
         what: String,
@@ -1147,7 +1152,7 @@ pub(crate) enum RecipeCommand {
         #[arg(long)]
         json: bool,
     },
-    /// What changed where your copy of a recipe came from, since you copied it
+    /// What changed where your copy of a package came from, since you copied it
     Diff {
         /// The copy: its name in your packages/ folder, or its folder
         name: String,
@@ -1156,7 +1161,7 @@ pub(crate) enum RecipeCommand {
         #[arg(long)]
         json: bool,
     },
-    /// A recipe from a Debian package: a URL, a .deb file, or a package in
+    /// A package file from a Debian package: a URL, a .deb file, or a package in
     /// Ubuntu's archive by name. Writes <dir>/package.nami.yaml to check and build.
     FromDeb {
         what: String,
@@ -1187,8 +1192,8 @@ pub(crate) enum CatalogCommand {
         #[arg(long)]
         key: Vec<String>,
     },
-    /// The community recipes' list (community.json) from the repos packaging/community-discover.py
-    /// found: each recipe read, built (--build, in this store) and its checks run; failing
+    /// The community packages' list (community.json) from the repos packaging/community-discover.py
+    /// found: each package read, built (--build, in this store) and its checks run; failing
     /// ones are kept with why, and not shown
     Community {
         /// The repos found (repos.json)
@@ -1200,7 +1205,7 @@ pub(crate) enum CatalogCommand {
         /// The list before: a repo at the same commit keeps its entries, not built again
         #[arg(long)]
         previous: Option<PathBuf>,
-        /// Build each recipe and run its checks (else: only read)
+        /// Build each package and run its checks (else: only read)
         #[arg(long)]
         build: bool,
     },

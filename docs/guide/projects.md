@@ -199,7 +199,7 @@ A project in a public repository can offer tools it builds, for anyone to instal
 ```yaml
 # project.nami.yaml in github.com/acme/tools
 provides:
-  greet: ./tools/greet       # a recipe in the repo
+  greet: ./tools/greet       # a package file in the repo
 ```
 
 ```sh
@@ -212,7 +212,7 @@ nami install github:acme/tools#greet
 +   - github:acme/tools#greet
 ```
 
-Any nami file can list it the same way. A repository with a `flake.nix` and no recipe works too: an admin can install its package for everyone, as in `nami install github:numtide/treefmt`.
+Any nami file can list it the same way. A repository with a `flake.nix` and no package file works too: an admin can install its package for everyone, as in `nami install github:numtide/treefmt`.
 
 ## Share a base between projects
 

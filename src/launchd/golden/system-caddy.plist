@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Made by nami from /etc/nami/system.nami.yaml (services.caddy); changes here are replaced on the next apply. -->
+<!-- Caddy -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>dev.namios.svc.caddy</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/sh</string>
+    <string>-c</string>
+    <string>/bin/wait4path /nix/store &amp;&amp; exec "$@"</string>
+    <string>sh</string>
+    <string>/nix/store/if5p5vj18bgy2bmg0f957cxp85a35ill-caddy-2.11.9/bin/caddy</string>
+    <string>run</string>
+    <string>--environ</string>
+    <string>--config</string>
+    <string>/etc/caddy/Caddyfile</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key>
+    <string>/var/caddy</string>
+    <key>LOGNAME</key>
+    <string>caddy</string>
+    <key>USER</key>
+    <string>caddy</string>
+  </dict>
+  <key>UserName</key>
+  <string>caddy</string>
+  <key>GroupName</key>
+  <string>caddy</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>ExitTimeOut</key>
+  <integer>5</integer>
+  <key>StandardOutPath</key>
+  <string>/Library/Logs/nami/caddy.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Library/Logs/nami/caddy.log</string>
+</dict>
+</plist>

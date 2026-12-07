@@ -40,7 +40,7 @@ pub fn from_source(store: &Store, index: &Index, what: &str, opts: &Options) -> 
     } else {
         let dir = Path::new(what);
         ensure!(dir.is_dir(), "{what}: no such folder (a URL starts with https://)");
-        ensure!(opts.version.is_none(), "--version is for a URL; a folder's recipe has the version its files say");
+        ensure!(opts.version.is_none(), "--version is for a URL; a folder's package file has the version its files say");
         let dir = fs::canonicalize(dir)?;
         let name = dir.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_else(|| "app".into());
         Origin { name, version: String::new(), source: Source::Folder(dir), homepage: None }
@@ -194,7 +194,7 @@ fn resolve(store: &Store, url: &str, version: Option<&str>) -> Result<Origin> {
             Ok(Origin { name, version, source: Source::Url(source), homepage: Some(repo.url()) })
         }
         Upstream::File(file_url) => {
-            let (name, v) = upstream::name_version(&file_url).ok_or_else(|| anyhow!("{file_url}: nami can't tell its name and version from the file's name; download it into a folder and use `nami recipe new <folder>`"))?;
+            let (name, v) = upstream::name_version(&file_url).ok_or_else(|| anyhow!("{file_url}: nami can't tell its name and version from the file's name; download it into a folder and use `nami package new <folder>`"))?;
             let (source, v) = match version {
                 Some(w) if w != v => (upstream::moved_url(&file_url, &v, w, &v, w)?, w.to_string()),
                 _ => (file_url, v),

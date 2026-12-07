@@ -5,7 +5,9 @@ name: macOS
 # for real with tests/mac/e2e.sh: the curl installer against a site served on the runner (a
 # test catalog, tests/mac, signed with a test key), the /nix volume, the daemon, `nami
 # install`, apps with a window in Applications (~/Applications/nami Apps, and everyone's in
-# /Applications/nami Apps), a project, undo, and the uninstaller. And nami's app, nami.app (gui/): built, its
+# /Applications/nami Apps), a project, undo, services as launchd jobs (tests/mac/services.sh: a
+# person's LaunchAgents and the computer's LaunchDaemons, running, restarted, undone), and the
+# uninstaller. And nami's app, nami.app (gui/): built, its
 # unit tests, signed ad hoc, opened once (a window, a frame, then it ends); each Mac's tarball
 # has it, and e2e.sh checks the installer puts it in /Applications and the uninstaller takes it
 # away.
@@ -171,6 +173,13 @@ jobs:
       - name: What the daemon said
         if: always()
         run: sudo cat /var/log/nami-daemon.log 2>/dev/null || true
+      - name: What the services said
+        if: always()
+        run: |
+          for f in "$HOME"/Library/Logs/nami/*.log /Library/Logs/nami/*.log; do
+            [ -f "$f" ] && { echo "== $f"; sudo cat "$f"; }
+          done
+          ls -la "$HOME/Library/LaunchAgents" /Library/LaunchDaemons 2>/dev/null || true
       # (What nami's window showed, with apps from Homebrew's casks installed, and its Uninstall nami?, light and dark: e2e.sh's.)
       - uses: actions/upload-artifact@v4
         if: always()

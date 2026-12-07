@@ -1,5 +1,5 @@
 # fzf with Bob's changes: the same build, from a copy of Ada's recipe.
-forked-from: github:ada/nami-recipes/packages/fzf@0123456789abcdef0123456789abcdef01234567
+forked-from: github:ada/nami-packages/packages/fzf@0123456789abcdef0123456789abcdef01234567
 name: fzf
 version: 0.75.0
 source:

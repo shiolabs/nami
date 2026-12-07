@@ -134,8 +134,8 @@ pub fn from_deb(store: &Store, index: &Index, what: &str, out: Option<&Path>, re
     let mut text = String::new();
     text += &format!("# {name}: {summary}{}\n", if homepage.is_empty() { String::new() } else { format!(" ({homepage})") });
     text += &match &parts[0].from {
-        From::Url { url, .. } if url.starts_with(ARCHIVE) => format!("# Ubuntu {release}'s package, by `nami recipe from-deb {name}`.\n"),
-        _ => format!("# By `nami recipe from-deb {what}`.\n"),
+        From::Url { url, .. } if url.starts_with(ARCHIVE) => format!("# Ubuntu {release}'s package, by `nami package from-deb {name}`.\n"),
+        _ => format!("# By `nami package from-deb {what}`.\n"),
     };
     text += &format!("# Check it, then: nami build ./{}\n", dir.display().to_string().trim_start_matches("./"));
     text += &format!("name: {name}\nversion: {version}\n");
@@ -300,7 +300,7 @@ fn examine(store: &Store, parts: &[Part], m: &mut Mapper) -> Result<Found> {
                     found.missing.push(format!("Ubuntu's {}", alternatives.join(" | ")));
                 } else {
                     found.missing.push(format!(
-                        "Ubuntu's {} (part of this app? `nami recipe from-deb {}`, and install that too)",
+                        "Ubuntu's {} (part of this app? `nami package from-deb {}`, and install that too)",
                         alternatives.join(" | "),
                         alternatives[0]
                     ));

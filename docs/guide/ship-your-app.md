@@ -115,10 +115,10 @@ It asks with a notification, or a dialog where the desktop has no buttons on its
 
 ## Bundle something else
 
-`nami bundle` also takes a recipe, a catalog package, a program or a release tarball.
+`nami bundle` also takes a package folder, a catalog package, a program or a release tarball.
 
 ```sh
-nami bundle ./packages/myapp                # a recipe folder
+nami bundle ./packages/myapp                # a package folder
 nami bundle jq                              # a package from the catalog
 nami bundle ./target/release/myapp          # a program you built
 nami bundle myapp-1.0-linux-x86_64.tar.gz   # a release tarball

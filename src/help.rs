@@ -18,7 +18,7 @@ pub const GROUPS: &[(&str, &[&str])] = &[
     ("Your setup", &["apply", "check", "config", "show", "options", "secret", "home", "layers", "import"]),
     ("Changes and backups", &["undo", "history", "diff", "backup", "sync"]),
     ("Projects", &["new", "shell", "run", "try", "up", "down", "logs", "project"]),
-    ("Ship your apps", &["bundle", "build", "recipe", "push"]),
+    ("Ship your apps", &["bundle", "build", "package", "push"]),
     ("Apps from other distributions", &["start", "libraries", "add-to-launcher", "package-info", "file-apps"]),
     ("namiOS", &["desktop"]),
     ("Agents", &["mcp", "propose", "proposals"]),

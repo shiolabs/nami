@@ -248,15 +248,21 @@ pub struct Found {
     /// macOS...): said where Install would be.
     #[serde(default)]
     pub unavailable: Option<String>,
-    /// The package's own name (`fzf`): a community recipe's, whose attr is its address.
+    /// The package's own name (`fzf`): a community package's, whose attr is its address.
     #[serde(default, rename = "name")]
     pub package: Option<String>,
-    /// A community recipe's: its repo and what the index found it does.
+    /// A community package's: its repo and what the index found it does.
     #[serde(default)]
     pub community: Option<CommunityInfo>,
+    /// What it does besides installing its program, and its row's tags for that ("service",
+    /// "system files", "shell init", "builds"); none for a plain package.
+    #[serde(default)]
+    pub effects: Vec<Effect>,
+    #[serde(default)]
+    pub effect_tags: Vec<String>,
 }
 
-/// What the community index says of a recipe (`nami search`'s `community`).
+/// What the community index says of a package (`nami search`'s `community`).
 #[derive(Deserialize, Clone, Default, Debug, PartialEq)]
 #[serde(default)]
 pub struct CommunityInfo {
@@ -274,7 +280,7 @@ pub struct CommunityInfo {
     pub tested: Vec<String>,
     /// Its kinds, for Discover: `self-hosting`, `shell`, `developer`, `newer`.
     pub kinds: Vec<String>,
-    /// The catalog's version of the same name, when it has one (a newer recipe's).
+    /// The catalog's version of the same name, when it has one (a newer package's).
     pub catalog_version: Option<String>,
     /// Where it builds (`x86_64-linux`, `aarch64-darwin`...); none said: from source, anywhere.
     pub systems: Vec<String>,
@@ -297,8 +303,9 @@ pub enum Origin {
     Nixpkgs,
     Homebrew,
     Flathub,
-    GitHub,
-    /// nami's own recipes: apps the catalog's publisher builds and serves.
+    /// Someone's package on GitHub, listed by the community index.
+    Community,
+    /// Apps the catalog's publisher builds and serves.
     Nami,
 }
 
@@ -309,7 +316,7 @@ impl Origin {
             Origin::Nixpkgs => "nixos",
             Origin::Homebrew => "homebrew",
             Origin::Flathub => "flathub",
-            Origin::GitHub => "github",
+            Origin::Community => "github",
             Origin::Nami => "mark",
         }
     }
@@ -320,21 +327,173 @@ impl Origin {
             Origin::Nixpkgs => "From nixpkgs",
             Origin::Homebrew => "From Homebrew",
             Origin::Flathub => "From Flathub",
-            Origin::GitHub => "From GitHub",
+            Origin::Community => "From the community, on GitHub",
             Origin::Nami => "From nami",
         }
     }
 
-    /// Its name, after "Package from" (or "Recipe by").
+    /// Its name, as the source filter and a page say it.
     pub fn name(self) -> &'static str {
         match self {
             Origin::Nixpkgs => "nixpkgs",
             Origin::Homebrew => "Homebrew",
             Origin::Flathub => "Flathub",
-            Origin::GitHub => "GitHub",
+            Origin::Community => "Community",
             Origin::Nami => "nami",
         }
     }
+}
+
+/// What a package does besides installing its program (`effects` in `nami search` and
+/// `nami package show`): its services, files, shell lines, groups, build and source.
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Effect {
+    Unit {
+        #[serde(default)]
+        scope: String,
+        name: String,
+        #[serde(default)]
+        enabled: bool,
+        #[serde(default)]
+        starts: Option<String>,
+        #[serde(default)]
+        runs_as: Option<String>,
+    },
+    Launchd {
+        name: String,
+        #[serde(default)]
+        starts: Option<String>,
+    },
+    File {
+        path: String,
+        #[serde(default)]
+        mode: Option<String>,
+        #[serde(default)]
+        owner: Option<String>,
+        #[serde(default)]
+        dropin: bool,
+    },
+    Shell {
+        #[serde(default)]
+        shells: Vec<String>,
+        #[serde(default)]
+        lines: std::collections::BTreeMap<String, String>,
+    },
+    Group {
+        name: String,
+        #[serde(default)]
+        members: Option<String>,
+    },
+    Build {
+        #[serde(default)]
+        with: Option<String>,
+        #[serde(default)]
+        extends: Option<String>,
+    },
+    Download {
+        #[serde(default)]
+        host: String,
+        #[serde(default)]
+        url: String,
+    },
+    Source {
+        address: String,
+        #[serde(default)]
+        commit: String,
+        #[serde(default)]
+        reviewed: bool,
+    },
+    /// One a newer nami knows: left out.
+    #[serde(other)]
+    Other,
+}
+
+impl Effect {
+    /// Its line, exactly as nami says it (`nami package show`).
+    pub fn line(&self) -> Option<String> {
+        Some(match self {
+            Effect::Unit { scope, name, enabled, starts, runs_as } => {
+                let mut how = Vec::new();
+                if *enabled {
+                    how.push("enabled".to_string());
+                }
+                match starts.as_deref() {
+                    Some("boot") => how.push("started at boot".into()),
+                    Some("login") => how.push("started at login".into()),
+                    Some("socket") => how.push("started by its socket".into()),
+                    Some(t) if t.starts_with("timer") => how.push(format!("started by a timer ({})", t.trim_start_matches("timer").trim_start_matches(':').trim())),
+                    Some(other) => how.push(format!("started at {other}")),
+                    None => {}
+                }
+                if let Some(who) = runs_as {
+                    how.push(format!("runs as {who}"));
+                }
+                let scope = if scope == "user" { "user" } else { "system" };
+                if how.is_empty() { format!("systemd {scope} unit {name}") } else { format!("systemd {scope} unit {name} — {}", how.join(", ")) }
+            }
+            Effect::Launchd { name, starts } => match starts.as_deref() {
+                Some(s) => format!("launchd agent {name} — started at {s}"),
+                None => format!("launchd agent {name}"),
+            },
+            Effect::File { path, mode, owner, dropin } => {
+                let what = if *dropin { "drop-in" } else { "writes" };
+                let how: Vec<&str> = [mode.as_deref(), owner.as_deref()].into_iter().flatten().collect();
+                if how.is_empty() { format!("{what} {path}") } else { format!("{what} {path} ({})", how.join(" ")) }
+            }
+            Effect::Shell { shells, lines } => {
+                let first = shells.iter().find_map(|s| lines.get(s)).or_else(|| lines.values().next()).cloned().unwrap_or_default();
+                format!("shell init ({}): {first}", shells.join(", "))
+            }
+            Effect::Group { name, members } => match members {
+                Some(m) => format!("group {name} created; {m} added"),
+                None => format!("group {name} created"),
+            },
+            Effect::Build { with, extends } => match (with, extends) {
+                (_, Some(e)) => format!("built on this computer: nixpkgs' {e} with changes"),
+                (Some(w), None) => format!("built from source on this computer ({w})"),
+                (None, None) => "built from source on this computer".into(),
+            },
+            Effect::Download { host, url } => format!("downloads from {}", if host.is_empty() { url } else { host }),
+            Effect::Source { address, commit, reviewed } => {
+                let at = if commit.is_empty() { String::new() } else { format!(" @ {}", commit.chars().take(7).collect::<String>()) };
+                format!("source {address}{at}{}", if *reviewed { "" } else { ", not reviewed by nami" })
+            }
+            Effect::Other => return None,
+        })
+    }
+
+    /// Its glyph, beside its line.
+    pub fn glyph(&self) -> &'static str {
+        match self {
+            Effect::Unit { .. } | Effect::Launchd { .. } => "server",
+            Effect::File { .. } => "file",
+            Effect::Shell { .. } => "terminal",
+            Effect::Group { .. } => "people",
+            Effect::Build { .. } => "hammer",
+            Effect::Download { .. } => "download",
+            Effect::Source { .. } => "git-commit",
+            Effect::Other => "package",
+        }
+    }
+
+    /// What removing it takes away, said in the remove question: units stopped and removed,
+    /// files removed, groups removed. None for what leaves nothing behind.
+    pub fn removed(&self) -> Option<String> {
+        Some(match self {
+            Effect::Unit { scope, name, .. } => format!("stops and removes the {} unit {name}", if scope == "user" { "user" } else { "system" }),
+            Effect::Launchd { name, .. } => format!("stops and removes the launchd agent {name}"),
+            Effect::File { path, .. } => format!("removes {path}"),
+            Effect::Shell { shells, .. } => format!("removes its shell init ({})", shells.join(", ")),
+            Effect::Group { name, .. } => format!("removes the group {name}"),
+            _ => return None,
+        })
+    }
+}
+
+/// A package's effects as the question and its page list them: in nami's order, each line once.
+pub fn effect_lines(effects: &[Effect]) -> Vec<(&'static str, String)> {
+    effects.iter().filter_map(|e| e.line().map(|l| (e.glyph(), l))).collect()
 }
 
 impl Found {
@@ -342,7 +501,7 @@ impl Found {
     /// catalog's publisher builds), as nami's own search tags it (src/show.rs, source_tag).
     pub fn origin(&self) -> Origin {
         match self.source.as_deref() {
-            _ if self.community() => Origin::GitHub,
+            _ if self.community() => Origin::Community,
             _ if self.cask() => Origin::Homebrew,
             _ if self.flathub() => Origin::Flathub,
             None if self.publisher.is_some() => Origin::Nami,
@@ -350,35 +509,25 @@ impl Found {
         }
     }
 
-    /// A recipe (nami YAML that builds or sets something up: nami's own, or someone's on
-    /// GitHub), not a package as its source has it.
-    pub fn recipe(&self) -> bool {
-        matches!(self.origin(), Origin::GitHub | Origin::Nami)
-    }
-
-    /// Who made a recipe: nami, or its repo (`ada/nami-recipes`).
-    pub fn maker(&self) -> Option<String> {
+    /// Where it's from, said on its page: "From nixpkgs", "Community · ada/nami-packages".
+    pub fn from_said(&self) -> String {
         match self.origin() {
-            Origin::Nami => Some("nami".into()),
-            Origin::GitHub => self.repo(),
-            _ => None,
+            Origin::Community => format!("Community · {}", self.repo().unwrap_or_default()),
+            o => format!("From {}", o.name()),
         }
     }
 
-    /// What kind it is, said on its page: "Package from nixpkgs", "Recipe by ada/nami-recipes".
-    pub fn kind_said(&self) -> String {
-        match self.maker() {
-            Some(m) => format!("Recipe by {m}"),
-            None => format!("Package from {}", self.origin().name()),
-        }
+    /// It does more than install its program: a service, files, shell lines, a build.
+    pub fn has_effects(&self) -> bool {
+        !self.effects.is_empty() || !self.effect_tags.is_empty()
     }
 
-    /// A community recipe: someone's repo on GitHub, listed but not reviewed by nami.
+    /// A community package: someone's repo on GitHub, listed but not reviewed by nami.
     pub fn community(&self) -> bool {
         self.source.as_deref() == Some("community") || self.attr.starts_with("github:")
     }
 
-    /// The repo a community recipe is from (`ada/nami-recipes`).
+    /// The repo a community package is from (`ada/nami-packages`).
     pub fn repo(&self) -> Option<String> {
         if let Some(c) = self.community.as_ref().filter(|c| !c.repo.is_empty()) {
             return Some(c.repo.clone());
@@ -397,7 +546,7 @@ impl Found {
     }
 
     pub fn name(&self) -> String {
-        // A recipe's folder's name (`fzf` in github:ada/nami-recipes/packages/fzf).
+        // A community package's folder's name (`fzf` in github:ada/nami-packages/packages/fzf).
         let folder = || self.attr.trim_end_matches('/').rsplit('/').next().map(String::from);
         let own = self.package.clone().or_else(folder).filter(|_| self.community());
         self.title.clone().or(own).unwrap_or_else(|| self.attr.clone())
@@ -447,11 +596,12 @@ pub fn search_flathub(term: &str) -> Result<Vec<Found>, String> {
     Ok(found.into_iter().filter(Found::flathub).collect())
 }
 
-/// What a community recipe does, from its repo's newest commit (`nami recipe show`): asked
-/// before it's installed.
+/// What a package does, before it's installed or removed (`nami package show`): a catalog
+/// name's (nami's own setup for it, if any) or a community package's, from its repo's newest
+/// commit.
 #[derive(Deserialize, Clone, Default, Debug, PartialEq)]
 #[serde(default)]
-pub struct Recipe {
+pub struct Shown {
     pub address: String,
     pub repo: String,
     pub commit: String,
@@ -464,6 +614,7 @@ pub struct Recipe {
     pub downloads: Vec<String>,
     pub deps: Vec<String>,
     pub services: Vec<String>,
+    /// The paths it writes.
     pub files: Vec<String>,
     pub groups: Vec<String>,
     pub other: Vec<String>,
@@ -471,47 +622,56 @@ pub struct Recipe {
     pub as_root: bool,
     pub file: String,
     pub forked_from: Option<String>,
-    /// Its own files at that commit (package.nami.yaml, checks.nami.yaml), by name, and those
-    /// too big to carry. (`files` is what it writes.)
-    pub recipe_files: std::collections::BTreeMap<String, String>,
+    /// Its package file and checks at that commit (package.nami.yaml, checks.nami.yaml), by
+    /// name, and those too big to carry.
+    pub package_files: std::collections::BTreeMap<String, String>,
     pub files_left_out: Vec<String>,
+    pub effects: Vec<Effect>,
+    pub effect_tags: Vec<String>,
 }
 
-impl Recipe {
-    /// From `nami recipe show --json`: its own files under `recipe_files`, or under `files`
-    /// when that's a map of names to text rather than the list of paths it writes.
-    pub fn from_json(mut v: serde_json::Value) -> Result<Recipe, String> {
+impl Shown {
+    /// From `nami package show --json`: its own files under `package_files` (or the older
+    /// `recipe_files`, or `files` when that's a map of names to text, not the paths it writes).
+    pub fn from_json(mut v: serde_json::Value) -> Result<Shown, String> {
+        let empty = |v: &serde_json::Value, k: &str| v.get(k).is_none_or(|r| r.as_object().is_none_or(|m| m.is_empty()));
         if let Some(own) = v.get("files").filter(|f| f.is_object()).cloned() {
             v["files"] = serde_json::json!([]);
-            if v.get("recipe_files").is_none_or(|r| r.as_object().is_none_or(|m| m.is_empty())) {
-                v["recipe_files"] = own;
+            if empty(&v, "package_files") {
+                v["package_files"] = own;
             }
         }
-        serde_json::from_value(v).map_err(|e| format!("nami recipe show: {e}"))
+        if empty(&v, "package_files") {
+            if let Some(old) = v.get("recipe_files").cloned() {
+                v["package_files"] = old;
+            }
+        }
+        serde_json::from_value(v).map_err(|e| format!("nami package show: {e}"))
     }
 }
 
-/// Every listed community recipe, most stars first, copies under their originals: for
-/// Discover's Community Recipes.
+/// Every listed community package, most stars first, copies under their originals: for
+/// Discover's Community Packages.
 pub fn community_list() -> Result<Vec<Found>, String> {
-    let found: Vec<Found> = json(&["search", "--community", "--json"])?;
+    let found: Vec<Found> = json(&["search", "--source", "community", "--json"])?;
     Ok(found.into_iter().filter(Found::community).collect())
 }
 
-pub fn recipe_show(address: &str, system: bool) -> Result<Recipe, String> {
-    let mut args = vec!["recipe", "show", address];
+/// What `what` (a catalog name or a community package's address) does: `nami package show`.
+pub fn package_show(what: &str, system: bool) -> Result<Shown, String> {
+    let mut args = vec!["package", "show", what];
     if system {
         args.push("--system");
     }
     args.push("--json");
-    Recipe::from_json(json(&args)?)
+    Shown::from_json(json(&args)?)
 }
 
-/// Copy a community recipe into the person's packages folder, their file then using the copy
-/// (`nami recipe fork`). The copy's folder.
-pub fn recipe_fork(address: &str, system: bool) -> Result<String, String> {
+/// Copy a package into the person's packages folder, their file then using the copy
+/// (`nami package fork`). The copy's folder.
+pub fn package_fork(what: &str, system: bool) -> Result<String, String> {
     let mut cmd = nami();
-    cmd.args(["recipe", "fork", address]);
+    cmd.args(["package", "fork", what]);
     if system {
         cmd.arg("--system");
     }
@@ -522,7 +682,7 @@ pub fn recipe_fork(address: &str, system: bool) -> Result<String, String> {
     folder_said(&String::from_utf8_lossy(&out.stdout)).ok_or_else(|| "nami didn't say where the copy is".into())
 }
 
-/// The folder in what `nami recipe fork` prints: its JSON's `folder` (or `path`), else its
+/// The folder in what `nami package fork` prints: its JSON's `folder` (or `path`), else its
 /// last line.
 fn folder_said(out: &str) -> Option<String> {
     if let Ok(v) = serde_json::from_str::<serde_json::Value>(out.trim()) {
@@ -536,50 +696,94 @@ fn folder_said(out: &str) -> Option<String> {
 
 #[cfg(test)]
 #[test]
-fn a_community_recipe_is_read_from_search_and_show() {
+fn a_community_package_is_read_from_search_and_show() {
     let f: Found = serde_json::from_value(serde_json::json!({
-        "attr": "github:ada/nami-recipes/packages/fzf", "name": "fzf", "version": "0.75.0", "description": "A fuzzy finder",
-        "license": "MIT", "publisher": "ada/nami-recipes", "source": "community", "app": false, "installed": false,
-        "community": { "repo": "ada/nami-recipes", "path": "packages/fzf", "commit": "0123", "committed": "2026-12-01", "stars": 12,
-                       "builds": true, "services": [], "sets_up": [], "downloads": ["https://x/y.tar.gz"], "forked_from": null, "forks": 0, "tested": ["parses", "builds"] }
+        "attr": "github:ada/nami-packages/packages/fzf", "name": "fzf", "version": "0.75.0", "description": "A fuzzy finder",
+        "license": "MIT", "publisher": "ada/nami-packages", "source": "community", "app": false, "installed": false,
+        "community": { "repo": "ada/nami-packages", "path": "packages/fzf", "commit": "0123", "committed": "2026-12-01", "stars": 12,
+                       "builds": true, "services": [], "sets_up": [], "downloads": ["https://x/y.tar.gz"], "forked_from": null, "forks": 0, "tested": ["parses", "builds"] },
+        "effects": [{ "kind": "build", "with": "go" }, { "kind": "someday-new" }], "effect_tags": ["builds"]
     }))
     .unwrap();
-    assert!(f.community() && !f.flathub());
+    assert!(f.community() && !f.flathub() && f.has_effects());
     assert_eq!(f.name(), "fzf");
-    assert_eq!(f.repo().as_deref(), Some("ada/nami-recipes"));
+    assert_eq!(f.repo().as_deref(), Some("ada/nami-packages"));
     assert_eq!(f.community.as_ref().unwrap().tested, vec!["parses", "builds"]);
+    // An effect a newer nami knows is read, and left out of what's said.
+    assert_eq!(effect_lines(&f.effects), vec![("hammer", "built from source on this computer (go)".to_string())]);
     // Said nowhere where it builds: from source, so anywhere.
     assert!(f.community.as_ref().unwrap().mac_and_linux());
     let linux: CommunityInfo = serde_json::from_value(serde_json::json!({ "systems": ["x86_64-linux", "aarch64-linux"], "kinds": ["self-hosting"], "catalog_version": "1.2" })).unwrap();
     assert!(!linux.mac_and_linux() && linux.kinds == ["self-hosting"] && linux.catalog_version.as_deref() == Some("1.2"));
-    assert!(f.recipe() && f.origin() == Origin::GitHub && f.kind_said() == "Recipe by ada/nami-recipes");
+    assert!(f.origin() == Origin::Community && f.from_said() == "Community · ada/nami-packages");
     // The catalog's keep their names, and say nothing of a repo.
     let gimp: Found = serde_json::from_value(serde_json::json!({ "attr": "gimp", "name": "gimp", "title": "GIMP" })).unwrap();
-    assert!(!gimp.community() && gimp.repo().is_none() && gimp.name() == "GIMP");
-    assert!(!gimp.recipe() && gimp.origin() == Origin::Nixpkgs && gimp.kind_said() == "Package from nixpkgs");
+    assert!(!gimp.community() && gimp.repo().is_none() && gimp.name() == "GIMP" && !gimp.has_effects());
+    assert!(gimp.origin() == Origin::Nixpkgs && gimp.from_said() == "From nixpkgs");
     let of = |v: serde_json::Value| serde_json::from_value::<Found>(v).unwrap();
     // nami's own apps: a publisher, no source. Flathub's have a publisher too, and a source.
-    let own = of(serde_json::json!({ "attr": "zen-browser", "publisher": "nami" }));
-    assert!(own.recipe() && own.origin() == Origin::Nami && own.maker().as_deref() == Some("nami"));
+    assert_eq!(of(serde_json::json!({ "attr": "zen-browser", "publisher": "nami" })).origin(), Origin::Nami);
     let flat = of(serde_json::json!({ "attr": "flathub:org.gimp.GIMP", "source": "flathub", "publisher": "GIMP team" }));
-    assert!(!flat.recipe() && flat.origin() == Origin::Flathub && flat.kind_said() == "Package from Flathub");
+    assert!(flat.origin() == Origin::Flathub && flat.from_said() == "From Flathub");
     assert_eq!(of(serde_json::json!({ "attr": "cask:firefox", "source": "cask" })).origin(), Origin::Homebrew);
     // An address without the index's word: its repo from the address.
-    let bare: Found = serde_json::from_value(serde_json::json!({ "attr": "github:bob/recipes/packages/x" })).unwrap();
-    assert!(bare.community() && bare.repo().as_deref() == Some("bob/recipes") && bare.name() == "x");
+    let bare: Found = serde_json::from_value(serde_json::json!({ "attr": "github:bob/packages/packages/x" })).unwrap();
+    assert!(bare.community() && bare.repo().as_deref() == Some("bob/packages") && bare.name() == "x");
 
-    let r: Recipe = serde_json::from_value(serde_json::json!({
-        "address": "github:ada/nami-recipes/packages/fzf", "repo": "ada/nami-recipes", "commit": "0123456789abcdef0123456789abcdef01234567",
+    let r = Shown::from_json(serde_json::json!({
+        "address": "github:ada/nami-packages/packages/fzf", "repo": "ada/nami-packages", "commit": "0123456789abcdef0123456789abcdef01234567",
         "name": "fzf", "version": "0.75.0", "listed": true, "builds": true, "build_system": "go", "downloads": [], "deps": ["go"],
         "services": ["fzfd.service"], "files": ["/etc/fzf.conf"], "groups": [], "other": [], "as_root": true, "file": "system.nami.yaml", "forked_from": null
     }))
     .unwrap();
     assert!(r.as_root && r.listed && r.build_system.as_deref() == Some("go"));
-    // Its own files, under either name; `files` stays what it writes.
-    let own = Recipe::from_json(serde_json::json!({ "files": ["/etc/x"], "recipe_files": { "package.nami.yaml": "name: x\n" } })).unwrap();
-    assert_eq!((own.files, own.recipe_files.len()), (vec!["/etc/x".to_string()], 1));
-    let map = Recipe::from_json(serde_json::json!({ "files": { "package.nami.yaml": "name: x\n" }, "files_left_out": ["big.patch (80 KB, over 64 KB)"] })).unwrap();
-    assert!(map.files.is_empty() && map.recipe_files["package.nami.yaml"] == "name: x\n" && map.files_left_out.len() == 1);
+    // Its package file under any of its names; `files` stays what it writes.
+    let own = Shown::from_json(serde_json::json!({ "files": ["/etc/x"], "package_files": { "package.nami.yaml": "name: x\n" } })).unwrap();
+    assert_eq!((own.files, own.package_files.len()), (vec!["/etc/x".to_string()], 1));
+    let old = Shown::from_json(serde_json::json!({ "recipe_files": { "package.nami.yaml": "name: x\n" } })).unwrap();
+    assert_eq!(old.package_files.len(), 1);
+    let map = Shown::from_json(serde_json::json!({ "files": { "package.nami.yaml": "name: x\n" }, "files_left_out": ["big.patch (80 KB, over 64 KB)"] })).unwrap();
+    assert!(map.files.is_empty() && map.package_files["package.nami.yaml"] == "name: x\n" && map.files_left_out.len() == 1);
+}
+
+#[cfg(test)]
+#[test]
+fn each_effect_is_said_exactly() {
+    let effects: Vec<Effect> = serde_json::from_value(serde_json::json!([
+        { "kind": "unit", "scope": "system", "name": "caddy.service", "enabled": true, "starts": "boot", "runs_as": "caddy" },
+        { "kind": "unit", "scope": "user", "name": "syncthing.service", "enabled": true, "starts": "login", "runs_as": null },
+        { "kind": "launchd", "name": "dev.namios.svc.syncthing", "starts": "login" },
+        { "kind": "file", "path": "/etc/caddy/Caddyfile", "mode": "0644", "owner": "root:root", "dropin": false },
+        { "kind": "file", "path": "/etc/systemd/system/syncthing.service.d/nami.conf", "mode": "0644", "owner": "root:root", "dropin": true },
+        { "kind": "shell", "shells": ["bash", "zsh", "fish"], "lines": { "zsh": "eval \"$(zoxide init zsh)\"", "bash": "eval \"$(zoxide init bash)\"" } },
+        { "kind": "group", "name": "syncthing", "members": "admins" },
+        { "kind": "build", "with": "go", "extends": null },
+        { "kind": "build", "with": null, "extends": "syncthing" },
+        { "kind": "download", "host": "github.com", "url": "https://github.com/x" },
+        { "kind": "source", "address": "github:ada/nami-packages/packages/syncthing", "commit": "4f1c2a9b0d3e", "reviewed": false }
+    ]))
+    .unwrap();
+    let lines: Vec<String> = effect_lines(&effects).into_iter().map(|(_, l)| l).collect();
+    assert_eq!(
+        lines,
+        [
+            "systemd system unit caddy.service — enabled, started at boot, runs as caddy",
+            "systemd user unit syncthing.service — enabled, started at login",
+            "launchd agent dev.namios.svc.syncthing — started at login",
+            "writes /etc/caddy/Caddyfile (0644 root:root)",
+            "drop-in /etc/systemd/system/syncthing.service.d/nami.conf (0644 root:root)",
+            "shell init (bash, zsh, fish): eval \"$(zoxide init bash)\"",
+            "group syncthing created; admins added",
+            "built from source on this computer (go)",
+            "built on this computer: nixpkgs' syncthing with changes",
+            "downloads from github.com",
+            "source github:ada/nami-packages/packages/syncthing @ 4f1c2a9, not reviewed by nami",
+        ]
+    );
+    let gone: Vec<String> = effects.iter().filter_map(Effect::removed).collect();
+    assert_eq!(gone[0], "stops and removes the system unit caddy.service");
+    assert!(gone.contains(&"removes /etc/caddy/Caddyfile".to_string()) && gone.contains(&"removes the group syncthing".to_string()));
+    assert_eq!(gone.len(), 7);
 }
 
 #[cfg(test)]

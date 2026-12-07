@@ -22,6 +22,7 @@ mod bundle_trust;
 mod bundle_update;
 mod catalog;
 mod community;
+mod effects;
 mod cleanup;
 mod complete;
 mod config;
@@ -50,6 +51,7 @@ mod home;
 mod import;
 mod index;
 mod index_file;
+mod launchd;
 mod layers;
 mod lock;
 mod log;
@@ -360,8 +362,8 @@ fn run(cli: Parsed) -> Result<()> {
         Command::Info { packages, json, screenshots, all, .. } => return cmd::packages::info(&root, packages, json, screenshots, all),
         Command::Gc { old, keep, older_than, now, dry_run: true, mine, json, .. } => return cmd::generations::gc_dry_run(&root, old, keep, older_than, now, mine, json),
         Command::Storage { json } => return cmd::generations::storage(&root, json),
-        Command::Search { term, json, community: true, .. } => return cmd::packages::search_community(&root, term, json),
-        Command::Search { term, all, category, json, flathub: with_flathub, .. } => return cmd::packages::search(&root, term, all, category, json, with_flathub),
+        Command::Search { term, json, community, source, .. } if community || source.as_deref() == Some("community") => return cmd::packages::search_community(&root, term, json),
+        Command::Search { term, all, category, json, flathub: with_flathub, source, .. } => return cmd::packages::search(&root, term, all, category, json, with_flathub, source),
         // Without nami's lock: it runs nami doctor and nami history.
         Command::Report { message, yes, no_files, show, json } => return cmd::misc::send_report(&root, message, yes, no_files, show, json),
         // Not under the lock: the new release's setup.sh runs nami commands that take it.
@@ -387,8 +389,9 @@ fn run(cli: Parsed) -> Result<()> {
             Cli { color: style::Choice::Auto, command: Command::OsUpdate { set_up: false } }
         }
         // A recipe from someone's repo: what it does, and a yes, before anything changes.
-        Command::Install { packages, system, json, yes: false } if packages.iter().any(|p| community::is_recipe_address(p)) => {
-            cmd::packages::confirm_recipes(&root, &packages, system || profile::is_root(), json)?;
+        // A package that does more than install its program: what it does, and a yes, first.
+        Command::Install { packages, system, json, yes: false } if packages.iter().any(|p| cmd::packages::asks_first(p)) => {
+            cmd::packages::confirm_packages(&root, &packages, system || profile::is_root(), json)?;
             Cli { color: style::Choice::Auto, command: Command::Install { packages, system, json, yes: true } }
         }
         other => Cli { color: style::Choice::Auto, command: other },

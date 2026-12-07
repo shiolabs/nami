@@ -25,6 +25,24 @@ STORE_PLIST=/Library/LaunchDaemons/dev.namios.store.plist
 DAEMON_PLIST=/Library/LaunchDaemons/dev.namios.daemon.plist
 UPDATE_PLIST=/Library/LaunchDaemons/dev.namios.update.plist
 
+# The computer's services nami set up (launchd jobs, src/launchd.rs) and its /etc files: gone
+# (one you changed stays), and what they replaced back.
+if [ -x /nix/var/nami/bin/nami ]; then
+  /nix/var/nami/bin/nami let-go || echo "(nami couldn't take back its services and /etc files; they're left as they are)"
+fi
+# Each person's services: their LaunchAgents nami made, stopped where they run.
+/usr/bin/dscl . -list /Users UniqueID 2>/dev/null | while read -r who uid; do
+  home=$(/usr/bin/dscl . -read "/Users/$who" NFSHomeDirectory 2>/dev/null | /usr/bin/sed 's/^NFSHomeDirectory: *//')
+  case $home in /*) ;; *) continue ;; esac
+  for f in "$home"/Library/LaunchAgents/dev.namios.svc.*.plist; do
+    [ -f "$f" ] && /usr/bin/grep -q 'Made by nami' "$f" || continue
+    label=$(basename "$f" .plist)
+    /bin/launchctl bootout "gui/$uid/$label" >/dev/null 2>&1 || true
+    rm -f "$f"
+    echo "stopped and removed $who's service ${label#dev.namios.svc.}"
+  done
+done
+
 # The daily update and the daemon first: nothing writes while we clean up. (The update's
 # plist only when nami made it: src/auto_update.rs.)
 /bin/launchctl bootout system/dev.namios.update >/dev/null 2>&1 || true

@@ -610,11 +610,14 @@ impl<'a> Profiles<'a> {
     }
 
     pub fn services_target(&self) -> Option<crate::services::Target> {
-        // A Mac has no systemd.
-        if crate::index::MAC {
-            return None;
-        }
         let root = self.store.root();
+        // A Mac's are launchd's jobs (crate::launchd).
+        if crate::index::MAC {
+            if self.system {
+                return Some(crate::services::Target::mac_system(root, &self.store.var_dir()));
+            }
+            return std::env::var_os("HOME").map(|h| crate::services::Target::mac_user(root, Path::new(&h)));
+        }
         if self.system {
             return Some(crate::services::Target::system(root, &self.store.var_dir()));
         }

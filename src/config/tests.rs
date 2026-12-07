@@ -568,7 +568,7 @@ fn option_examples_are_valid() {
             assert!(d.is_empty(), "{}: {:?}", o.key, d.iter().map(|d| &d.message).collect::<Vec<_>>());
             continue;
         }
-        if o.key.contains("a recipe") {
+        if o.key.contains("a build)") {
             let d = check(o.example, "packages/example/package.nami.yaml", &dir, None);
             assert!(d.is_empty(), "{}: {:?}", o.key, d.iter().map(|d| &d.message).collect::<Vec<_>>());
             continue;

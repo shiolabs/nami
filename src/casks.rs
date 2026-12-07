@@ -1753,6 +1753,8 @@ pub fn item(s: &Summary, installed: Option<&str>) -> crate::query::Item {
         source: Some(SOURCE.to_string()),
         unavailable: s.refusal.clone(),
         community: None,
+        effects: Vec::new(),
+        effect_tags: Vec::new(),
     }
 }
 

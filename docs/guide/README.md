@@ -20,7 +20,7 @@ How to use nami, on the distribution you have. The same pages are at
 
 - [Projects](projects.md)
 - [Apps from other distributions](other-distributions.md)
-- [Your own packages](recipes.md)
+- [Your own packages](packages.md)
 - [Ship your app](ship-your-app.md)
 - [Share builds](share-builds.md)
 

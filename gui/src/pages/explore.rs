@@ -86,17 +86,21 @@ pub struct Explore {
     /// An app's page: the release line its Install keeps it at (None: the newest).
     pub pick: Option<String>,
     pub kinds_scroll: gpui::ScrollHandle,
-    /// A community recipe's Install, asked first (pages/community.rs).
+    /// Install of a package that does more than install its program, asked first, and Remove,
+    /// asked with what goes (pages/community.rs).
     pub asking: Option<super::community::Asking>,
-    /// A community recipe's copy to change, being made or made.
+    pub removing: Option<super::community::Removing>,
+    /// A community package's copy to change, being made or made.
     pub copying: Option<super::community::Copying>,
-    /// Every listed community recipe, for Discover (asked once).
+    /// Every listed community package, for Discover (asked once).
     pub community: Option<Result<Vec<Found>, String>>,
     pub community_loading: bool,
-    /// What `nami recipe show` says of the recipe whose page is open (None: asked).
-    pub recipe: Option<(String, Option<Result<nami::Recipe, String>>)>,
-    /// A recipe page's files shown whole, not only their first lines.
-    pub recipe_all: bool,
+    /// What `nami package show` says of the package whose page is open (None: asked).
+    pub package_shown: Option<(String, Option<Result<nami::Shown, String>>)>,
+    /// A package page's files shown whole, not only their first lines.
+    pub file_all: bool,
+    /// A search's source: None, all of them.
+    pub source: Option<nami::Origin>,
 }
 
 #[derive(Clone)]
@@ -137,7 +141,7 @@ pub fn load<V: Explorer>(g: &mut V, cx: &mut Context<V>) {
 pub fn open<V: Explorer>(g: &mut V, found: Option<Found>, attr: String, cx: &mut Context<V>) {
     g.explore().for_system = false;
     g.explore().pick = None;
-    // A community recipe isn't in the catalog: what the search found is all there is.
+    // A community package isn't in the catalog: what the search found is all there is.
     let community = found.as_ref().is_some_and(Found::community) || attr.starts_with("github:");
     g.explore().app = Some(AppView { attr: attr.clone(), first: found, info: None, versions: None, all: false, shot: 0, similar: Vec::new() });
     if community {
@@ -376,9 +380,16 @@ impl Explorer for Shell {
         self.asking_remove.as_deref() == Some(attr)
     }
 
+    /// Remove asks with exactly what goes (pages/community.rs).
     fn ask_remove(&mut self, attr: Option<&str>, cx: &mut Context<Self>) {
-        self.asking_remove = attr.map(String::from);
-        cx.notify();
+        self.asking_remove = None;
+        match attr {
+            Some(a) => super::community::ask_remove(self, Target::for_app(self, a), a, cx),
+            None => {
+                self.explore.removing = None;
+                cx.notify();
+            }
+        }
     }
 
     fn listed_text(&self, attr: &str) -> String {
@@ -397,8 +408,8 @@ impl Explorer for Shell {
             None => json!(attr),
         };
         let t = Target::for_app(self, attr);
-        // A community recipe asks first, with what it does.
-        if attr.starts_with("github:") && t.pick.is_none() && t.entry(attr).is_none() {
+        // A community package, or one that does more than install its program, asks first.
+        if t.pick.is_none() && t.entry(attr).is_none() && super::community::asks(self, attr) {
             return super::community::ask(self, t, attr, cx);
         }
         put(self, t, attr, value, cx)
@@ -814,6 +825,13 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
         (_, Some(f)) => f.clone(),
         _ => serde_json::from_value(json!({ "attr": attr })).expect("a Found needs only its attr"),
     };
+    // `nami info` doesn't say what a package does besides; the search did.
+    let mut f = f;
+    if !f.has_effects() {
+        if let Some(first) = view.first.as_ref() {
+            (f.effects, f.effect_tags) = (first.effects.clone(), first.effect_tags.clone());
+        }
+    }
     let listed = g.listed(&attr);
     let pinned: Option<String> = listed.clone().flatten();
     let back_to = g.back_to();
@@ -903,7 +921,7 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                 };
                 if for_system && !this.sets_up_system(&a) {
                     let t = Target { for_system: true, ..Target::file(this, true) };
-                    if a.starts_with("github:") {
+                    if super::community::asks(this, &a) {
                         return super::community::ask(this, t, &a, cx);
                     }
                     put(this, t, &a, value, cx)
@@ -929,16 +947,16 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     }
 
     let licence = if f.unfree { "Not free software" } else { "Free software" };
-    // Which kind it is, first: a package (with its source's mark) or a recipe (and who made it).
+    // Where it's from, first, with its source's mark; then what it does besides, as tags.
     let by = f.publisher.as_ref().filter(|_| f.flathub()).map(|p| format!("by {p}"));
     // Casks don't say their licence.
     let rest = [by, (!f.version.is_empty()).then(|| format!("Version {}", f.version)), (!f.cask()).then(|| licence.to_string())].into_iter().flatten().collect::<Vec<_>>();
     let origin = f.origin();
     let meta = div().flex().flex_wrap().items_center().gap(px(6.))
-        .when(f.recipe(), |d| d.child(crate::ui::recipe_label(false)))
         .child(crate::icons::source_mark("app-src", origin.mark(), origin.said(), 14., color::muted()))
-        .child(div().child(f.kind_said()))
-        .children(rest.into_iter().map(|r| div().child(format!("· {r}"))));
+        .child(div().child(f.from_said()))
+        .children(rest.into_iter().map(|r| div().child(format!("· {r}"))))
+        .children(f.effect_tags.iter().map(|t| crate::ui::effect_tag(t.clone())));
     let head = div().flex().items_start().gap(px(if narrow { 16. } else { 24. }))
         .child(app_icon(&f, if narrow { 72. } else { 104. }))
         .child(
@@ -947,8 +965,8 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                 .child(div().text_size(px(15.)).text_color(rgb(color::text())).opacity(0.8).child(line_of_app(g, "app-line".into(), &f, false, cx)))
                 .child(div().text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).child(meta)),
         );
-    // A community recipe's page is laid out its own way (community::page), with this Install.
-    let (mut page, recipe_install) = if f.community() { (page, Some(install)) } else { (if narrow { page.child(head).child(install) } else { page.child(head.child(install)) }, None) };
+    // A community package's page is laid out its own way (community::page), with this Install.
+    let (mut page, community_install) = if f.community() { (page, Some(install)) } else { (if narrow { page.child(head).child(install) } else { page.child(head.child(install)) }, None) };
 
     let file = if for_system { g.file(true) } else { g.file(false) }.map(|p| crate::nami::shown_path(&p)).unwrap_or_else(|| crate::nami::shown_path(&crate::nami::user_file()));
     let kept = if listed.is_some() { pinned.clone() } else { g.explore.pick.clone() };
@@ -1026,9 +1044,14 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
         .child(div().text_size(px(text::SECTION)).font_weight(FontWeight::SEMIBOLD).child("In Your File"))
         .child(crate::ui::code_block(file_lines(&file, &attr, kept.as_deref())))
         .child(div().flex().flex_wrap().items_center().gap(px(5.)).text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).child("The same as").child(mono(command_for(&attr, kept.as_deref(), for_system && !f.flathub()))).child("in a terminal."));
-    if let Some(install) = recipe_install {
+    if let Some(install) = community_install {
         super::community::look(g, &attr, cx);
         return super::community::page(g, &f, page, install, in_file, narrow, cx);
+    }
+    // What it does besides installing its program, exactly, when it does anything.
+    if f.has_effects() {
+        super::community::look(g, &attr, cx);
+        page = page.children(super::community::effects_box(g, &f, true));
     }
     page = page.child(div().flex().when(narrow, |d| d.flex_col()).gap(px(16.)).child(versions).child(in_file));
 

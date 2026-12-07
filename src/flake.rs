@@ -26,12 +26,12 @@ pub fn build(builder: &Builder, dir: &Path, name: Option<&str>, label: &str) -> 
     // derivation's paths are its own; an admin's can.
     ensure!(
         builder.store().daemon().is_none(),
-        "github:{label} comes from its flake.nix, and only an administrator can install from a flake, for everyone (in system.nami.yaml, or `nami install --system`): a person's own apps come from nami recipes"
+        "github:{label} comes from its flake.nix, and only an administrator can install from a flake, for everyone (in system.nami.yaml, or `nami install --system`): a person's own apps come from nami package files"
     );
     let nix = nixtool::get().with_context(|| format!("github:{label} comes from its flake.nix, which takes Nix to read, and nami couldn't get it"))?;
     let attr = format!("packages.{SYSTEM}.{}", name.unwrap_or("default"));
     let flake = format!("path:{}#{attr}", dir.display());
-    crate::say!("github:{label} has no nami recipe: building its flake ({attr})");
+    crate::say!("github:{label} has no nami package file: building its flake ({attr})");
 
     let run = |args: &[&str]| -> Result<String> {
         let out = nix.command().args(args).arg("--no-write-lock-file").output().context("running Nix")?;

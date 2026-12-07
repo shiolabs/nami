@@ -3,7 +3,7 @@ title: "system.nami.yaml on your distribution"
 description: "As an administrator, install apps for everyone, run services and write files in /etc from one file, /etc/nami/system.nami.yaml."
 ---
 
-`/etc/nami/system.nami.yaml` is the computer's file: what everyone on it gets. On Ubuntu, Fedora or any other distribution it holds apps, services and `/etc` files, and those of the [recipes it lists itself](recipes.md#set-up-the-program-with-its-package), and the distribution keeps its own users, kernel and settings.
+`/etc/nami/system.nami.yaml` is the computer's file: what everyone on it gets. On Ubuntu, Fedora or any other distribution it holds apps, services and `/etc` files, and those of the [packages it lists itself](packages.md#set-up-the-program-with-its-package), and the distribution keeps its own users, kernel and settings.
 
 ## Install an app for everyone
 
@@ -49,7 +49,7 @@ services:
   - cups.socket            # a unit by its whole name
 ```
 
-nami installs each package with its unit and starts it with the computer. Take a line out and apply, and the service stops and its unit goes. Services need systemd; without it, nami sets up everything else and says so.
+nami installs each package with its unit and starts it with the computer. Take a line out and apply, and the service stops and its unit goes. Services need systemd, or launchd on a Mac ([On a Mac](#on-a-mac)); without either, nami sets up everything else and says so.
 
 The same entries in your user.nami.yaml run as your own services, in your session (`systemctl --user`). To keep them running when you're logged out, run `loginctl enable-linger` once.
 
@@ -123,6 +123,35 @@ restart syncthing@ada.service (/etc/syncthing/config.xml changed)
 
 A service whose unit didn't change keeps running. Units go in `/etc/systemd/system` as usual, so `systemctl status myapp` works. Edit them through your file, not by hand: nami puts its own copy back at the next apply.
 
+### On a Mac
+
+On a Mac, launchd runs the services. `sudo nami apply` makes each service in system.nami.yaml a LaunchDaemon, `/Library/LaunchDaemons/dev.namios.svc.<name>.plist`, and starts it. It starts again when the Mac starts. The services in your user.nami.yaml are your LaunchAgents, in `~/Library/LaunchAgents`, and run while you're logged in. Changing, removing and undoing work as they do on Linux, and so do a service's own files, in `/etc` on a Mac too.
+
+```sh
+sudo launchctl print system/dev.namios.svc.myapp    # yours: launchctl print gui/$(id -u)/dev.namios.svc.myapp
+```
+
+Each service's output is in `/Library/Logs/nami/<name>.log`, and yours in `~/Library/Logs/nami`. `nami status` shows whether each one is running.
+
+A few things are different on a Mac:
+
+- A Mac can't make up a user for a service, so a service without `user:` runs as root, and nami says so the first time it starts. `user:` runs it as someone the Mac has.
+- A service's data folder is `/var/lib/<name>`, as on Linux, so its settings files are the same on both.
+- `at:` takes the schedules launchd can follow: `hourly`, `daily`, `weekly`, `monthly`, `yearly`, and times like `Mon..Fri 18:00`, `*-*-* 04:00` or `*-*-01 03:30`. A run missed while the Mac was asleep happens when it wakes, but not one missed while it was off.
+- `after:` doesn't apply. launchd starts services together, and starts one again when it fails, so a service whose database isn't ready yet tries again.
+- `systemd:` settings that launchd has, such as `Type: oneshot`, `Nice`, `UMask` and `StateDirectory`, apply. Sandboxing and limits don't, and nami names any other setting it leaves out.
+
+A package's own unit runs on a Mac when launchd can run it. A unit that a socket starts, that forks into the background, or that has its own command to stop it is left out, and `nami apply` says why. Most nixpkgs packages ship their units for Linux only. For those, give the service a command for Macs under `macos:`:
+
+```yaml file="~/.config/nami/user.nami.yaml"
+services:
+  - syncthing.service:
+      macos:
+        run: syncthing serve --no-browser
+```
+
+`macos:` takes the same settings as the service. On a Mac they replace the service's own, except that `env:` and `systemd:` add to them. Linux ignores them. A program that won't run as root, such as PostgreSQL, gets `user: nobody` there.
+
 ## Write a file in /etc
 
 Most programs read their settings from `/etc`. Write those files under `files:`:
@@ -140,5 +169,7 @@ files:
 ```
 
 nami copies each file into place, owned by root, and moves a file that was already there to `.nami-backup`. `reload:` runs a command when a file changes. A file can also be copied from your folder with `source: ./certs` under its path.
+
+On a Mac, `restarts:` restarts a service that nami runs there.
 
 nami won't write `/etc/passwd`, `/etc/shadow`, `/etc/group`, `/etc/sudoers`, `/etc/fstab` or `/etc/nami`, because a mistake there can lock everyone out. Use a file under `/etc/sudoers.d/` instead. Every form is in [the options reference](https://namios.dev/docs/reference/options#files).

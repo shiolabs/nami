@@ -74,7 +74,7 @@ nami doesn't let one package hold up the rest: it leaves out what it can't insta
 | What you see | What to do |
 |---|---|
 | `ripgrep isn't in nami.lock; apply without --locked` | Apply without `--locked`, then commit the new `nami.lock`. |
-| `... builds something different from what nami.lock says` | A recipe changed. Apply without `--locked` to update the lock. |
+| `... builds something different from what nami.lock says` | A package file changed. Apply without `--locked` to update the lock. |
 | `the pinned catalog isn't on this computer` | `nami apply --upgrade` moves the lock to today's catalog. |
 
 ## Fix a failed build
@@ -85,7 +85,7 @@ A failed build names its log:
 error: build failed (exit status: 2); full log: /nami/logs/abc123...-mytool-1.0.log
 ```
 
-Read the log, or keep the build folder to look inside with `nami build -K <recipe>` ([Your own packages](recipes.md)).
+Read the log, or keep the build folder to look inside with `nami build -K <folder>` ([Your own packages](packages.md)).
 
 ## Fix something else
 

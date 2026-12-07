@@ -190,6 +190,11 @@ pub fn packages_next_to(folder: &Path) -> PathBuf {
     parent.join(crate::config::PACKAGES_DIR)
 }
 
+/// The text of nami's own package file of that name (its setup for the catalog's program).
+pub fn package_text(name: &str) -> Option<&'static str> {
+    text(&main_file(Kind::Package, name))
+}
+
 pub fn is_package(name: &str) -> bool {
     text(&main_file(Kind::Package, name)).is_some()
 }

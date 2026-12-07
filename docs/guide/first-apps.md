@@ -236,7 +236,7 @@ If nixpkgs renamed or dropped a package, `nami apply` leaves it out, says so, an
 user.nami.yaml: leaving out oldtool: it isn't in the catalog (did you mean `newtool`?)
 ```
 
-For an app nixpkgs doesn't have, write [your own package](recipes.md). For apps that come only as a `.deb` or a download, see [Apps from other distributions](other-distributions.md).
+For an app nixpkgs doesn't have, write [your own package](packages.md). For apps that come only as a `.deb` or a download, see [Apps from other distributions](other-distributions.md).
 
 ## When a graphical app shows nothing
 

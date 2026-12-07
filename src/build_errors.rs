@@ -322,7 +322,7 @@ pub fn find(log: &str) -> Vec<(Problem, usize)> {
 pub fn changed_upstream(url: &str, want: &str, got: &str, lock: &Path) -> String {
     let dir = crate::recipe::shown_dir(lock.parent().unwrap_or(Path::new(".")));
     format!(
-        "{url} isn't the file it was: {} has its sha256 as {want}, and it's {got} now. The project may have published it again, or it was changed on the way. If you trust the new one, take it: nami recipe update {dir} --refetch",
+        "{url} isn't the file it was: {} has its sha256 as {want}, and it's {got} now. The project may have published it again, or it was changed on the way. If you trust the new one, take it: nami package update {dir} --refetch",
         lock.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_else(|| "nami.lock".into())
     )
 }
@@ -330,7 +330,7 @@ pub fn changed_upstream(url: &str, want: &str, got: &str, lock: &Path) -> String
 pub fn wrong_hash_in_recipe(url: &str, want: &str, got: &str, dir: &Path) -> String {
     let dir = crate::recipe::shown_dir(dir);
     format!(
-        "{url} isn't the file the recipe says: its sha256 is {got}, and package.nami.yaml says {want}. If you trust the new one, take it: nami recipe update {dir} --refetch (or put the new sha256 in package.nami.yaml)"
+        "{url} isn't the file the package file says: its sha256 is {got}, and package.nami.yaml says {want}. If you trust the new one, take it: nami package update {dir} --refetch (or put the new sha256 in package.nami.yaml)"
     )
 }
 
@@ -434,6 +434,6 @@ mod tests {
         assert!(said("npm error code ENOTCACHED\nnpm error request to https://registry.npmjs.org/left-pad failed: cache mode is 'only-if-cached' but no cached response is available.\n")[0].contains("https://registry.npmjs.org/left-pad"));
         assert!(said("error: package `clap v4.6.0` cannot be built because it requires rustc 1.90 or newer, while the currently active rustc version is 1.89.0\n")[0].contains("Rust 1.90 or newer"));
         let msg = changed_upstream("https://x/a.tar.gz", "ab", "cd", Path::new("/tmp/r/nami.lock"));
-        assert!(msg.contains("nami.lock has its sha256 as ab, and it's cd now") && msg.contains("nami recipe update /tmp/r --refetch"), "{msg}");
+        assert!(msg.contains("nami.lock has its sha256 as ab, and it's cd now") && msg.contains("nami package update /tmp/r --refetch"), "{msg}");
     }
 }

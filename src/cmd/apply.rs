@@ -295,7 +295,7 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
             let index = need_index()?;
             let e = ops::resolve(&builder_for(index), index, &base, name)?;
             if locked && old_lock.packages.get(name).map(|l| &l.paths) != Some(&e.paths) {
-                anyhow::bail!("{name} builds something different from what nami.lock says (the recipe or its inputs changed); apply without --locked to update the lock");
+                anyhow::bail!("{name} builds something different from what nami.lock says (the package file or its inputs changed); apply without --locked to update the lock");
             }
             e
         } else if let (false, Some(l), true) = (upgrade, old_lock.packages.get(name), python_env::parse(name).is_some()) {
@@ -361,7 +361,22 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
     } else {
         // Units are read out of the packages, so they must be here first.
         store.realise(&wanted.iter().flat_map(|e| e.paths.clone()).collect::<Vec<_>>())?;
-        Some(services::build(store, &service_list, &wanted, !profiles.is_system(), &source)?)
+        if index::MAC {
+            let built = crate::launchd::build(store, &service_list, &wanted, !profiles.is_system(), &source)?;
+            for l in &built.left_out {
+                eprintln!("{}: {l}", file.display());
+            }
+            // Said once, as the job first starts.
+            let had = profiles.services_target().map(|t| t.installed()).unwrap_or_default();
+            for (label, l) in &built.first {
+                if !had.units.contains_key(label) {
+                    eprintln!("{}: {l}", file.display());
+                }
+            }
+            Some(built.state)
+        } else {
+            Some(services::build(store, &service_list, &wanted, !profiles.is_system(), &source)?)
+        }
     };
     let etc_files = if config.files.is_empty() { None } else { Some(etc::build(store, &config.files, &base)?) };
     if dry_run {
@@ -482,7 +497,7 @@ fn dry_run_report(store: &Store, profiles: &Profiles, file: &std::path::Path, wa
             _ => l,
         }));
         if !plan.is_empty() && !live {
-            lines.push("(services won't start or stop here: no running systemd)".into());
+            lines.push(format!("(services won't start or stop here: no running {})", if index::MAC { "launchd" } else { "systemd" }));
         }
     }
     let mut files = Vec::new();
@@ -615,16 +630,9 @@ pub(crate) fn report(profiles: &Profiles, before: Option<u64>, after: Option<u64
 /// user.nami.yaml does for both.
 fn mac_only(mut config: Config, file: &std::path::Path) -> Config {
     let mut out: Vec<String> = Vec::new();
-    if !config.services.is_empty() {
-        out.push("services".into());
-        config.services = Default::default();
-    }
+    // services: are launchd's jobs on a Mac, and files: go in its /etc (crate::launchd).
     if config.settings.take().is_some() {
         out.push("settings (desktop settings)".into());
-    }
-    if !config.files.is_empty() {
-        out.push("files in /etc".into());
-        config.files = Default::default();
     }
     if config.os.take().is_some() {
         out.push("namios".into());

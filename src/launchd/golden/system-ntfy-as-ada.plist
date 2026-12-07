@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Made by nami from /etc/nami/system.nami.yaml (services.ntfy); changes here are replaced on the next apply. -->
+<!-- ntfy server -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>dev.namios.svc.ntfy</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/sh</string>
+    <string>-c</string>
+    <string>/bin/wait4path /nix/store &amp;&amp; exec "$@"</string>
+    <string>sh</string>
+    <string>/usr/bin/ntfy</string>
+    <string>serve</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key>
+    <string>/Users/ada</string>
+    <key>LOGNAME</key>
+    <string>ada</string>
+    <key>USER</key>
+    <string>ada</string>
+  </dict>
+  <key>UserName</key>
+  <string>ada</string>
+  <key>GroupName</key>
+  <string>ntfy</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>/Library/Logs/nami/ntfy.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Library/Logs/nami/ntfy.log</string>
+</dict>
+</plist>

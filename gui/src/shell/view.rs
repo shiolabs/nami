@@ -172,7 +172,7 @@ impl Shell {
             }
         } else if !plain {
         } else if (k.key == "enter" || k.key == "kp_enter") && pages::community::enter(self, cx) {
-            // (A recipe's question: Install, its default.)
+            // (A package's question: its default button.)
         } else if k.key == "escape" && self.side_shown {
             self.side_shown = false;
             cx.notify();

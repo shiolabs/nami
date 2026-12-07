@@ -73,8 +73,52 @@ pub fn split_package(text: &str) -> Result<(Option<serde_yaml::Mapping>, serde_y
             setup.insert(k, v);
         }
     }
-    let builds = recipe.keys().any(|k| k.as_str().is_some_and(|k| BUILD_KEYS.contains(&k)));
-    Ok((builds.then_some(recipe), setup))
+    // `extends:` alone changes nothing in the build: it names the catalog's program (at a
+    // version, `extends: syncthing@2.1`) for the setup to go with, as a package of that name.
+    let changes = recipe.keys().filter_map(|k| k.as_str()).any(|k| BUILD_KEYS.contains(&k) && k != "extends")
+        || (recipe.contains_key("extends") && !build_changes(&recipe).is_empty());
+    Ok((changes.then_some(recipe), setup))
+}
+
+/// The keys of a package file that change how `extends:`'s program is built.
+pub fn build_changes(recipe: &serde_yaml::Mapping) -> Vec<String> {
+    recipe.keys().filter_map(|k| k.as_str()).filter(|k| !["extends", "name", "version"].contains(k)).map(String::from).collect()
+}
+
+/// The catalog's program a package file names for its setup alone: `extends:` with no build
+/// changes (`syncthing`, `syncthing@2.1`). None when it builds something, or names none.
+pub fn program_of(text: &str) -> Option<String> {
+    let (build, _) = split_package(text).ok()?;
+    if build.is_some() {
+        return None;
+    }
+    let v: serde_yaml::Value = crate::yaml_text::from_str(text).ok()?;
+    v.get("extends")?.as_str().map(|s| s.trim().to_string())
+}
+
+/// `extends: syncthing@2.1` when the package changes the build: only the catalog's current
+/// version can be rebuilt. The catalog's name to build on.
+pub fn extends_base(index: &Index, extends: &str, recipe: &Recipe) -> Result<String> {
+    let (base, want) = crate::index::split_version(extends);
+    if let Some(want) = want {
+        let now = crate::query::version_of(&index.get(base)?.name);
+        if !crate::index::version_matches(&now, want) {
+            let mut changes = Vec::new();
+            for (k, set) in [
+                ("patches", !recipe.patches.is_empty()), ("deps", !recipe.deps.is_empty()), ("build-deps", !recipe.build_deps.is_empty()),
+                ("runtime-deps", !recipe.runtime_deps.is_empty()), ("source", recipe.source.is_some()), ("configure-flags", !recipe.configure_flags.is_empty()),
+                ("cmake-flags", !recipe.cmake_flags.is_empty()), ("meson-flags", !recipe.meson_flags.is_empty()), ("make-flags", !recipe.make_flags.is_empty()),
+                ("cargo-flags", !recipe.cargo_flags.is_empty()), ("go-flags", !recipe.go_flags.is_empty()), ("configure", recipe.configure.is_some()),
+                ("build", recipe.build.is_some()), ("install", recipe.install.is_some()), ("check", recipe.check.is_some()), ("build-env", !recipe.build_env.is_empty()),
+            ] {
+                if set {
+                    changes.push(k.to_string());
+                }
+            }
+            bail!("extends: {extends} with {}: only the catalog's current version ({now}) can be rebuilt; drop the version or the build changes", changes.join(", "));
+        }
+    }
+    Ok(base.to_string())
 }
 /// Bump when deb.rs lays out a package differently.
 const DEB_LAYOUT: u32 = 3;
@@ -183,7 +227,7 @@ impl Sources {
             }
             ensure!(
                 by.contains_key(SYSTEM),
-                "{name} has no source for this computer ({SYSTEM}): its recipe has one for {}",
+                "{name} has no source for this computer ({SYSTEM}): its package file has one for {}",
                 by.keys().map(String::as_str).collect::<Vec<_>>().join(" and ")
             );
         }
@@ -285,7 +329,7 @@ impl<'a> Builder<'a> {
 
     pub fn build(&self, at: &Path) -> Result<Built> {
         let file = if at.is_dir() { crate::oldnames::find_in(at, RECIPE_FILE) } else { at.to_path_buf() };
-        let file = file.canonicalize().with_context(|| format!("no recipe at {}", file.display()))?;
+        let file = file.canonicalize().with_context(|| format!("no package file at {}", file.display()))?;
         let dir = file.parent().unwrap().to_path_buf();
         {
             let mut stack = self.stack.lock().unwrap();
@@ -367,6 +411,7 @@ impl<'a> Builder<'a> {
             }
         }
         if let Some(base) = &recipe.extends {
+            let base = &extends_base(self.index, base, recipe)?;
             let pkg = self.index.get(base)?;
             let out = if pkg.outputs.contains_key("out") { "out".to_string() } else { pkg.outputs.keys().next().cloned().unwrap_or_default() };
             h.update(self.output(pkg, &out)?.as_bytes());
@@ -376,9 +421,10 @@ impl<'a> Builder<'a> {
 
     fn build_recipe(&self, recipe: &Recipe, dir: &Path) -> Result<Built> {
         if let Some(base) = &recipe.extends {
-            return self.build_extends(recipe, base, dir);
+            let base = extends_base(self.index, base, recipe)?;
+            return self.build_extends(recipe, &base, dir);
         }
-        ensure!(!recipe.name.is_empty() && !recipe.version.is_empty(), "a recipe needs `name` and `version` (or `extends`)");
+        ensure!(!recipe.name.is_empty() && !recipe.version.is_empty(), "a package file that builds needs `name` and `version` (or `extends`)");
 
         let sources = recipe.source.as_ref().map(|s| s.here(&recipe.name)).transpose()?.unwrap_or_default();
         let deb = !sources.is_empty() && sources.iter().all(Source::is_deb);
@@ -1709,6 +1755,32 @@ fn sanitize(name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    // `extends:` alone is the catalog's program for the setup (at a version, if it says one);
+    // with build changes it's a build, and only of the catalog's current version.
+    #[test]
+    fn extends_at_a_version() {
+        let setup = "extends: syncthing@2.1\nservices:\n  - syncthing.service\n";
+        assert!(split_package(setup).unwrap().0.is_none(), "setup alone");
+        assert_eq!(program_of(setup).as_deref(), Some("syncthing@2.1"));
+        assert_eq!(program_of("extends: syncthing\nname: syncthing-sync\n").as_deref(), Some("syncthing"), "a name of its own changes nothing built");
+        let patched = "extends: syncthing@2.1\npatches: [./a.patch]\n";
+        assert!(split_package(patched).unwrap().0.is_some(), "a build");
+        assert_eq!(program_of(patched), None);
+        assert_eq!(build_changes(&split_package(patched).unwrap().0.unwrap()), vec!["patches".to_string()]);
+
+        let root = std::env::temp_dir().join(format!("nami-extends-at-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let store = Store::open_direct(&root, false).unwrap();
+        let catalog = serde_json::json!({"syncthing": {"name": "syncthing-2.2.0", "outputs": {"out": "/nix/store/00000000000000000000000000000000-syncthing-2.2.0"}}});
+        let index = Index::from_json(&store, catalog.to_string().as_bytes()).unwrap();
+        let recipe = |t: &str| -> Recipe { serde_yaml::from_value(serde_yaml::Value::Mapping(split_package(t).unwrap().0.unwrap())).unwrap() };
+        let e = extends_base(&index, "syncthing@2.1", &recipe(patched)).unwrap_err().to_string();
+        assert_eq!(e, "extends: syncthing@2.1 with patches: only the catalog's current version (2.2.0) can be rebuilt; drop the version or the build changes");
+        assert_eq!(extends_base(&index, "syncthing@2.2", &recipe("extends: syncthing@2.2\npatches: [./a.patch]\n")).unwrap(), "syncthing", "the current one rebuilds");
+        assert_eq!(extends_base(&index, "syncthing", &recipe("extends: syncthing\npatches: [./a.patch]\n")).unwrap(), "syncthing");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
     use super::*;
 
     #[test]
@@ -1918,7 +1990,7 @@ declare t=1
         let other = if SYSTEM == "x86_64-linux" { "aarch64-linux" } else { "x86_64-linux" };
         let only: Recipe = serde_yaml::from_str(&format!("name: a\nversion: '1'\nsource:\n  {other}: {{ url: https://x/a.tar.gz }}\n")).unwrap();
         let e = only.source.as_ref().unwrap().here("a").unwrap_err().to_string();
-        assert_eq!(e, format!("a has no source for this computer ({SYSTEM}): its recipe has one for {other}"));
+        assert_eq!(e, format!("a has no source for this computer ({SYSTEM}): its package file has one for {other}"));
         let wrong: Recipe = serde_yaml::from_str(&format!("name: a\nversion: '1'\nsource:\n  {SYSTEM}: {{ url: https://x/a.tar.gz }}\n  arm64: {{ url: https://x/b.tar.gz }}\n")).unwrap();
         assert!(wrong.source.as_ref().unwrap().here("a").unwrap_err().to_string().contains("arm64 isn't a kind of computer"));
         assert!(serde_yaml::from_str::<Recipe>("name: a\nversion: '1'\nsource:\n  x86_64-linux: { url: https://x/a.tar.gz, sha: ab }\n").is_err());

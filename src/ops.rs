@@ -54,7 +54,7 @@ pub fn resolve_remote(builder: &Builder, store: &Store, spec: &str, rev: Option<
         }
         None => bail!("github:{label} provides {}: say which one, as github:{label}#name", if provides.is_empty() { "nothing".to_string() } else { provides.keys().cloned().collect::<Vec<_>>().join(", ") }),
     };
-    ensure!(Builder::is_recipe(recipe) && !recipe.starts_with('/') && !recipe.split('/').any(|c| c == ".."), "github:{label}: {name} must be a recipe inside the repo (./...)");
+    ensure!(Builder::is_recipe(recipe) && !recipe.starts_with('/') && !recipe.split('/').any(|c| c == ".."), "github:{label}: {name} must be a package folder inside the repo (./...)");
     let built = builder.build(&dir.join(recipe))?;
     Ok((Entry { attr: spec.to_string(), name: built.name.clone(), paths: built.install_paths() }, sha))
 }
@@ -64,7 +64,7 @@ pub fn resolve(builder: &Builder, index: &Index, base: &Path, attr: &str) -> Res
         return Ok(resolve_remote(builder, builder.store(), attr, None)?.0);
     }
     if Builder::is_recipe(attr) {
-        let dir = base.join(attr).canonicalize().with_context(|| format!("no recipe at {attr}"))?;
+        let dir = base.join(attr).canonicalize().with_context(|| format!("no package file at {attr}"))?;
         let built = builder.build(&dir)?;
         return Ok(Entry { attr: dir.display().to_string(), name: built.name.clone(), paths: built.install_paths() });
     }

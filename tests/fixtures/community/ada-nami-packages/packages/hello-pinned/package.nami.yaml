@@ -1,0 +1,2 @@
+# GNU hello, held at 2.12.1 whatever the catalog moves on to.
+extends: hello@2.12.1

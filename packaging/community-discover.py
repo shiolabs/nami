@@ -1,5 +1,5 @@
-"""The repos the community recipes' list is made from: public GitHub repos with the
-topic nami-recipes, each at its default branch's newest commit, its files unpacked
+"""The repos the community packages' list is made from: public GitHub repos with the
+topic nami-packages (or, for now, nami-recipes, its first name), each at its default branch's newest commit, its files unpacked
 for `nami catalog community` to read, build and check (packaging/community-update.sh).
 
   repos.json  [{"repo": "owner/name", "commit": "<40 hex>", "committed": "2026-12-01",
@@ -33,7 +33,8 @@ import urllib.error
 import urllib.request
 
 API = "https://api.github.com"
-TOPIC = "nami-recipes"
+# The topic, and its first name, still taken for now.
+TOPICS = ["nami-packages", "nami-recipes"]
 SEARCH_PAUSE = 2.5
 MAX_KB = 50_000
 MAX_REPOS = 1000
@@ -80,9 +81,20 @@ def wait_until(reset):
 
 
 def search(max_repos):
+    items, seen = [], set()
+    for topic in TOPICS:
+        for it in search_topic(topic, max_repos):
+            if it["full_name"] not in seen:
+                seen.add(it["full_name"])
+                items.append(it)
+        time.sleep(SEARCH_PAUSE)
+    return items[:max_repos]
+
+
+def search_topic(topic, max_repos):
     items, page = [], 1
     while len(items) < max_repos:
-        q = f"topic:{TOPIC} fork:true is:public"
+        q = f"topic:{topic} fork:true is:public"
         url = f"{API}/search/repositories?q={urllib.request.quote(q)}&sort=updated&per_page=100&page={page}"
         got = json.loads(request(url))
         items += got.get("items", [])
@@ -110,7 +122,7 @@ def unpack(data, dest):
             rel = os.path.normpath(parts[1])
             if rel.startswith("..") or os.path.isabs(rel) or not (m.isfile() or m.isdir()):
                 continue
-            # Only what the list reads: recipe folders.
+            # Only what the list reads: package folders.
             if not (rel == "packages" or rel.startswith("packages/") or rel.startswith("examples")):
                 continue
             target = os.path.join(dest, rel)

@@ -1,0 +1,331 @@
+//! What a package does besides installing its program, said exactly: the systemd (or
+//! launchd) units it starts and as whom, the files it writes with their modes and owners,
+//! its shell lines, its groups, whether it's built here and what it downloads, and where a
+//! community package comes from. `nami info`, `nami package show`, the question before an
+//! install and `nami remove` say them; the app and the site show the same list.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use serde_yaml::Value;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum Effect {
+    /// A systemd unit: `system` (started at boot) or `user` (started at login).
+    Unit { scope: String, name: String, enabled: bool, starts: String, runs_as: Option<String> },
+    /// A Mac's launchd agent.
+    Launchd { name: String, starts: String },
+    File { path: String, mode: String, owner: String, dropin: bool },
+    Shell { shells: Vec<String>, lines: BTreeMap<String, String> },
+    Group { name: String, members: String },
+    /// Built on this computer: with a build system, or nixpkgs' program with changes.
+    Build { with: Option<String>, extends: Option<String> },
+    Download { host: String, url: String },
+    /// The program from the catalog at a version the package pins (`extends: syncthing@2.1`).
+    Program { name: String, version: String, pinned: bool },
+    /// A community package's repo and commit; nobody at nami reviewed it.
+    Source { address: String, commit: String, reviewed: bool },
+}
+
+/// Where its setup goes: everyone's (system.nami.yaml) or one person's.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Scope {
+    System,
+    User,
+}
+
+const UNIT_TYPES: &[&str] = &[".service", ".socket", ".timer", ".path", ".mount", ".target"];
+
+fn unit_name(n: &str) -> String {
+    if UNIT_TYPES.iter().any(|t| n.ends_with(t)) { n.to_string() } else { format!("{n}.service") }
+}
+
+fn file_effect(path: &str, v: &Value, scope: Scope) -> Effect {
+    let m = v.as_mapping();
+    let get = |k: &str| m.and_then(|m| m.get(k)).and_then(|v| match v {
+        Value::String(s) => Some(s.clone()),
+        Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    });
+    let person = scope == Scope::User || path.starts_with("~/");
+    let mode = get("mode").map(|m| if m.len() == 3 { format!("0{m}") } else { m }).unwrap_or_else(|| "0644".into());
+    let owner = match (get("owner"), get("group")) {
+        (Some(o), Some(g)) => format!("{o}:{g}"),
+        (Some(o), None) => format!("{o}:{o}"),
+        (None, Some(g)) => format!("root:{g}"),
+        (None, None) if person => "you".to_string(),
+        (None, None) => "root:root".to_string(),
+    };
+    let dropin = path.contains(".service.d/") || path.contains(".socket.d/") || path.contains(".timer.d/");
+    Effect::File { path: path.to_string(), mode, owner, dropin }
+}
+
+fn strings(v: &Value) -> Vec<String> {
+    match v {
+        Value::String(s) => vec![s.clone()],
+        Value::Sequence(s) => s.iter().filter_map(|x| x.as_str().map(String::from)).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The effects of a package file's text, installed for `scope`; `mac`: services are launchd
+/// agents there.
+pub fn of_text(text: &str, scope: Scope, mac: bool) -> Vec<Effect> {
+    let Ok(value): Result<Value, _> = crate::yaml_text::from_str(text) else { return Vec::new() };
+    let mut out = Vec::new();
+    // The program: built here, or the catalog's at a version.
+    let (build, setup) = crate::build::split_package(text).unwrap_or_default();
+    let extends = value.get("extends").and_then(Value::as_str).map(String::from);
+    if build.is_some() {
+        let with = value.get("build-system").and_then(Value::as_str).map(String::from);
+        out.push(Effect::Build { with, extends: extends.clone().map(|e| crate::index::split_version(&e).0.to_string()) });
+        let mut urls = Vec::new();
+        crate::community::source_urls_here(value.get("source"), &mut urls);
+        for u in urls {
+            let host = u.split("://").nth(1).and_then(|r| r.split('/').next()).unwrap_or(&u).to_string();
+            if !out.iter().any(|e| matches!(e, Effect::Download { host: h, .. } if *h == host)) {
+                out.push(Effect::Download { host, url: u });
+            }
+        }
+    } else if let Some(e) = &extends
+        && let (name, Some(v)) = crate::index::split_version(e)
+    {
+        out.push(Effect::Program { name: name.to_string(), version: v.to_string(), pinned: true });
+    }
+    // Services: a unit its program ships (`- caddy.service`), or one of its own (`- caddy: { run: … }`).
+    let services: Vec<(String, Option<&Value>)> = match setup.get("services") {
+        Some(Value::Sequence(s)) => s
+            .iter()
+            .filter_map(|x| match x {
+                Value::String(n) => Some((n.clone(), None)),
+                Value::Mapping(m) => m.iter().next().and_then(|(k, v)| Some((k.as_str()?.to_string(), Some(v)))),
+                _ => None,
+            })
+            .collect(),
+        Some(Value::Mapping(m)) => m.iter().filter_map(|(k, v)| Some((k.as_str()?.to_string(), Some(v)))).collect(),
+        _ => Vec::new(),
+    };
+    let mut nested_files = Vec::new();
+    for (name, opts) in services {
+        let o = opts.and_then(Value::as_mapping);
+        let per_person = o.and_then(|o| o.get("per-person")).and_then(Value::as_bool).unwrap_or(false);
+        let enabled = o.and_then(|o| o.get("enable")).and_then(Value::as_bool).unwrap_or(true);
+        let at = o.and_then(|o| o.get("at")).and_then(Value::as_str).map(String::from);
+        let own = o.is_some_and(|o| o.contains_key("run") || o.contains_key("script"));
+        let user = o.and_then(|o| o.get("user")).and_then(Value::as_str).map(String::from);
+        let person = scope == Scope::User || per_person;
+        if let Some(o) = o {
+            for (k, v) in o {
+                if let Some(p) = k.as_str().filter(|p| p.starts_with('/') || p.starts_with("~/")) {
+                    nested_files.push(file_effect(p, v, scope));
+                }
+            }
+        }
+        let base = name.trim_end_matches(".service");
+        if mac {
+            out.push(Effect::Launchd { name: format!("dev.namios.svc.{base}"), starts: if person { "login".into() } else { "boot".into() } });
+            continue;
+        }
+        let starts = match (&at, name.ends_with(".socket"), person) {
+            (Some(a), _, _) => format!("timer: {a}"),
+            (None, true, _) => "socket".to_string(),
+            (None, false, true) => "login".to_string(),
+            (None, false, false) => "boot".to_string(),
+        };
+        // Its own service runs as a user made for it (systemd's DynamicUser), unless it names one.
+        let runs_as = if person { None } else if own { Some(user.unwrap_or_else(|| "a dynamic user".to_string())) } else { user };
+        out.push(Effect::Unit { scope: if person { "user".into() } else { "system".into() }, name: unit_name(&name), enabled, starts, runs_as });
+    }
+    if let Some(Value::Mapping(files)) = setup.get("files") {
+        for (k, v) in files {
+            if let Some(p) = k.as_str() {
+                out.push(file_effect(p, v, scope));
+            }
+        }
+    }
+    out.extend(nested_files);
+    match setup.get("shell") {
+        Some(Value::Mapping(m)) => {
+            let lines: BTreeMap<String, String> = m.iter().filter_map(|(k, v)| Some((k.as_str()?.to_string(), strings(v).join("; ")))).collect();
+            if !lines.is_empty() {
+                let mut shells: Vec<String> = lines.keys().cloned().collect();
+                let order = |s: &str| ["bash", "zsh", "fish"].iter().position(|x| *x == s).unwrap_or(9);
+                shells.sort_by_key(|s| order(s));
+                out.push(Effect::Shell { shells, lines });
+            }
+        }
+        Some(v @ (Value::String(_) | Value::Sequence(_))) => {
+            let line = strings(v).join("; ");
+            out.push(Effect::Shell { shells: vec!["bash".into(), "zsh".into()], lines: [("bash".to_string(), line.clone()), ("zsh".to_string(), line)].into_iter().collect() });
+        }
+        _ => {}
+    }
+    if let Some(Value::Mapping(g)) = setup.get("groups") {
+        for (k, v) in g {
+            if let Some(n) = k.as_str() {
+                out.push(Effect::Group { name: n.to_string(), members: strings(v).join(", ") });
+            }
+        }
+    }
+    out
+}
+
+/// The compact tags for a result row: service, system files, shell init, builds.
+pub fn tags(effects: &[Effect]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut add = |t: &str| {
+        if !out.iter().any(|o: &String| o == t) {
+            out.push(t.to_string());
+        }
+    };
+    for e in effects {
+        match e {
+            Effect::Unit { .. } | Effect::Launchd { .. } => add("service"),
+            Effect::File { path, .. } if !path.starts_with("~/") => add("system files"),
+            Effect::Shell { .. } => add("shell init"),
+            Effect::Build { .. } => add("builds"),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// One effect, as `nami info` and the question before an install say it.
+pub fn line(e: &Effect) -> String {
+    match e {
+        Effect::Unit { scope, name, enabled, starts, runs_as } => {
+            let mut s = format!("systemd {scope} unit {name} — {}", if *enabled { "enabled" } else { "not enabled" });
+            if *enabled {
+                s += &match starts.strip_prefix("timer: ") {
+                    Some(at) => format!(", started by a timer ({at})"),
+                    None if starts == "socket" => ", started when its socket is used".to_string(),
+                    None => format!(", started at {starts}"),
+                };
+            }
+            if let Some(u) = runs_as {
+                s += &format!(", runs as {u}");
+            }
+            s
+        }
+        Effect::Launchd { name, starts } => format!("launchd agent {name} — started at {starts}"),
+        Effect::File { path, mode, owner, dropin } => format!("{} {path} ({mode} {owner})", if *dropin { "drop-in" } else { "writes" }),
+        Effect::Shell { shells, lines } => {
+            let first = shells.iter().find_map(|s| lines.get(s)).cloned().unwrap_or_default();
+            let shown = lines.get("zsh").or(lines.get("bash")).cloned().unwrap_or(first);
+            format!("shell init ({}): {shown}", shells.join(", "))
+        }
+        Effect::Group { name, members } if members.is_empty() => format!("group {name} created"),
+        Effect::Group { name, members } => format!("group {name} created; {members} added"),
+        Effect::Build { with: Some(w), extends: None } => format!("built from source on this computer ({w})"),
+        Effect::Build { with: None, extends: None } => "built from source on this computer".to_string(),
+        Effect::Build { extends: Some(x), .. } => format!("built on this computer: nixpkgs' {x} with changes"),
+        Effect::Download { host, .. } => format!("downloads from {host}"),
+        Effect::Program { name, version, pinned: true } => format!("program: {name} {version} from nixpkgs (pinned by the package)"),
+        Effect::Program { name, version, .. } => format!("program: {name} {version} from nixpkgs"),
+        Effect::Source { address, commit, reviewed } => {
+            format!("source {address} @ {}{}", &commit[..commit.len().min(7)], if *reviewed { "" } else { ", not reviewed by nami" })
+        }
+    }
+}
+
+/// What nami's own package of that name does on this computer: on namiOS, its setup; elsewhere
+/// the program comes alone (a recipe the file lists itself is another matter: config::merge).
+pub fn of_catalog(name: &str) -> Vec<Effect> {
+    let name = crate::index::split_version(name).0;
+    if !crate::nami_os::here() {
+        return Vec::new();
+    }
+    let Some(text) = crate::new::package_text(name) else { return Vec::new() };
+    of_text(text, Scope::System, crate::index::MAC).into_iter().filter(|e| !matches!(e, Effect::Build { .. } | Effect::Download { .. })).collect()
+}
+
+/// Each catalog item's effects, here.
+pub fn add_to(items: &mut [crate::query::Item]) {
+    for i in items.iter_mut().filter(|i| i.source.is_none() && i.effects.is_empty()) {
+        i.effects = of_catalog(&i.attr);
+        i.effect_tags = tags(&i.effects);
+    }
+}
+
+/// A pinned program's version, as the catalog's history has it: `syncthing@2.1` is the newest
+/// 2.1.x it has had (`2.1.7`). Left as written when it can't be looked up (offline).
+pub fn resolve_programs(effects: &mut [Effect], index: Option<&crate::index::Index>) {
+    let Some(index) = index else { return };
+    for e in effects.iter_mut() {
+        if let Effect::Program { name, version, .. } = e
+            && let Ok(list) = index.versions(name)
+            && let Some(v) = list.iter().find(|v| crate::index::version_matches(&v.0, version))
+        {
+            *version = v.0.clone();
+        }
+    }
+}
+
+/// What removing it takes away: units stopped and removed, files removed, groups removed.
+pub fn removed_line(e: &Effect) -> Option<String> {
+    match e {
+        Effect::Unit { scope, name, .. } => Some(format!("systemd {scope} unit {name} — stopped and removed")),
+        Effect::Launchd { name, .. } => Some(format!("launchd agent {name} — stopped and removed")),
+        Effect::File { path, .. } => Some(format!("{path} — removed")),
+        Effect::Shell { shells, .. } => Some(format!("shell init ({}) — removed", shells.join(", "))),
+        Effect::Group { name, .. } => Some(format!("group {name} — removed")),
+        _ => None,
+    }
+}
+
+/// What applies on this computer: off namiOS, groups are namiOS's alone, and without
+/// systemd (or launchd) services are left out.
+pub fn here(effects: Vec<Effect>, on_nami_os: bool, systemd: bool) -> Vec<Effect> {
+    effects
+        .into_iter()
+        .filter(|e| match e {
+            Effect::Group { .. } => on_nami_os,
+            Effect::Unit { .. } => systemd,
+            _ => true,
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lines(text: &str, scope: Scope, mac: bool) -> Vec<String> {
+        of_text(text, scope, mac).iter().map(line).collect()
+    }
+
+    #[test]
+    fn a_service_its_files_and_group() {
+        let text = "extends: caddy\nservices:\n  - caddy:\n      run: caddy run\n      user: caddy\n      /etc/caddy/Caddyfile: x\nfiles:\n  /etc/systemd/system/caddy.service.d/nami.conf: |\n    [Service]\n  /etc/caddy/secret:\n    content: s\n    mode: \"0640\"\n    group: caddy\ngroups:\n  caddy: admins\n";
+        assert_eq!(lines(text, Scope::System, false), vec![
+            "systemd system unit caddy.service — enabled, started at boot, runs as caddy",
+            "drop-in /etc/systemd/system/caddy.service.d/nami.conf (0644 root:root)",
+            "writes /etc/caddy/secret (0640 root:caddy)",
+            "writes /etc/caddy/Caddyfile (0644 root:root)",
+            "group caddy created; admins added",
+        ]);
+        let e = of_text(text, Scope::System, false);
+        assert_eq!(tags(&e), vec!["service", "system files"]);
+        // On a Mac: a launchd agent.
+        assert_eq!(lines("services:\n  - syncthing.service\n", Scope::User, true), vec!["launchd agent dev.namios.svc.syncthing — started at login"]);
+        assert_eq!(lines("services:\n  - syncthing.service\n", Scope::User, false), vec!["systemd user unit syncthing.service — enabled, started at login"]);
+        assert_eq!(lines("services:\n  - backup:\n      script: x\n      at: daily\n", Scope::System, false), vec!["systemd system unit backup.service — enabled, started by a timer (daily), runs as a dynamic user"]);
+        assert_eq!(removed_line(&e[0]).unwrap(), "systemd system unit caddy.service — stopped and removed");
+        // Off namiOS, no group.
+        assert!(!here(e, false, true).iter().any(|x| matches!(x, Effect::Group { .. })));
+    }
+
+    #[test]
+    fn shell_lines_builds_and_a_pinned_program() {
+        let z = "shell:\n  bash: eval \"$(zoxide init bash)\"\n  zsh: eval \"$(zoxide init zsh)\"\n  fish: zoxide init fish | source\n";
+        assert_eq!(lines(z, Scope::User, false), vec!["shell init (bash, zsh, fish): eval \"$(zoxide init zsh)\""]);
+        assert_eq!(tags(&of_text(z, Scope::User, false)), vec!["shell init"]);
+        let built = "name: fzf\nversion: 0.75.0\nbuild-system: go\nsource:\n  url: https://github.com/junegunn/fzf/archive/v0.75.0.tar.gz\n";
+        assert_eq!(lines(built, Scope::User, false), vec!["built from source on this computer (go)", "downloads from github.com"]);
+        assert_eq!(lines("extends: jq\npatches: [./a.patch]\n", Scope::User, false), vec!["built on this computer: nixpkgs' jq with changes"]);
+        assert_eq!(lines("extends: syncthing@2.1\nservices:\n  - syncthing.service\n", Scope::System, false)[0], "program: syncthing 2.1 from nixpkgs (pinned by the package)");
+        // A plain one: nothing.
+        assert!(of_text("extends: htop\n", Scope::User, false).is_empty());
+    }
+}

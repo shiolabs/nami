@@ -21,8 +21,8 @@ pub fn update(store: &Store, dir: &Path, version: Option<&str>, refetch: bool) -
     let recipe: Recipe = serde_yaml::from_value(serde_yaml::Value::Mapping(build.ok_or_else(|| anyhow!("{}: nothing to build, so nothing to update", file.display()))?)).with_context(|| format!("in {}", file.display()))?;
     let source = match &recipe.source {
         Some(Sources::One(s)) if s.url.is_some() && !s.is_deb() => s,
-        Some(Sources::One(s)) if s.is_deb() => bail!("{}: a Debian package's recipe: write it again with `nami recipe from-deb`", file.display()),
-        _ => bail!("{}: `nami recipe update` moves a recipe whose source is one URL", file.display()),
+        Some(Sources::One(s)) if s.is_deb() => bail!("{}: a Debian package's package file: write it again with `nami package from-deb`", file.display()),
+        _ => bail!("{}: `nami package update` moves a package file whose source is one URL", file.display()),
     };
     let old_url = source.url.clone().unwrap_or_default();
     let old_version = recipe.version.clone();
