@@ -63,6 +63,9 @@ pub struct Store {
     /// Not root: the store is changed through the daemon at this socket.
     daemon: Option<PathBuf>,
     nix: Option<crate::nix::store::Nix>,
+    /// Read-only, for someone who isn't root: what it downloads (a repo's files) is kept in
+    /// their own cache, as with the daemon.
+    own_cache: bool,
 }
 
 /// The caches a signed catalog names, written only when its signature checked out.
@@ -116,7 +119,7 @@ impl Store {
             .user_agent(concat!("nami/", env!("CARGO_PKG_VERSION")))
             .build();
         let nix = crate::nix::store::Nix::detect(root);
-        let store = Store { root: root.to_path_buf(), http, caches: std::sync::RwLock::new(Vec::new()), _lock: None, daemon: None, nix };
+        let store = Store { root: root.to_path_buf(), http, caches: std::sync::RwLock::new(Vec::new()), _lock: None, daemon: None, nix, own_cache: false };
         store.reload_caches()?;
         Ok(store)
     }
@@ -198,8 +201,16 @@ impl Store {
         write_atomic(&self.db_entry(base_name(logical)), &serde_json::to_vec(&entry)?)
     }
 
+    /// The store as read by someone who only looks (`nami recipe show`): downloads go in
+    /// their own cache when they aren't root.
+    pub fn open_to_look(root: &Path) -> Result<Self> {
+        let mut s = Self::open_direct_readonly(root)?;
+        s.own_cache = !crate::profile::is_root();
+        Ok(s)
+    }
+
     pub fn cache_dir(&self) -> PathBuf {
-        if self.daemon.is_none() {
+        if self.daemon.is_none() && !self.own_cache {
             return self.var_dir();
         }
         let base = std::env::var_os("XDG_CACHE_HOME")

@@ -4,7 +4,8 @@
 # SEARCH_ONLY): the search page loads whichever search/live names, so a new
 # catalog's packages are found without the site being built again. The catalogs'
 # workflow runs it after it has published them; by hand, after
-# packaging/catalog-update.sh.
+# packaging/catalog-update.sh. The community's recipes (menu/community.json) are
+# in it too, so it runs again after a new community index as well.
 # The apps with a page of their own come from the site too (/packages/apps.json,
 # packaging/apps-data.py), so they're found by their names there.
 # Needs python3, curl and rclone; Cloudflare's settings as deploy-r2.sh's, in the
@@ -18,9 +19,11 @@ if [ -n "${ENV_FILE:-}" ] && [ -e "$ENV_FILE" ]; then set -a; . "$ENV_FILE"; set
 site=$(mktemp -d); trap 'rm -rf "$site"' EXIT
 python3 -I packaging/packages-data.py "$BASE_URL" "$site/search"
 live=$(curl -fsS "$BASE_URL/search/live" 2>/dev/null || true)
-if [ "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["v"])' "$site/search/live")" = \
-     "$(printf %s "$live" | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["v"])' 2>/dev/null || true)" ] && [ -z "${FORCE:-}" ]; then
-  echo "the package search is this catalog's already"
+# Its catalogs and its community recipes' file (named by what's in it).
+which='import json, sys; l = json.load(open(sys.argv[1]) if sys.argv[1:] else sys.stdin); print(l["v"], l.get("community", ""))'
+if [ "$(python3 -I -c "$which" "$site/search/live")" = \
+     "$(printf %s "$live" | python3 -I -c "$which" 2>/dev/null || true)" ] && [ -z "${FORCE:-}" ]; then
+  echo "the package search is these catalogs' and community recipes' already"
   exit 0
 fi
 if [ -n "${DRY_RUN:-}" ]; then

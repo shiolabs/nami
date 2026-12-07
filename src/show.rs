@@ -116,22 +116,31 @@ fn dot(p: Paint) -> String {
 /// libraries --all would add.
 pub fn search(t: &Term, items: &[Item], mine: impl Fn(&Item) -> bool, term: &str, hidden: usize) -> String {
     let p = t.paint;
-    let name_w = items.iter().map(|i| i.attr.chars().count()).max().unwrap_or(0).min(30);
+    // Two kinds: packages, as nixpkgs, Flathub and Homebrew have them, then recipes, which build
+    // or set something up: nami's own, then people's (community), each under a heading.
+    let (recipes, items): (Vec<&Item>, Vec<&Item>) = items.iter().partition(|i| is_recipe(i));
+    let (community, own): (Vec<&Item>, Vec<&Item>) = recipes.into_iter().partition(|i| i.source.as_deref() == Some(crate::community::SOURCE));
+    let headings = !own.is_empty() || !community.is_empty();
+    let items: Vec<&Item> = items.into_iter().chain(own.iter().copied()).collect();
+    let first_recipe = items.len() - own.len();
+    // One set of columns for both: a community recipe by its name.
+    let name_w = items.iter().map(|i| i.attr.chars().count()).chain(community.iter().map(|i| i.name.chars().count())).max().unwrap_or(0).min(30);
     let ver_cap = if t.width.is_some() { 12 } else { usize::MAX };
-    let ver_w = items.iter().map(|i| i.version.chars().count().min(ver_cap)).max().unwrap_or(0);
+    let ver_w = items.iter().chain(community.iter()).map(|i| i.version.chars().count().min(ver_cap)).max().unwrap_or(0);
     let mut out = String::new();
-    for i in items {
+    for (n, &i) in items.iter().enumerate() {
+        if headings && n == 0 && first_recipe > 0 {
+            out += &format!("{}\n", p.bold("Packages"));
+        }
+        if n == first_recipe {
+            out += &recipes_heading(p, n > 0);
+        }
         let have = mine(i);
         let mark = if have { p.added("✓") } else { " ".into() };
         let name = format!("{}{}", p.bold(&i.attr), " ".repeat(name_w.saturating_sub(i.attr.chars().count())));
         let version = trim(&i.version, ver_cap);
         let version = format!("{}{}", p.dim(&version), " ".repeat(ver_w.saturating_sub(version.chars().count())));
-        let tag = match i.source.as_deref() {
-            Some("flathub") => Some("Flathub".to_string()),
-            Some(crate::casks::SOURCE) => Some("Homebrew's casks".to_string()),
-            Some(s) => Some(s.to_string()),
-            None => None,
-        };
+        let tag = Some(source_tag(i).to_string());
         let lead = format!("{mark} {name}  {version}  ");
         let mut about = about(i);
         if let Some(w) = t.width {
@@ -145,14 +154,27 @@ pub fn search(t: &Term, items: &[Item], mine: impl Fn(&Item) -> bool, term: &str
         out += line.trim_end();
         out.push('\n');
     }
+    if !community.is_empty() {
+        if own.is_empty() {
+            out += &recipes_heading(p, !items.is_empty());
+        }
+        out += &community_rows(t, &community, &mine, name_w, ver_w, ver_cap);
+    }
     if t.hints {
         let mut hints = Vec::new();
-        if let Some(first) = items.first() {
+        if let Some(&first) = items.first().or(community.first()) {
             let mut cmds = Vec::new();
-            if !mine(first) {
+            if first.community.is_some() {
+                if !mine(first) {
+                    cmds.push(typed(p, &format!("nami install {}", first.attr)));
+                }
+                cmds.push(typed(p, &format!("nami recipe show {}", first.attr)));
+            } else if !mine(first) {
                 cmds.push(typed(p, &format!("nami install {}", first.attr)));
             }
-            cmds.push(typed(p, &format!("nami info {}", first.attr)));
+            if first.community.is_none() {
+                cmds.push(typed(p, &format!("nami info {}", first.attr)));
+            }
             hints.push(cmds.join(&dot(p)));
         }
         if hidden > 0 {
@@ -167,6 +189,68 @@ pub fn search(t: &Term, items: &[Item], mine: impl Fn(&Item) -> bool, term: &str
                 out.push('\n');
             }
         }
+    }
+    out
+}
+
+/// A recipe (nami YAML that builds or sets something up: nami's own, or someone's on GitHub),
+/// not a package as its source has it.
+pub fn is_recipe(i: &Item) -> bool {
+    i.source.as_deref() == Some(crate::community::SOURCE) || i.attr.starts_with("github:") || (i.source.is_none() && i.publisher.is_some())
+}
+
+/// The heading over recipes, once: what they are, and that people's aren't reviewed.
+fn recipes_heading(p: crate::style::Paint, after: bool) -> String {
+    format!("{}{}{}\n", if after { "\n" } else { "" }, p.bold("Recipes"), p.dim(" · build or set up on this computer; community ones are tested, not reviewed by nami"))
+}
+
+/// Where a result comes from, as a short dim tag: nixpkgs, nami (nami's own apps), cask,
+/// flathub, github.
+pub fn source_tag(i: &Item) -> &str {
+    match i.source.as_deref() {
+        Some("flathub") => "flathub",
+        Some(crate::casks::SOURCE) => "cask",
+        Some(crate::community::SOURCE) => "github",
+        Some(s) => s,
+        None if i.attr.starts_with("github:") => "github",
+        None if i.publisher.is_some() => "nami",
+        None => "nixpkgs",
+    }
+}
+
+/// Community recipes: a heading that says what they are, once, then a row each in the
+/// catalog's columns, its repo and stars dimmed at the end.
+fn community_rows(t: &Term, items: &[&Item], mine: &impl Fn(&Item) -> bool, name_w: usize, ver_w: usize, ver_cap: usize) -> String {
+    let p = t.paint;
+    let mut out = String::new();
+    for &i in items {
+        let c = i.community.as_ref();
+        let mark = if mine(i) { p.added("✓") } else { " ".into() };
+        let name = format!("{}{}", p.bold(&i.name), " ".repeat(name_w.saturating_sub(i.name.chars().count())));
+        let version = trim(&i.version, ver_cap);
+        let version = format!("{}{}", p.dim(&version), " ".repeat(ver_w.saturating_sub(version.chars().count())));
+        let mut tag = vec!["github".to_string()];
+        if let Some(c) = c {
+            tag.push(if c.stars > 0 { format!("{} ★{}", c.repo, c.stars) } else { c.repo.clone() });
+            if !c.services.is_empty() {
+                tag.push("service".into());
+            }
+            if c.forks > 0 {
+                tag.push(format!("{} {}", c.forks, if c.forks == 1 { "copy" } else { "copies" }));
+            }
+            if let Some(f) = c.forked_from.as_deref().and_then(crate::community::repo_and_path) {
+                tag.push(format!("copy of {}", f.0));
+            }
+        }
+        let tag = tag.join(" · ");
+        let lead = format!("{mark} {name}  {version}  ");
+        let mut about = about(i);
+        if let Some(w) = t.width {
+            let room = w.saturating_sub(cols(&lead) + tag.chars().count() + 2);
+            about = trim(&about, room);
+        }
+        out += format!("{lead}{about}  {}", p.dim(&tag)).trim_end();
+        out.push('\n');
     }
     out
 }
@@ -465,13 +549,15 @@ pub fn info(t: &Term, c: &Card) -> String {
     let cask = i.source.as_deref() == Some(crate::casks::SOURCE);
     let opens = if cask { "App · in Applications, in nami Apps" } else { "App · opens from the launcher" };
     let mut kind = vec![if i.app { opens.to_string() } else { "Command-line tool or library".to_string() }];
-    if i.source.as_deref() == Some("flathub") {
-        kind.push("from Flathub".into());
-    } else if cask {
-        kind.push(crate::casks::FROM.into());
-    } else if let Some(by) = &i.publisher {
-        kind.push(format!("from {by}"));
-    }
+    // Which of the two kinds: a package, as its source has it, or a recipe, which builds or
+    // sets something up (and who made it).
+    kind.insert(0, match (is_recipe(i), i.source.as_deref()) {
+        (true, Some(crate::community::SOURCE)) => format!("Recipe by {}", i.publisher.as_deref().unwrap_or("someone on GitHub")),
+        (true, _) => "Recipe by nami".to_string(),
+        (false, Some("flathub")) => "Package from Flathub".to_string(),
+        (false, Some(crate::casks::SOURCE)) => format!("Package {}", crate::casks::FROM),
+        (false, _) => "Package from nixpkgs".to_string(),
+    });
     if i.builds_here {
         kind.push("built on this computer the first time".into());
     }
@@ -658,6 +744,7 @@ mod tests {
             desktop: Vec::new(),
             source: None,
             unavailable: None,
+            community: None,
         }
     }
 
@@ -705,7 +792,7 @@ mod tests {
         let items = vec![item("firefox", "160.0", "Web browser"), item("gimp", "3.2", "Image editor")];
         let out = search(&PIPE, &items, |_| false, "firefox", 3);
         assert!(!out.contains('\x1b'));
-        assert_eq!(out, "  firefox  160.0  Web browser\n  gimp     3.2    Image editor\n", "rows only, nothing cut");
+        assert_eq!(out, "  firefox  160.0  Web browser  nixpkgs\n  gimp     3.2    Image editor  nixpkgs\n", "rows only, nothing cut");
         let card = info(&PIPE, &Card { item: &items[0], place: Place::None, history: Some((43, Some("2016".into()))), all: false });
         assert!(!card.contains('\x1b'));
         assert!(card.contains("Not installed · nami install firefox\n43 earlier versions, back to 2016 · nami versions firefox\n"), "{card}");
@@ -773,7 +860,7 @@ mod tests {
         i.screenshots = vec!["https://example.org/1.png".into()];
         let t = Term { paint: Paint(false), width: Some(60), hints: true };
         let out = info(&t, &Card { item: &i, place: Place::None, history: None, all: false });
-        assert!(out.starts_with("firefox 160.0\nFast, Private & Safe Web Browser\nMPL-2.0 · https://example.org\nApp · opens from the launcher\n"), "{out}");
+        assert!(out.starts_with("firefox 160.0\nFast, Private & Safe Web Browser\nMPL-2.0 · https://example.org\nPackage from nixpkgs · App · opens from the launcher\n"), "{out}");
         let body: Vec<&str> = out.split("\n\n").nth(2).unwrap().lines().collect();
         assert_eq!(body.len(), 4, "three lines and the hint: {body:?}");
         assert!(body[2].ends_with('…'));

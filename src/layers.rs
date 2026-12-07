@@ -276,6 +276,16 @@ impl Session {
     /// The layer `inc` names: its repo's files at the pinned commit, pinned now if new, and
     /// the layer's file in them.
     pub fn fetch(&mut self, inc: &str) -> Result<(PathBuf, PathBuf)> {
+        self.fetch_what(inc, false)
+    }
+
+    /// A recipe folder in a repo (`github:ada/recipes/packages/fzf`), pinned as a layer is:
+    /// the repo's files at the pinned commit, and the folder's package.nami.yaml in them.
+    pub fn fetch_recipe(&mut self, inc: &str) -> Result<(PathBuf, PathBuf)> {
+        self.fetch_what(inc, true)
+    }
+
+    fn fetch_what(&mut self, inc: &str, recipe: bool) -> Result<(PathBuf, PathBuf)> {
         let src = parse(inc)?;
         let lock_name = self.lock.as_ref().map(|l| l.display().to_string()).ok_or_else(|| anyhow!("nami's own files include no repos"))?;
         let pinned = self.pins()?.get(&src.key).cloned().filter(|p| p.url == src.url);
@@ -302,7 +312,9 @@ impl Session {
             (None, _) => {
                 let rev = look_up(&src)?;
                 let what = src.git_ref.as_deref().map_or("its default branch".to_string(), |r| r.to_string());
-                let can = if self.project {
+                let can = if recipe {
+                    "a recipe builds and sets up what it says; read it first"
+                } else if self.project {
                     "a layer runs code in the project (its tools, tasks and services); read it first"
                 } else {
                     "a layer can change anything on the computer (apps, services, files, sudo); read it first"
@@ -315,7 +327,14 @@ impl Session {
             Some(_) => anyhow!("{e}; it's pinned in {lock_name}, and isn't here yet: connect to the network and run this again"),
             None => e,
         })?;
-        let file = layer_file(&root, &src.layer).ok_or_else(|| {
+        let file = if recipe {
+            let f = crate::oldnames::find_in(&root.join(&src.layer), crate::build::RECIPE_FILE);
+            ensure!(f.is_file(), "{} has no {}/{} (at {})", src.key, src.layer, crate::build::RECIPE_FILE, &rev[..12]);
+            Some(f)
+        } else {
+            layer_file(&root, &src.layer)
+        };
+        let file = file.ok_or_else(|| {
             let name = if src.layer.is_empty() { DEFAULT_LAYER } else { &src.layer };
             let has = layers_in(&root);
             anyhow!("{} has no {name}.nami.yaml (at {}); its layers: {}", src.key, &rev[..12], if has.is_empty() { "none (no nami files at its top)".into() } else { has.join(", ") })

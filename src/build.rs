@@ -54,6 +54,9 @@ pub const RECIPE_KEYS: &[&str] = &[
 /// Keys that make it a build of its own; without them it's nixpkgs' package, set up.
 const BUILD_KEYS: &[&str] = &["extends", "source", "bundle", "unpack", "configure", "build", "install"];
 
+/// Where a copy of someone's recipe came from (`nami recipe fork`): only said, never built from.
+pub const FORKED_FROM: &str = "forked-from";
+
 /// How it's built (None: it's the catalog's package of its name) and its setup.
 pub fn split_package(text: &str) -> Result<(Option<serde_yaml::Mapping>, serde_yaml::Mapping)> {
     let mut value: serde_yaml::Value = crate::yaml_text::from_str(text)?;
@@ -61,6 +64,9 @@ pub fn split_package(text: &str) -> Result<(Option<serde_yaml::Mapping>, serde_y
     let mut recipe = serde_yaml::Mapping::new();
     let mut setup = serde_yaml::Mapping::new();
     for (k, v) in value.as_mapping().cloned().unwrap_or_default() {
+        if k.as_str() == Some(FORKED_FROM) {
+            continue;
+        }
         if k.as_str().is_some_and(|k| RECIPE_KEYS.contains(&k)) {
             recipe.insert(k, v);
         } else {

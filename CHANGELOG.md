@@ -3,6 +3,10 @@
 What's new in each release of nami, newest first. Each version links to its
 full notes, the ones the nami app shows in Updates.
 
+## [0.24.2](docs/releases/0.24.2.md) · 2026-12-07
+
+Recipes people share on GitHub show up in nami: find them in nami search, the nami app and namios.dev, read them, install them after seeing what they set up, and make your own copy to change.
+
 ## [0.24.1](docs/releases/0.24.1.md) · 2026-12-06
 
 Laptops sleep more soundly and never run flat while asleep, the menu bar stays clear over any wallpaper, and Install waits until you're online.

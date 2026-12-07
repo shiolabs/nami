@@ -1752,6 +1752,7 @@ pub fn item(s: &Summary, installed: Option<&str>) -> crate::query::Item {
         desktop: Vec::new(),
         source: Some(SOURCE.to_string()),
         unavailable: s.refusal.clone(),
+        community: None,
     }
 }
 

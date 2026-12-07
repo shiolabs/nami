@@ -1,0 +1,5 @@
+# Something that isn't a recipe yet.
+name: broken
+version: 1.0
+sauce:
+  url: https://example.org/broken-1.0.tar.gz

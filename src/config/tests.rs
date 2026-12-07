@@ -52,6 +52,22 @@ fn dump_configs() {
         std::fs::write(out.join(name), text).unwrap();
     }
 }
+/// Shell lines from package folders and the file's own all run: they add up, as lists do.
+#[test]
+fn shell_lines_add_up() {
+    let d = std::env::temp_dir().join(format!("nami-shell-lines-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    for (p, text) in [("zoxide", "shell:\n  bash: eval \"$(zoxide init bash)\"\n  zsh: eval \"$(zoxide init zsh)\"\n"), ("fzf", "shell:\n  bash: eval \"$(fzf --bash)\"\n")] {
+        std::fs::create_dir_all(d.join("packages").join(p)).unwrap();
+        std::fs::write(d.join("packages").join(p).join("package.nami.yaml"), text).unwrap();
+    }
+    let c = load_text("packages:\n  - ./packages/zoxide\n  - ./packages/fzf\nshell:\n  bash: |\n    echo mine\n", USER_FILE, &d).unwrap();
+    let shell = c.home.unwrap().shell;
+    assert_eq!(shell["bash"], "eval \"$(zoxide init bash)\"\neval \"$(fzf --bash)\"\necho mine\n");
+    assert_eq!(shell["zsh"], "eval \"$(zoxide init zsh)\"");
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
 /// A package folder of your own; one that builds nothing is the catalog's package, set up.
 #[test]
 fn own_package_folders() {
@@ -71,6 +87,35 @@ fn own_package_folders() {
     assert!(c.files.is_empty() && c.services.is_empty(), "{:?} {:?}", c.files, c.services);
     let e = load_text("recipes: ./packages\n", USER_FILE, &d).unwrap_err().to_string();
     assert!(e.contains("recipes: is gone: list your own packages by path"), "{e}");
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+// Off namiOS, a recipe the file lists itself sets up its services and files there too, as the
+// file's own; its groups are namiOS's; nami's own packages' setup, and what a recipe lists in
+// turn, stays namiOS's.
+#[test]
+fn own_recipes_set_up_off_namios() {
+    let d = std::env::temp_dir().join(format!("nami-own-recipes-off-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    for p in ["packages/greeter", "packages/helper"] {
+        std::fs::create_dir_all(d.join(p)).unwrap();
+    }
+    std::fs::write(d.join("packages/greeter/package.nami.yaml"), "name: greeter\ninstall: mkdir $out\npackages:\n  - ../helper\nservices:\n  - greeter:\n      run: greeter serve\nfiles:\n  /etc/greeter.conf: hi\ngroups:\n  greeter: admins\n").unwrap();
+    std::fs::write(d.join("packages/helper/package.nami.yaml"), "name: helper\ninstall: mkdir $out\nfiles:\n  /etc/helper.conf: deep\n").unwrap();
+    let text = "packages:\n  - ./packages/greeter\n";
+    super::merge::TEST_ON_NAMI_OS.with(|c| c.set(false));
+    let off = load_text(text, SYSTEM_FILE, &d);
+    let said = own_setup();
+    super::merge::TEST_ON_NAMI_OS.with(|c| c.set(true));
+    let off = off.unwrap();
+    assert_eq!(off.services["greeter"]["run"], Value::from("greeter serve"), "{:?}", off.services);
+    assert_eq!(off.files["/etc/greeter.conf"], Value::from("hi"));
+    assert!(!off.files.contains_key("/etc/helper.conf"), "what a recipe lists in turn stays namiOS's: {:?}", off.files);
+    assert_eq!(said, vec!["./packages/greeter/package.nami.yaml: files".to_string(), "./packages/greeter/package.nami.yaml: services".into(), "./packages/greeter/package.nami.yaml: groups (only on namiOS)".into()]);
+    // On namiOS, as before: the computer's, all of it.
+    let on = load_text(text, SYSTEM_FILE, &d).unwrap();
+    assert!(on.files.is_empty() && on.services.is_empty());
+    assert_eq!(on.os.as_ref().unwrap().files["/etc/greeter.conf"], Value::from("hi"));
     std::fs::remove_dir_all(&d).unwrap();
 }
 

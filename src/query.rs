@@ -44,6 +44,9 @@ pub struct Item {
     /// Why nami can't install it here, such as a cask that needs a .pkg; Install isn't offered.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unavailable: Option<String>,
+    /// A community recipe's repo, what it sets up and what was tested (`source: community`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub community: Option<crate::community::Listing>,
 }
 
 /// The kinds of app people browse: key, name, and the freedesktop categories each takes in.
@@ -140,6 +143,7 @@ pub fn item(attr: &str, pkg: Option<&Package>, name: &str, installed: &[Entry], 
         desktop: pkg.and_then(|p| p.apps.clone()).unwrap_or_default(),
         source: None,
         unavailable: None,
+        community: None,
     }
 }
 

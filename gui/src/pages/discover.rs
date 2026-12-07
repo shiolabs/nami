@@ -16,6 +16,27 @@ const POPULAR: usize = 8;
 const MAC_WINDOWS: &str = "Apps with a window install too. nami adds them to Applications, in a folder named nami Apps, so you can open them from Spotlight, the Dock or Finder.";
 pub const MAC_CASKS: &str = "From Homebrew's casks. nami downloads each app from its developer, checks it, and adds it to Applications, in nami Apps. macOS asks before you open it the first time.";
 const PAGE: usize = 24;
+/// Under Packages and Recipes: what each kind is.
+pub const PACKAGES: &str = "Ready-built, as nixpkgs, Flathub and Homebrew have them.";
+pub const RECIPES: &str = "Recipes build or set something up on this computer: nami's own, and ones people share on GitHub, tested automatically but not reviewed by nami.";
+
+/// A search's packages, and its recipes apart (nami's own and the community's).
+pub fn split_recipes(found: Option<(String, Result<Vec<Found>, String>)>) -> (Option<(String, Result<Vec<Found>, String>)>, Vec<Found>) {
+    match found {
+        Some((q, Ok(all))) => {
+            let (recipes, packages): (Vec<Found>, Vec<Found>) = all.into_iter().partition(Found::recipe);
+            (Some((q, Ok(packages))), recipes)
+        }
+        other => (other, Vec::new()),
+    }
+}
+
+/// A kind's heading: Packages, Recipes; what it is under it.
+pub fn kind_heading(title: &str, said: &str) -> Div {
+    div().flex().flex_col().gap(px(3.))
+        .child(div().text_size(px(22.)).line_height(px(28.)).font_weight(FontWeight::BOLD).child(title.to_string()))
+        .child(div().text_size(px(text::CALLOUT)).line_height(px(18.)).text_color(rgb(color::muted())).child(said.to_string()))
+}
 
 pub fn search_field(g: &Shell, cx: &mut Context<Shell>) -> Div {
     let keys = if crate::look::MAC { "⌘F" } else if g.mac_keys() { "Super F" } else { "Ctrl F" };
@@ -87,7 +108,11 @@ fn tile(g: &Shell, id: &str, n: usize, f: &Found, cx: &mut Context<Shell>) -> gp
         .child(app_icon(f, 44.))
         .child(
             div().flex_1().min_w_0().flex().flex_col().gap(px(1.))
-                .child(div().text_size(px(text::BODY)).font_weight(FontWeight::SEMIBOLD).truncate().child(f.name()))
+                .child(
+                    div().flex().items_center().gap(px(6.)).min_w_0()
+                        .child(div().min_w_0().text_size(px(text::BODY)).font_weight(FontWeight::SEMIBOLD).truncate().child(f.name()))
+                        .child(crate::ui::marks(&format!("{id}-{n}"), f)),
+                )
                 .child(div().text_size(px(text::META)).text_color(rgb(color::muted())).truncate().child(explore::line_of_app(g, ElementId::NamedInteger(format!("{id}-line").into(), n as u64), f, false, cx))),
         )
         // The button keeps its size; the name gives way.
@@ -150,10 +175,12 @@ fn browse(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
             if let Some(f) = g.explore.featured.clone() {
                 out = out.child(hero(&f, cx));
             }
-            // Whole rows only: six in three columns, eight in four.
+            // Whole rows only: six in three columns, eight in four. Packages here; recipes below.
             let cols = crate::fit::columns(crate::fit::APP_TILE, 12., 4);
             let shown = POPULAR / cols * cols;
-            let tiles: Vec<_> = list.iter().take(shown).enumerate().map(|(n, f)| tile(g, "top", n, f, cx)).collect();
+            let tiles: Vec<_> = list.iter().filter(|f| !f.recipe()).take(shown).enumerate().map(|(n, f)| tile(g, "top", n, f, cx)).collect();
+            let own: Vec<Found> = list.iter().filter(|f| f.recipe()).take(cols).cloned().collect();
+            out = out.child(kind_heading("Packages", PACKAGES));
             // A Mac's: well-known casks, then tools, all shown (nami::MAC_POPULAR_APPS and MAC_POPULAR).
             let mac = crate::look::MAC;
             if mac {
@@ -197,6 +224,16 @@ fn browse(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
             if mac {
                 out = out.child(crate::look::footnote(MAC_WINDOWS));
             }
+            // Recipes: nami's own, then the community's, by kind.
+            let community = super::community::featured(g, cx);
+            if !own.is_empty() || community.is_some() {
+                out = out.child(div().pt(px(12.)).child(kind_heading("Recipes", "They build or set something up on this computer: nami's own, and ones people share on GitHub.")));
+            }
+            if !own.is_empty() {
+                let tiles: Vec<_> = own.iter().enumerate().map(|(n, f)| tile(g, "own-recipe", n, f, cx)).collect();
+                out = out.child(div().flex().flex_col().gap(px(12.)).child(div().text_size(px(text::SECTION)).font_weight(FontWeight::SEMIBOLD).child("From nami")).child(grid(tiles)));
+            }
+            out = out.children(community);
         }
         Some(Ok(list)) => {
             let title = if kind.is_none() { "Popular" } else { KINDS.iter().find(|(k, _)| Some(*k) == kind).map_or("", |(_, n)| *n) };
@@ -230,7 +267,6 @@ fn results(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                 .rounded(px(0.))
                 .px(px(16.))
                 .py(px(10.))
-                .hover(|s| s.bg(color::hover_pill()))
                 .when(n > 0, |r| r.border_t_1().border_color(ink(0x10)))
                 .on_click(cx.listener(move |this, _, _, cx| explore::open(this, Some(found.clone()), attr.clone(), cx)))
                 .into_any_element()
@@ -238,9 +274,14 @@ fn results(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
         sheet().flex().flex_col().children(rows)
     };
     let mut out = div().flex().flex_col().gap(px(12.));
-    match g.found.clone() {
-        Some((q, Ok(found))) if found.is_empty() => out = out.child(crate::ui::quiet(format!("Nothing was found for “{q}”. Try other words, or check the spelling."))),
-        Some((_, Ok(found))) => out = out.child(rows(g, "found", found.into_iter().take(16).collect(), cx)),
+    // Packages first, then recipes, each under its own heading.
+    let (found, recipes) = split_recipes(g.found.clone());
+    let flathub = g.found_flathub.clone().filter(|(w, f)| *w == words && !f.is_empty()).map(|(_, f)| f);
+    let section = |title: &str| div().pt(px(6.)).text_size(px(text::SECTION)).font_weight(FontWeight::SEMIBOLD).child(title.to_string());
+    match found {
+        Some((q, Ok(found))) if found.is_empty() && recipes.is_empty() && flathub.is_none() => out = out.child(super::community::nothing_found(&q)),
+        Some((_, Ok(found))) if found.is_empty() => {}
+        Some((_, Ok(found))) => out = out.child(section("Packages")).child(rows(g, "found", found.into_iter().take(16).collect(), cx)),
         Some((_, Err(why))) => {
             out = out.child(super::failed("search-again", "Couldn't search the catalog.", why, |g: &mut Shell, cx| {
                 g.found = None;
@@ -249,17 +290,24 @@ fn results(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
         }
         None => out = out.child(super::looking("search-looking")),
     }
-    // On a Mac these are Homebrew's casks (nami::search_flathub).
-    if let Some((_, flathub)) = g.found_flathub.clone().filter(|(w, f)| *w == words && !f.is_empty()) {
+    // Flathub's are packages too: under the catalog's, before any recipe. On a Mac these are
+    // Homebrew's casks (nami::search_flathub).
+    if let Some(flathub) = flathub {
         let (title, said) = if crate::look::MAC {
-            ("Mac Apps", MAC_CASKS)
+            ("Packages from Homebrew", MAC_CASKS)
         } else {
-            ("From Flathub", "Apps from Flathub are published by their developers. Each runs in its own sandbox, and is installed only for you.")
+            ("Packages from Flathub", "Published by their developers. Each runs in its own sandbox, and is installed only for you.")
         };
         out = out
-            .child(div().pt(px(10.)).text_size(px(text::SECTION)).font_weight(FontWeight::SEMIBOLD).child(title))
+            .child(section(title))
             .child(crate::ui::quiet(said))
             .child(rows(g, "flathub", flathub.into_iter().take(6).collect(), cx));
+    }
+    if !recipes.is_empty() {
+        out = out
+            .child(section("Recipes"))
+            .child(crate::ui::quiet(RECIPES))
+            .child(rows(g, "recipe", recipes.into_iter().take(8).collect(), cx));
     }
     out
 }

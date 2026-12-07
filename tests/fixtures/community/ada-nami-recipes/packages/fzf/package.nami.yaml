@@ -1,0 +1,6 @@
+# fzf, the command-line fuzzy finder, built from its source. A Go project: its
+# modules come as its go.sum pins them.
+name: fzf
+version: 0.75.0
+source:
+  url: https://github.com/junegunn/fzf/archive/refs/tags/v0.75.0.tar.gz

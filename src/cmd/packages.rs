@@ -10,7 +10,7 @@ use crate::profile::{Entry, Profiles};
 use crate::store::Store;
 use crate::cmd::files::{base_of, ensure_system_config, ensure_user_config, is_system_config, personal_config, system_config};
 use crate::cmd::apply::{apply_config, edit_and_apply, finish, report, said_file};
-use crate::{casks, config, config_edit, errors, flathub, foreign, index, new, ops, profile, query, show, store, style, tell};
+use crate::{casks, community, config, config_edit, errors, flathub, foreign, index, new, ops, profile, query, show, store, style, tell};
 
 /// Splits an install into (for everyone, for you). Yours unless it sets up the computer
 /// (a service, files in /etc) or is nami-gui, which only everyone's can, or you asked for everyone.
@@ -273,6 +273,32 @@ pub(crate) fn info(root: &std::path::Path, packages: Vec<String>, json: bool, sc
     Ok(())
 }
 
+/// The files' packages, for "installed".
+fn listed_in_files(profiles: &Profiles) -> Vec<String> {
+    let mut listed = Vec::new();
+    for f in profiles.managed_config().ok().flatten().into_iter().chain([system_config()]) {
+        listed.extend(config::listed_packages(&std::fs::read_to_string(&f).unwrap_or_default()).into_iter().map(|(n, _)| n));
+    }
+    listed
+}
+
+/// `nami search --community`: people's recipes alone, every one without a term.
+pub(crate) fn search_community(root: &std::path::Path, term: String, json: bool) -> Result<()> {
+    let store = Store::open_direct_readonly(root)?;
+    let profiles = Profiles::for_current_user(&store)?;
+    let index = Index::load(&store).ok();
+    let items = community::only(&store, index.as_ref(), &term, &listed_in_files(&profiles));
+    if json {
+        println!("{}", serde_json::to_string(&items)?);
+    } else if items.is_empty() {
+        println!("No community recipes{}.", if term.trim().is_empty() { " here yet".to_string() } else { format!(" match “{}”", term.trim()) });
+    } else {
+        let listed = listed_in_files(&profiles);
+        print!("{}", show::search(&show::Term::out(), &items, |i| listed.contains(&i.attr), term.trim(), 0));
+    }
+    Ok(())
+}
+
 pub(crate) fn search(root: &std::path::Path, term: String, all: bool, category: Option<String>, json: bool, with_flathub: bool) -> Result<()> {
     let store = Store::open_direct_readonly(&root)?;
     let profiles = Profiles::for_current_user(&store)?;
@@ -293,6 +319,11 @@ pub(crate) fn search(root: &std::path::Path, term: String, all: bool, category: 
     }
     if index::MAC && category.is_none() {
         casks::add_to_search(&mut items, &term, 20, &index, &profiles.current_packages().unwrap_or_default(), &Profiles::system(&store).current_packages().unwrap_or_default());
+    }
+    // People's recipes, after the catalog's: what their files list is installed.
+    if category.is_none() {
+        let listed = listed_in_files(&profiles);
+        community::add_to_search(&store, Some(&index), &mut items, &term, 10, &listed);
     }
     if json {
         println!("{}", serde_json::to_string(&items)?);
@@ -501,5 +532,34 @@ pub(crate) fn list(store: &Store, profiles: &Profiles, json: bool) -> Result<()>
         groups.push(("Yours, downloaded · .deb, .rpm, AppImage".into(), downloads));
     }
     print!("{}", show::list(&show::Term::out(), &groups));
+    Ok(())
+}
+
+/// Before a recipe from someone's repo goes in a file: what it builds, downloads and sets up,
+/// and a yes. Once it's listed there, it isn't asked again. Without a terminal (or with
+/// --json), --yes says it.
+pub(crate) fn confirm_recipes(root: &std::path::Path, packages: &[String], system: bool, json: bool) -> Result<()> {
+    use std::io::{IsTerminal, Write};
+    let store = Store::open_to_look(root)?;
+    let file = if system { system_config() } else { Store::open_direct_readonly(root).ok().and_then(|s| Profiles::personal(&s).ok()?.managed_config().ok().flatten()).unwrap_or_else(personal_config) };
+    let listed: Vec<String> = config::listed_packages(&std::fs::read_to_string(&file).unwrap_or_default()).into_iter().map(|(n, _)| n).collect();
+    for p in packages.iter().filter(|p| community::is_recipe_address(p) && !listed.contains(p)) {
+        let shown = community::show(&store, p, system)?;
+        eprint!("{}", community::said(&shown, style::err()));
+        if json || !std::io::stdin().is_terminal() {
+            return Err(errors::coded_hint(
+                errors::Code::NeedsInput,
+                format!("{p} is a recipe from someone's repo; nothing was changed"),
+                format!("Read what it does above, then: nami install --yes {p}"),
+            ));
+        }
+        eprint!("Install the {} recipe from {}? [y/N] ", community::folder_name(p).unwrap_or_default(), shown.repo);
+        std::io::stderr().flush()?;
+        let mut answer = String::new();
+        std::io::stdin().read_line(&mut answer)?;
+        if !matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
+            anyhow::bail!("not installed; nothing was changed");
+        }
+    }
     Ok(())
 }

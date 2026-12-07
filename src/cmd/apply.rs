@@ -165,6 +165,17 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
         return Err(errors::coded_hint(errors::Code::InvalidFile, format!("{} has {} problem(s); nothing was changed", file.display(), problems.len()), format!("`nami check {} --json` lists them, by line.", file.display())));
     }
     let config: Config = config::load_text(&text, &file.display().to_string(), &base)?;
+    // Off namiOS, the recipes the file lists itself set up their files and services here too.
+    if !crate::nami_os::here() && tier == config::Tier::System {
+        for said in config::own_setup() {
+            let (recipe, what) = said.rsplit_once(": ").unwrap_or((&said, ""));
+            let recipe = recipe.trim_end_matches("/package.nami.yaml");
+            match what.strip_suffix(" (only on namiOS)") {
+                Some(left) => eprintln!("{}: {recipe}: leaving out its {left}: only namiOS sets them up", file.display()),
+                None => eprintln!("{}: {recipe}: its {what} too, as the file's own", file.display()),
+            }
+        }
+    }
     let config = if index::MAC { mac_only(config, file) } else { config };
     let (config, cask_wanted) = casks_of(config, index.as_ref(), file, &left_out);
     tell::set_cleanup(config.cleanup.unwrap_or_default().words(), profiles.is_system() && profile::is_root());
@@ -261,7 +272,8 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
         if ops::is_remote(name) {
             let index = need_index()?;
             let b = builder_for(index);
-            let pinned = old_lock.packages.get(name).filter(|_| !upgrade);
+            // (A recipe folder follows its repo's pin: `nami layers --update` moves it too.)
+            let pinned = old_lock.packages.get(name).filter(|_| !upgrade).filter(|l| crate::community::fetched(name).is_none_or(|(_, at)| l.rev.as_deref() == Some(at.as_str())));
             let (entry, rev) = match pinned {
                 Some(l) if l.paths.iter().all(|p| store.is_valid(store::base_name(p))) => (Entry { attr: name.clone(), name: l.name.clone(), paths: l.paths.clone() }, l.rev.clone()),
                 Some(l) => {

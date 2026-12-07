@@ -355,14 +355,20 @@ fn from_elsewhere(name: &str) -> bool {
 }
 
 /// The letter an app without a picture is shown with: its name's first, never its source's
-/// (`cask:google-chrome` is G; `flathub:org.gimp.GIMP`, the id's last part, G).
+/// (`cask:google-chrome` is G; `flathub:org.gimp.GIMP`, the id's last part, G; a community
+/// recipe's, its folder's: github:ada/nami-recipes/packages/fzf is F).
 pub fn letter(name: &str) -> String {
-    let name = match name.split_once(':') {
+    letter_source(name).chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().to_string()).unwrap_or_default()
+}
+
+/// The part of a name its letter is from: past the source (`cask:`, `flathub:`, `github:`).
+fn letter_source(name: &str) -> &str {
+    match name.split_once(':') {
         Some(("flathub", id)) => id.rsplit('.').next().unwrap_or(id),
         Some(("cask", token)) => token,
+        Some(("github", path)) => path.trim_end_matches('/').rsplit('/').next().unwrap_or(path),
         _ => name,
-    };
-    name.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().to_string()).unwrap_or_default()
+    }
 }
 
 #[cfg(test)]
@@ -373,6 +379,7 @@ fn an_apps_letter_is_its_names() {
     assert_eq!(letter("cask:1password"), "1");
     assert_eq!(letter("flathub:org.gimp.GIMP"), "G");
     assert_eq!(letter("flathub:com.visualstudio.code"), "C");
+    assert_eq!(letter("github:ada/nami-recipes/packages/fzf"), "F");
     assert_eq!(letter("gimp"), "G");
     assert_eq!(letter("_private-tool"), "P");
     assert_eq!(letter("iTerm2"), "I");
@@ -406,13 +413,46 @@ fn icon_named(path: Option<&std::path::Path>, name: &str, title: Option<&str>, s
         None if !from_elsewhere(name) && crate::icons::dev_mark(name).is_some() => tile
             .child(gpui::svg().path(format!("dev/{}.svg", crate::icons::dev_mark(name).unwrap_or_default())).size(px(size * 0.5)).text_color(rgb(color::text())))
             .into_any_element(),
-        None => tile
-            .text_size(px(size * 0.42))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(rgb(color::muted()))
-            .child(letter(title.unwrap_or(name)))
-            .into_any_element(),
+        None => monogram(title.unwrap_or(name), size),
     }
+}
+
+/// Calm tints for a monogram, (light ground, light letter, dark ground, dark letter): slate,
+/// teal, sage, plum, rose, steel. Soft enough to sit beside real icons.
+const TINTS: [(u32, u32, u32, u32); 6] = [
+    (0xe4eaf4, 0x3e5a86, 0x2a3446, 0xa9bedf),
+    (0xddefec, 0x2f6f68, 0x233a38, 0x9cd3cb),
+    (0xe5eede, 0x4c6b3c, 0x2c3826, 0xb3cfa0),
+    (0xede4f2, 0x6b4a7e, 0x372b3e, 0xcdb2db),
+    (0xf4e3e5, 0x8a4651, 0x3d2a2e, 0xe0aab2),
+    (0xe1eaee, 0x40606e, 0x283439, 0xa6c3cf),
+];
+
+/// Which tint a name gets: always the same one for the same name.
+pub fn tint_of(name: &str) -> usize {
+    let key = letter_source(name).to_lowercase();
+    key.bytes().fold(7u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32)) as usize % TINTS.len()
+}
+
+/// An app without a picture: its first letter on a tile tinted for its name, the shape of an
+/// icon's, so a row of them reads as a set rather than as something missing.
+pub fn monogram(name: &str, size: f32) -> gpui::AnyElement {
+    let (light_ground, light_letter, dark_ground, dark_letter) = TINTS[tint_of(name)];
+    let dark = color::DARK.load(std::sync::atomic::Ordering::Relaxed);
+    let (ground, ink) = if dark { (dark_ground, dark_letter) } else { (light_ground, light_letter) };
+    div()
+        .size(px(size))
+        .flex_none()
+        .rounded(px(size * 0.24))
+        .bg(rgb(ground))
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(px(size * 0.44))
+        .font_weight(FontWeight::BOLD)
+        .text_color(rgb(ink))
+        .child(letter(name))
+        .into_any_element()
 }
 
 /// A search result: icon, name, line, and its add button (`action`; Err: why there's none).
@@ -422,6 +462,24 @@ pub fn app_row(id: ElementId, f: &crate::nami::Found, action: Result<Stateful<Di
         Err(why) => div().text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).child(why).into_any_element(),
     };
     app_row_with(id, f, None, action)
+}
+
+/// A recipe's label, with its glyph: "Recipe" (nami's own) or "Community Recipe" (someone's
+/// on GitHub). Grey, beside the source's mark: recipes build or set something up.
+pub fn recipe_label(community: bool) -> Div {
+    div().flex_none().flex().items_center().gap(px(3.)).h(px(18.)).px(px(6.)).rounded(px(5.)).border_1().border_color(color::hairline()).text_size(px(text::CAPTION)).font_weight(FontWeight::MEDIUM).text_color(rgb(color::muted()))
+        .child(crate::icons::glyph("scroll", 11., color::muted()))
+        .child(if community { "Community Recipe" } else { "Recipe" })
+}
+
+/// After a name: where it comes from (its source's mark), and for a recipe, its label and who
+/// made it. `key` keeps each mark's tooltip its own.
+pub fn marks(key: &str, f: &crate::nami::Found) -> Div {
+    let origin = f.origin();
+    let mark = crate::icons::source_mark(ElementId::Name(format!("src-{key}-{}", f.attr).into()), origin.mark(), origin.said(), 13., color::muted());
+    div().flex().flex_none().items_center().gap(px(6.)).child(mark).when(f.recipe(), |d| {
+        d.child(recipe_label(f.community())).when(f.community(), |d| d.children(f.maker().map(|m| div().text_size(px(text::META)).text_color(rgb(color::muted())).child(m))))
+    })
 }
 
 /// The small label on an app from Flathub.
@@ -453,8 +511,8 @@ pub fn app_row_with(id: ElementId, f: &crate::nami::Found, line: Option<gpui::An
                     div().flex().items_center().gap(px(8.)).min_w_0()
                         .child(div().text_size(px(text::BODY)).font_weight(FontWeight::SEMIBOLD).min_w_0().child(crate::tip::cut(f.name())))
                         .when(!f.flathub() && f.title.as_ref().is_some_and(|t| !t.eq_ignore_ascii_case(&f.attr)), |d| d.child(div().text_size(px(text::META)).text_color(rgb(color::muted())).child(f.attr.clone())))
-                        .when(f.flathub(), |d| d.child(flathub_label()))
-                        .when(!f.app, |d| d.child(div().text_size(px(text::CAPTION)).px(px(6.)).rounded(px(4.)).bg(color::push()).text_color(rgb(color::muted())).child("command"))),
+                        .child(marks("row", f))
+                        .when(!f.app && !f.community(), |d| d.child(div().text_size(px(text::CAPTION)).px(px(6.)).rounded(px(4.)).bg(color::push()).text_color(rgb(color::muted())).child("command"))),
                 )
                 .child(div().text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).min_w_0().child(line)),
         )

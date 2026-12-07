@@ -617,6 +617,7 @@ pub fn item(hit: &Hit, installed: Option<&str>, icon: Option<PathBuf>) -> crate:
         desktop: vec![format!("{}.desktop", hit.app_id)],
         source: Some(REMOTE.to_string()),
         unavailable: None,
+        community: None,
     }
 }
 
@@ -772,7 +773,7 @@ mod tests {
         crate::query::Item {
             attr: attr.into(), name: attr.into(), version: String::new(), description: None, homepage: None, license: None, app: true, installed: false,
             program: None, icon: None, unfree: false, builds_here: false, publisher: None, title: Some(title.into()), summary: None, about: None,
-            categories: Vec::new(), screenshots: Vec::new(), popularity: None, desktop: desktop.iter().map(|d| d.to_string()).collect(), source: None, unavailable: None,
+            categories: Vec::new(), screenshots: Vec::new(), popularity: None, desktop: desktop.iter().map(|d| d.to_string()).collect(), source: None, unavailable: None, community: None,
         }
     }
 

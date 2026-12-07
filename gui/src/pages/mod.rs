@@ -3,6 +3,7 @@
 
 pub mod app_updates;
 pub mod apps;
+pub mod community;
 pub mod dev;
 pub mod discover;
 pub mod explore;
@@ -28,7 +29,7 @@ pub fn back(g: &mut crate::Shell, cx: &mut gpui::Context<crate::Shell>) -> bool 
     use crate::Page;
     use crate::os::{Active, Os};
     let page = g.page;
-    if uninstall_nami::back(g) || storage::back(g) || g.asking_remove.take().is_some() || g.install_file.asking.take().is_some() || std::mem::take(&mut g.install_file.asking_remove) || g.history_view.asking.take().is_some() || Active::back_asking(g, cx) {
+    if uninstall_nami::back(g) || storage::back(g) || community::back(g) || g.asking_remove.take().is_some() || g.install_file.asking.take().is_some() || std::mem::take(&mut g.install_file.asking_remove) || g.history_view.asking.take().is_some() || Active::back_asking(g, cx) {
     } else if g.run.as_ref().is_some_and(|r| matches!(r.finished, Some(Err(_)))) {
         g.run = None;
     } else if g.details.take().is_some() {

@@ -58,7 +58,7 @@ pub enum Request {
     },
 }
 
-pub const ADMIN_COMMANDS: &[&str] = &["install", "remove", "apply", "layers", "upgrade", "undo", "rollback", "gc", "self-update", "os-update", "system-init", "system-use", "update", "config", "new", "start-once"];
+pub const ADMIN_COMMANDS: &[&str] = &["install", "remove", "apply", "layers", "upgrade", "undo", "rollback", "gc", "self-update", "os-update", "system-init", "system-use", "update", "config", "new", "start-once", "recipe"];
 
 pub fn serve(root: &Path) -> Result<()> {
     let store = Store::open_direct(root, false)?;
@@ -283,6 +283,18 @@ fn new_args_ok(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// As root, `nami recipe` may only copy a recipe into the computer's packages/ folder and list
+/// it in system.nami.yaml: `recipe fork <github:...packages/name or catalog name> --system [--json]`.
+fn recipe_args_ok(args: &[String]) -> Result<()> {
+    const NO: &str = "nami recipe copies a recipe into the computer's packages folder this way, nothing else";
+    let rest: Vec<&str> = args[1..].iter().map(String::as_str).filter(|a| *a != "--json").collect();
+    ensure!(rest.len() == 3 && rest[0] == "fork" && rest[2] == "--system", "{NO}");
+    let what = rest[1];
+    let catalog_name = what.starts_with(|c: char| c.is_ascii_alphanumeric()) && what.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
+    ensure!(crate::community::is_recipe_address(what) || catalog_name, "{NO}");
+    Ok(())
+}
+
 /// What a command changes for everyone, in words for the password box; None
 /// if it needs no password. Applying the file as it is, updating and
 /// cleaning up need none: the file is as an admin wanted it.
@@ -302,6 +314,10 @@ pub fn asks_password(args: &[String]) -> Option<String> {
         "config" => Some("A setting for everyone on this computer is changing.".into()),
         "install" => Some(format!("{} {} being installed on the system, for everyone on this computer.", list(&named), if named.len() == 1 { "is" } else { "are" })),
         "new" => Some(format!("{} is being set up on the system, for everyone on this computer.", args.last().map(String::as_str).unwrap_or("An app"))),
+        "recipe" => Some(format!(
+            "A copy of the {} recipe is being made on the system, for everyone on this computer.",
+            args.get(2).map(|a| crate::community::folder_name(a).unwrap_or_else(|| a.clone())).unwrap_or_default()
+        )),
         "remove" => Some(format!("{} {} being removed from the system, for everyone on this computer.", list(&named), if named.len() == 1 { "is" } else { "are" })),
         "undo" | "rollback" => Some("This computer is going back to an earlier change, for everyone on it.".into()),
         "start-once" => Some("This computer is starting an earlier version, once, for everyone on it.".into()),
@@ -468,6 +484,9 @@ fn run_for_admin(conn: &UnixStream, writer: &Arc<Mutex<UnixStream>>, args: Vec<S
         }
         if args.first().is_some_and(|a| a == "new") {
             new_args_ok(&args)?;
+        }
+        if args.first().is_some_and(|a| a == "recipe") {
+            recipe_args_ok(&args)?;
         }
         // Not an admin: polkit's auth_admin for every command; what it keeps
         // is the asking window's alone.
@@ -728,6 +747,12 @@ mod tests {
     fn nami_config_changes_only_the_system_file() {
         use super::config_args_ok;
         assert!(super::new_args_ok(&args("new /tmp --from docker")).is_err());
+        assert!(super::recipe_args_ok(&args("recipe fork github:ada/nami-recipes/packages/fzf --system --json")).is_ok());
+        assert!(super::recipe_args_ok(&args("recipe fork jq --system")).is_ok());
+        assert!(super::recipe_args_ok(&args("recipe fork github:ada/nami-recipes/packages/fzf")).is_err(), "only into the system's");
+        assert!(super::recipe_args_ok(&args("recipe show github:ada/nami-recipes/packages/fzf --system")).is_err());
+        assert!(super::recipe_args_ok(&args("recipe fork ../etc --system")).is_err());
+        assert_eq!(super::asks_password(&args("recipe fork github:ada/nami-recipes/packages/fzf --system")).as_deref(), Some("A copy of the fzf recipe is being made on the system, for everyone on this computer."));
         assert!(super::new_args_ok(&args("new /etc/nami --from no-such-package-here")).is_err());
         assert!(super::new_args_ok(&args("new /etc/nami --from docker --force")).is_err());
         assert!(config_args_ok(&args("config path --file /etc/nami/system.nami.yaml")).is_err());

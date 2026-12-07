@@ -1,0 +1,14 @@
+# A greeter service: GNU hello says hello in the journal at each start.
+extends: hello
+name: hello-greeter
+services:
+  - hello-greeter.service
+files:
+  /etc/systemd/system/hello-greeter.service: |
+    [Unit]
+    Description=Says hello
+    [Service]
+    Type=oneshot
+    ExecStart=/run/current-system/sw/bin/hello
+    [Install]
+    WantedBy=multi-user.target

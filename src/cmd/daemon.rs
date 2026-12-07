@@ -36,21 +36,23 @@ pub(crate) fn for_whom(cli: Cli, root: &std::path::Path) -> Result<Cli> {
         return Ok(cli);
     }
     let admin = profile::is_admin();
+    let mut confirmed = false;
     let (everyone, mine, verb, json) = match cli.command {
         // A non-admin installing for everyone: the daemon asks for an admin's name and password.
         Command::Install { packages, system: true, .. } if !admin && !packages.is_empty() => {
             let (everyone, mine) = install_split(packages, true);
             (everyone, mine, "install", false)
         }
-        Command::Install { packages, system, json } if !packages.is_empty() => {
+        Command::Install { packages, system, json, yes } if !packages.is_empty() => {
             let (everyone, mut mine) = install_split(packages, system);
+            confirmed = yes;
             if !admin {
                 // Install it as theirs meanwhile; it works fully once an admin installs it for the system.
                 if !everyone.is_empty() && !profile::is_child() {
                     eprintln!("note: {} {} up the computer (a service, files in /etc): it works fully once an administrator installs it for the system (nami install --system {})", and_list(&everyone), if everyone.len() == 1 { "sets" } else { "set" }, everyone.join(" "));
                 }
                 mine.extend(everyone);
-                return Ok(Cli { color: style::Choice::Auto, command: Command::Install { packages: mine, system: false, json } });
+                return Ok(Cli { color: style::Choice::Auto, command: Command::Install { packages: mine, system: false, json, yes } });
             }
             if !system && !everyone.is_empty() {
                 eprintln!("{} {} up the computer: installing for everyone on this computer", and_list(&everyone), if everyone.len() == 1 { "sets" } else { "set" });
@@ -73,6 +75,10 @@ pub(crate) fn for_whom(cli: Cli, root: &std::path::Path) -> Result<Cli> {
         if json && mine.is_empty() {
             args.push("--json".to_string());
         }
+        // A recipe from a repo was asked about here already.
+        if confirmed {
+            args.push("--yes".to_string());
+        }
         args.extend(everyone);
         let code = daemon::client::run(&store::daemon_socket(root), &args, &std::env::current_dir()?)?;
         if code != 0 || mine.is_empty() {
@@ -82,7 +88,7 @@ pub(crate) fn for_whom(cli: Cli, root: &std::path::Path) -> Result<Cli> {
     Ok(Cli {
         color: style::Choice::Auto,
         command: match verb {
-            "install" => Command::Install { packages: mine, system: false, json },
+            "install" => Command::Install { packages: mine, system: false, json, yes: confirmed },
             _ => Command::Remove { packages: mine, system: false, json },
         },
     })

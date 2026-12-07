@@ -1,0 +1,7 @@
+# zoxide, a cd that learns: `z proj` goes to the folder you use most that
+# matches "proj", `zi` picks one from a list (with fzf, when you have it).
+# Set up in bash, zsh and fish.
+shell:
+  bash: eval "$(zoxide init bash)"
+  zsh: eval "$(zoxide init zsh)"
+  fish: zoxide init fish | source

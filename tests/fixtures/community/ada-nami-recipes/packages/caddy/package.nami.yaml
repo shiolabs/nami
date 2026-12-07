@@ -1,0 +1,43 @@
+# Caddy, the web server that gets and renews HTTPS certificates by itself.
+# List it in system.nami.yaml. Each site is a file of its own in
+# /etc/caddy/sites, written there from system.nami.yaml:
+#
+#   files:
+#     /etc/caddy/sites/example.org.caddy:
+#       content: |
+#         example.org {
+#           reverse_proxy localhost:3000
+#         }
+#       restarts: caddy.service
+#
+# Until then it answers on http://localhost only. Its certificates are in
+# /var/lib/caddy. On namiOS the firewall lets in HTTP and HTTPS (ports 80
+# and 443); elsewhere, open them in your distribution's firewall.
+services:
+  - caddy:
+      run: caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+      env:
+        XDG_DATA_HOME: /var/lib/caddy
+        XDG_CONFIG_HOME: /var/lib/caddy
+      after:
+        - network-online.target
+      systemd:
+        Service:
+          # Ports 80 and 443, without root.
+          AmbientCapabilities: CAP_NET_BIND_SERVICE
+          CapabilityBoundingSet: CAP_NET_BIND_SERVICE
+      /etc/caddy/Caddyfile: |
+        import /etc/caddy/sites/*.caddy
+      # Replace it with a file of the same name in system.nami.yaml.
+      /etc/caddy/sites/welcome.caddy: |
+        http://localhost {
+        	respond "Caddy is running. Your sites go in /etc/caddy/sites."
+        }
+files:
+  /etc/firewall/allow.d/caddy.conf:
+    content: |
+      [allow]
+      Web server (HTTP) = tcp 80
+      Web server (HTTPS) = tcp 443
+      Web server (HTTPS) = udp 443
+    restarts: firewall.service

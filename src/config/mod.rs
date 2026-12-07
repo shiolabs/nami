@@ -237,7 +237,7 @@ pub fn unfree_allowed(managed: Option<&std::path::Path>) -> bool {
 
 pub const TOP_KEYS: &[&str] = &["format", "packages", "caches", "history", "cleanup", "settings", "unfree", "services", "files", "replace", "replace-in"];
 
-fn absolute(base: &Path) -> std::path::PathBuf {
+pub(crate) fn absolute(base: &Path) -> std::path::PathBuf {
     let base = if base.as_os_str().is_empty() { Path::new(".") } else { base };
     base.canonicalize().unwrap_or_else(|_| base.to_path_buf())
 }

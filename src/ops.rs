@@ -16,6 +16,11 @@ pub fn is_remote(attr: &str) -> bool {
 /// The repo's project.nami.yaml `provides` recipe of that name, else its flake's
 /// package. Returns the entry and the commit it was built from.
 pub fn resolve_remote(builder: &Builder, store: &Store, spec: &str, rev: Option<&str>) -> Result<(Entry, String)> {
+    // A recipe folder its file read: built from those files, at the commit they're pinned at.
+    if let Some((dir, at)) = crate::community::fetched(spec).filter(|(_, at)| rev.is_none_or(|r| r == at)) {
+        let built = builder.build(&dir)?;
+        return Ok((Entry { attr: spec.to_string(), name: built.name.clone(), paths: built.install_paths() }, at));
+    }
     let mut r = crate::gitref::parse(spec, crate::gitref::Use::Repo)?;
     ensure!(matches!(r.repo, crate::gitref::Repo::GitHub { .. }), "{spec}: a shared tool is in a GitHub repo, as github:owner/repo[/dir][@ref]#name");
     crate::layers::say_old(&r, spec);
@@ -34,6 +39,11 @@ pub fn resolve_remote(builder: &Builder, store: &Store, spec: &str, rev: Option<
     if !provided && dir.join("flake.nix").is_file() {
         let built = crate::flake::build(builder, &dir, tool, &label)?;
         return Ok((Entry { attr: spec.to_string(), name: built.name, paths: built.paths }, sha));
+    }
+    // A recipe folder of its own (`github:ada/recipes/packages/fzf`).
+    if tool.is_none() && !provided && crate::oldnames::find_in(&dir, crate::build::RECIPE_FILE).is_file() {
+        let built = builder.build(&dir)?;
+        return Ok((Entry { attr: spec.to_string(), name: built.name.clone(), paths: built.install_paths() }, sha));
     }
     ensure!(crate::project::file_in(&dir).is_some(), "github:{label} has no {} saying what it provides, and no flake.nix", crate::project::FILE);
     let (name, recipe) = match tool {

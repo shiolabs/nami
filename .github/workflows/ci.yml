@@ -63,6 +63,8 @@ jobs:
         run: python3 -m py_compile index/*.py packaging/*.py
       - name: Extra apps' metadata
         run: sudo apt-get install -y -qq python3-pil python3-yaml >/dev/null && python3 -I packaging/extra-apps-test.py
+      - name: The site's package search, with community recipes
+        run: python3 -I packaging/packages-data-test.py
       - name: The catalog's build definitions and closures
         run: python3 -I index/defs-test.py && python3 -I index/closures-test.py
       - name: Apps' icons

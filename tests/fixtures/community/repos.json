@@ -1,0 +1,4 @@
+[
+  {"repo": "ada/nami-recipes", "commit": "0123456789abcdef0123456789abcdef01234567", "committed": "2026-12-01", "stars": 12, "license": "MIT", "description": "Ada's recipes for nami", "dir": "ada-nami-recipes"},
+  {"repo": "bob/recipes", "commit": "89abcdef0123456789abcdef0123456789abcdef", "committed": "2026-12-03", "stars": 3, "license": null, "description": null, "dir": "bob-recipes"}
+]

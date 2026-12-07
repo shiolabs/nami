@@ -153,7 +153,7 @@ shell:
     eval "$(starship init bash)"
 ```
 
-`nami_share` finds a package's `share/` files, so a plugin's path survives updates. Applying adds one marked line at the end of `~/.bashrc` and `~/.zshrc`, and leaves your own lines alone:
+`nami_share` finds a package's `share/` files, so a plugin's path survives updates. A package folder you list can bring shell lines too: they all run, the packages' first, then your own. Applying adds one marked line at the end of `~/.bashrc` and `~/.zshrc`, and leaves your own lines alone:
 
 ```sh file="~/.zshrc" diff
   …

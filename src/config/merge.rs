@@ -283,11 +283,33 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
     }
     // Package folders: their setup goes underneath, as a set's does. One that builds nothing
     // is the catalog's package of its name, set up.
-    let mut folders: Vec<(String, std::path::PathBuf, String)> = Vec::new();
+    // A recipe folder in a repo (`github:ada/recipes/packages/fzf`, a community recipe) is one
+    // of these too: its repo pinned as a layer's, it's built and set up from its files there.
+    let mut folders: Vec<(String, std::path::PathBuf, String, Option<std::path::PathBuf>)> = Vec::new();
+    let mut own_setup = serde_yaml::Mapping::new();
+    if depth == 0 {
+        OWN_SETUP.with(|o| o.borrow_mut().clear());
+    }
     if let Some(list) = own.get_mut("packages").and_then(Value::as_sequence_mut) {
         for p in list.iter_mut() {
-            let Some(path) = p.as_str().filter(|p| crate::build::Builder::is_recipe(p) && !is_set_file(p)).map(String::from) else { continue };
-            let dir = base.join(&path);
+            let remote = p.as_str().filter(|p| crate::community::is_recipe_address(p)).map(String::from);
+            let mut from_repo = None;
+            let (path, dir) = match &remote {
+                Some(address) => {
+                    let (root, file) = layers.fetch_recipe(address).map_err(|e| anyhow::anyhow!("{name}: {address}: {e:#}"))?;
+                    if let Some(u) = layers.used.last_mut() {
+                        u.include = address.clone();
+                        crate::community::remember(address, file.parent().unwrap(), &u.pin.rev);
+                    }
+                    from_repo = Some(root);
+                    (address.clone(), file.parent().unwrap().to_path_buf())
+                }
+                None => {
+                    let Some(path) = p.as_str().filter(|p| crate::build::Builder::is_recipe(p) && !is_set_file(p)).map(String::from) else { continue };
+                    let dir = base.join(&path);
+                    (path, dir)
+                }
+            };
             let Ok(text) = std::fs::read_to_string(crate::oldnames::find_in(&dir, "package.nami.yaml")) else {
                 anyhow::ensure!(dir.is_file() && crate::oldnames::has_nami_extension(&dir), "{name}: no package at {path} (expected {})", dir.join("package.nami.yaml").display());
                 continue;
@@ -307,7 +329,7 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
                 anyhow::bail!("{name}: {path}/package.nami.yaml: {k}: a package only adds; {k}: goes in the file that lists it");
             }
             // Even with nothing to set up, its checks.nami.yaml comes along.
-            folders.push((format!("{path}/package.nami.yaml"), dir, serde_yaml::to_string(&Value::Mapping(setup))?));
+            folders.push((format!("{path}/package.nami.yaml"), dir, serde_yaml::to_string(&Value::Mapping(setup))?, from_repo));
         }
     }
     // How deep each package is listed, so for single values the nearer one wins.
@@ -343,9 +365,13 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
     let mut merged = Value::Mapping(Default::default());
     // What it lists sits side by side: none wins, so where two differ this file must say.
     let mut siblings: Vec<(String, Value)> = Vec::new();
-    for (label, dir, text) in &folders {
-        let source = top_source(label, dir);
-        let (value, _) = match scope {
+    for (label, dir, text, from_repo) in &folders {
+        let source = match from_repo {
+            Some(root) => repo_source(layers, root, &dir.join("package.nami.yaml")),
+            None => top_source(label, dir),
+        };
+        let repo = from_repo.as_deref().or(repo);
+        let (value, its_own) = match scope {
             Scope::System => load_in(text, label, &source, dir, depth + 1, layers, repo, kind, Some(Scope::System))?,
             Scope::User => {
                 let (value, mine) = load_in(text, label, &source, dir, depth + 1, layers, repo, kind, Some(Scope::User))?;
@@ -353,6 +379,22 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
             }
         };
         siblings.push((label.clone(), value.clone()));
+        // A recipe the top file lists itself (its own folder, or one from a repo it said yes
+        // to) sets up its files and services on any Linux, as the file's own do: what nami's
+        // packages set up, and what a recipe lists in turn, stays namiOS's.
+        if depth == 0 && scope == Scope::System && !on_nami_os() {
+            for key in ["files", "services"] {
+                // Its own: not what it lists in turn.
+                if let Some(v) = its_own.get(key).filter(|v| v.as_mapping().is_some_and(|m| !m.is_empty())) {
+                    own_setup.insert(key.into(), v.clone());
+                    OWN_SETUP.with(|o| o.borrow_mut().push(format!("{label}: {key}")));
+                }
+            }
+            // Groups are namiOS's alone: said, left out.
+            if its_own.get("groups").is_some_and(|g| g.as_mapping().is_some_and(|m| !m.is_empty())) {
+                OWN_SETUP.with(|o| o.borrow_mut().push(format!("{label}: groups (only on namiOS)")));
+            }
+        }
         merged = merge(merged, value).map_err(|e| anyhow::anyhow!("{name}: {label}: {e}"))?;
     }
     let mut mine = Value::Mapping(Default::default());
@@ -405,12 +447,37 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
         crate::flat::record(source, &crate::wifi::expand(own.clone(), name).unwrap_or_else(|_| own.clone()));
     }
     let mine = merge(mine, read.clone()).map_err(|e| anyhow::anyhow!("{name}: {e}"))?;
+    let mine = if own_setup.is_empty() { mine } else { merge(mine, Value::Mapping(own_setup)).map_err(|e| anyhow::anyhow!("{name}: {e}"))? };
     Ok((merge(merged, read).map_err(|e| anyhow::anyhow!("{name}: {e}"))?, mine))
 }
 
 thread_local! {
+    /// What the top file's own recipes set up off namiOS ("./packages/caddy/package.nami.yaml: services").
+    static OWN_SETUP: std::cell::RefCell<Vec<String>> = Default::default();
     static TOP: std::cell::RefCell<std::path::PathBuf> = Default::default();
     static DEPTHS: std::cell::RefCell<std::collections::HashMap<String, usize>> = Default::default();
+}
+
+/// Whether this is namiOS, for how files are read; tests say which they mean (namiOS unless
+/// they say otherwise, as every test before this one was written).
+#[cfg(not(test))]
+fn on_nami_os() -> bool {
+    crate::nami_os::here()
+}
+
+#[cfg(test)]
+thread_local! {
+    pub static TEST_ON_NAMI_OS: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+#[cfg(test)]
+fn on_nami_os() -> bool {
+    TEST_ON_NAMI_OS.with(|c| c.get())
+}
+
+/// The setup the last file read takes from recipes it lists itself, off namiOS.
+pub fn own_setup() -> Vec<String> {
+    OWN_SETUP.with(|o| o.borrow().clone())
 }
 
 fn note_depth(name: &str, depth: usize) {
@@ -441,9 +508,27 @@ fn disagree(a: &Value, b: &Value, path: &mut Vec<String>, found: &mut dyn FnMut(
             }
         }
         (Value::Sequence(_), Value::Sequence(_)) => {}
+        // Shell lines add up, as lists do.
+        _ if is_shell_lines(path) => {}
         (x, y) if x != y => found(path, x, y),
         _ => {}
     }
+}
+
+/// `shell.<bash|zsh|fish>`: lines that add up, wherever they come from.
+fn is_shell_lines(path: &[String]) -> bool {
+    path.len() == 2 && path[0] == "shell"
+}
+
+/// `a`'s lines, then `b`'s (once, when they're the same).
+fn join_lines(a: &str, b: &str) -> String {
+    if a.trim_end() == b.trim_end() || a.trim().is_empty() {
+        return b.to_string();
+    }
+    if b.trim().is_empty() {
+        return a.to_string();
+    }
+    format!("{}\n{b}", a.trim_end_matches('\n'))
 }
 
 fn lookup_path<'v>(v: &'v Value, path: &[String]) -> Option<&'v Value> {
@@ -509,6 +594,8 @@ fn merge_at(under: Value, over: Value, at: &mut Vec<String>) -> anyhow::Result<V
             }
             Value::Mapping(a)
         }
+        // Shell lines: each package's, then this file's own, all of them run.
+        (Value::String(a), Value::String(b)) if is_shell_lines(at) => Value::String(join_lines(&a, &b)),
         // The computer's packages: the files underneath first, since earlier entries win in sw/.
         (Value::Sequence(mut a), Value::Sequence(b)) if *at == ["packages"] => {
             for v in b {

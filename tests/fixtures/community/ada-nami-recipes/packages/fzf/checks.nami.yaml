@@ -1,0 +1,3 @@
+"fzf: it runs":
+  run: fzf --version
+  expect: "^0[.]75"

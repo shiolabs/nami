@@ -248,9 +248,146 @@ pub struct Found {
     /// macOS...): said where Install would be.
     #[serde(default)]
     pub unavailable: Option<String>,
+    /// The package's own name (`fzf`): a community recipe's, whose attr is its address.
+    #[serde(default, rename = "name")]
+    pub package: Option<String>,
+    /// A community recipe's: its repo and what the index found it does.
+    #[serde(default)]
+    pub community: Option<CommunityInfo>,
+}
+
+/// What the community index says of a recipe (`nami search`'s `community`).
+#[derive(Deserialize, Clone, Default, Debug, PartialEq)]
+#[serde(default)]
+pub struct CommunityInfo {
+    pub repo: String,
+    pub path: String,
+    pub commit: String,
+    pub committed: String,
+    pub stars: u64,
+    pub builds: bool,
+    pub services: Vec<String>,
+    pub sets_up: Vec<String>,
+    pub downloads: Vec<String>,
+    pub forked_from: Option<String>,
+    pub forks: u64,
+    pub tested: Vec<String>,
+    /// Its kinds, for Discover: `self-hosting`, `shell`, `developer`, `newer`.
+    pub kinds: Vec<String>,
+    /// The catalog's version of the same name, when it has one (a newer recipe's).
+    pub catalog_version: Option<String>,
+    /// Where it builds (`x86_64-linux`, `aarch64-darwin`...); none said: from source, anywhere.
+    pub systems: Vec<String>,
+    /// Its own files at the tested commit (package.nami.yaml, checks.nami.yaml), by name; and
+    /// those too big to carry ("big.patch (80 KB, over 64 KB)").
+    pub files: std::collections::BTreeMap<String, String>,
+    pub files_left_out: Vec<String>,
+}
+
+impl CommunityInfo {
+    /// It builds on a Mac and on Linux: said on its card.
+    pub fn mac_and_linux(&self) -> bool {
+        self.systems.is_empty() || (self.systems.iter().any(|s| s.ends_with("-darwin")) && self.systems.iter().any(|s| s.ends_with("-linux")))
+    }
+}
+
+/// Where a package comes from, shown by its source's mark.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Origin {
+    Nixpkgs,
+    Homebrew,
+    Flathub,
+    GitHub,
+    /// nami's own recipes: apps the catalog's publisher builds and serves.
+    Nami,
+}
+
+impl Origin {
+    /// Its mark, for `icons::source_mark`.
+    pub fn mark(self) -> &'static str {
+        match self {
+            Origin::Nixpkgs => "nixos",
+            Origin::Homebrew => "homebrew",
+            Origin::Flathub => "flathub",
+            Origin::GitHub => "github",
+            Origin::Nami => "mark",
+        }
+    }
+
+    /// Its tooltip and accessible name.
+    pub fn said(self) -> &'static str {
+        match self {
+            Origin::Nixpkgs => "From nixpkgs",
+            Origin::Homebrew => "From Homebrew",
+            Origin::Flathub => "From Flathub",
+            Origin::GitHub => "From GitHub",
+            Origin::Nami => "From nami",
+        }
+    }
+
+    /// Its name, after "Package from" (or "Recipe by").
+    pub fn name(self) -> &'static str {
+        match self {
+            Origin::Nixpkgs => "nixpkgs",
+            Origin::Homebrew => "Homebrew",
+            Origin::Flathub => "Flathub",
+            Origin::GitHub => "GitHub",
+            Origin::Nami => "nami",
+        }
+    }
 }
 
 impl Found {
+    /// Where it comes from: its source, or nixpkgs (the catalog's own), or nami (an app the
+    /// catalog's publisher builds), as nami's own search tags it (src/show.rs, source_tag).
+    pub fn origin(&self) -> Origin {
+        match self.source.as_deref() {
+            _ if self.community() => Origin::GitHub,
+            _ if self.cask() => Origin::Homebrew,
+            _ if self.flathub() => Origin::Flathub,
+            None if self.publisher.is_some() => Origin::Nami,
+            _ => Origin::Nixpkgs,
+        }
+    }
+
+    /// A recipe (nami YAML that builds or sets something up: nami's own, or someone's on
+    /// GitHub), not a package as its source has it.
+    pub fn recipe(&self) -> bool {
+        matches!(self.origin(), Origin::GitHub | Origin::Nami)
+    }
+
+    /// Who made a recipe: nami, or its repo (`ada/nami-recipes`).
+    pub fn maker(&self) -> Option<String> {
+        match self.origin() {
+            Origin::Nami => Some("nami".into()),
+            Origin::GitHub => self.repo(),
+            _ => None,
+        }
+    }
+
+    /// What kind it is, said on its page: "Package from nixpkgs", "Recipe by ada/nami-recipes".
+    pub fn kind_said(&self) -> String {
+        match self.maker() {
+            Some(m) => format!("Recipe by {m}"),
+            None => format!("Package from {}", self.origin().name()),
+        }
+    }
+
+    /// A community recipe: someone's repo on GitHub, listed but not reviewed by nami.
+    pub fn community(&self) -> bool {
+        self.source.as_deref() == Some("community") || self.attr.starts_with("github:")
+    }
+
+    /// The repo a community recipe is from (`ada/nami-recipes`).
+    pub fn repo(&self) -> Option<String> {
+        if let Some(c) = self.community.as_ref().filter(|c| !c.repo.is_empty()) {
+            return Some(c.repo.clone());
+        }
+        let rest = self.attr.strip_prefix("github:")?;
+        let mut parts = rest.split('/');
+        Some(format!("{}/{}", parts.next()?, parts.next()?))
+    }
+
     pub fn flathub(&self) -> bool {
         self.source.as_deref() == Some("flathub") || self.attr.starts_with("flathub:")
     }
@@ -260,7 +397,10 @@ impl Found {
     }
 
     pub fn name(&self) -> String {
-        self.title.clone().unwrap_or_else(|| self.attr.clone())
+        // A recipe's folder's name (`fzf` in github:ada/nami-recipes/packages/fzf).
+        let folder = || self.attr.trim_end_matches('/').rsplit('/').next().map(String::from);
+        let own = self.package.clone().or_else(folder).filter(|_| self.community());
+        self.title.clone().or(own).unwrap_or_else(|| self.attr.clone())
     }
 
     pub fn line(&self) -> String {
@@ -305,6 +445,151 @@ pub fn search_flathub(term: &str) -> Result<Vec<Found>, String> {
     }
     let found: Vec<Found> = json(&["search", term, "--flathub", "--json"])?;
     Ok(found.into_iter().filter(Found::flathub).collect())
+}
+
+/// What a community recipe does, from its repo's newest commit (`nami recipe show`): asked
+/// before it's installed.
+#[derive(Deserialize, Clone, Default, Debug, PartialEq)]
+#[serde(default)]
+pub struct Recipe {
+    pub address: String,
+    pub repo: String,
+    pub commit: String,
+    pub name: String,
+    pub version: String,
+    /// In the community index (false: a repo nobody listed).
+    pub listed: bool,
+    pub builds: bool,
+    pub build_system: Option<String>,
+    pub downloads: Vec<String>,
+    pub deps: Vec<String>,
+    pub services: Vec<String>,
+    pub files: Vec<String>,
+    pub groups: Vec<String>,
+    pub other: Vec<String>,
+    /// It goes into system.nami.yaml, so its services and files are root's.
+    pub as_root: bool,
+    pub file: String,
+    pub forked_from: Option<String>,
+    /// Its own files at that commit (package.nami.yaml, checks.nami.yaml), by name, and those
+    /// too big to carry. (`files` is what it writes.)
+    pub recipe_files: std::collections::BTreeMap<String, String>,
+    pub files_left_out: Vec<String>,
+}
+
+impl Recipe {
+    /// From `nami recipe show --json`: its own files under `recipe_files`, or under `files`
+    /// when that's a map of names to text rather than the list of paths it writes.
+    pub fn from_json(mut v: serde_json::Value) -> Result<Recipe, String> {
+        if let Some(own) = v.get("files").filter(|f| f.is_object()).cloned() {
+            v["files"] = serde_json::json!([]);
+            if v.get("recipe_files").is_none_or(|r| r.as_object().is_none_or(|m| m.is_empty())) {
+                v["recipe_files"] = own;
+            }
+        }
+        serde_json::from_value(v).map_err(|e| format!("nami recipe show: {e}"))
+    }
+}
+
+/// Every listed community recipe, most stars first, copies under their originals: for
+/// Discover's Community Recipes.
+pub fn community_list() -> Result<Vec<Found>, String> {
+    let found: Vec<Found> = json(&["search", "--community", "--json"])?;
+    Ok(found.into_iter().filter(Found::community).collect())
+}
+
+pub fn recipe_show(address: &str, system: bool) -> Result<Recipe, String> {
+    let mut args = vec!["recipe", "show", address];
+    if system {
+        args.push("--system");
+    }
+    args.push("--json");
+    Recipe::from_json(json(&args)?)
+}
+
+/// Copy a community recipe into the person's packages folder, their file then using the copy
+/// (`nami recipe fork`). The copy's folder.
+pub fn recipe_fork(address: &str, system: bool) -> Result<String, String> {
+    let mut cmd = nami();
+    cmd.args(["recipe", "fork", address]);
+    if system {
+        cmd.arg("--system");
+    }
+    let out = cmd.arg("--json").stdin(Stdio::null()).output().map_err(|e| format!("can't run nami: {e}"))?;
+    if !out.status.success() {
+        return Err(without_notes(&out.stderr));
+    }
+    folder_said(&String::from_utf8_lossy(&out.stdout)).ok_or_else(|| "nami didn't say where the copy is".into())
+}
+
+/// The folder in what `nami recipe fork` prints: its JSON's `folder` (or `path`), else its
+/// last line.
+fn folder_said(out: &str) -> Option<String> {
+    if let Ok(v) = serde_json::from_str::<serde_json::Value>(out.trim()) {
+        return match &v {
+            serde_json::Value::String(s) => Some(s.clone()),
+            _ => ["folder", "path", "dir"].iter().find_map(|k| v.get(k).and_then(|f| f.as_str()).map(String::from)),
+        };
+    }
+    out.lines().rev().map(str::trim).find(|l| !l.is_empty()).map(String::from)
+}
+
+#[cfg(test)]
+#[test]
+fn a_community_recipe_is_read_from_search_and_show() {
+    let f: Found = serde_json::from_value(serde_json::json!({
+        "attr": "github:ada/nami-recipes/packages/fzf", "name": "fzf", "version": "0.75.0", "description": "A fuzzy finder",
+        "license": "MIT", "publisher": "ada/nami-recipes", "source": "community", "app": false, "installed": false,
+        "community": { "repo": "ada/nami-recipes", "path": "packages/fzf", "commit": "0123", "committed": "2026-12-01", "stars": 12,
+                       "builds": true, "services": [], "sets_up": [], "downloads": ["https://x/y.tar.gz"], "forked_from": null, "forks": 0, "tested": ["parses", "builds"] }
+    }))
+    .unwrap();
+    assert!(f.community() && !f.flathub());
+    assert_eq!(f.name(), "fzf");
+    assert_eq!(f.repo().as_deref(), Some("ada/nami-recipes"));
+    assert_eq!(f.community.as_ref().unwrap().tested, vec!["parses", "builds"]);
+    // Said nowhere where it builds: from source, so anywhere.
+    assert!(f.community.as_ref().unwrap().mac_and_linux());
+    let linux: CommunityInfo = serde_json::from_value(serde_json::json!({ "systems": ["x86_64-linux", "aarch64-linux"], "kinds": ["self-hosting"], "catalog_version": "1.2" })).unwrap();
+    assert!(!linux.mac_and_linux() && linux.kinds == ["self-hosting"] && linux.catalog_version.as_deref() == Some("1.2"));
+    assert!(f.recipe() && f.origin() == Origin::GitHub && f.kind_said() == "Recipe by ada/nami-recipes");
+    // The catalog's keep their names, and say nothing of a repo.
+    let gimp: Found = serde_json::from_value(serde_json::json!({ "attr": "gimp", "name": "gimp", "title": "GIMP" })).unwrap();
+    assert!(!gimp.community() && gimp.repo().is_none() && gimp.name() == "GIMP");
+    assert!(!gimp.recipe() && gimp.origin() == Origin::Nixpkgs && gimp.kind_said() == "Package from nixpkgs");
+    let of = |v: serde_json::Value| serde_json::from_value::<Found>(v).unwrap();
+    // nami's own apps: a publisher, no source. Flathub's have a publisher too, and a source.
+    let own = of(serde_json::json!({ "attr": "zen-browser", "publisher": "nami" }));
+    assert!(own.recipe() && own.origin() == Origin::Nami && own.maker().as_deref() == Some("nami"));
+    let flat = of(serde_json::json!({ "attr": "flathub:org.gimp.GIMP", "source": "flathub", "publisher": "GIMP team" }));
+    assert!(!flat.recipe() && flat.origin() == Origin::Flathub && flat.kind_said() == "Package from Flathub");
+    assert_eq!(of(serde_json::json!({ "attr": "cask:firefox", "source": "cask" })).origin(), Origin::Homebrew);
+    // An address without the index's word: its repo from the address.
+    let bare: Found = serde_json::from_value(serde_json::json!({ "attr": "github:bob/recipes/packages/x" })).unwrap();
+    assert!(bare.community() && bare.repo().as_deref() == Some("bob/recipes") && bare.name() == "x");
+
+    let r: Recipe = serde_json::from_value(serde_json::json!({
+        "address": "github:ada/nami-recipes/packages/fzf", "repo": "ada/nami-recipes", "commit": "0123456789abcdef0123456789abcdef01234567",
+        "name": "fzf", "version": "0.75.0", "listed": true, "builds": true, "build_system": "go", "downloads": [], "deps": ["go"],
+        "services": ["fzfd.service"], "files": ["/etc/fzf.conf"], "groups": [], "other": [], "as_root": true, "file": "system.nami.yaml", "forked_from": null
+    }))
+    .unwrap();
+    assert!(r.as_root && r.listed && r.build_system.as_deref() == Some("go"));
+    // Its own files, under either name; `files` stays what it writes.
+    let own = Recipe::from_json(serde_json::json!({ "files": ["/etc/x"], "recipe_files": { "package.nami.yaml": "name: x\n" } })).unwrap();
+    assert_eq!((own.files, own.recipe_files.len()), (vec!["/etc/x".to_string()], 1));
+    let map = Recipe::from_json(serde_json::json!({ "files": { "package.nami.yaml": "name: x\n" }, "files_left_out": ["big.patch (80 KB, over 64 KB)"] })).unwrap();
+    assert!(map.files.is_empty() && map.recipe_files["package.nami.yaml"] == "name: x\n" && map.files_left_out.len() == 1);
+}
+
+#[cfg(test)]
+#[test]
+fn the_copys_folder_is_read_from_what_fork_says() {
+    assert_eq!(folder_said("{\"folder\": \"/home/ada/.config/nami/packages/fzf\"}\n").as_deref(), Some("/home/ada/.config/nami/packages/fzf"));
+    assert_eq!(folder_said("{\"path\": \"/p/fzf\"}").as_deref(), Some("/p/fzf"));
+    assert_eq!(folder_said("\"/p/fzf\"").as_deref(), Some("/p/fzf"));
+    assert_eq!(folder_said("Copied.\n/home/ada/.config/nami/packages/fzf\n\n").as_deref(), Some("/home/ada/.config/nami/packages/fzf"));
+    assert_eq!(folder_said(""), None);
 }
 
 pub fn search_tools(term: &str) -> Result<Vec<Found>, String> {

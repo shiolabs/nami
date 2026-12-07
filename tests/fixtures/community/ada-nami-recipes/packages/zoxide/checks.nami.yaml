@@ -1,0 +1,9 @@
+"zoxide: z is a command in bash":
+  run: bash -ic 'type -t z' 2>/dev/null
+  expect: "^function$"
+"zoxide: z is a command in zsh":
+  run: zsh -ic 'whence -w z' 2>/dev/null
+  expect: "^z: function$"
+"zoxide: z goes to a folder it has seen":
+  run: mkdir -p /tmp/zoxide-check/projects/zoxcheck && zoxide add /tmp/zoxide-check/projects/zoxcheck && bash -ic 'cd / && z zoxcheck && pwd' 2>/dev/null
+  expect: "^/tmp/zoxide-check/projects/zoxcheck$"

@@ -369,7 +369,8 @@ pub fn prepare(store: &Store, profiles: &Profiles, file: &Path, locked: bool, up
         if crate::ops::is_remote(name) {
             let index = index.as_ref().ok_or_else(|| anyhow!("no package catalog here yet; run `sudo nami update --from ...`"))?;
             let b = { let mut b = Builder::new(store, index); b.allow_unfree = project.unfree.unwrap_or(true); b };
-            let pinned = old_lock.packages.get(name).filter(|_| !upgrade);
+            // (A recipe folder follows its repo's pin: `nami layers --update` moves it too.)
+            let pinned = old_lock.packages.get(name).filter(|_| !upgrade).filter(|l| crate::community::fetched(name).is_none_or(|(_, at)| l.rev.as_deref() == Some(at.as_str())));
             let (entry, rev) = match pinned {
                 Some(l) if l.paths.iter().all(|p| store.is_valid(crate::store::base_name(p))) => (Entry { attr: name.clone(), name: l.name.clone(), paths: l.paths.clone() }, l.rev.clone()),
                 Some(l) => {

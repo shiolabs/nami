@@ -37,6 +37,7 @@ const RECIPE: &[(&str, &str)] = &[
     ("check", "Shell commands that test the build."),
     ("install", "Shell commands that put the result in $out."),
     ("build-env", "Environment variables for the build."),
+    ("forked-from", "Where this recipe was copied from (`nami recipe fork` writes it): the repo's folder and commit, or the catalog's package and version. `nami recipe diff` shows what changed there since."),
 ];
 
 /// Keys no nami file has, though they look like one would.
@@ -148,7 +149,8 @@ fn set_keys() -> Vec<&'static str> {
 /// time zone...), plus a package's own and its recipe's.
 fn package_keys() -> Vec<&'static str> {
     let mut keys: Vec<&str> = system_keys().into_iter().filter(|k| *k != "desktop" && !crate::config::SINGLE_KEYS.contains(k)).collect();
-    for k in crate::config::PACKAGE_KEYS.iter().chain(RECIPE.iter().map(|(k, _)| k)) {
+    // (A package's shell lines are added to those of the people who list it.)
+    for k in crate::config::PACKAGE_KEYS.iter().chain(RECIPE.iter().map(|(k, _)| k)).chain(&["shell"]) {
         if !keys.contains(k) {
             keys.push(k);
         }
@@ -484,6 +486,10 @@ mod tests {
         let mut errors = Vec::new();
         for f in &files {
             let Some(kind) = kind_of(f) else { continue };
+            // (A community recipe that's wrong on purpose: the list leaves it out.)
+            if f.components().any(|c| c.as_os_str() == "broken") {
+                continue;
+            }
             let s = schema(kind).unwrap();
             let v = as_json(&std::fs::read_to_string(f).unwrap());
             let mut e = Vec::new();

@@ -4,6 +4,7 @@
 //! catalog's packages.
 
 mod from_deb;
+pub(crate) mod fork;
 mod from_source;
 pub(crate) mod names;
 mod update;

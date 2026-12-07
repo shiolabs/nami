@@ -21,6 +21,7 @@ mod bundle_test;
 mod bundle_trust;
 mod bundle_update;
 mod catalog;
+mod community;
 mod cleanup;
 mod complete;
 mod config;
@@ -243,6 +244,15 @@ fn run(cli: Parsed) -> Result<()> {
     if let Command::Catalog { command: CatalogCommand::Verify { path, key } } = &cli.command {
         return cmd::catalog::verify(path, key);
     }
+    if let Command::Recipe { command: RecipeCommand::Show { address, system, json } } = &cli.command {
+        return cmd::catalog::recipe_show(&root, address, *system || profile::is_root(), *json);
+    }
+    if let Command::Recipe { command: RecipeCommand::Fork { what, system, json } } = &cli.command {
+        return cmd::catalog::recipe_fork(&root, what, *system || profile::is_root(), *json);
+    }
+    if let Command::Recipe { command: RecipeCommand::Diff { name, system, json } } = &cli.command {
+        return cmd::catalog::recipe_diff(&root, name, *system || profile::is_root(), *json);
+    }
     if let Command::Catalog { command: CatalogCommand::Patch { old, new, out } } = &cli.command {
         return cmd::catalog::patch(old.clone(), new.clone(), out.clone());
     }
@@ -350,7 +360,8 @@ fn run(cli: Parsed) -> Result<()> {
         Command::Info { packages, json, screenshots, all, .. } => return cmd::packages::info(&root, packages, json, screenshots, all),
         Command::Gc { old, keep, older_than, now, dry_run: true, mine, json, .. } => return cmd::generations::gc_dry_run(&root, old, keep, older_than, now, mine, json),
         Command::Storage { json } => return cmd::generations::storage(&root, json),
-        Command::Search { term, all, category, json, flathub: with_flathub } => return cmd::packages::search(&root, term, all, category, json, with_flathub),
+        Command::Search { term, json, community: true, .. } => return cmd::packages::search_community(&root, term, json),
+        Command::Search { term, all, category, json, flathub: with_flathub, .. } => return cmd::packages::search(&root, term, all, category, json, with_flathub),
         // Without nami's lock: it runs nami doctor and nami history.
         Command::Report { message, yes, no_files, show, json } => return cmd::misc::send_report(&root, message, yes, no_files, show, json),
         // Not under the lock: the new release's setup.sh runs nami commands that take it.
@@ -374,6 +385,11 @@ fn run(cli: Parsed) -> Result<()> {
             }
             cmd::update::update_nami_first(&root)?;
             Cli { color: style::Choice::Auto, command: Command::OsUpdate { set_up: false } }
+        }
+        // A recipe from someone's repo: what it does, and a yes, before anything changes.
+        Command::Install { packages, system, json, yes: false } if packages.iter().any(|p| community::is_recipe_address(p)) => {
+            cmd::packages::confirm_recipes(&root, &packages, system || profile::is_root(), json)?;
+            Cli { color: style::Choice::Auto, command: Command::Install { packages, system, json, yes: true } }
         }
         other => Cli { color: style::Choice::Auto, command: other },
     };
@@ -413,6 +429,8 @@ fn run(cli: Parsed) -> Result<()> {
         Command::Recipe { command: RecipeCommand::New { folder, out } } => cmd::catalog::recipe_from_source(&store, "new", folder.display().to_string(), None, out)?,
         Command::Recipe { command: RecipeCommand::Update { dir, version, refetch } } => cmd::catalog::recipe_update(&store, dir, version, refetch)?,
         Command::Catalog { command: CatalogCommand::Patch { old, new, out } } => cmd::catalog::patch(old, new, out)?,
+        Command::Catalog { command: CatalogCommand::Community { repos, out, previous, build } } => cmd::catalog::community(&store, repos, out, previous, build)?,
+        Command::Recipe { command: RecipeCommand::Show { .. } | RecipeCommand::Fork { .. } | RecipeCommand::Diff { .. } } => unreachable!(),
         Command::Catalog { command: CatalogCommand::Sign { path, key } } => cmd::catalog::sign(&store, path, key)?,
         Command::Catalog { command: CatalogCommand::CaskIcons { casks, installs, top, also } } => cmd::catalog::cask_icons(casks, installs, top, also)?,
         Command::Catalog { command: CatalogCommand::Verify { path, key } } => cmd::catalog::verify(&path, &key)?,
@@ -559,9 +577,9 @@ mod tests {
         assert_eq!(parse(&["nami", "install", "--for-everyone", "gimp", "vlc"]), (strings(&["gimp", "vlc"]), true));
         assert_eq!(parse(&["nami", "install", "gimp", "--everyone"]), (strings(&["gimp"]), true));
         assert_eq!(parse(&["nami", "remove", "--system", "gimp"]), (strings(&["gimp"]), true));
-        assert!(changes_system(&Command::Install { packages: strings(&["gimp"]), system: true, json: false }));
-        assert!(!changes_system(&Command::Install { packages: strings(&["gimp"]), system: false, json: false }));
-        assert!(!changes_system(&Command::Install { packages: strings(&["flathub:a.b"]), system: true, json: false }));
+        assert!(changes_system(&Command::Install { packages: strings(&["gimp"]), system: true, json: false, yes: false }));
+        assert!(!changes_system(&Command::Install { packages: strings(&["gimp"]), system: false, json: false, yes: false }));
+        assert!(!changes_system(&Command::Install { packages: strings(&["flathub:a.b"]), system: true, json: false, yes: false }));
         assert!(!changes_system(&Command::Remove { packages: strings(&["gimp"]), system: false, json: false }));
         // Sudo decides: plain apply and undo are yours; --system or the system's file goes to the daemon.
         let apply = |file: Option<&str>, system: bool| Command::Apply { file: file.map(std::path::PathBuf::from), locked: false, upgrade: false, dry_run: false, password_stdin: false, json: false, system, user: false };

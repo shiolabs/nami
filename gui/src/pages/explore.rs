@@ -86,6 +86,17 @@ pub struct Explore {
     /// An app's page: the release line its Install keeps it at (None: the newest).
     pub pick: Option<String>,
     pub kinds_scroll: gpui::ScrollHandle,
+    /// A community recipe's Install, asked first (pages/community.rs).
+    pub asking: Option<super::community::Asking>,
+    /// A community recipe's copy to change, being made or made.
+    pub copying: Option<super::community::Copying>,
+    /// Every listed community recipe, for Discover (asked once).
+    pub community: Option<Result<Vec<Found>, String>>,
+    pub community_loading: bool,
+    /// What `nami recipe show` says of the recipe whose page is open (None: asked).
+    pub recipe: Option<(String, Option<Result<nami::Recipe, String>>)>,
+    /// A recipe page's files shown whole, not only their first lines.
+    pub recipe_all: bool,
 }
 
 #[derive(Clone)]
@@ -126,7 +137,28 @@ pub fn load<V: Explorer>(g: &mut V, cx: &mut Context<V>) {
 pub fn open<V: Explorer>(g: &mut V, found: Option<Found>, attr: String, cx: &mut Context<V>) {
     g.explore().for_system = false;
     g.explore().pick = None;
+    // A community recipe isn't in the catalog: what the search found is all there is.
+    let community = found.as_ref().is_some_and(Found::community) || attr.starts_with("github:");
     g.explore().app = Some(AppView { attr: attr.clone(), first: found, info: None, versions: None, all: false, shot: 0, similar: Vec::new() });
+    if community {
+        // Opened by its address alone (`--page app:github:...`): what the search says of it.
+        if g.explore().app.as_ref().is_some_and(|v| v.first.is_none()) {
+            let words = attr.trim_end_matches('/').rsplit('/').next().unwrap_or_default().to_string();
+            cx.spawn(async move |this, cx| {
+                let found = cx.background_executor().spawn(async move { nami::search(&words) }).await;
+                let it = found.and_then(|all| all.into_iter().find(|f| f.attr == attr).ok_or_else(|| "Not found".to_string()));
+                let _ = this.update(cx, |g, cx| {
+                    if let Some(v) = g.explore().app.as_mut().filter(|v| v.attr == attr) {
+                        v.first = it.ok();
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }
+        cx.notify();
+        return;
+    }
     let a = attr.clone();
     cx.spawn(async move |this, cx| {
         let info = cx.background_executor().spawn(async move { nami::info(&a) }).await;
@@ -365,6 +397,10 @@ impl Explorer for Shell {
             None => json!(attr),
         };
         let t = Target::for_app(self, attr);
+        // A community recipe asks first, with what it does.
+        if attr.starts_with("github:") && t.pick.is_none() && t.entry(attr).is_none() {
+            return super::community::ask(self, t, attr, cx);
+        }
         put(self, t, attr, value, cx)
     }
 
@@ -454,7 +490,7 @@ pub fn card<V: Explorer>(g: &V, n: usize, f: &Found, cx: &mut Context<V>) -> Sta
         .child(app_icon(f, 44.))
         .child(
             div().flex_1().min_w_0().flex().flex_col().gap(px(2.))
-                .child(div().text_size(px(text::BODY)).font_weight(FontWeight::SEMIBOLD).child(crate::tip::cut(f.name())))
+                .child(div().flex().items_center().gap(px(6.)).min_w_0().child(div().min_w_0().text_size(px(text::BODY)).font_weight(FontWeight::SEMIBOLD).child(crate::tip::cut(f.name()))).child(crate::ui::marks(&format!("card-{n}"), f)))
                 .child(div().text_size(px(text::META)).text_color(rgb(color::muted())).truncate().child(line_of_app(g, ElementId::NamedInteger("card-line".into(), n as u64), f, false, cx))),
         )
         .child(action)
@@ -613,7 +649,7 @@ fn tile<V: Explorer>(g: &V, id: &str, n: usize, f: &Found, cx: &mut Context<V>) 
         .child(app_icon(f, 48.))
         .child(
             div().flex().flex_col().gap(px(2.)).min_w_0()
-                .child(div().text_size(px(text::BODY)).font_weight(FontWeight::SEMIBOLD).child(crate::tip::cut(f.name())))
+                .child(div().flex().items_center().gap(px(6.)).min_w_0().child(div().min_w_0().text_size(px(text::BODY)).font_weight(FontWeight::SEMIBOLD).child(crate::tip::cut(f.name()))).child(crate::ui::marks(&format!("{id}-{n}"), f)))
                 .child(match g.doing(f) {
                     Some(Doing::Going { note: Some(_), .. } | Doing::Failed { .. } | Doing::Done { .. }) => div().h(px(36.)).text_size(px(text::META)).line_height(px(18.)).text_color(rgb(color::muted())).child(line_of_app(g, ElementId::NamedInteger(format!("{id}-line").into(), n as u64), f, true, cx)),
                     _ => div().h(px(36.)).text_size(px(text::META)).line_height(px(18.)).text_color(rgb(color::muted())).line_clamp(2).text_ellipsis().child(f.line()),
@@ -781,7 +817,7 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     let listed = g.listed(&attr);
     let pinned: Option<String> = listed.clone().flatten();
     let back_to = g.back_to();
-    let mut page = div().flex().flex_col().gap(px(22.)).pt(px(14.)).child(
+    let page = div().flex().flex_col().gap(px(22.)).pt(px(14.)).child(
         div().flex().child(crate::ui::link("app-back", format!("‹ {back_to}")).text_size(px(text::BODY)).font_weight(FontWeight::MEDIUM).on_click(cx.listener(|this, _, _, cx| {
             this.explore.app = None;
             cx.notify();
@@ -867,6 +903,9 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                 };
                 if for_system && !this.sets_up_system(&a) {
                     let t = Target { for_system: true, ..Target::file(this, true) };
+                    if a.starts_with("github:") {
+                        return super::community::ask(this, t, &a, cx);
+                    }
                     put(this, t, &a, value, cx)
                 } else {
                     this.put(&a, version.clone(), cx)
@@ -890,15 +929,16 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     }
 
     let licence = if f.unfree { "Not free software" } else { "Free software" };
-    let from = if f.flathub() {
-        format!("From Flathub{}", f.publisher.as_ref().map(|p| format!(", by {p}")).unwrap_or_default())
-    } else if f.cask() {
-        "From Homebrew's casks".to_string()
-    } else {
-        "From nixpkgs".to_string()
-    };
+    // Which kind it is, first: a package (with its source's mark) or a recipe (and who made it).
+    let by = f.publisher.as_ref().filter(|_| f.flathub()).map(|p| format!("by {p}"));
     // Casks don't say their licence.
-    let meta = [(!f.version.is_empty()).then(|| format!("Version {}", f.version)), (!f.cask()).then(|| licence.to_string()), Some(from)].into_iter().flatten().collect::<Vec<_>>().join(" · ");
+    let rest = [by, (!f.version.is_empty()).then(|| format!("Version {}", f.version)), (!f.cask()).then(|| licence.to_string())].into_iter().flatten().collect::<Vec<_>>();
+    let origin = f.origin();
+    let meta = div().flex().flex_wrap().items_center().gap(px(6.))
+        .when(f.recipe(), |d| d.child(crate::ui::recipe_label(false)))
+        .child(crate::icons::source_mark("app-src", origin.mark(), origin.said(), 14., color::muted()))
+        .child(div().child(f.kind_said()))
+        .children(rest.into_iter().map(|r| div().child(format!("· {r}"))));
     let head = div().flex().items_start().gap(px(if narrow { 16. } else { 24. }))
         .child(app_icon(&f, if narrow { 72. } else { 104. }))
         .child(
@@ -907,7 +947,8 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                 .child(div().text_size(px(15.)).text_color(rgb(color::text())).opacity(0.8).child(line_of_app(g, "app-line".into(), &f, false, cx)))
                 .child(div().text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).child(meta)),
         );
-    page = if narrow { page.child(head).child(install) } else { page.child(head.child(install)) };
+    // A community recipe's page is laid out its own way (community::page), with this Install.
+    let (mut page, recipe_install) = if f.community() { (page, Some(install)) } else { (if narrow { page.child(head).child(install) } else { page.child(head.child(install)) }, None) };
 
     let file = if for_system { g.file(true) } else { g.file(false) }.map(|p| crate::nami::shown_path(&p)).unwrap_or_else(|| crate::nami::shown_path(&crate::nami::user_file()));
     let kept = if listed.is_some() { pinned.clone() } else { g.explore.pick.clone() };
@@ -985,6 +1026,10 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
         .child(div().text_size(px(text::SECTION)).font_weight(FontWeight::SEMIBOLD).child("In Your File"))
         .child(crate::ui::code_block(file_lines(&file, &attr, kept.as_deref())))
         .child(div().flex().flex_wrap().items_center().gap(px(5.)).text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).child("The same as").child(mono(command_for(&attr, kept.as_deref(), for_system && !f.flathub()))).child("in a terminal."));
+    if let Some(install) = recipe_install {
+        super::community::look(g, &attr, cx);
+        return super::community::page(g, &f, page, install, in_file, narrow, cx);
+    }
     page = page.child(div().flex().when(narrow, |d| d.flex_col()).gap(px(16.)).child(versions).child(in_file));
 
     let fact = |label: &str, value: AnyElement| div().flex().items_center().gap(px(6.)).child(div().font_weight(FontWeight::SEMIBOLD).text_color(rgb(color::text())).child(label.to_string())).child(value);

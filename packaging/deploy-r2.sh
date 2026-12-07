@@ -30,7 +30,9 @@ site=${1:-dist/site}
 # the same for a new release (publish.sh's RELEASE_ONLY), next to the catalog.
 # INSTALLER_ONLY=1: just the installer (publish.sh's INSTALLER_ONLY), one file.
 # SEARCH_ONLY=1: just the package search (search/, packaging/search-update.sh).
-[ -e "$site/install" ] || [ -n "${CATALOG_ONLY:-}${RELEASE_ONLY:-}${SEARCH_ONLY:-}${NAMIOS_INSTALLER_ONLY:-}" ] || { echo "no site in $site; run packaging/publish.sh first"; exit 1; }
+# COMMUNITY_ONLY=1: just the community recipes' list (menu/community.json and its .sig,
+# packaging/community-update.sh).
+[ -e "$site/install" ] || [ -n "${CATALOG_ONLY:-}${RELEASE_ONLY:-}${SEARCH_ONLY:-}${COMMUNITY_ONLY:-}${NAMIOS_INSTALLER_ONLY:-}" ] || { echo "no site in $site; run packaging/publish.sh first"; exit 1; }
 api=https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID
 # The API sometimes answers with an HTML error page; ask again a few times.
 cf() {
@@ -94,6 +96,15 @@ files=$1 bytes=$2
 # What's compared is what the listing says: comparing dates asks R2 about each
 # file, and setting them writes each again (that cost 40M reads in a month).
 copy="--checksum --no-update-modtime --s3-no-head --transfers 64 --checkers 64 --stats-one-line --stats 10s"
+if [ -n "${COMMUNITY_ONLY:-}" ]; then
+  # The signature first: a nami that reads the list between the two uploads finds the old
+  # list with the new signature, refuses it and keeps the one it has.
+  [ -e "$site/menu/community.json.sig" ] || { echo "no $site/menu/community.json.sig; run packaging/community-update.sh"; exit 1; }
+  rclone copyto "$site/menu/community.json.sig" "r2:$BUCKET/menu/community.json.sig" $copy
+  rclone copyto "$site/menu/community.json" "r2:$BUCKET/menu/community.json" $copy
+  echo "community recipes up"
+  exit 0
+fi
 if [ -n "${SEARCH_ONLY:-}" ]; then
   # The new search's folder, then search/live that names it; then the old ones go.
   [ -e "$site/search/live" ] || { echo "no $site/search/live; run packaging/search-update.sh"; exit 1; }

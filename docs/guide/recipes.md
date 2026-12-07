@@ -208,6 +208,8 @@ files:
 
 A recipe with nothing to build is the catalog's package of the folder's name. Its setup goes underneath the file that lists it.
 
+On namiOS, all of a recipe's setup applies. On another Linux with systemd, such as Ubuntu or Fedora, a recipe your file lists itself also starts its services and writes its files, as your file's own `services:` and `files:` do: one in your own `packages/` folder, or a community recipe you installed. Its `groups:` and the other keys that only namiOS sets up are left out, and `nami apply` says so. The setup of what a recipe lists in turn, and of nami's own packages, stays namiOS's: elsewhere you get the program alone. Without systemd, services are left out too, with the reason.
+
 ## Fix a build that fails
 
 nami prints the last lines of the build's output and where the whole log is.
@@ -222,3 +224,71 @@ Here zlib is missing from `deps`. `nami build -K` keeps the build folder so you 
 ## Keep your recipes
 
 Put recipes in your [config repo](config-repos.md) under `packages/`, in a project next to its project.nami.yaml, or in a public repository that [shares them](projects.md#share-a-tool-from-a-project). `nami upgrade` builds them again. To build once and install everywhere, see [Share builds](share-builds.md).
+
+## Install someone's recipe
+
+nami has two kinds of things to install. **Packages** come as their source has them, ready-built: nixpkgs' packages, Flathub's apps and, on a Mac, Homebrew's casks. **Recipes** are nami files that build or set something up, and may build on your computer, start services or write files. Some recipes are nami's own; **community recipes** are ones people publish on GitHub.
+
+`nami search` lists packages first, then recipes. Community recipes are tested automatically, but nobody at nami reviews them.
+
+```sh
+nami search caddy
+```
+
+```text
+Packages
+  caddy  2.11.9  Fast and extensible multi-platform HTTP/1-2-3 web server with automatic HTTPS  nixpkgs
+
+Recipes · build or set up on this computer; community ones are tested, not reviewed by nami
+  caddy  2.11.9  Caddy as a web server for your own sites, with HTTPS…  github · ada/nami-recipes ★128 · service
+```
+
+Install a community recipe by its folder's address. The first time, nami shows what the recipe builds, downloads and sets up (services, files, groups), and asks before it changes your file:
+
+```sh
+nami install github:ada/nami-recipes/packages/fzf
+```
+
+```yaml file="~/.config/nami/user.nami.yaml" diff
+  packages:
+    - firefox
++   - github:ada/nami-recipes/packages/fzf
+```
+
+nami pins the repo's commit in `nami.lock`, as it does for a [set from a repo](config-repos.md#build-on-someone-elses-set), and `nami layers --update` moves it. With `sudo`, it goes in system.nami.yaml, and the services it sets up run as root for everyone. `nami recipe show <address>` shows the same summary without installing anything, and `--yes` skips the question in scripts.
+
+## Make a copy to change
+
+`nami recipe fork` copies a recipe into your own `packages/` folder (your config repo's, or `~/.config/nami/packages`) and lists the copy in your file instead:
+
+```sh
+nami recipe fork github:ada/nami-recipes/packages/fzf
+```
+
+```yaml file="~/.config/nami/packages/fzf/package.nami.yaml"
+# fzf, the command-line fuzzy finder, built from its source.
+forked-from: github:ada/nami-recipes/packages/fzf@1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d
+name: fzf
+version: 0.75.0
+```
+
+A catalog package works too: `nami recipe fork jq` starts a recipe that `extends: jq`, so you can add a patch or a flag. Later, `nami recipe diff fzf` shows what changed in the original since you copied it.
+
+## Publish your recipes
+
+To list your recipes for everyone, put them in a public GitHub repo, each in a folder of its own under `packages/`:
+
+```text
+packages/
+  fzf/
+    package.nami.yaml
+    checks.nami.yaml   # optional: commands that show it works
+```
+
+Then add the topic `nami-recipes` to the repo (on GitHub, the gear next to **About**). Once a day, nami's list finds repos with that topic and tests each recipe:
+
+- it reads its package.nami.yaml as `nami check` does;
+- it builds what the recipe builds, in nami's sandbox;
+- it runs the commands in its checks.nami.yaml, with what it built on the `PATH`. A recipe that starts services is checked on a running computer instead, so its checks aren't run here.
+
+A recipe that passes shows up under **Recipes** in `nami search`, on [namios.dev/packages](https://namios.dev/packages) and in the nami app, as a community recipe with your repo's name, stars and licence. One that fails is left out until a new commit fixes it. The first comment lines of package.nami.yaml are its description. A copy made with `nami recipe fork` says which recipe it came from, and the original shows how many copies it has.

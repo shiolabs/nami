@@ -659,7 +659,7 @@ pub(crate) enum Command {
     /// What sets up the computer (a service, files in /etc, drivers: docker, steam, tailscale)
     /// is installed for everyone on it, in system.nami.yaml, by an administrator.
     Install {
-        /// Apps: names from the catalog, flathub:<app id>, cask:<token> (a Mac), ./recipe folders or downloads (.deb, .rpm, AppImage)
+        /// Apps: names from the catalog, flathub:<app id>, cask:<token> (a Mac), ./recipe folders, recipes in a repo (github:owner/repo/packages/<name>) or downloads (.deb, .rpm, AppImage)
         packages: Vec<String>,
         /// For the system: everyone on this computer, in system.nami.yaml (administrators)
         #[arg(long = "system", aliases = ["for-everyone", "everyone"])]
@@ -667,6 +667,9 @@ pub(crate) enum Command {
         /// Print JSON: {"ok": true} once it's done; an error as {"error": {"code", "message", "hint"}}
         #[arg(long)]
         json: bool,
+        /// Install a recipe from a repo without asking first (for scripts)
+        #[arg(long, short)]
+        yes: bool,
     },
     /// Remove apps
     ///
@@ -730,7 +733,9 @@ pub(crate) enum Command {
         json: bool,
         /// Flathub's apps too, after the catalog's (`flathub:<app id>`; those the catalog has are left out)
         #[arg(long)]
-        flathub: bool,
+        flathub: bool,        /// Only community recipes (people's, from GitHub): those that match, or every one
+        #[arg(long)]
+        community: bool,
     },
     /// Show details about packages
     ///
@@ -1121,6 +1126,36 @@ pub(crate) enum RecipeCommand {
         #[arg(long)]
         refetch: bool,
     },
+    /// What a recipe in a repo builds, downloads and sets up, before you install it
+    /// (github:owner/repo/packages/<name>, at its newest commit)
+    Show {
+        address: String,
+        /// As it would be for everyone, in system.nami.yaml
+        #[arg(long)]
+        system: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// A copy of a recipe to change: a community recipe (github:owner/repo/packages/<name>)
+    /// or a catalog package (as a recipe that extends it), in your packages/ folder, with a
+    /// forked-from: line; your file lists the copy instead
+    Fork {
+        what: String,
+        /// Into system.nami.yaml's packages/ folder
+        #[arg(long)]
+        system: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// What changed where your copy of a recipe came from, since you copied it
+    Diff {
+        /// The copy: its name in your packages/ folder, or its folder
+        name: String,
+        #[arg(long)]
+        system: bool,
+        #[arg(long)]
+        json: bool,
+    },
     /// A recipe from a Debian package: a URL, a .deb file, or a package in
     /// Ubuntu's archive by name. Writes <dir>/package.nami.yaml to check and build.
     FromDeb {
@@ -1151,6 +1186,23 @@ pub(crate) enum CatalogCommand {
         /// Trust this key (name:base64) instead; again for more
         #[arg(long)]
         key: Vec<String>,
+    },
+    /// The community recipes' list (community.json) from the repos packaging/community-discover.py
+    /// found: each recipe read, built (--build, in this store) and its checks run; failing
+    /// ones are kept with why, and not shown
+    Community {
+        /// The repos found (repos.json)
+        #[arg(long)]
+        repos: PathBuf,
+        /// Where to write community.json
+        #[arg(long)]
+        out: PathBuf,
+        /// The list before: a repo at the same commit keeps its entries, not built again
+        #[arg(long)]
+        previous: Option<PathBuf>,
+        /// Build each recipe and run its checks (else: only read)
+        #[arg(long)]
+        build: bool,
     },
     /// Make the patch from an older catalog's JSON to a newer one's, which a
     /// nami that has the older one downloads instead of the whole catalog

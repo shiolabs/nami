@@ -24,6 +24,14 @@ icons/dev/ (src/icons.rs, DEV)
   Logos from Simple Icons, CC0 1.0. Each logo is a trademark of its owner,
   shown here only to name what it stands for.
 
+icons/source/ (src/icons.rs, SOURCES)
+  Where a package comes from, as Simple Icons draws each mark (CC0 1.0), in
+  one colour. The Nix snowflake (nixos.svg) is the NixOS logo, designed by
+  Tim Cuthbertson, from the NixOS artwork (github.com/NixOS/nixos-artwork),
+  licensed under Creative Commons Attribution 4.0 (CC BY 4.0). Homebrew,
+  Flathub and GitHub's marks are their owners' trademarks, shown only to say
+  that a package comes from them.
+
 assets/move-to/
   Screenshots of namiOS, for Move to namiOS. The photos in them are NASA's,
   in the public domain: Earthrise (Apollo 8, AS08-14-2383) in the Photos

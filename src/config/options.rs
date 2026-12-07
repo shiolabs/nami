@@ -80,7 +80,7 @@ pub const OPTIONS: &[Option_] = &[
     Option_ {
         key: "shell (user.nami.yaml)",
         kind: "map of bash|zsh|fish: lines",
-        summary: "Lines run at the end of your shell's startup, in interactive shells: prompts, plugins, tools' init lines. `nami_share <path>` finds an installed package's share/<path>.",
+        summary: "Lines run at the end of your shell's startup, in interactive shells: prompts, plugins, tools' init lines. `nami_share <path>` finds an installed package's share/<path>. The lines of the package folders you list add up with yours: theirs run first, then your own.",
         example: "shell:\n  zsh: |\n    eval \"$(starship init zsh)\"\n    source \"$(nami_share zsh-autosuggestions/zsh-autosuggestions.zsh)\"",
     },
     Option_ {

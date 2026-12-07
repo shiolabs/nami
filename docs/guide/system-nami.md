@@ -3,7 +3,7 @@ title: "system.nami.yaml on your distribution"
 description: "As an administrator, install apps for everyone, run services and write files in /etc from one file, /etc/nami/system.nami.yaml."
 ---
 
-`/etc/nami/system.nami.yaml` is the computer's file: what everyone on it gets. On Ubuntu, Fedora or any other distribution it holds apps, services and `/etc` files, and the distribution keeps its own users, kernel and settings.
+`/etc/nami/system.nami.yaml` is the computer's file: what everyone on it gets. On Ubuntu, Fedora or any other distribution it holds apps, services and `/etc` files, and those of the [recipes it lists itself](recipes.md#set-up-the-program-with-its-package), and the distribution keeps its own users, kernel and settings.
 
 ## Install an app for everyone
 

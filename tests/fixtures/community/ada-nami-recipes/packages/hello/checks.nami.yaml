@@ -1,0 +1,3 @@
+"hello: it greets":
+  run: hello
+  expect: "^Hello, world!$"
