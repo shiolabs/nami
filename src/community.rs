@@ -717,9 +717,9 @@ pub fn test_folder(dir: &Path, index: Option<&crate::index::Index>, build: Optio
     let problems: Vec<String> = crate::cmd::apply::check_text(&file, &text, Some(dir.to_path_buf()), index)
         .into_iter()
         .filter(|d| d.severity == crate::config::Severity::Error)
-        // A recipe with a person's keys (shell lines, aliases) is listed in a user.nami.yaml, and
-        // reads there; on its own, the file is read as the computer's.
-        .filter(|d| !d.message.contains("is a person's, in their"))
+        // A recipe with a person's keys (shell lines, aliases, files in ~/) is listed in a
+        // user.nami.yaml, and reads there; on its own, the file is read as the computer's.
+        .filter(|d| !d.message.contains("is a person's, in their") && !d.message.contains("(a person's own: ~/"))
         .map(|d| if d.line > 0 { format!("line {}: {}", d.line, d.message) } else { d.message })
         .collect();
     if let Some(p) = problems.first() {
@@ -950,6 +950,16 @@ mod tests {
         let s = read_folder(&fixture().join("bob-recipes/packages/fzf")).unwrap();
         assert_eq!(s.forked_from.as_deref(), Some("github:ada/nami-packages/packages/fzf@0123456789abcdef0123456789abcdef01234567"));
         assert!(top_comment("# fzf, the fuzzy finder\n# More.\nname: fzf\n").starts_with("fzf, the fuzzy finder"));
+    }
+
+    #[test]
+    fn a_package_with_files_in_your_home_reads() {
+        let dir = std::env::temp_dir().join(format!("nami-community-home-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("package.nami.yaml"), "extends: bat\nfiles:\n  ~/.config/bat/config: |\n    --theme=ansi\n").unwrap();
+        let t = test_folder(&dir, None, None);
+        std::fs::remove_dir_all(&dir).ok();
+        assert!(t.failed.is_none() && t.passed == vec!["parses".to_string()], "{:?}", t.failed);
     }
 
     #[test]

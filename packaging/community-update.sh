@@ -26,9 +26,15 @@ WORK=${WORK:-$HOME/.cache/nami-community}
 BASE_URL=${BASE_URL:-https://namios.dev}
 NAMI=${NAMI:-$PWD/target/release/nami}
 mkdir -p "$WORK"
-# nami in a scratch store: as root, or as root of a user namespace (a runner's user, with no
-# nami daemon: the store is its own).
-scratch_nami() { r=$1; shift; if [ "$(id -u)" = 0 ]; then NAMI_ROOT=$r "$NAMI" "$@"; else NAMI_ROOT=$r unshare -r "$NAMI" "$@"; fi; }
+# nami with a store of its own: as root, or as root of a user namespace. STORE_ROOT=/ (a
+# runner, thrown away after the job, with no secrets in it) puts it at /nix/store, as root
+# (sudo): what it builds with finds its libraries where they were built to be.
+scratch_nami() {
+  r=$1; shift
+  if [ "$(id -u)" = 0 ]; then NAMI_ROOT=$r "$NAMI" "$@"
+  elif [ "$r" = / ]; then sudo env NAMI_ROOT=/ "$NAMI" "$@"
+  else NAMI_ROOT=$r unshare -r "$NAMI" "$@"; fi
+}
 case ${STEP:-} in
   test)
     curl -fsS "$BASE_URL/menu/community.json" -o "$WORK/previous.json" 2>/dev/null || rm -f "$WORK/previous.json"
@@ -39,7 +45,7 @@ case ${STEP:-} in
     # The token is for the search alone: nothing after this sees it.
     unset GITHUB_TOKEN GH_TOKEN
     # A store of its own, with the live catalog: what packages build with.
-    root=$WORK/root
+    root=${STORE_ROOT:-$WORK/root}
     [ -n "${NO_BUILD:-}" ] || [ -e "$root/nix/var/nami/index.json" ] || scratch_nami "$root" update --from "$BASE_URL/menu/nixos-unstable" >/dev/null
     # NO_BUILD=1: only read each (to try the rest quickly).
     build=--build; [ -z "${NO_BUILD:-}" ] || build=
