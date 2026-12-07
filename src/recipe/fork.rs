@@ -110,7 +110,10 @@ pub fn fork_into(file: &Path, what: &str, fetched: Option<(&Path, &str)>, versio
     };
     // The file lists the copy: in place of the address (or the catalog's name), else added.
     let base = file.parent().unwrap_or(Path::new("."));
-    let listed = format!("./{}", crate::recipe::relative_to(&folder, &crate::config::absolute(base)).display());
+    // (Both as the file system has them: on a Mac /var is /private/var, and a path reached
+    // through the link and one not would share nothing, and the copy be listed by its full path.)
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let listed = format!("./{}", crate::recipe::relative_to(&real(&folder), &real(&crate::config::absolute(base))).display());
     let text = std::fs::read_to_string(file).unwrap_or_default();
     let mut ops = crate::config::remove_package_in(&text, what, base);
     if ops.is_empty() && fetched.is_none() {
