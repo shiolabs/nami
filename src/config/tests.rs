@@ -100,9 +100,11 @@ fn own_recipes_set_up_off_namios() {
     for p in ["packages/greeter", "packages/helper"] {
         std::fs::create_dir_all(d.join(p)).unwrap();
     }
-    std::fs::write(d.join("packages/greeter/package.nami.yaml"), "name: greeter\ninstall: mkdir $out\npackages:\n  - ../helper\nservices:\n  - greeter:\n      run: greeter serve\nfiles:\n  /etc/greeter.conf: hi\ngroups:\n  greeter: admins\n").unwrap();
+    std::fs::write(d.join("packages/greeter/package.nami.yaml"), "name: greeter\ninstall: mkdir $out\npackages:\n  - ../helper\n  - postgresql\nservices:\n  - greeter:\n      run: greeter serve\nfiles:\n  /etc/greeter.conf: hi\ngroups:\n  greeter: admins\n").unwrap();
     std::fs::write(d.join("packages/helper/package.nami.yaml"), "name: helper\ninstall: mkdir $out\nfiles:\n  /etc/helper.conf: deep\n").unwrap();
-    let text = "packages:\n  - ./packages/greeter\n";
+    std::fs::create_dir_all(d.join("packages/db")).unwrap();
+    std::fs::write(d.join("packages/db/package.nami.yaml"), "packages:\n  - redis\nservices:\n  - db:\n      run: redis-server\n").unwrap();
+    let text = "packages:\n  - ./packages/greeter\n  - ./packages/db\n";
     super::merge::TEST_ON_NAMI_OS.with(|c| c.set(false));
     let off = load_text(text, SYSTEM_FILE, &d);
     let said = own_setup();
@@ -111,7 +113,14 @@ fn own_recipes_set_up_off_namios() {
     assert_eq!(off.services["greeter"]["run"], Value::from("greeter serve"), "{:?}", off.services);
     assert_eq!(off.files["/etc/greeter.conf"], Value::from("hi"));
     assert!(!off.files.contains_key("/etc/helper.conf"), "what a recipe lists in turn stays namiOS's: {:?}", off.files);
-    assert_eq!(said, vec!["./packages/greeter/package.nami.yaml: files".to_string(), "./packages/greeter/package.nami.yaml: services".into(), "./packages/greeter/package.nami.yaml: groups (only on namiOS)".into()]);
+    // Two recipes' services, side by side; the catalog's programs they run come along.
+    assert_eq!(off.services["db"]["run"], Value::from("redis-server"), "{:?}", off.services);
+    for p in ["postgresql", "redis"] {
+        assert!(off.packages.iter().any(|x| x == p), "{p} isn't installed with the service that runs it: {:?}", off.packages);
+    }
+    assert!(!off.packages.iter().any(|x| x.contains("helper")), "{:?}", off.packages);
+    assert_eq!(said[..3], ["./packages/greeter/package.nami.yaml: files".to_string(), "./packages/greeter/package.nami.yaml: services".into(), "./packages/greeter/package.nami.yaml: groups (only on namiOS)".into()]);
+    assert_eq!(said[3], "./packages/db/package.nami.yaml: services");
     // On namiOS, as before: the computer's, all of it.
     let on = load_text(text, SYSTEM_FILE, &d).unwrap();
     assert!(on.files.is_empty() && on.services.is_empty());

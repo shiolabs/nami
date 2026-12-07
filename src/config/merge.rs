@@ -382,14 +382,29 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
         };
         siblings.push((label.clone(), value.clone()));
         // A recipe the top file lists itself (its own folder, or one from a repo it said yes
-        // to) sets up its files and services on any Linux, as the file's own do: what nami's
-        // packages set up, and what a recipe lists in turn, stays namiOS's.
+        // to) sets up its files and services on any Linux, as the file's own do, with the
+        // programs it lists (what its services run): what nami's packages set up, and what
+        // those programs set up in turn, stays namiOS's.
         if depth == 0 && scope == Scope::System && !on_nami_os() {
+            let mut its = serde_yaml::Mapping::new();
             for key in ["files", "services"] {
                 // Its own: not what it lists in turn.
                 if let Some(v) = its_own.get(key).filter(|v| v.as_mapping().is_some_and(|m| !m.is_empty())) {
-                    own_setup.insert(key.into(), v.clone());
+                    its.insert(key.into(), v.clone());
                     OWN_SETUP.with(|o| o.borrow_mut().push(format!("{label}: {key}")));
+                }
+            }
+            // The catalog's programs it lists, by name (a recipe it lists in turn stays namiOS's).
+            let programs: Vec<Value> = its_own.get("packages").and_then(Value::as_sequence).into_iter().flatten()
+                .filter(|p| p.as_str().is_some_and(super::is_plain_entry)).cloned().collect();
+            if !its.is_empty() && !programs.is_empty() {
+                its.insert("packages".into(), Value::Sequence(programs));
+            }
+            // Beside the other recipes' own: two that each run a service both do.
+            if !its.is_empty() {
+                let so_far = Value::Mapping(std::mem::take(&mut own_setup));
+                if let Value::Mapping(m) = merge(so_far, Value::Mapping(its)).map_err(|e| anyhow::anyhow!("{name}: {label}: {e}"))? {
+                    own_setup = m;
                 }
             }
             // Groups are namiOS's alone: said, left out.
