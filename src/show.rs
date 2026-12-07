@@ -209,7 +209,7 @@ fn recipes_heading(p: crate::style::Paint, after: bool) -> String {
 pub fn source_tag(i: &Item) -> &str {
     match i.source.as_deref() {
         Some("flathub") => "flathub",
-        Some(crate::casks::SOURCE) => "cask",
+        Some(crate::casks::SOURCE) => "homebrew",
         Some(crate::community::SOURCE) => "github",
         Some(s) => s,
         None if i.attr.starts_with("github:") => "github",

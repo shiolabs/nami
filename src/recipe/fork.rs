@@ -240,7 +240,8 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "packages:\n  - firefox\n  - ./packages/fzf\n");
         assert!(home.join("packages/fzf/checks.nami.yaml").is_file() && home.join("packages/fzf/nami.lock").is_file());
         assert_eq!(forked_from(&f.folder).unwrap(), f.forked_from);
-        assert_eq!(find_copy("fzf", &file).unwrap(), f.folder);
+        let real = |p: &Path| std::fs::canonicalize(p).unwrap();
+        assert_eq!(real(&find_copy("fzf", &file).unwrap()), real(&f.folder));
         // Once only.
         assert!(fork_into(&file, "github:ada/nami-recipes/packages/fzf", Some((&src, sha)), None).unwrap_err().to_string().contains("there already"));
         // The copy changed upstream: what changed is said, file by file.
