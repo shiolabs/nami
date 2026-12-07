@@ -26,6 +26,9 @@ WORK=${WORK:-$HOME/.cache/nami-community}
 BASE_URL=${BASE_URL:-https://namios.dev}
 NAMI=${NAMI:-$PWD/target/release/nami}
 mkdir -p "$WORK"
+# nami in a scratch store: as root, or as root of a user namespace (a runner's user, with no
+# nami daemon: the store is its own).
+scratch_nami() { r=$1; shift; if [ "$(id -u)" = 0 ]; then NAMI_ROOT=$r "$NAMI" "$@"; else NAMI_ROOT=$r unshare -r "$NAMI" "$@"; fi; }
 case ${STEP:-} in
   test)
     curl -fsS "$BASE_URL/menu/community.json" -o "$WORK/previous.json" 2>/dev/null || rm -f "$WORK/previous.json"
@@ -37,11 +40,11 @@ case ${STEP:-} in
     unset GITHUB_TOKEN GH_TOKEN
     # A store of its own, with the live catalog: what packages build with.
     root=$WORK/root
-    [ -n "${NO_BUILD:-}" ] || [ -e "$root/nix/var/nami/index.json" ] || NAMI_ROOT=$root "$NAMI" update --from "$BASE_URL/menu/nixos-unstable" >/dev/null
+    [ -n "${NO_BUILD:-}" ] || [ -e "$root/nix/var/nami/index.json" ] || scratch_nami "$root" update --from "$BASE_URL/menu/nixos-unstable" >/dev/null
     # NO_BUILD=1: only read each (to try the rest quickly).
     build=--build; [ -z "${NO_BUILD:-}" ] || build=
     # shellcheck disable=SC2086
-    NAMI_ROOT=$root "$NAMI" catalog community --repos "$WORK/repos/repos.json" --out "$WORK/community.json" $prev $build
+    scratch_nami "$root" catalog community --repos "$WORK/repos/repos.json" --out "$WORK/community.json" $prev $build
     ;;
   publish)
     [ -e "$WORK/community.json" ] || { echo "no $WORK/community.json: run STEP=test first"; exit 1; }
