@@ -1,6 +1,6 @@
 [package]
 name = "nami"
-version = "0.25.0"
+version = "0.25.1"
 edition = "2024"
 description = "Declarative, distro-independent package manager on top of the nixpkgs binary cache. No Nix required."
 license = "MIT"

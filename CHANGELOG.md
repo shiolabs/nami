@@ -3,6 +3,10 @@
 What's new in each release of nami, newest first. Each version links to its
 full notes, the ones the nami app shows in Updates.
 
+## [0.25.1](docs/releases/0.25.1.md) · 2026-12-07
+
+A package you list yourself brings the programs its services run, on any Linux.
+
 ## [0.25.0](docs/releases/0.25.0.md) · 2026-12-07
 
 Packages people share on GitHub show up in nami, a package can set up its program as well as install it, and services run on a Mac.
