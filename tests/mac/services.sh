@@ -32,6 +32,9 @@ pid_of() { printed "$1" && sed -n 's/^[[:space:]]*pid = \([0-9]*\).*/\1/p' "$wor
 step "your services: LaunchAgents"
 mkdir -p "$(dirname "$uf")"
 touch "$uf"
+# The change before ours applies this file, so nami undo goes back to it (e2e.sh's last
+# change may have applied an old ~/user.nami, which undo would bring back instead).
+nami apply >/dev/null 2>&1 || nami apply
 cp "$uf" "$work/user.was"
 ! grep -q '^services:' "$uf" || fail "$uf has services: already"
 cat >> "$uf" <<'EOF'
