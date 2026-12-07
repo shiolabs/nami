@@ -83,6 +83,20 @@ pub fn hostname() -> Option<String> {
 }
 
 /// A group's id by its name (a Mac's are in Directory Services too).
+/// A group's name, by its id.
+pub fn group_name(gid: u32) -> Option<String> {
+    let mut gr: libc::group = unsafe { std::mem::zeroed() };
+    let mut buf = vec![0 as libc::c_char; 16384];
+    let mut out: *mut libc::group = std::ptr::null_mut();
+    // SAFETY: the buffer and struct outlive the call; `out` is null or `&mut gr`.
+    let rc = unsafe { libc::getgrgid_r(gid as libc::gid_t, &mut gr, buf.as_mut_ptr(), buf.len(), &mut out) };
+    if rc != 0 || out.is_null() || gr.gr_name.is_null() {
+        return None;
+    }
+    // SAFETY: getgrgid_r filled gr_name with a NUL-ended string in `buf`.
+    Some(unsafe { std::ffi::CStr::from_ptr(gr.gr_name) }.to_string_lossy().into_owned())
+}
+
 pub fn group_id(name: &str) -> Option<u32> {
     let c = CString::new(name).ok()?;
     let mut gr: libc::group = unsafe { std::mem::zeroed() };

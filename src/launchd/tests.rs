@@ -7,11 +7,11 @@ fn y(s: &str) -> serde_yaml::Value {
 }
 
 /// Ada's Mac: her home, and the people it has.
-fn homes(n: &str) -> Option<(String, u32)> {
+fn homes(n: &str) -> Option<(String, String)> {
     match n {
-        "ada" => Some(("/Users/ada".into(), 20)),
-        "caddy" | "myapp" => Some((format!("/var/{n}"), 300)),
-        "nobody" => Some(("/var/empty".into(), 4294967294)),
+        "ada" => Some(("/Users/ada".into(), "staff".into())),
+        "caddy" | "myapp" => Some((format!("/var/{n}"), "300".into())),
+        "nobody" => Some(("/var/empty".into(), "nobody".into())),
         _ => None,
     }
 }
@@ -202,7 +202,7 @@ fn what_a_mac_cant_run_is_said() {
     assert_eq!(ok.left_out, ["FooBar="], "a key nami doesn't know is said; LimitNOFILE isn't");
     // `+` runs as root, before the job becomes its user.
     let job = translate("x.service", "x", &[&unit("User=ada\nExecStartPre=+/bin/chown ada /srv\nExecStartPre=/bin/true\nExecStart=/bin/x")], None, &ctx(false)).unwrap();
-    assert_eq!(job.args[2], "/bin/wait4path /nix/store && /bin/chown ada /srv && /usr/sbin/chroot -u ada -g 20 / /bin/true && exec /usr/sbin/chroot -u ada -g 20 / \"$@\"");
+    assert_eq!(job.args[2], "/bin/wait4path /nix/store && /bin/chown ada /srv && /usr/sbin/chroot -u ada -g staff / /bin/true && exec /usr/sbin/chroot -u ada -g staff / \"$@\"");
     // A drop-in clears and replaces, as systemd's do.
     let job = translate("x.service", "x", &[&unit("ExecStart=/bin/x\nEnvironment=A=1\nRestart=always"), "[Service]\nEnvironment=\nEnvironment=B=2\nRestart=no\n"], None, &ctx(false)).unwrap();
     assert_eq!((job.env.len(), job.keep_alive.clone()), (1, KeepAlive::No));

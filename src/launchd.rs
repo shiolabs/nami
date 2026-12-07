@@ -62,7 +62,7 @@ pub struct Ctx<'a> {
     pub home: String,
     pub login: String,
     /// Someone's home folder and group, by their name; None: nobody of that name on this Mac.
-    pub account: &'a dyn Fn(&str) -> Option<(String, u32)>,
+    pub account: &'a dyn Fn(&str) -> Option<(String, String)>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -457,8 +457,8 @@ pub fn translate(unit_name: &str, service: &str, texts: &[&str], timer: Option<&
     let as_root = !ctx.user_units && user.is_none() && yes(u.get("Service", "DynamicUser"));
     let (home, gid) = match &user {
         Some(n) => (ctx.account)(n).ok_or_else(|| format!("it runs as {n}, and this Mac has nobody of that name"))?,
-        None if ctx.user_units => (ctx.home.clone(), 0),
-        None => ("/var/root".into(), 0),
+        None if ctx.user_units => (ctx.home.clone(), "0".to_string()),
+        None => ("/var/root".into(), "0".to_string()),
     };
     let login = user.clone().unwrap_or_else(|| if ctx.user_units { ctx.login.clone() } else { "root".into() });
     let spec = |c: char| -> Option<String> {
@@ -552,7 +552,7 @@ pub fn translate(unit_name: &str, service: &str, texts: &[&str], timer: Option<&
     // Someone's job with folders to make, or something to run as root first: it starts as root.
     let (user, group, becomes) = match user {
         Some(u) if !dirs.is_empty() || pre.iter().any(|p| p.privileged) => {
-            let g = group.unwrap_or_else(|| gid.to_string());
+            let g = group.unwrap_or(gid);
             (None, None, Some((u, g)))
         }
         u => (u, group, None),
@@ -903,7 +903,8 @@ pub struct Built {
 pub fn build(store: &Store, services_list: &[Service], packages: &[Entry], user_units: bool, source: &str) -> Result<Built> {
     let home = std::env::var("HOME").unwrap_or_default();
     let login = crate::sys::account_by_uid(crate::sys::euid()).map(|a| a.name).or_else(|| std::env::var("USER").ok()).unwrap_or_default();
-    let account = |n: &str| crate::sys::account_by_name(n).map(|a| (a.home.display().to_string(), a.gid));
+    // The group by its name: chown and chroot -g take nobody's group (-2) by name, not as 4294967294.
+    let account = |n: &str| crate::sys::account_by_name(n).map(|a| (a.home.display().to_string(), crate::sys::group_name(a.gid).unwrap_or_else(|| a.gid.to_string())));
     let ctx = Ctx { user_units, home, login, account: &account };
     let mut dirs: Vec<String> = packages.iter().flat_map(|e| e.paths.iter().flat_map(|p| [format!("{p}/bin"), format!("{p}/sbin")])).collect();
     if user_units {
