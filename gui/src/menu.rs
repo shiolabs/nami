@@ -727,7 +727,7 @@ pub fn card() -> gpui::Div {
         .p(px(PADDING))
         .rounded(px(crate::look::shape::MENU))
         .border_1()
-        .border_color(rgb(color::line()))
+        .border_color(crate::look::glass_line())
         .bg(crate::look::frosted(color::panel(), crate::look::Pane::Panel))
         .shadow(crate::look::material(crate::look::Depth::Chip))
         .text_size(px(TEXT))

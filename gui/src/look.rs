@@ -366,10 +366,16 @@ pub mod color {
 
     #[allow(dead_code)]
     pub fn controls_ground() -> u32 { pick(0xe6e8ec, 0x161920) }
-    /// Tests keep the text on it at AA over anything.
+    /// Tests keep the text on it at AA over anything. With Glass, on Control Center's clear
+    /// ground, it brings its own ground under its words (`Lens::module_scrim`).
     #[allow(dead_code)]
     pub fn module() -> gpui::Rgba {
-        gpui::rgba(pick(0xffffffb8, 0xffffff10))
+        let lift = gpui::rgba(pick(0xffffffb8, 0xffffff10));
+        let dark = DARK.load(Ordering::Relaxed);
+        match super::desktop_lens().map(|lens| lens.module_scrim(dark)) {
+            Some(scrim) if scrim > 0 => layered(lift, gpui::rgba((controls_ground() << 8) | scrim)),
+            _ => lift,
+        }
     }
     #[allow(dead_code)]
     pub fn module_line() -> gpui::Rgba {
@@ -601,7 +607,7 @@ pub fn chip(see_through: bool) -> Div {
     div()
         .rounded(px(shape::ROW))
         .border_1()
-        .border_color(rgb(color::line()))
+        .border_color(if see_through { glass_line() } else { rgb(color::line()) })
         .bg(fill)
         .shadow(if see_through { material(Depth::Chip) } else { popup_shadow() })
 }
@@ -1069,6 +1075,65 @@ impl Lens {
         (1, 1.0, 1.2)
     }
 
+    /// The tint where there's nothing to read on it: the Dock, Control Center's ground between
+    /// its modules. Clear as a Mac's glass, only a thin tint left so it's still a shelf; the
+    /// stronger the glass, the clearer.
+    pub fn clear(self, dark: bool) -> u32 {
+        match (self, dark) {
+            (Lens::Off, _) => 0xff,
+            (Lens::Subtle, false) => 0x70,
+            (Lens::Subtle, true) => 0x68,
+            (Lens::Medium, false) => 0x58,
+            (Lens::Medium, true) => 0x50,
+            (Lens::Strong, false) => 0x40,
+            (Lens::Strong, true) => 0x3c,
+        }
+    }
+
+    /// The tint under words: as clear as they stay readable over anything behind (tests
+    /// below). Light, well clearer than Frosted glass's same step; dark, words need about as
+    /// much as Strong frost has.
+    pub fn words(self, dark: bool) -> u32 {
+        match (self, dark) {
+            (Lens::Off, _) => 0xff,
+            (Lens::Subtle, false) => 0xb0,
+            (Lens::Subtle, true) => 0xa0,
+            (Lens::Medium, false) => 0x9c,
+            (Lens::Medium, true) => 0x94,
+            (Lens::Strong, false) => 0x8c,
+            (Lens::Strong, true) => 0x90,
+        }
+    }
+
+    /// Tint per pane with Glass: what has words on it as thick as they need (`words`), never
+    /// thicker than Frosted glass's same step has it; Control Center's ground (the modules'
+    /// panels) as clear as the Dock (`clear`), its words on modules or on `scrim`. (An app's
+    /// sidebar isn't the desktop's: frosted.)
+    pub fn alpha(self, pane: Pane, dark: bool) -> u32 {
+        let frost = self.material(Glass::Off).alpha(pane, dark);
+        match pane {
+            Pane::Controls => self.clear(dark),
+            Pane::Sidebar => frost,
+            _ => self.words(dark).min(frost),
+        }
+    }
+
+    /// What's laid under words on the clear ground (`look::words_ground`): with it, the
+    /// ground's as thick as `words` there.
+    pub fn scrim(self, dark: bool) -> u32 {
+        let (clear, words) = (f64::from(self.clear(dark)) / 255., f64::from(self.words(dark)) / 255.);
+        if clear >= 1. {
+            return 0;
+        }
+        (255. * (1. - (1. - words) / (1. - clear))).ceil().clamp(0., 255.) as u32
+    }
+
+    /// What a module brings under its words on the clear ground: light, its own white's
+    /// enough; dark, its lift is faint, so the `scrim` (tests below).
+    pub fn module_scrim(self, dark: bool) -> u32 {
+        if dark { self.scrim(dark) } else { 0 }
+    }
+
     /// The tint: Frosted glass's when on, otherwise the same step's (whose contrast is tested).
     pub fn material(self, frost: Glass) -> Glass {
         match (frost, self) {
@@ -1124,8 +1189,39 @@ pub fn on_namios() -> bool {
 
 #[allow(dead_code)]
 pub fn frosted(base: u32, pane: Pane) -> gpui::Rgba {
+    let dark = color::DARK.load(Ordering::Relaxed);
+    // (With Glass, the desktop's own panes are clear glass; an app's sidebar stays frosted.)
+    if let Some(lens) = desktop_lens().filter(|_| pane != Pane::Sidebar) {
+        return gpui::rgba((base << 8) | lens.alpha(pane, dark));
+    }
     let glass = if in_namios() { glass() } else { Glass::Off };
-    gpui::rgba((base << 8) | glass.alpha(pane, color::DARK.load(Ordering::Relaxed)))
+    gpui::rgba((base << 8) | glass.alpha(pane, dark))
+}
+
+/// Glass, when it's on in namiOS's desktop (only the desktop sets it: apps' windows aren't
+/// bent).
+#[allow(dead_code)]
+pub fn desktop_lens() -> Option<Lens> {
+    let lens = lens();
+    (lens.on() && in_namios()).then_some(lens)
+}
+
+/// Under words on clear glass (Control Center's ground between its modules): its colour,
+/// thickening the ground to `Lens::words` there. None without Glass: the ground's enough.
+#[allow(dead_code)]
+pub fn words_ground() -> Option<gpui::Rgba> {
+    let lens = desktop_lens()?;
+    Some(gpui::rgba((color::controls_ground() << 8) | lens.scrim(color::DARK.load(Ordering::Relaxed))))
+}
+
+/// The line round a desktop surface: a panel's, or with Glass none drawn, only a faint light
+/// rim where the glass catches the light (niri lights the bent edge itself), as the Dock's.
+#[allow(dead_code)]
+pub fn glass_line() -> gpui::Rgba {
+    if desktop_lens().is_none() {
+        return rgb(color::line());
+    }
+    gpui::rgba(if color::DARK.load(Ordering::Relaxed) { 0xffffff24 } else { 0xffffff70 })
 }
 
 #[allow(dead_code)]
@@ -1771,10 +1867,85 @@ mod tests {
         [colour >> 16, (colour >> 8) & 255, colour & 255].map(|c| f64::from(c) * a + behind * (1. - a))
     }
 
+    /// Every tint words can be on: each Frosted glass step, and each Glass step's (where words
+    /// are on Control Center's clear ground, that ground with the scrim under them).
+    #[derive(Clone, Copy, PartialEq, Debug)]
+    enum Tint {
+        Frost(Glass),
+        Lens(Lens),
+    }
+
+    impl Tint {
+        fn all() -> Vec<Tint> {
+            Glass::ALL.into_iter().map(Tint::Frost).chain(Lens::ALL.into_iter().filter(|l| l.on()).map(Tint::Lens)).collect()
+        }
+
+        fn alpha(self, pane: Pane, dark: bool) -> u32 {
+            match self {
+                Tint::Frost(glass) => glass.alpha(pane, dark),
+                Tint::Lens(lens) if pane == Pane::Controls => under_words(lens, dark),
+                Tint::Lens(lens) => lens.alpha(pane, dark),
+            }
+        }
+
+        /// As see-through as it says: quiet words needn't read on it over mid grey.
+        fn strong(self) -> bool {
+            matches!(self, Tint::Frost(Glass::Strong) | Tint::Lens(Lens::Strong))
+        }
+    }
+
+    /// The clear ground with the scrim laid on it, as one alpha (rounded down: never thicker
+    /// than it is).
+    fn under_words(lens: Lens, dark: bool) -> u32 {
+        let (clear, scrim) = (lens.alpha(Pane::Controls, dark), lens.scrim(dark));
+        255 - ((255 - clear) * (255 - scrim)).div_ceil(255)
+    }
+
+    #[test]
+    fn glass_is_clear_where_nothing_is_read_and_reads_where_words_are() {
+        for dark in [false, true] {
+            for lens in Lens::ALL.into_iter().filter(|l| l.on()) {
+                let glass = lens.material(Glass::Off);
+                // Clearer than Frosted glass's same step everywhere; the ground between the
+                // modules as clear as the Dock.
+                for pane in [Pane::Bar, Pane::Panel, Pane::Controls, Pane::Widget, Pane::QuietWidget, Pane::Scrim] {
+                    assert!(lens.alpha(pane, dark) <= glass.alpha(pane, dark), "{lens:?} {pane:?} dark={dark}");
+                }
+                assert!(lens.alpha(Pane::Controls, dark) + 0x30 <= glass.alpha(Pane::Controls, dark), "{lens:?} dark={dark}");
+                assert!(dark || lens.alpha(Pane::Panel, dark) + 0x20 <= glass.alpha(Pane::Panel, dark), "{lens:?}");
+                assert_eq!(lens.alpha(Pane::Controls, dark), lens.clear(dark));
+                assert_eq!(lens.alpha(Pane::Sidebar, dark), glass.alpha(Pane::Sidebar, dark));
+                assert!(lens.clear(dark) < lens.words(dark));
+                // The scrim makes the clear ground at least as thick as words need.
+                assert!(under_words(lens, dark) >= lens.words(dark), "{lens:?} dark={dark}");
+            }
+            assert!(Lens::ALL.windows(2).all(|w| w[0].clear(dark) > w[1].clear(dark) && w[0].words(dark) >= w[1].words(dark)));
+        }
+        // A module on the clear ground: its words read over anything, quiet ones over mid grey.
+        for (dark, ground, text, muted, lift) in [(false, 0xe6e8ec, 0x18181b, 0x52525b, 0xb8), (true, 0x161920, 0xf2f3f6, 0xbcc2ce, 0x10)] {
+            for lens in Lens::ALL.into_iter().filter(|l| l.on()) {
+                for behind in [0., 64., 128., 192., 255.] {
+                    let least = if behind == 0. || behind == 255. { 3. } else { 4.5 };
+                    let clear = over(ground, lens.clear(dark), behind);
+                    let a = f64::from(lens.module_scrim(dark)) / 255.;
+                    let c = [ground >> 16, (ground >> 8) & 255, ground & 255].map(f64::from);
+                    let scrimmed = [0, 1, 2].map(|i| c[i] * a + clear[i] * (1. - a));
+                    let l = f64::from(lift) / 255.;
+                    let module = scrimmed.map(|v| 255. * l + v * (1. - l));
+                    let r = ratio(text, module);
+                    assert!(r >= least, "{lens:?} module dark={dark} over {behind}: {r:.2}");
+                    if behind == 128. {
+                        assert!(ratio(muted, module) >= 3., "{lens:?} module muted dark={dark}");
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn frosted_text_reads_over_anything() {
         for (dark, panel, ground, text, muted, side_muted) in [(false, 0xffffff, 0xfafafa, 0x18181b, 0x71717a, 0x52525b), (true, 0x191d26, 0x13161d, 0xf2f3f6, 0x9aa2b2, 0xb4bac7)] {
-            for glass in Glass::ALL {
+            for glass in Tint::all() {
                 // Blurred backgrounds are rarely pure black or white: 4.5:1 over greys, 3:1 over black or white.
                 for behind in [0., 64., 128., 192., 255.] {
                     let least = if behind == 0. || behind == 255. { 3. } else { 4.5 };
@@ -1786,7 +1957,7 @@ mod tests {
                     assert!(ratio(text, side) >= least, "{glass:?} sidebar dark={dark} over {behind}");
                 }
                 // Quiet words over mid grey, except on Strong (as see-through as it says).
-                if glass != Glass::Strong {
+                if !glass.strong() {
                     let r = ratio(muted, over(panel, glass.alpha(Pane::Panel, dark), 128.));
                     assert!(r >= 3., "{glass:?} muted dark={dark}: {r:.1}");
                     assert!(ratio(side_muted, over(ground, glass.alpha(Pane::Sidebar, dark), 128.)) >= 3., "{glass:?} sidebar muted dark={dark}");
@@ -1812,7 +1983,7 @@ mod tests {
             }
             // On glass, in a field's fill (push(), a well, round_off()) steadied: the sidebar's,
             // the desktop's panes. 4.5:1 over greys, 3:1 over black or white, every step.
-            for glass in Glass::ALL {
+            for glass in Tint::all() {
                 for behind in [0., 64., 128., 192., 255.] {
                     let least = if behind == 0. || behind == 255. { 3. } else { 4.5 };
                     let grounds = [(ground, Pane::Sidebar), (panel, Pane::Bar), (panel, Pane::Panel), (panel, Pane::Controls), (panel, Pane::Widget)];
@@ -1869,7 +2040,7 @@ mod tests {
     #[test]
     fn quiet_words_on_glass_read_at_every_step() {
         for (dark, panel, glass_muted) in [(false, 0xffffff, 0x52525b), (true, 0x191d26, 0xbcc2ce)] {
-            for glass in Glass::ALL {
+            for glass in Tint::all() {
                 for pane in [Pane::Bar, Pane::Panel, Pane::Widget] {
                     for behind in [64., 128., 192.] {
                         let r = ratio(glass_muted, over(panel, glass.alpha(pane, dark), behind));
@@ -1900,7 +2071,7 @@ mod tests {
     #[test]
     fn control_centers_modules_read_over_anything() {
         for (dark, ground, module, text, muted) in [(false, 0xe6e8ec, 0xb8, 0x18181b, 0x52525b), (true, 0x161920, 0x10, 0xf2f3f6, 0xbcc2ce)] {
-            for glass in Glass::ALL {
+            for glass in Tint::all() {
                 for behind in [0., 64., 128., 192., 255.] {
                     let least = if behind == 0. || behind == 255. { 3. } else { 4.5 };
                     let panel = over(ground, glass.alpha(Pane::Controls, dark), behind);
@@ -1935,7 +2106,7 @@ mod tests {
                 let c = [colour >> 16, (colour >> 8) & 255, colour & 255].map(f64::from);
                 [0, 1, 2].map(|i| c[i] * a + under[i] * (1. - a))
             };
-            for glass in Glass::ALL {
+            for glass in Tint::all() {
                 for behind in [0., 64., 128., 192., 255.] {
                     let least = if behind == 0. || behind == 255. { 3. } else { 4.5 };
                     for (name, under) in [("ground", over(ground, glass.alpha(Pane::Controls, dark), behind)), ("panel", over(panel, glass.alpha(Pane::Panel, dark), behind))] {
@@ -1943,7 +2114,7 @@ mod tests {
                         let button = if name == "panel" { ratio(text, tint(under, text, 0x14)) } else { least };
                         let r = [ratio(text, under), ratio(text, tint(under, key, wash)), button];
                         assert!(r.iter().all(|r| *r >= least), "{glass:?} {name} dark={dark} over {behind}: {r:.1?}");
-                        if behind == 128. && glass != Glass::Strong {
+                        if behind == 128. && !glass.strong() {
                             assert!(ratio(muted, under) >= 3., "{glass:?} {name} muted dark={dark}");
                         }
                     }
@@ -1970,7 +2141,7 @@ mod tests {
                 let c = [colour >> 16, (colour >> 8) & 255, colour & 255].map(f64::from);
                 [0, 1, 2].map(|i| c[i] * a + under[i] * (1. - a))
             };
-            for glass in Glass::ALL {
+            for glass in Tint::all() {
                 for behind in [0., 64., 128., 192., 255.] {
                     let least = if behind == 0. || behind == 255. { 3. } else { 4.5 };
                     let under = over(panel, glass.alpha(Pane::Panel, dark), behind);
@@ -1991,7 +2162,7 @@ mod tests {
         // Grey (not slate) hover and pick: words stay AA, and the pick is a step deeper than the hover.
         for (dark, text, panel, ground, hover, picked) in [(false, 0x18181b, 0xffffff, 0xe6e8ec, 0x0f, 0x1a), (true, 0xf2f3f6, 0x191d26, 0x161920, 0x0a, 0x12)] {
             assert!(picked > hover);
-            for glass in Glass::ALL {
+            for glass in Tint::all() {
                 for behind in [0., 64., 128., 192., 255.] {
                     let least = if behind == 0. || behind == 255. { 3. } else { 4.5 };
                     for under in [over(panel, glass.alpha(Pane::Panel, dark), behind), over(ground, glass.alpha(Pane::Controls, dark), behind)] {
@@ -2015,10 +2186,10 @@ mod tests {
         // quieter behind another window.
         for (dark, text, ground, hover, front, behind) in [(false, 0x18181b, 0xfafafa, 0x0c, 0x1a, 0x10), (true, 0xf2f3f6, 0x13161d, 0x10, 0x1e, 0x15)] {
             assert!(front > behind && behind > hover, "dark={dark}");
-            for glass in Glass::ALL {
+            for glass in Tint::all() {
                 for back in [0., 64., 128., 192., 255.] {
                     // (Strong is as see-through as it says: 3:1 over anything there.)
-                    let least = if back == 0. || back == 255. || glass == Glass::Strong { 3. } else { 4.5 };
+                    let least = if back == 0. || back == 255. || glass.strong() { 3. } else { 4.5 };
                     let side = over(ground, glass.alpha(Pane::Sidebar, dark), back);
                     for pill in [front, behind] {
                         let a = f64::from(pill) / 255.;
@@ -2056,12 +2227,12 @@ mod tests {
             assert!(group.iter().zip(ground.iter()).all(|(g, p)| g > p), "dark={dark}");
         }
         for (dark, ground, text, side_muted) in [(false, 0xfafafa, 0x18181b, 0x52525b), (true, 0x13161d, 0xf2f3f6, 0xb4bac7)] {
-            for glass in Glass::ALL {
+            for glass in Tint::all() {
                 for behind in [0., 64., 128., 192., 255.] {
                     let least = if behind == 0. || behind == 255. { 3. } else { 4.5 };
                     let field = tint(over(ground, glass.alpha(Pane::Sidebar, dark), behind), text, 0x14);
                     assert!(ratio(text, field) >= least, "{glass:?} search dark={dark} over {behind}: {:.2}", ratio(text, field));
-                    if behind == 128. && glass != Glass::Strong {
+                    if behind == 128. && !glass.strong() {
                         assert!(ratio(side_muted, field) >= 3., "{glass:?} search's keys dark={dark}");
                     }
                 }
