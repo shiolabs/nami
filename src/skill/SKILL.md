@@ -1,0 +1,128 @@
+---
+name: nami
+description: Use nami, this computer's setup and package manager, as the person. For installing or removing apps and command-line tools, changing their setup (shell, environment variables, aliases, dotfiles, desktop settings) in their user.nami.yaml, giving a project its tools in project.nami.yaml, looking back at changes and undoing them, and asking an administrator for a change to the whole computer (system.nami.yaml) with nami propose. Use it whenever the person wants software installed or a setting changed on a computer that has nami, instead of apt, dnf, brew, flatpak, pip --user or npm -g.
+metadata:
+  generated-by: nami
+  nami-version: "{{nami-version}}"
+---
+
+# nami
+
+nami sets this computer up from YAML files. A change goes into a file, `nami apply` makes the computer match it, and every apply is a change in history that `nami undo` goes back from. There are three kinds of file:
+
+- **user.nami.yaml**, the person's own (`nami config path` prints where it is): their apps, shell, environment, aliases, dotfiles and desktop settings. You may change it as them; nobody else has to approve.
+- **system.nami.yaml**, the computer's (`/etc/nami/system.nami.yaml`): apps for everyone, services, drivers, hardware, the firewall, the people on the computer. It belongs to an administrator. You never change it: you propose a change, and an administrator decides.
+- **project.nami.yaml**, a project's, in its folder: the tools that folder needs, for it alone.
+
+## Rules
+
+1. Run nami as the person. Never use `sudo`, `pkexec` or `--system`, and never run `nami proposals apply` or `nami proposals reject`: deciding on a proposal is the person's, not yours.
+2. Put `NAMI_NONINTERACTIVE=1` in front of every nami command. Then nothing waits for an answer and no password box comes up: a command that would ask fails with the code `needs_input` (its hint names the flag that answers), and one that needs an administrator fails with `needs_admin` (exit code 77).
+3. Add `--json` wherever a command takes it. Output is one JSON value on stdout; a failure is `{"error": {"code", "message", "hint"}}`. Act on `code`: `invalid_args`, `not_found`, `invalid_file`, `needs_admin`, `needs_input`, `network` (try again later), `conflict`, `denied`, `unsupported`, `failed`.
+4. Look before you change anything, and say what you're about to change.
+5. Pass `--user` to everything that changes the person's setup (`install`, `remove`, `config`, `apply`, `undo`), so only their user.nami.yaml is touched. `nami install --user` refuses what would go in system.nami.yaml, and says the `nami propose` to use instead.
+6. Don't install software another way (apt, dnf, pacman, brew, flatpak, pip --user, npm -g, curl | sh) when nami has it, and don't edit files nami manages: the dotfiles it links are read-only. Change the nami file instead.
+7. Never put a password, token or key in a nami file or a proposal (a proposal with a secret is refused). Ask the person to add it themselves with `nami secret`.
+8. Afterwards, tell the person what changed and that `nami undo --user` takes it back.
+
+## Look first
+
+```sh
+export NAMI_NONINTERACTIVE=1
+nami search "photo editor" --json         # apps; --all: tools and libraries too
+nami info gimp ripgrep --json             # version, description, homepage, licence, installed or not
+nami versions nodejs --json               # the versions there are
+nami list --json                          # what's installed
+nami config path                          # which user.nami.yaml is theirs
+nami config --user get --json             # their whole file; or a path: get env.EDITOR --json
+nami config get packages --json --file /etc/nami/system.nami.yaml   # the computer's
+nami show --json                          # the whole computer in one file (secrets stay sealed)
+nami check "$(nami config path)" --json   # problems in a file, by line
+nami options --json                       # every key a nami file can have
+nami history --user --json                # their changes, newest last
+nami diff --user --json                   # what the last change did; `nami diff 12 14 --user --json`
+```
+
+A path is the keys from the top of the file, dotted: `packages`, `env.EDITOR`, `namios.appearance.look`. `get` prints `null` where the file says nothing.
+
+## Install and remove apps
+
+```sh
+NAMI_NONINTERACTIVE=1 nami install --user --json gimp ripgrep
+NAMI_NONINTERACTIVE=1 nami remove --user --json gimp
+```
+
+Names are what `nami search` gives (`ripgrep`), a version (`nodejs@22`), or a Flathub app (`flathub:org.gimp.GIMP`). Each goes into their user.nami.yaml and is installed at once.
+
+- `needs_admin`: it sets up the computer for everyone (a service, files in /etc, a driver: docker, steam, tailscale), or it's one of the system's apps. Propose it instead (below); the error's hint has the edit.
+- `needs_input`: the package does more than install its program, or it's a community package. Show the person what `nami package show <name>` says it does, and only if they agree, run the install again with `--yes`.
+
+## Change the person's setup
+
+`nami config` edits their user.nami.yaml in place, keeping its comments. Nothing changes on the computer until `nami apply`.
+
+```sh
+export NAMI_NONINTERACTIVE=1
+nami config --user set env.EDITOR nvim          # a value, as YAML: 10, true, "text", [a, b]
+nami config --user add packages ripgrep         # add to a list
+nami config --user remove packages ripgrep      # take out of a list
+nami config --user unset aliases.ll             # remove a key
+nami config --user json '{"set": {"path": ["namios", "appearance", "look"], "value": "dark"}}'
+nami check "$(nami config path)" --json         # no problems: []
+nami apply --user --dry-run --json              # what would change
+nami apply --user --json                        # make it so: one change in history
+```
+
+`nami config json` takes one edit as JSON: `{"set": {"path": [...], "value": ...}}`, `{"unset": {"path": [...]}}`, `{"add": {"path": [...], "value": ...}}` or `{"remove": {"path": [...], "value": ...}}`, the path as a list of keys. Run it once per edit.
+
+## Go back
+
+```sh
+NAMI_NONINTERACTIVE=1 nami undo --user --json      # back to the change before
+NAMI_NONINTERACTIVE=1 nami undo 12 --user --json   # back to change 12, from nami history
+```
+
+Undo puts back both their setup and their user.nami.yaml as they were.
+
+## A project's tools
+
+A project's tools go in its project.nami.yaml, never among the person's apps. nami uses the project.nami.yaml in the folder you're in or the nearest one above it.
+
+```sh
+export NAMI_NONINTERACTIVE=1
+nami search protoc --all --json                              # the name that goes in the file
+nami config --file project.nami.yaml add packages protobuf
+nami check project.nami.yaml --json
+nami run -- protoc --version                                 # any command with the project's tools
+nami project tasks --json                                    # its tasks; `nami run <task>` runs one
+nami try --package cowsay cowsay hi                          # once, installing nothing
+```
+
+Commit project.nami.yaml together with the nami.lock beside it.
+
+## Changes to the whole computer: propose them
+
+Apps for everyone, services, drivers, the firewall and the people on the computer are in system.nami.yaml. Ask for a change with `nami propose`: one edit or a list of them, in the same JSON as `nami config json`, with a reason.
+
+```sh
+NAMI_NONINTERACTIVE=1 nami propose '[
+  {"add": {"path": ["packages"], "value": "docker"}},
+  {"add": {"path": ["services"], "value": "docker.socket"}}
+]' --reason "You asked me to set up Docker for your projects." --by Claude --json
+```
+
+- `--reason`: one sentence for the person deciding, saying what it's for.
+- `--by`: your name, as the person reads it ("Claude").
+- nami checks the change first, as `nami check` does, and refuses one that leaves a mistake in the file, changes nothing, or carries a secret.
+- Nothing changes yet. An administrator sees the request with your reason, the change in words and the lines it changes (on namiOS a notification opens Settings at Requests; anywhere, `nami proposals list`). They approve it with their password, which applies it, or decline it.
+- If system.nami.yaml changes before they decide, the request goes stale and is refused: ask again.
+
+Get the decision with `--wait` (add `--timeout 300` to stop waiting after 5 minutes), or look it up later:
+
+```sh
+NAMI_NONINTERACTIVE=1 nami propose '{"add": {"path": ["packages"], "value": "docker"}}' \
+  --reason "Docker runs the project's test database." --by Claude --wait --timeout 300
+nami proposals show 3f9c2a71 --json
+```
+
+`status` is `pending`, `applied`, `rejected`, `stale` or `failed`. Tell the person what you asked for and where to approve it. Don't ask again for something they declined unless they tell you to.

@@ -351,6 +351,21 @@ pub fn headline(by: &str) -> String {
     format!("{by} wants to change your computer")
 }
 
+/// Who's asking, as the person deciding reads it: `nami propose --by`, as an agent calls itself
+/// ("claude-code": Claude); without it, Claude when Claude Code runs nami (CLAUDECODE), else
+/// "An app".
+pub fn who_asks(by: Option<&str>) -> String {
+    who_asks_in(by, std::env::var_os("CLAUDECODE").is_some_and(|v| !v.is_empty()))
+}
+
+fn who_asks_in(by: Option<&str>, in_claude_code: bool) -> String {
+    match by.map(str::trim).filter(|b| !b.is_empty()) {
+        Some(b) => client_name(b, Some(b)),
+        None if in_claude_code => "Claude".into(),
+        None => "An app".into(),
+    }
+}
+
 pub fn client_name(name: &str, title: Option<&str>) -> String {
     let n = name.to_ascii_lowercase();
     if n.starts_with("claude") {
@@ -484,5 +499,11 @@ mod tests {
         assert_eq!(client_name("my-agent", Some("My Agent")), "My Agent");
         assert_eq!(client_name("x\u{7}y", None), "x y");
         assert_eq!(headline("Claude"), "Claude wants to change your computer");
+        assert_eq!(who_asks_in(Some("claude-code"), false), "Claude");
+        assert_eq!(who_asks_in(Some("Codex"), true), "Codex");
+        assert_eq!(who_asks_in(Some("My Agent"), false), "My Agent");
+        assert_eq!(who_asks_in(Some(" "), true), "Claude");
+        assert_eq!(who_asks_in(None, true), "Claude");
+        assert_eq!(who_asks_in(None, false), "An app");
     }
 }

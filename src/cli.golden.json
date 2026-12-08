@@ -1238,8 +1238,9 @@
     "args": [
       "Arg { id: \"packages\", help: Some(StyledStr(\"Apps: names from the catalog, flathub:<app id>, cask:<token> (a Mac), ./package folders, community packages (github:owner/repo/packages/<name>) or downloads (.deb, .rpm, AppImage)\")), action: Some(Append), value_parser: Some(ValueParser::string), settings: ArgFlags(0), val_names: [\"PACKAGES\"], num_vals: Some(1..), index: Some(1), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"system\", help: Some(StyledStr(\"For the system: everyone on this computer, in system.nami.yaml (administrators)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"system\"), aliases: [(\"for-everyone\", false), (\"everyone\", false)], disp_ord: Some(0), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
-      "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON: {\\\"ok\\\": true} once it's done; an error as {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}}\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"json\"), disp_ord: Some(1), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
-      "Arg { id: \"yes\", help: Some(StyledStr(\"Install without asking first, a package that sets things up or a community one (for scripts)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), short: Some('y'), long: Some(\"yes\"), disp_ord: Some(2), val_names: [\"YES\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+      "Arg { id: \"user\", help: Some(StyledStr(\"Only into your user.nami.yaml: what would go in system.nami.yaml is refused, with the `nami propose` that asks for it (for agents)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"system\"], settings: ArgFlags(0), long: Some(\"user\"), disp_ord: Some(1), val_names: [\"USER\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"system\"]",
+      "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON: {\\\"ok\\\": true} once it's done; an error as {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}}\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"json\"), disp_ord: Some(2), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+      "Arg { id: \"yes\", help: Some(StyledStr(\"Install without asking first, a package that sets things up or a community one (for scripts)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), short: Some('y'), long: Some(\"yes\"), disp_ord: Some(3), val_names: [\"YES\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
@@ -1330,15 +1331,15 @@
     "subcommands": {}
   },
   "mcp": {
-    "about": "Connect an AI agent to nami over MCP",
+    "about": "Gone: says to use `nami skill`",
     "after_help": null,
     "aliases": [],
     "args": [
       "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
-      "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
+      "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
-    "hidden": false,
-    "long_about": "Connect an AI agent to nami over MCP\n\nServe nami's tools to an AI agent over MCP (stdio): `claude mcp add nami -- nami mcp`\n\nSearch, look up, install and remove your apps, change and apply your user.nami.yaml, look back and undo, and propose changes to system.nami.yaml for an administrator to approve. It never changes system.nami.yaml itself.",
+    "hidden": true,
+    "long_about": null,
     "subcommands": {}
   },
   "migrate": {
@@ -1724,7 +1725,7 @@
     "args": [
       "Arg { id: \"edit\", help: Some(StyledStr(\"The edit: {\\\"add\\\": {\\\"path\\\": [\\\"packages\\\"], \\\"value\\\": \\\"docker\\\"}}, or a list of edits\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(1), val_names: [\"EDIT\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"reason\", help: Some(StyledStr(\"Why, in a sentence, for the person approving it\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(1), long: Some(\"reason\"), disp_ord: Some(0), val_names: [\"REASON\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
-      "Arg { id: \"by\", help: Some(StyledStr(\"Who's asking, as the person approving it reads it (default: \\\"An app\\\")\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"by\"), disp_ord: Some(1), val_names: [\"BY\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+      "Arg { id: \"by\", help: Some(StyledStr(\"Who's asking, as the person approving it reads it: the agent's name (default: Claude in Claude Code, else \\\"An app\\\")\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"by\"), disp_ord: Some(1), val_names: [\"BY\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"wait\", help: Some(StyledStr(\"Wait for the decision, then print the result as JSON\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"wait\"), disp_ord: Some(2), val_names: [\"WAIT\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"timeout\", help: Some(StyledStr(\"With --wait: give up after this many seconds (default: wait as long as it takes)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(0), long: Some(\"timeout\"), disp_ord: Some(3), val_names: [\"SECONDS\"], num_vals: Some(1), default_vals: [\"0\"], help_heading: Some(None) } conflicts: []",
       "Arg { id: \"json\", help: Some(StyledStr(\"Print the proposal as JSON\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"json\"), disp_ord: Some(4), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
@@ -1760,7 +1761,8 @@
     "args": [
       "Arg { id: \"packages\", help: Some(StyledStr(\"The apps, by the names they were installed with\")), action: Some(Append), value_parser: Some(ValueParser::string), settings: ArgFlags(0), val_names: [\"PACKAGES\"], num_vals: Some(1..), index: Some(1), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"system\", help: Some(StyledStr(\"From the system's apps (system.nami.yaml), not yours (administrators)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"system\"), aliases: [(\"for-everyone\", false), (\"everyone\", false)], disp_ord: Some(0), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
-      "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON: {\\\"ok\\\": true} once it's done; an error as {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}}\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"json\"), disp_ord: Some(1), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+      "Arg { id: \"user\", help: Some(StyledStr(\"Only from your user.nami.yaml: one of the system's apps is refused, with the `nami propose` that asks for it (for agents)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"system\"], settings: ArgFlags(0), long: Some(\"user\"), disp_ord: Some(1), val_names: [\"USER\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"system\"]",
+      "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON: {\\\"ok\\\": true} once it's done; an error as {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}}\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"json\"), disp_ord: Some(2), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
@@ -1994,6 +1996,66 @@
     "hidden": false,
     "long_about": "Show the whole computer as one file\n\nThe whole computer in one file: the system file merged with all it includes, each line saying which file it came from\n\n`--flat` prints it as YAML, each value's line ending in `# <file>` (system.nami.yaml, ../packages/niri/package.nami.yaml, a repo's layer at its commit). Secrets stay sealed. A computer nami makes has it in /etc/nami/computer.flat.nami.",
     "subcommands": {}
+  },
+  "skill": {
+    "about": "Give your AI agents nami's skill",
+    "after_help": "Examples:\n  # Give Claude Code nami's skill\n  $ nami skill install\n\n  # Into another agent's skills folder\n  $ nami skill install --dir ~/.agents/skills\n\n  # Print it, for any agent\n  $ nami skill show",
+    "aliases": [],
+    "args": [
+      "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
+      "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
+    ],
+    "hidden": false,
+    "long_about": "Give your AI agents nami's skill\n\nnami's Agent Skill (SKILL.md): how an AI agent such as Claude Code uses nami as you. It looks first, changes only your user.nami.yaml (install, remove, config, apply, undo, with --user), gives projects their tools, and proposes changes to system.nami.yaml for an administrator to approve (`nami propose`), never with sudo.",
+    "subcommands": {
+      "help": {
+        "about": "Print this message or the help of the given subcommand(s)",
+        "after_help": null,
+        "aliases": [],
+        "args": [],
+        "hidden": false,
+        "long_about": null,
+        "subcommands": {}
+      },
+      "install": {
+        "about": "Install it for Claude Code (~/.claude/skills/nami/SKILL.md), or into another agent's skills folder; again: brought up to this nami's",
+        "after_help": null,
+        "aliases": [],
+        "args": [
+          "Arg { id: \"dir\", help: Some(StyledStr(\"A skills folder other than Claude Code's: it goes in <DIR>/nami/SKILL.md\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(0), long: Some(\"dir\"), disp_ord: Some(0), val_names: [\"DIR\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
+        ],
+        "hidden": false,
+        "long_about": null,
+        "subcommands": {}
+      },
+      "remove": {
+        "about": "Take it out again (on namiOS, updates leave it out from then on)",
+        "after_help": null,
+        "aliases": [],
+        "args": [
+          "Arg { id: \"dir\", help: Some(StyledStr(\"The skills folder it was installed into with --dir\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(0), long: Some(\"dir\"), disp_ord: Some(0), val_names: [\"DIR\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
+        ],
+        "hidden": false,
+        "long_about": null,
+        "subcommands": {}
+      },
+      "show": {
+        "about": "Print it, for an agent that takes a skill or instructions another way",
+        "after_help": null,
+        "aliases": [],
+        "args": [
+          "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
+        ],
+        "hidden": false,
+        "long_about": null,
+        "subcommands": {}
+      }
+    }
   },
   "start": {
     "about": "Start a program built for another distribution",

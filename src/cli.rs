@@ -677,6 +677,9 @@ pub(crate) enum Command {
         /// For the system: everyone on this computer, in system.nami.yaml (administrators)
         #[arg(long = "system", aliases = ["for-everyone", "everyone"])]
         system: bool,
+        /// Only into your user.nami.yaml: what would go in system.nami.yaml is refused, with the `nami propose` that asks for it (for agents)
+        #[arg(long, conflicts_with = "system")]
+        user: bool,
         /// Print JSON: {"ok": true} once it's done; an error as {"error": {"code", "message", "hint"}}
         #[arg(long)]
         json: bool,
@@ -696,6 +699,9 @@ pub(crate) enum Command {
         /// From the system's apps (system.nami.yaml), not yours (administrators)
         #[arg(long = "system", aliases = ["for-everyone", "everyone"])]
         system: bool,
+        /// Only from your user.nami.yaml: one of the system's apps is refused, with the `nami propose` that asks for it (for agents)
+        #[arg(long, conflicts_with = "system")]
+        user: bool,
         /// Print JSON: {"ok": true} once it's done; an error as {"error": {"code", "message", "hint"}}
         #[arg(long)]
         json: bool,
@@ -1043,7 +1049,7 @@ pub(crate) enum Command {
         /// Why, in a sentence, for the person approving it
         #[arg(long)]
         reason: String,
-        /// Who's asking, as the person approving it reads it (default: "An app")
+        /// Who's asking, as the person approving it reads it: the agent's name (default: Claude in Claude Code, else "An app")
         #[arg(long)]
         by: Option<String>,
         /// Wait for the decision, then print the result as JSON
@@ -1066,14 +1072,37 @@ pub(crate) enum Command {
         #[command(subcommand)]
         command: ProposalsCommand,
     },
-    /// Connect an AI agent to nami over MCP
+    /// Give your AI agents nami's skill
     ///
-    /// Serve nami's tools to an AI agent over MCP (stdio): `claude mcp add nami -- nami mcp`
-    ///
-    /// Search, look up, install and remove your apps, change and apply your
-    /// user.nami.yaml, look back and undo, and propose changes to system.nami.yaml for
-    /// an administrator to approve. It never changes system.nami.yaml itself.
+    /// nami's Agent Skill (SKILL.md): how an AI agent such as Claude Code uses nami as you. It
+    /// looks first, changes only your user.nami.yaml (install, remove, config, apply, undo, with
+    /// --user), gives projects their tools, and proposes changes to system.nami.yaml for an
+    /// administrator to approve (`nami propose`), never with sudo.
+    Skill {
+        #[command(subcommand)]
+        command: SkillCommand,
+    },
+    /// Gone: says to use `nami skill`
+    #[command(hide = true)]
     Mcp,
+}
+
+#[derive(Subcommand)]
+pub(crate) enum SkillCommand {
+    /// Install it for Claude Code (~/.claude/skills/nami/SKILL.md), or into another agent's skills folder; again: brought up to this nami's
+    Install {
+        /// A skills folder other than Claude Code's: it goes in <DIR>/nami/SKILL.md
+        #[arg(long, value_name = "DIR")]
+        dir: Option<PathBuf>,
+    },
+    /// Print it, for an agent that takes a skill or instructions another way
+    Show,
+    /// Take it out again (on namiOS, updates leave it out from then on)
+    Remove {
+        /// The skills folder it was installed into with --dir
+        #[arg(long, value_name = "DIR")]
+        dir: Option<PathBuf>,
+    },
 }
 
 #[derive(Subcommand)]

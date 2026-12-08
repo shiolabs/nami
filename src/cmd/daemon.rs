@@ -43,7 +43,7 @@ pub(crate) fn for_whom(cli: Cli, root: &std::path::Path) -> Result<Cli> {
             let (everyone, mine) = install_split(packages, true);
             (everyone, mine, "install", false)
         }
-        Command::Install { packages, system, json, yes } if !packages.is_empty() => {
+        Command::Install { packages, system, json, yes, .. } if !packages.is_empty() => {
             let (everyone, mut mine) = install_split(packages, system);
             confirmed = yes;
             if !admin {
@@ -52,21 +52,21 @@ pub(crate) fn for_whom(cli: Cli, root: &std::path::Path) -> Result<Cli> {
                     eprintln!("note: {} {} up the computer (a service, files in /etc): it works fully once an administrator installs it for the system (nami install --system {})", and_list(&everyone), if everyone.len() == 1 { "sets" } else { "set" }, everyone.join(" "));
                 }
                 mine.extend(everyone);
-                return Ok(Cli { color: style::Choice::Auto, command: Command::Install { packages: mine, system: false, json, yes } });
+                return Ok(Cli { color: style::Choice::Auto, command: Command::Install { packages: mine, system: false, user: false, json, yes } });
             }
             if !system && !everyone.is_empty() {
                 eprintln!("{} {} up the computer: installing for everyone on this computer", and_list(&everyone), if everyone.len() == 1 { "sets" } else { "set" });
             }
             (everyone, mine, "install", json)
         }
-        Command::Remove { packages, system: false, json } if admin && !packages.is_empty() => {
+        Command::Remove { packages, system: false, json, .. } if admin && !packages.is_empty() => {
             let applied = Store::open(root).and_then(|s| Profiles::personal(&s)?.managed_config()).ok().flatten();
             let file = applied.unwrap_or_else(personal_config);
             let text = std::fs::read_to_string(&file).unwrap_or_default();
             let (everyone, mine) = remove_split(packages, &text, &base_of(&file));
             (everyone, mine, "remove", json)
         }
-        Command::Remove { packages, system: true, json } => (packages, Vec::new(), "remove", json),
+        Command::Remove { packages, system: true, json, .. } => (packages, Vec::new(), "remove", json),
         other => return Ok(Cli { color: style::Choice::Auto, command: other }),
     };
     if !everyone.is_empty() {
@@ -88,8 +88,8 @@ pub(crate) fn for_whom(cli: Cli, root: &std::path::Path) -> Result<Cli> {
     Ok(Cli {
         color: style::Choice::Auto,
         command: match verb {
-            "install" => Command::Install { packages: mine, system: false, json, yes: confirmed },
-            _ => Command::Remove { packages: mine, system: false, json },
+            "install" => Command::Install { packages: mine, system: false, user: false, json, yes: confirmed },
+            _ => Command::Remove { packages: mine, system: false, user: false, json },
         },
     })
 }

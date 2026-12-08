@@ -3,6 +3,10 @@
 What's new in each release of nami, newest first. Each version links to its
 full notes, the ones the nami app shows in Updates.
 
+## [0.26.0](docs/releases/0.26.0.md) · 2026-12-08
+
+nami's skill replaces its MCP server, and namiOS gets trackpad settings and gestures, and fingerprints in Settings.
+
 ## [0.25.1](docs/releases/0.25.1.md) · 2026-12-07
 
 A security release: everything a full audit of nami and namiOS found is fixed. Programs' own settings, more Homebrew casks and newest upstream releases come with it.

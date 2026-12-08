@@ -461,7 +461,7 @@ impl Shell {
                 .children(general)
                 .children(title.map(|title| div().flex_1().min_w_0().pl(px(6.)).truncate().text_size(px(text::SECTION)).font_weight(FontWeight::BOLD).child(title)))
         });
-        let uninstall_over = pages::uninstall_nami::overlay(self, cx).or_else(|| pages::community::overlay(self, cx)).or_else(|| pages::storage::overlay(self, cx)).or_else(|| pages::history::overlay(self, cx));
+        let uninstall_over = pages::uninstall_nami::overlay(self, cx).or_else(|| pages::community::overlay(self, cx)).or_else(|| pages::storage::overlay(self, cx)).or_else(|| pages::history::overlay(self, cx)).or_else(|| Active::overlay(self, cx));
         let (sidebar, side_over) = if folds { (None, self.side_shown.then_some(sidebar)) } else { (Some(sidebar), None) };
         let side_over = side_over.map(|s| {
             div()

@@ -5,36 +5,43 @@ description: "Let an AI agent such as Claude install apps and change your setup,
 
 An agent works with nami the way you do: it runs `nami` as you. Your own setup, your user.nami.yaml, is yours to change, so the agent can change it too. The computer's file, `/etc/nami/system.nami.yaml`, takes an administrator's password, which stays with you. For that, the agent asks, and you decide.
 
-## Add nami to Claude Code
+## Give your agent nami's skill
 
-`nami mcp` serves nami's tools to an agent over MCP, on its standard input and output. It opens no network port.
+nami's skill tells an agent how to use nami: look first, change only your user.nami.yaml, and propose changes to the computer instead of using `sudo`. It's an [Agent Skill](https://agentskills.io), a `SKILL.md` file that agents read when a task needs it.
 
 ```sh
-claude mcp add nami -- nami mcp
+nami skill install
 ```
 
-Any other app that speaks MCP over stdio takes the same command. In Claude Desktop and Cursor, it's an entry in the app's MCP settings file:
-
-```json file="mcp.json"
-{
-  "mcpServers": {
-    "nami": { "command": "nami", "args": ["mcp"] }
-  }
-}
+```text
+✓ nami's skill installed: /home/ada/.claude/skills/nami/SKILL.md
 ```
 
-## What the agent can do
+Claude Code reads it the next time it starts. Run the command again after you update nami to bring the skill up to date with it.
 
-| Tool | What it does |
+
+For another agent, put the skill in that agent's skills folder, or give it the text:
+
+```sh
+nami skill install --dir ~/.agents/skills   # writes ~/.agents/skills/nami/SKILL.md
+nami skill show                              # prints it
+```
+
+## What the skill tells the agent
+
+| Task | What the agent runs |
 |---|---|
-| `search`, `info` | Find apps and tools in the catalog |
-| `get`, `check`, `show` | Read your file or the computer's, find mistakes, see the whole computer |
-| `history`, `diff` | Look back at earlier changes |
-| `install`, `remove` | Install or remove your apps, in your user.nami.yaml |
-| `config`, `apply`, `undo` | Change your user.nami.yaml, apply it, go back |
-| `propose`, `proposal` | Ask to change `system.nami.yaml`, then see the decision |
+| Find apps and tools | `nami search`, `nami info` |
+| Read your file or the computer's, find mistakes | `nami config get`, `nami show`, `nami check` |
+| Look back at changes | `nami history`, `nami diff` |
+| Install or remove your apps | `nami install --user`, `nami remove --user` |
+| Change your setup, apply it, go back | `nami config --user`, `nami apply --user`, `nami undo --user` |
+| Give a project its tools | `nami config --file project.nami.yaml`, `nami run` |
+| Ask to change `system.nami.yaml`, then see the decision | `nami propose`, `nami proposals show` |
 
-Changes to your own file need no approval, as when you run `nami install` yourself. Each apply is a [change](changes.md) you can undo.
+The agent sets `NAMI_NONINTERACTIVE=1`, so nami never waits for an answer and no password box comes up. It reads nami's `--json` output and its [error codes](scripts-and-agents.md#handle-errors).
+
+Changes to your own file need no approval, as when you run `nami install` yourself. Each apply is a [change](changes.md) you can undo. With `--user`, an install never reaches `system.nami.yaml`: what would go there, such as Docker, is refused with the `nami propose` command that asks for it.
 
 ## When the agent asks to change the computer
 
@@ -57,6 +64,8 @@ system.nami.yaml
 Review it in Settings, or:
   nami proposals show 3f9c2a71
 ```
+
+`--by` is the name you see. In Claude Code, it's Claude without `--by`.
 
 nami checks the change first, as `nami check` does, and refuses one that leaves a mistake in the file. Nothing changes yet.
 

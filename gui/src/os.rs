@@ -144,6 +144,10 @@ pub trait Os {
     fn above(_g: &Shell, _cx: &mut Context<Shell>) -> Option<AnyElement> {
         None
     }
+    /// Over the whole window, dimming it (a sheet of its own pages').
+    fn overlay(_g: &Shell, _cx: &mut Context<Shell>) -> Option<AnyElement> {
+        None
+    }
     /// Over the page, under the toolbar (Keep these display settings?).
     fn banner(_g: &Shell, _cx: &mut Context<Shell>) -> Option<AnyElement> {
         None

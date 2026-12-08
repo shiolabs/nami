@@ -69,6 +69,8 @@ Without a terminal, nami asks nothing in one either, but a change to the compute
 
 ## Tell your agent about nami
 
+`nami skill install` gives Claude Code nami's skill, which tells it how to use nami as you and to ask before it changes the computer. See [Agents](agents.md).
+
 `nami new <folder> --from <starter>` writes an `AGENTS.md` next to `project.nami.yaml`. It tells coding agents how to run the project's tasks, add a tool, and read nami's JSON. A file that's already there is kept.
 
 For an overview of nami to give a language model, see [/llms.txt](https://namios.dev/llms.txt).

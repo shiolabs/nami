@@ -398,20 +398,28 @@ checks the tarball against its line, and runs the release's `setup.sh`.
 `nami os-update` daily as root: the newest nami, then the newest catalog and
 the system's apps. `updates: manual` in system.nami.yaml takes the timer away.
 
-## 10. MCP
+## 10. Agents
 
-`src/mcp.rs` ([docs/guide/agents.md](docs/guide/agents.md)). `nami mcp` serves
-nami's tools to an AI agent over the Model Context Protocol on stdio
-(JSON-RPC, a message per line, no network). Each tool runs nami as the
-person and returns what it prints, as JSON where nami has it: `search`,
-`info`, `show`, `get`, `check`, `diff`, `history`, `install`, `remove`,
-`config`, `apply`, `undo`, `propose` and `proposal`.
+`src/skill.rs` ([docs/guide/agents.md](docs/guide/agents.md)). nami's Agent
+Skill, `src/skill/SKILL.md`, is in the binary: `nami skill install` writes it
+where Claude Code reads skills (`~/.claude/skills/nami/SKILL.md`), or into
+another agent's skills folder (`--dir`), and `nami skill show` prints it. It
+tells an agent to run the CLI as the person, with `NAMI_NONINTERACTIVE=1` and
+`--json`: look first (`search`, `info`, `config get`, `show`, `check`,
+`history`, `diff`), change only their user.nami.yaml (`install`, `remove`,
+`config`, `apply`, `undo`, each with `--user`), and propose the rest. On
+namiOS, `nami os-own-files` keeps every person's copy at the running nami's
+version, unless they removed it. `nami mcp`, the MCP server it replaced, only
+says to use the skill now.
 
-An agent changes only the person's own user.nami.yaml. For system.nami.yaml it
-proposes: `nami propose` (`src/proposals.rs`, `src/cmd/propose.rs`) stores the
-edit and its reason in `~/.local/state/nami/proposals/`, and nothing changes
-until an administrator runs `nami proposals apply`, through the daemon and
-polkit. `tests/mcp.rs` drives the real binary in a scratch root.
+`install --user` and `remove --user` refuse what would reach system.nami.yaml
+before anything runs (`cmd/packages.rs`, `only_yours`), with the
+`nami propose` that asks for it. `nami propose` (`src/proposals.rs`,
+`src/cmd/propose.rs`) stores the edit, its reason and who asked (`--by`;
+Claude when `CLAUDECODE` is set) in `~/.local/state/nami/proposals/`, and
+nothing changes until an administrator runs `nami proposals apply`, through
+the daemon and polkit. `tests/agents.rs` drives the real binary in a scratch
+root.
 
 ## 11. Module map
 
@@ -455,7 +463,7 @@ polkit. `tests/mcp.rs` drives the real binary in a scratch root.
 - `bundle_app.rs` a bundle installed as one person's app
 
 **System and sharing the computer**
-- `daemon.rs` the root daemon · `proposals.rs` proposed changes · `mcp.rs` the MCP server
+- `daemon.rs` the root daemon · `proposals.rs` proposed changes · `skill.rs` nami's Agent Skill
 - `selfupdate.rs` `nami self-update` · `auto_update.rs` the daily timer
 - `doctor.rs` `nami doctor` · `hardware.rs` hardware a package is for · `report.rs` `nami report`
 - `wifi.rs` `wifi:` networks · `backup.rs` home backups · `desktop_ctl.rs` `nami desktop`
@@ -511,7 +519,7 @@ into it as it is: `file_diff.rs`.
 - **Unit tests** sit next to their code (`#[cfg(test)]`, and
   `src/config/tests.rs`) and touch only temp folders: `cargo test --release`,
   as yourself, not as root.
-- **`tests/mcp.rs`** runs the built `nami` as an agent would, in a scratch
+- **`tests/agents.rs`** runs the built `nami` as an agent would, in a scratch
   computer (`NAMI_ROOT`, `HOME` and `XDG_STATE_HOME` in a temp folder).
 - **`tests/*.sh`** test whole features on other distributions in containers
   (rootless podman, through `tests/lib/docker`), with the static build; most

@@ -20,7 +20,9 @@ usage:
   catalog-objects.py --count <site> <new objects list>
                                                files and bytes deploy-r2.sh uploads
   catalog-objects.py --referenced < files.json ...
-                                               every sha256 the files.json given (one per line) name
+                                               every sha256 the files.json given (one per line) name;
+                                               a package search's flathub-<hash>.json (a list of
+                                               rows, packaging/packages-data.py) names its apps' icons
 """
 import hashlib
 import json
@@ -140,11 +142,16 @@ def count(site, new_list):
 
 
 def referenced():
-    """Every sha256 the files.json named on stdin (one path per line) name."""
+    """Every sha256 the files.json named on stdin (one path per line) name, and the
+    Flathub apps' icons a package search's flathub file (a list of rows) names."""
     seen = set()
     for path in sys.stdin.read().split():
         with open(path) as f:
-            seen.update(v for v in json.load(f).values() if isinstance(v, str))
+            got = json.load(f)
+        if isinstance(got, list):
+            seen.update(r[5] for r in got if isinstance(r, list) and len(r) > 5 and isinstance(r[5], str) and len(r[5]) == 64)
+        else:
+            seen.update(v for v in got.values() if isinstance(v, str))
     for sha in sorted(seen):
         print(sha)
 

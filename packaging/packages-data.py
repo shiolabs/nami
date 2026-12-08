@@ -27,8 +27,11 @@ again for a new catalog), a line per package in the same order, best first
   search/live            {"v": <v>, "platforms": "x86_64-linux ...", "count": N
                          [, "community": "community-<hash>.json"]
                          [, "homebrew": "homebrew-<hash>.json"]
-                         [, "flathub": "flathub-<hash>.json"]}:
-                         what the page loads, written last
+                         [, "flathub": "flathub-<hash>.json"]
+                         [, "counts": {"community": n, "homebrew": n, "flathub": n}]}:
+                         what the page loads, written last; count is nixpkgs'
+                         packages, counts the other sources' (those with any;
+                         the community's without the copies the search hides)
 
 <v> is the catalogs' revisions (and so a new catalog's search is a new
 folder: one being uploaded is never half seen). packaging/search-update.sh
@@ -88,7 +91,17 @@ Flathub's apps (flathub:<id>, on Linux) are Flathub's apps, not runtimes
 (FLATHUB_API, else flathub.org/api/v2: its search, every page, and any app it
 leaves out from /appstream and /appstream/<id>), the most installed first, a
 JSON list of
-  [id, name, summary, homepage]
+  [id, name, summary, homepage, version, icon]
+version is the newest stable release Flathub's appstream lists for it
+(FLATHUB_APPSTREAM, else dl.flathub.org's appstream.xml.gz for x86_64), else ""
+(a homepage the API gives none of is that appstream's too);
+icon is the sha256 of its 128-pixel icon from Flathub (dl.flathub.org/media/...,
+FLATHUB_MEDIA standing for that address in tests), mirrored as an object beside
+the casks' (written to FLATHUB_ICONS/<sha256>, which search-update.sh sets to
+the site's menu/objects; the page shows /menu/objects/<sha256>; r2-prune.sh
+keeps the ones a search names), else "". Without FLATHUB_ICONS no icon is
+fetched. Fetched icons are kept in ICON_CACHE (else ~/.cache/nami-site/flathub-icons)
+by their address, which changes with the icon.
 Every field is checked: a token or id as nami takes one, text without markup
 or control characters and at most so long, a homepage only an http(s) address
 (else ""). Each file is named by its contents. When one can't be fetched, the
@@ -102,14 +115,18 @@ packaging/apps-data.py writes it with the app pages).
 usage: python3 -I packaging/packages-data.py <published site dir or https://...> <out dir> [<apps.json path or URL>]
   (the site's address: the catalogs it serves now, and its apps.json, unless given)
 """
+import gzip
 import hashlib
 import html
+import io
 import json
 import lzma
 import os
 import re
+import struct
 import sys
 import urllib.request
+import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -320,7 +337,7 @@ def flathub():
     """Flathub's apps, as the search has them (above)."""
     api = os.environ.get("FLATHUB_API", "https://flathub.org/api/v2").rstrip("/")
     online = api.startswith(("https://", "http://"))
-    apps, order_ = {}, {}
+    apps, order_, icon_at = {}, {}, {}
 
     def take(h, app_id=None):
         if not isinstance(h, dict):
@@ -333,6 +350,8 @@ def flathub():
             return
         urls = h.get("urls") if isinstance(h.get("urls"), dict) else {}
         apps[i] = [i, plain(h.get("name"), 100) or i, plain(h.get("summary"), 300), web(urls.get("homepage") or h.get("homepage"))]
+        if isinstance(h.get("icon"), str):
+            icon_at[i] = h["icon"]
         n = h.get("installs_last_month")
         order_[i] = n if isinstance(n, int) and not isinstance(n, bool) else 0
 
@@ -363,7 +382,118 @@ def flathub():
     with ThreadPoolExecutor(8) as pool:
         for i, h in pool.map(one, missing):
             take(h, i)
+    # Each one's version and (where the API named none) its icon, from Flathub's appstream.
+    try:
+        listed = appstream(os.environ.get("FLATHUB_APPSTREAM", "https://dl.flathub.org/repo/appstream/x86_64/appstream.xml.gz"))
+    except (OSError, ValueError, ET.ParseError, EOFError) as e:
+        print(f"package search: Flathub's appstream can't be read ({e}); its apps without versions")
+        listed = {}
+    for i, row in apps.items():
+        version, icon, homepage = listed.get(i, ("", "", ""))
+        row[3] = row[3] or homepage
+        row.append(version)
+        icon_at.setdefault(i, icon)
+    icons = flathub_icons(icon_at) if os.environ.get("FLATHUB_ICONS") else {}
+    for i, row in apps.items():
+        row.append(icons.get(i, ""))
     return sorted(apps.values(), key=lambda r: (-order_.get(r[0], 0), r[1].lower(), r[0]))
+
+
+def appstream(where):
+    """{id: (version, icon address, homepage)} from Flathub's appstream (its XML, gzipped or
+    not): the newest stable release's version, the 128-pixel remote icon, and its homepage
+    (for the apps Flathub's API gives none)."""
+    if where.startswith(("https://", "http://")):
+        req = urllib.request.Request(where, headers={"user-agent": "nami-site"})
+        with urllib.request.urlopen(req, timeout=300) as r:
+            data = r.read(512 << 20)
+    else:
+        with open(where, "rb") as f:
+            data = f.read()
+    if data[:2] == b"\x1f\x8b":
+        data = gzip.decompress(data)
+    out = {}
+    for _, el in ET.iterparse(io.BytesIO(data)):
+        if el.tag != "component":
+            continue
+        i = (el.findtext("id") or "").strip()
+        i = i[:-len(".desktop")] if i.endswith(".desktop") else i
+        if FLATHUB_ID.match(i) and len(i) <= 255:
+            newest, version = -1, ""
+            for rel in el.iterfind("releases/release"):
+                if rel.get("type", "stable") != "stable":
+                    continue
+                try:
+                    when = int(rel.get("timestamp") or 0)
+                except ValueError:
+                    when = 0
+                if when > newest and plain(rel.get("version"), 64):
+                    newest, version = when, plain(rel.get("version"), 64)
+            icon = ""
+            for ic in el.iterfind("icon"):
+                if ic.get("type") == "remote" and ic.get("width") == "128" and ic.text:
+                    icon = ic.text.strip()
+            homepage = next((web(u.text or "") for u in el.iterfind("url") if u.get("type") == "homepage"), "")
+            out.setdefault(i, (version, icon, homepage))
+        el.clear()
+    return out
+
+
+PNG = b"\x89PNG\r\n\x1a\n"
+MEDIA = "https://dl.flathub.org/media/"
+
+
+def png_size(data):
+    """A PNG's width and height (its IHDR), or None if it isn't one."""
+    if not data.startswith(PNG) or len(data) < 33 or data[12:16] != b"IHDR":
+        return None
+    return struct.unpack(">II", data[16:24])
+
+
+def flathub_icons(icon_at):
+    """{id: sha256} of the apps' icons, each written to FLATHUB_ICONS/<sha256>: a PNG of
+    16 to 512 pixels under 1 MB, from Flathub's media alone (as the casks' are checked)."""
+    objects = os.environ["FLATHUB_ICONS"]
+    os.makedirs(objects, exist_ok=True)
+    media = os.environ.get("FLATHUB_MEDIA", MEDIA)
+    cache = os.environ.get("ICON_CACHE") or os.path.join(os.path.expanduser("~"), ".cache", "nami-site", "flathub-icons")
+    os.makedirs(cache, exist_ok=True)
+
+    def one(item):
+        i, url = item
+        if not (isinstance(url, str) and url.startswith(MEDIA) and re.match(r"^[A-Za-z0-9._/@+-]+\.png$", url[len(MEDIA):]) and ".." not in url):
+            return i, ""
+        kept = os.path.join(cache, hashlib.sha256(url.encode()).hexdigest())
+        try:
+            with open(kept, "rb") as f:
+                data = f.read()
+        except OSError:
+            try:
+                at = media + url[len(MEDIA):]
+                if at.startswith(("https://", "http://")):
+                    req = urllib.request.Request(at, headers={"user-agent": "nami-site"})
+                    with urllib.request.urlopen(req, timeout=60) as r:
+                        data = r.read((1 << 20) + 1)
+                else:
+                    with open(at, "rb") as f:
+                        data = f.read((1 << 20) + 1)
+            except OSError:
+                return i, ""
+            with open(kept + ".part", "wb") as f:
+                f.write(data)
+            os.replace(kept + ".part", kept)
+        size = png_size(data)
+        if len(data) > 1 << 20 or not size or not all(16 <= n <= 512 for n in size):
+            return i, ""
+        sha = hashlib.sha256(data).hexdigest()
+        obj = os.path.join(objects, sha)
+        if not os.path.exists(obj):
+            with open(obj + ".part", "wb") as f:
+                f.write(data)
+            os.replace(obj + ".part", obj)
+        return i, sha
+    with ThreadPoolExecutor(16) as pool:
+        return {i: sha for i, sha in pool.map(one, icon_at.items()) if sha}
 
 
 def order(a):
@@ -430,6 +560,10 @@ for kind, made in (("homebrew", casks), ("flathub", flathub)):
         live[kind] = f"{kind}-{hashlib.sha256(text.encode()).hexdigest()[:12]}.json"
         write(os.path.join(folder, live[kind]), text)
     found[kind] = len(rows)
+# How many each other source has, for the page's counts (nixpkgs' is "count").
+others_ = {k: n for k, n in (("community", sum(1 for e in shared if not e.get("under"))), ("homebrew", found["homebrew"]), ("flathub", found["flathub"])) if n}
+if others_:
+    live["counts"] = others_
 write(os.path.join(out, "live"), json.dumps(live))
 counts = ", ".join(f"{sum(1 for a in attrs if where[a] & bit):,} on {system}" for system, bit, _, _ in catalogs)
 print(f"package search {v}: {len(names):,} packages ({counts}), {len(pages)} with an app page, {len(shared)} community packages, {found['homebrew']:,} casks, {found['flathub']:,} Flathub apps")

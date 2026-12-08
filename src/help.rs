@@ -21,9 +21,12 @@ pub const GROUPS: &[(&str, &[&str])] = &[
     ("Ship your apps", &["bundle", "build", "package", "push"]),
     ("Apps from other distributions", &["start", "libraries", "add-to-launcher", "package-info", "file-apps"]),
     ("namiOS", &["desktop"]),
-    ("Agents", &["mcp", "propose", "proposals"]),
+    ("Agents", &["skill", "propose", "proposals"]),
     ("nami itself", &["status", "doctor", "report", "self-update", "storage", "gc", "migrate", "completions", "self-uninstall"]),
 ];
+
+/// Commands that only say what to use now: in no list.
+const GONE: &[&str] = &["mcp"];
 
 /// What `nami help` shows of them: installing apps, your computer in one file, applying it,
 /// undoing it. The namiOS group too, on namiOS.
@@ -140,6 +143,11 @@ pub const EXAMPLES: &[(&str, &[(&str, &str)])] = &[
         ("Rename your file and the project's here to .nami.yaml", "nami migrate"),
         ("Every nami file in a config repo", "nami migrate ~/my-config"),
     ]),
+    ("skill", &[
+        ("Give Claude Code nami's skill", "nami skill install"),
+        ("Into another agent's skills folder", "nami skill install --dir ~/.agents/skills"),
+        ("Print it, for any agent", "nami skill show"),
+    ]),
     ("self-update", &[("Is there a newer nami?", "nami self-update --check")]),
     ("self-uninstall", &[("Uninstall nami itself from this computer", "sudo nami self-uninstall")]),
 ];
@@ -180,7 +188,7 @@ fn short(cmd: &clap::Command, on_namios: bool) -> Vec<(&'static str, Vec<(String
 fn others(cmd: &clap::Command) -> Vec<(String, String)> {
     let listed: Vec<&str> = groups().into_iter().flat_map(|(_, n)| n).collect();
     cmd.get_subcommands()
-        .filter(|s| s.get_name() != "help" && !listed.contains(&s.get_name()))
+        .filter(|s| s.get_name() != "help" && !listed.contains(&s.get_name()) && !GONE.contains(&s.get_name()))
         .map(|s| (s.get_name().to_string(), about(cmd, s.get_name())))
         .collect()
 }

@@ -29,7 +29,8 @@ site=${1:-dist/site}
 # uploaded next to what's there; the release stays as it is. RELEASE_ONLY=1:
 # the same for a new release (publish.sh's RELEASE_ONLY), next to the catalog.
 # INSTALLER_ONLY=1: just the installer (publish.sh's INSTALLER_ONLY), one file.
-# SEARCH_ONLY=1: just the package search (search/, packaging/search-update.sh).
+# SEARCH_ONLY=1: just the package search (search/, packaging/search-update.sh), and the
+# Flathub apps' icons it names (menu/objects).
 # COMMUNITY_ONLY=1: just the community recipes' list (menu/community.json and its .sig,
 # packaging/community-update.sh).
 [ -e "$site/install" ] || [ -n "${CATALOG_ONLY:-}${RELEASE_ONLY:-}${SEARCH_ONLY:-}${COMMUNITY_ONLY:-}${NAMIOS_INSTALLER_ONLY:-}" ] || { echo "no site in $site; run packaging/publish.sh first"; exit 1; }
@@ -108,6 +109,11 @@ fi
 if [ -n "${SEARCH_ONLY:-}" ]; then
   # The new search's folder, then search/live that names it; then the old ones go.
   [ -e "$site/search/live" ] || { echo "no $site/search/live; run packaging/search-update.sh"; exit 1; }
+  # Flathub's apps' icons first (menu/objects: the ones the bucket hasn't got), which the search names.
+  if [ -s "$work/new-objects" ]; then
+    echo "$(wc -l < "$work/new-objects") new objects (Flathub's icons)"
+    rclone copy "$site/menu/objects" "r2:$BUCKET/menu/objects" $copy --files-from "$work/new-objects" --no-traverse --ignore-existing
+  fi
   rclone copy "$site/search" "r2:$BUCKET/search" $copy --exclude /live
   rclone copyto "$site/search/live" "r2:$BUCKET/search/live" $copy
   echo "package search up: $(cat "$site/search/live")"

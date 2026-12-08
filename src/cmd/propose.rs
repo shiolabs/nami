@@ -1,5 +1,5 @@
 //! `nami propose` and `nami proposals`: changes to system.nami.yaml for an administrator to
-//! approve. `nami mcp` proposes through these.
+//! approve. Agents propose with these, as nami's skill (src/skill/SKILL.md) tells them.
 
 use std::path::PathBuf;
 
@@ -53,7 +53,7 @@ pub(crate) fn propose_command(root: &std::path::Path, edit: &str, reason: &str, 
     let edits = proposals::edits_of(&edit)?;
     let (file, text) = system_text()?;
     let dir = proposals::dir();
-    let r = proposals::create(&dir, &file, &text, edits, reason, by.unwrap_or("An app"), system_check(root))?;
+    let r = proposals::create(&dir, &file, &text, edits, reason, &proposals::who_asks(by), system_check(root))?;
     let id = r.proposal.id.clone();
     if !w.quiet && has_session_bus() {
         use std::os::unix::process::CommandExt;

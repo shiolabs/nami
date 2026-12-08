@@ -18,6 +18,43 @@ pub(crate) fn install_split(packages: Vec<String>, system: bool) -> (Vec<String>
     packages.into_iter().partition(|p| !flathub::is_flathub(p) && (system || new::sets_up_system(p) || new::is_own_app(p)))
 }
 
+/// `nami install --user` and `nami remove --user`, as an agent runs them: only the person's own
+/// user.nami.yaml changes, never the system's file through the daemon (where an admin's
+/// install of docker would go, with no one asked). What's the system's is refused before
+/// anything runs, with the `nami propose` that asks an administrator for it.
+pub(crate) fn only_yours(root: &std::path::Path, command: &crate::cli::Command) -> Result<()> {
+    use crate::cli::Command;
+    let (theirs, op) = match command {
+        Command::Install { packages, user: true, .. } => (install_split(packages.clone(), false).0, "add"),
+        // An admin's removal of what their own file doesn't list goes to the system's apps.
+        Command::Remove { packages, user: true, .. } if profile::is_admin() && !profile::is_root() => {
+            let applied = Store::open_direct_readonly(root).ok().and_then(|s| Profiles::personal(&s).ok()?.managed_config().ok().flatten());
+            let file = applied.unwrap_or_else(personal_config);
+            let text = std::fs::read_to_string(&file).unwrap_or_default();
+            let downloads = foreign::Places::here();
+            let named: Vec<String> = packages.iter().filter(|p| !crate::bundle_app::is_entry(p) && foreign::find_installed(&downloads, p).is_none()).cloned().collect();
+            (remove_split(named, &text, &base_of(&file)).0, "remove")
+        }
+        _ => return Ok(()),
+    };
+    if theirs.is_empty() {
+        return Ok(());
+    }
+    Err(refused_for_user(&theirs, op))
+}
+
+fn refused_for_user(theirs: &[String], op: &str) -> anyhow::Error {
+    let edits: Vec<serde_json::Value> = theirs.iter().map(|p| serde_json::json!({ op: { "path": ["packages"], "value": p } })).collect();
+    let edit = if edits.len() == 1 { edits[0].to_string() } else { serde_json::Value::Array(edits).to_string() };
+    let (names, one) = (crate::cmd::files::and_list(theirs), theirs.len() == 1);
+    let message = if op == "add" {
+        format!("{names} {} installed for everyone, in system.nami.yaml, which an administrator changes: {} up the computer (a service, files in /etc, a driver)", if one { "is" } else { "are" }, if one { "it sets" } else { "they set" })
+    } else {
+        format!("{names} {} in your user.nami.yaml: {} the system's, for everyone, in system.nami.yaml, which an administrator changes", if one { "isn't" } else { "aren't" }, if one { "it's one of" } else { "they're" })
+    };
+    errors::coded_hint(errors::Code::NeedsAdmin, message, format!("Ask an administrator for it: nami propose '{edit}' --reason \"<why, in a sentence>\""))
+}
+
 /// Splits a removal into (everyone's, yours): yours when your user.nami.yaml lists it or it's from Flathub.
 pub(crate) fn remove_split(packages: Vec<String>, mine: &str, dir: &std::path::Path) -> (Vec<String>, Vec<String>) {
     packages.into_iter().partition(|p| !flathub::is_flathub(p) && config::remove_package_in(mine, &config_name(p, dir), dir).is_empty() && !cask_listed(mine, p, dir))
@@ -150,6 +187,34 @@ fn version_named(suffix: &str, version: &str) -> bool {
     let named: String = suffix.chars().filter(char::is_ascii_digit).collect();
     let digits: String = version.chars().filter(char::is_ascii_digit).collect();
     !named.is_empty() && suffix.trim_start_matches('_').chars().all(|c| c.is_ascii_digit() || c == '_') && digits.starts_with(&named)
+}
+
+#[cfg(test)]
+mod only_yours_tests {
+    use crate::cli::Command;
+
+    fn install(names: &[&str]) -> Command {
+        Command::Install { packages: names.iter().map(|s| s.to_string()).collect(), system: false, user: true, json: false, yes: false }
+    }
+
+    #[test]
+    fn install_user_refuses_what_sets_up_the_computer_and_says_the_proposal() {
+        let root = std::path::Path::new("/nonexistent-nami-root");
+        assert!(super::only_yours(root, &install(&["ripgrep", "flathub:org.gimp.GIMP"])).is_ok());
+        let e = super::only_yours(root, &install(&["ripgrep", "docker"])).unwrap_err();
+        let (code, hint) = crate::errors::classify(&e);
+        assert_eq!(code, crate::errors::Code::NeedsAdmin);
+        assert!(e.to_string().starts_with("docker is installed for everyone, in system.nami.yaml"), "{e}");
+        assert_eq!(hint.unwrap(), r#"Ask an administrator for it: nami propose '{"add":{"path":["packages"],"value":"docker"}}' --reason "<why, in a sentence>""#);
+        let e = super::only_yours(root, &install(&["docker", "tailscale"])).unwrap_err();
+        assert!(crate::errors::classify(&e).1.unwrap().contains(r#"nami propose '[{"add":{"path":["packages"],"value":"docker"}},{"add":"#), "{e}");
+        // Without --user, as before.
+        let mut plain = install(&["docker"]);
+        if let Command::Install { user, .. } = &mut plain {
+            *user = false;
+        }
+        assert!(super::only_yours(root, &plain).is_ok());
+    }
 }
 
 #[cfg(test)]

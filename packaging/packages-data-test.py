@@ -1,5 +1,7 @@
 """Tests for packages-data.py's community packages, Homebrew's casks and Flathub's apps:
 python3 -I packaging/packages-data-test.py (no network: Homebrew and Flathub are fixtures)"""
+import gzip
+import hashlib
 import json
 import lzma
 import os
@@ -76,7 +78,9 @@ class PackagesData(unittest.TestCase):
         out = os.path.join(self.dir, out)
         # Homebrew and Flathub only from fixtures (nowhere, unless a test gives some).
         nowhere = os.path.join(self.dir, "nowhere")
-        env = {**os.environ, "HOMEBREW_CASKS": nowhere, "HOMEBREW_INSTALLS": nowhere, "FLATHUB_API": nowhere, **(env or {})}
+        own = {k: v for k, v in os.environ.items() if k not in ("FLATHUB_ICONS", "FLATHUB_MEDIA")}
+        env = {**own, "HOMEBREW_CASKS": nowhere, "HOMEBREW_INSTALLS": nowhere, "FLATHUB_API": nowhere, "FLATHUB_APPSTREAM": nowhere,
+               "ICON_CACHE": os.path.join(self.dir, "icon-cache"), **(env or {})}
         subprocess.run([sys.executable, "-I", SCRIPT, self.site, out, self.apps], check=True, capture_output=True, env=env)
         with open(os.path.join(out, "live")) as f:
             live = json.load(f)
@@ -217,12 +221,74 @@ class PackagesData(unittest.TestCase):
         live, files = self.run_it("flathub", env={"FLATHUB_API": api})
         rows = json.loads(files[live["flathub"]])
         self.assertNotIn("homebrew", live)
+        self.assertEqual(live["counts"], {"flathub": 4})
+        # Without Flathub's appstream and FLATHUB_ICONS: no versions, no icons.
         self.assertEqual(rows, [
-            ["org.mozilla.firefox", "Firefox", "Web browser", "https://www.mozilla.org"],
-            ["org.gnome.Calculator", "Calculator", "Perform arithmetic", ""],
-            ["com.example.Evil", "Evil", "", ""],
-            ["org.kde.kate", "Kate", "Advanced text editor", "https://kate-editor.org"],
+            ["org.mozilla.firefox", "Firefox", "Web browser", "https://www.mozilla.org", "", ""],
+            ["org.gnome.Calculator", "Calculator", "Perform arithmetic", "", "", ""],
+            ["com.example.Evil", "Evil", "", "", "", ""],
+            ["org.kde.kate", "Kate", "Advanced text editor", "https://kate-editor.org", "", ""],
         ])
+
+    def test_flathub_versions_and_icons(self):
+        api = os.path.join(self.dir, "flathub")
+        media = "https://dl.flathub.org/media/"
+        self.fixture("flathub/search-1.json", {"totalPages": 1, "hits": [
+            {"app_id": "md.obsidian.Obsidian", "name": "Obsidian", "summary": "Notes", "installs_last_month": 9,
+             "icon": media + "md/obsidian/Obsidian/abc/icons/128x128/md.obsidian.Obsidian.png"},
+            # Its icon from the appstream (the API named none).
+            {"app_id": "org.gnome.Calculator", "name": "Calculator", "summary": "Sums", "installs_last_month": 8},
+            # An icon from anywhere else, one that isn't a PNG, one too big, one out of the media, one missing: none.
+            {"app_id": "com.example.Elsewhere", "name": "Elsewhere", "installs_last_month": 7, "icon": "https://evil.example/x.png"},
+            {"app_id": "com.example.Fake", "name": "Fake", "installs_last_month": 6, "icon": media + "fake/icon.png"},
+            {"app_id": "com.example.Huge", "name": "Huge", "installs_last_month": 5, "icon": media + "huge/icon.png"},
+            {"app_id": "com.example.Up", "name": "Up", "installs_last_month": 4, "icon": media + "../../etc/passwd.png"},
+            {"app_id": "com.example.Gone", "name": "Gone", "installs_last_month": 3, "icon": media + "gone/icon.png"},
+        ]})
+        self.fixture("flathub/appstream.json", [])
+        xml = """<?xml version="1.0"?><components>
+          <component type="desktop-application"><id>md.obsidian.Obsidian</id>
+            <url type="bugtracker">https://example.org/bugs</url><url type="homepage">https://obsidian.md/</url>
+            <releases><release timestamp="100" version="1.14.0"/><release timestamp="300" version="1.16.0-beta" type="development"/>
+              <release timestamp="200" version="1.15.1"/></releases></component>
+          <component type="desktop-application"><id>org.gnome.Calculator.desktop</id>
+            <icon type="remote" width="64" height="64">https://dl.flathub.org/media/org/gnome/Calculator/x/icons/64x64/c.png</icon>
+            <icon type="remote" width="128" height="128">https://dl.flathub.org/media/org/gnome/Calculator/x/icons/128x128/c.png</icon>
+            <releases><release timestamp="5" version="&lt;b&gt;49.1&lt;/b&gt;"/></releases></component>
+        </components>"""
+        path = os.path.join(self.dir, "appstream.xml.gz")
+        with open(path, "wb") as f:
+            f.write(gzip.compress(xml.encode()))
+
+        def png(side):
+            return b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR" + side.to_bytes(4, "big") * 2 + b"\x08\x06\x00\x00\x00" + b"\x00" * 4
+        local = os.path.join(self.dir, "media")
+        icons = {"md/obsidian/Obsidian/abc/icons/128x128/md.obsidian.Obsidian.png": png(128),
+                 "org/gnome/Calculator/x/icons/128x128/c.png": png(64),
+                 "fake/icon.png": b"<svg/>", "huge/icon.png": png(1024)}
+        for name, data in icons.items():
+            os.makedirs(os.path.dirname(os.path.join(local, name)), exist_ok=True)
+            with open(os.path.join(local, name), "wb") as f:
+                f.write(data)
+        objects = os.path.join(self.dir, "objects")
+        env = {"FLATHUB_API": api, "FLATHUB_APPSTREAM": path, "FLATHUB_ICONS": objects, "FLATHUB_MEDIA": local + "/"}
+        live, files = self.run_it("icons", env=env)
+        rows = {r[0]: r for r in json.loads(files[live["flathub"]])}
+        obsidian, calc = (hashlib.sha256(icons[k]).hexdigest() for k in list(icons)[:2])
+        self.assertEqual(rows["md.obsidian.Obsidian"][3:], ["https://obsidian.md/", "1.15.1", obsidian])
+        self.assertEqual(rows["org.gnome.Calculator"][3], "")
+        self.assertEqual(rows["org.gnome.Calculator"][4:], ["49.1", calc])
+        for i in ("com.example.Elsewhere", "com.example.Fake", "com.example.Huge", "com.example.Up", "com.example.Gone"):
+            self.assertEqual(rows[i][4:], ["", ""], i)
+        self.assertEqual(sorted(os.listdir(objects)), sorted([obsidian, calc]))
+        with open(os.path.join(objects, obsidian), "rb") as f:
+            self.assertEqual(f.read(), icons["md/obsidian/Obsidian/abc/icons/128x128/md.obsidian.Obsidian.png"])
+        # Kept by address: a second run fetches none from Flathub again.
+        shutil.rmtree(local)
+        shutil.rmtree(objects)
+        again, _ = self.run_it("again", env=env)
+        self.assertEqual(again["flathub"], live["flathub"])
+        self.assertEqual(sorted(os.listdir(objects)), sorted([obsidian, calc]))
 
     def test_one_that_cant_be_fetched_keeps_the_live_ones(self):
         live, files = self.run_it("first", env={"HOMEBREW_CASKS": self.casks()})

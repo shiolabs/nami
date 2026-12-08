@@ -78,7 +78,7 @@ mod openpgp;
 mod other_linux;
 mod profile;
 mod proposals;
-mod mcp;
+mod skill;
 mod nami_os;
 // Built in when its folder is here; see build.rs.
 #[cfg(namios)]
@@ -113,7 +113,7 @@ use anyhow::Result;
 
 use profile::Profiles;
 use store::Store;
-use cli::{CatalogCommand, Cli, Command, Parsed, ProjectCommand, RecipeCommand};
+use cli::{CatalogCommand, Cli, Command, Parsed, ProjectCommand, RecipeCommand, SkillCommand};
 use cmd::files::CHILD_APPS;
 use cmd::packages::upgrade_flathub;
 use cmd::apply::layers_command;
@@ -222,6 +222,20 @@ fn main() {
 fn run(cli: Parsed) -> Result<()> {
     // NAMI_ROOT lets tests use a scratch directory instead of `/`.
     let root = PathBuf::from(std::env::var_os("NAMI_ROOT").unwrap_or_else(|| "/".into()));
+    // nami's skill: a file of the person's own, nothing of the computer's.
+    if let Parsed::Nami(Cli { command: Command::Mcp, .. }) = &cli {
+        return Err(skill::mcp_is_gone());
+    }
+    if let Parsed::Nami(Cli { command: Command::Skill { command }, .. }) = &cli {
+        return match command {
+            SkillCommand::Install { dir } => skill::install(dir.clone()),
+            SkillCommand::Show => {
+                print!("{}", skill::text());
+                Ok(())
+            }
+            SkillCommand::Remove { dir } => skill::remove(dir.clone()),
+        };
+    }
     if root == std::path::Path::new("/") {
         nami_os::refuse_without()?;
     }
@@ -300,6 +314,8 @@ fn run(cli: Parsed) -> Result<()> {
     if says_user(&cli.command) && profile::is_root() {
         anyhow::bail!("--user is your own user.nami.yaml: run it without sudo");
     }
+    // `install --user`, `remove --user`: what's the system's is refused, with how to propose it.
+    cmd::packages::only_yours(&root, &cli.command)?;
     // `nami install --yes`, as typed: a cask's installer package runs as root without asking.
     if matches!(cli.command, Command::Install { yes: true, .. }) {
         casks::pkg::assume_yes();
@@ -367,7 +383,6 @@ fn run(cli: Parsed) -> Result<()> {
         Command::Config { command, file, system, .. } => return config_command(&root, command, file.or_else(|| system.then(cmd::files::system_config))),
         Command::Propose { edit, reason, by, wait, timeout, json, quiet } => return propose_command(&root, &edit, &reason, by.as_deref(), Waiting { wait, timeout, json, quiet }),
         Command::Proposals { command } => return proposals_command(&root, command),
-        Command::Mcp => return mcp::serve(),
         Command::Check { file, base, json } => return cmd::apply::check(&root, file, base, json),
         Command::Show { file, json, .. } => return cmd::apply::show(&root, file, json),
         Command::Options { json, schema } => return cmd::apply::options(json, schema),
@@ -417,9 +432,9 @@ fn run(cli: Parsed) -> Result<()> {
         }
         // A recipe from someone's repo: what it does, and a yes, before anything changes.
         // A package that does more than install its program: what it does, and a yes, first.
-        Command::Install { packages, system, json, yes: false } if packages.iter().any(|p| cmd::packages::asks_first(p)) => {
+        Command::Install { packages, system, user, json, yes: false } if packages.iter().any(|p| cmd::packages::asks_first(p)) => {
             let packages = cmd::packages::confirm_packages(&root, &packages, system || profile::is_root(), json)?;
-            Cli { color: style::Choice::Auto, command: Command::Install { packages, system, json, yes: true } }
+            Cli { color: style::Choice::Auto, command: Command::Install { packages, system, user, json, yes: true } }
         }
         other => Cli { color: style::Choice::Auto, command: other },
     };
@@ -495,7 +510,7 @@ fn run(cli: Parsed) -> Result<()> {
         Command::SystemInit { from } => cmd::setup::system_init(&store, &profiles, from)?,
         Command::Doctor { json, .. } => cmd::misc::doctor(&store, &profiles, json)?,
         Command::Gc { old, keep, older_than, now, .. } => cmd::generations::gc(&store, &profiles, old, keep, older_than, now)?,
-        Command::AttachBundleRuntime { .. } | Command::Completions { .. } | Command::Backup { .. } | Command::Sync { .. } | Command::Desktop(_) | Command::Mcp | Command::Proposals { .. } | Command::Propose { .. } | Command::Daemon | Command::Secret { .. } | Command::Config { .. } | Command::Check { .. } | Command::Options { .. } | Command::Show { .. } | Command::Import { .. } | Command::Libraries { .. } | Command::Start { .. } | Command::AddToLauncher { .. } | Command::PackageInfo { .. } | Command::OpenPackage { .. } | Command::FileApps { .. } | Command::Search { .. } | Command::Info { .. } | Command::Versions { .. } | Command::Project { .. } | Command::Hook { .. } | Command::Try { .. } | Command::HookEnv { .. } | Command::Allow { .. } | Command::Up { .. } | Command::Down { .. } | Command::Logs { .. } | Command::Storage { .. } => unreachable!(),
+        Command::AttachBundleRuntime { .. } | Command::Completions { .. } | Command::Backup { .. } | Command::Sync { .. } | Command::Desktop(_) | Command::Skill { .. } | Command::Mcp | Command::Proposals { .. } | Command::Propose { .. } | Command::Daemon | Command::Secret { .. } | Command::Config { .. } | Command::Check { .. } | Command::Options { .. } | Command::Show { .. } | Command::Import { .. } | Command::Libraries { .. } | Command::Start { .. } | Command::AddToLauncher { .. } | Command::PackageInfo { .. } | Command::OpenPackage { .. } | Command::FileApps { .. } | Command::Search { .. } | Command::Info { .. } | Command::Versions { .. } | Command::Project { .. } | Command::Hook { .. } | Command::Try { .. } | Command::HookEnv { .. } | Command::Allow { .. } | Command::Up { .. } | Command::Down { .. } | Command::Logs { .. } | Command::Storage { .. } => unreachable!(),
     }
     Ok(())
 }
@@ -503,7 +518,7 @@ fn run(cli: Parsed) -> Result<()> {
 
 /// --user: your own user.nami.yaml (the default without sudo).
 fn says_user(command: &Command) -> bool {
-    matches!(command, Command::Apply { user: true, .. } | Command::Config { user: true, .. } | Command::Diff { user: true, .. }
+    matches!(command, Command::Apply { user: true, .. } | Command::Config { user: true, .. } | Command::Diff { user: true, .. } | Command::Install { user: true, .. } | Command::Remove { user: true, .. }
         | Command::Upgrade { mine: true, .. } | Command::Generations { mine: true, .. } | Command::Rollback { mine: true, .. } | Command::Gc { mine: true, .. })
 }
 #[cfg(test)]
@@ -607,10 +622,10 @@ mod tests {
         assert_eq!(parse(&["nami", "install", "--for-everyone", "gimp", "vlc"]), (strings(&["gimp", "vlc"]), true));
         assert_eq!(parse(&["nami", "install", "gimp", "--everyone"]), (strings(&["gimp"]), true));
         assert_eq!(parse(&["nami", "remove", "--system", "gimp"]), (strings(&["gimp"]), true));
-        assert!(changes_system(&Command::Install { packages: strings(&["gimp"]), system: true, json: false, yes: false }));
-        assert!(!changes_system(&Command::Install { packages: strings(&["gimp"]), system: false, json: false, yes: false }));
-        assert!(!changes_system(&Command::Install { packages: strings(&["flathub:a.b"]), system: true, json: false, yes: false }));
-        assert!(!changes_system(&Command::Remove { packages: strings(&["gimp"]), system: false, json: false }));
+        assert!(changes_system(&Command::Install { packages: strings(&["gimp"]), system: true, user: false, json: false, yes: false }));
+        assert!(!changes_system(&Command::Install { packages: strings(&["gimp"]), system: false, user: false, json: false, yes: false }));
+        assert!(!changes_system(&Command::Install { packages: strings(&["flathub:a.b"]), system: true, user: false, json: false, yes: false }));
+        assert!(!changes_system(&Command::Remove { packages: strings(&["gimp"]), system: false, user: false, json: false }));
         // Sudo decides: plain apply and undo are yours; --system or the system's file goes to the daemon.
         let apply = |file: Option<&str>, system: bool| Command::Apply { file: file.map(std::path::PathBuf::from), locked: false, upgrade: false, dry_run: false, password_stdin: false, json: false, system, user: false };
         assert!(!changes_system(&apply(None, false)));

@@ -36,7 +36,7 @@ a container.
 
 | Step | Where | What it does |
 |---|---|---|
-| `cargo test --release` | your computer, as yourself | Builds nami and runs the unit tests, and `tests/mcp.rs` with the built nami in a scratch root. Not as root. About 8 minutes on a 16-core computer from a clean checkout, nearly all of it compiling; the tests themselves take seconds. |
+| `cargo test --release` | your computer, as yourself | Builds nami and runs the unit tests, and `tests/agents.rs` with the built nami in a scratch root. Not as root. About 8 minutes on a 16-core computer from a clean checkout, nearly all of it compiling; the tests themselves take seconds. |
 | `./build.sh` | a container | The static binary, `target/release/nami`, with the bundle runtimes attached. The suites use it. About 8 minutes the first time. |
 | `tests/<suite>.sh` | containers | Whole features on real distributions. Each script says what it checks, what it needs and how to run it in its first lines. |
 | `cargo test --manifest-path gui/Cargo.toml` | your computer, as yourself | Builds the nami app and runs its unit tests. It needs the libraries its windows use; see below. |
