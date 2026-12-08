@@ -395,6 +395,18 @@ pub(crate) enum Command {
         #[arg(long)]
         fish: bool,
     },
+    /// Let the cd hook load this project
+    ///
+    /// Let `nami hook` load the project here (or in DIR) when you cd into it, as it is now:
+    /// its file, its nami.lock and the local files it lists. When any of them changes, the
+    /// hook asks again. --remove takes the permission back
+    Allow {
+        /// The project's folder, or its project.nami.yaml (default: the nearest above here)
+        dir: Option<PathBuf>,
+        /// Take the permission back
+        #[arg(long)]
+        remove: bool,
+    },
     /// Back up your home, and restore from it
     ///
     /// Your home's backups, every hour, to go back to: now, list, restore, status
@@ -1151,6 +1163,9 @@ pub(crate) enum RecipeCommand {
         system: bool,
         #[arg(long)]
         json: bool,
+        /// Don't ask: you've read what it sets up for everyone
+        #[arg(long, short)]
+        yes: bool,
     },
     /// What changed where your copy of a package came from, since you copied it
     Diff {

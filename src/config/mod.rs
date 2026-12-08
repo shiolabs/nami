@@ -511,7 +511,8 @@ pub fn parse_config_in(text: &str, name: &str, base: Option<&Path>) -> anyhow::R
     if v.is_null() {
         return Ok(Config::default());
     }
-    let v = crate::wifi::expand(v, name)?;
+    let mut v = crate::wifi::expand(v, name)?;
+    crate::package_settings::expand(&mut v, name, base.unwrap_or(Path::new(".")))?;
     serde_yaml::from_value(inside(v.clone(), &v, name)?).map_err(|e| crate::errors::coded(crate::errors::Code::InvalidFile, format!("{name}: {e}")))
 }
 

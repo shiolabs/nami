@@ -889,12 +889,15 @@ enum Prim {
     DagBefore,
     DagAnywhere,
     DagBetween,
+    /// `lib.getExe pkgs.x` and `lib.getExe' pkgs.x "name"`: the program, by its name.
+    GetExe,
+    GetExeNamed,
 }
 
 impl Prim {
     fn arity(self) -> usize {
         match self {
-            Prim::Optionals | Prim::Optional | Prim::MkIf | Prim::OptionalString | Prim::OptionalAttrs | Prim::Second | Prim::GenAttrs | Prim::EachSystem | Prim::MkFlake | Prim::Map | Prim::ConcatStringsSep | Prim::WriteScriptBin | Prim::DagAfter | Prim::DagBefore => 2,
+            Prim::Optionals | Prim::Optional | Prim::MkIf | Prim::OptionalString | Prim::OptionalAttrs | Prim::Second | Prim::GenAttrs | Prim::EachSystem | Prim::MkFlake | Prim::Map | Prim::ConcatStringsSep | Prim::WriteScriptBin | Prim::DagAfter | Prim::DagBefore | Prim::GetExeNamed => 2,
             Prim::DagBetween => 3,
             _ => 1,
         }
@@ -1322,6 +1325,8 @@ impl Eval {
             ("lib", "mkOverride" | "mkOrder") => p(Prim::Second),
             ("lib", "mkMerge") => p(Prim::MkMerge),
             ("lib", "genAttrs") => p(Prim::GenAttrs),
+            ("lib", "getExe") => p(Prim::GetExe),
+            ("lib", "getExe'") => p(Prim::GetExeNamed),
             ("lib" | "builtins", "attrValues") => p(Prim::AttrValues),
             ("lib" | "builtins", "concatLists") => p(Prim::ConcatLists),
             ("lib", "flatten") => p(Prim::Flatten),
@@ -1466,6 +1471,25 @@ impl Eval {
         let unknown = || Val::Unknown(e.map(|e| self.text(e)).unwrap_or_else(|| "a function call".into()));
         let strs = |v: &Val| -> Option<Vec<String>> { self.list(v).iter().map(|v| v.str().map(String::from)).collect() };
         match prim {
+            // A store path would change with every update: the program's name, with its
+            // package installed, finds it on the PATH. (Its last attribute's name: mainProgram
+            // is nixpkgs' to know.)
+            Prim::GetExe | Prim::GetExeNamed => {
+                let Val::Pkg(p) = self.force(&args[0]) else { return unknown() };
+                if p.is_empty() {
+                    return unknown();
+                }
+                let name = if prim == Prim::GetExeNamed {
+                    match self.force(&args[1]) {
+                        Val::Str(n, true) if !n.contains('/') => n,
+                        _ => return unknown(),
+                    }
+                } else {
+                    p.rsplit('.').next().unwrap_or(&p).to_string()
+                };
+                self.bin_refs.borrow_mut().push(p);
+                Val::Str(name, true)
+            }
             // As home-manager has them: { data, after, before }.
             Prim::DagAfter | Prim::DagBefore | Prim::DagAnywhere | Prim::DagBetween => {
                 let none = || Thunk::val(Val::List(Rc::new(Vec::new())));

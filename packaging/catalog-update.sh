@@ -206,7 +206,10 @@ case $SYSTEM in *-darwin)
   echo "== the icons of Homebrew's casks"
   # (cask-icons.tar, and cask-screenshots.tar: the Mac App Store's screenshots of the apps it sells.)
   got=$WORK/cask-icons
-  run=$(gh run list -R "${ICONS_REPO:-shiolabs/nami}" --workflow cask-icons.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty' 2>/dev/null) || run=
+  # Only a run of the repo's own main, scheduled or started by hand: a pull request's run (whose
+  # branch a fork can call main, with its own copy of the workflow) is never taken.
+  run=$(gh api "repos/${ICONS_REPO:-shiolabs/nami}/actions/workflows/cask-icons.yml/runs?branch=main&status=success&per_page=50" \
+    --jq '[.workflow_runs[] | select((.event == "schedule" or .event == "workflow_dispatch") and .head_branch == "main" and .head_repository.full_name == .repository.full_name)][0].id // empty' 2>/dev/null) || run=
   if [ -n "$run" ]; then
     rm -rf "$got.new"
     if gh run download "$run" -R "${ICONS_REPO:-shiolabs/nami}" -n cask-icons -D "$got.new" >/dev/null && [ -s "$got.new/cask-icons.tar" ]; then

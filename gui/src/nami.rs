@@ -373,6 +373,9 @@ pub enum Effect {
         owner: Option<String>,
         #[serde(default)]
         dropin: bool,
+        /// Where its content is copied from (`source:`), as the package writes it.
+        #[serde(default)]
+        source: Option<String>,
     },
     Shell {
         #[serde(default)]
@@ -403,6 +406,12 @@ pub enum Effect {
         commit: String,
         #[serde(default)]
         reviewed: bool,
+    },
+    /// Anything else its setup changes, said exactly: a setuid program, login rules, boot...
+    Setting {
+        #[serde(default)]
+        key: String,
+        text: String,
     },
     /// One a newer nami knows: left out.
     #[serde(other)]
@@ -436,10 +445,11 @@ impl Effect {
                 Some(s) => format!("launchd agent {name} — started at {s}"),
                 None => format!("launchd agent {name}"),
             },
-            Effect::File { path, mode, owner, dropin } => {
+            Effect::File { path, mode, owner, dropin, source } => {
                 let what = if *dropin { "drop-in" } else { "writes" };
                 let how: Vec<&str> = [mode.as_deref(), owner.as_deref()].into_iter().flatten().collect();
-                if how.is_empty() { format!("{what} {path}") } else { format!("{what} {path} ({})", how.join(" ")) }
+                let from = source.as_deref().map(|s| format!(", copied from {s}")).unwrap_or_default();
+                if how.is_empty() { format!("{what} {path}{from}") } else { format!("{what} {path} ({}){from}", how.join(" ")) }
             }
             Effect::Shell { shells, lines } => {
                 let first = shells.iter().find_map(|s| lines.get(s)).or_else(|| lines.values().next()).cloned().unwrap_or_default();
@@ -459,6 +469,7 @@ impl Effect {
                 let at = if commit.is_empty() { String::new() } else { format!(" @ {}", commit.chars().take(7).collect::<String>()) };
                 format!("source {address}{at}{}", if *reviewed { "" } else { ", not reviewed by nami" })
             }
+            Effect::Setting { text, .. } => text.clone(),
             Effect::Other => return None,
         })
     }
@@ -473,6 +484,7 @@ impl Effect {
             Effect::Build { .. } => "hammer",
             Effect::Download { .. } => "download",
             Effect::Source { .. } => "git-commit",
+            Effect::Setting { .. } => "settings",
             Effect::Other => "package",
         }
     }
@@ -486,6 +498,7 @@ impl Effect {
             Effect::File { path, .. } => format!("removes {path}"),
             Effect::Shell { shells, .. } => format!("removes its shell init ({})", shells.join(", ")),
             Effect::Group { name, .. } => format!("removes the group {name}"),
+            Effect::Setting { text, .. } => format!("undoes: {text}"),
             _ => return None,
         })
     }
@@ -760,7 +773,10 @@ fn each_effect_is_said_exactly() {
         { "kind": "build", "with": "go", "extends": null },
         { "kind": "build", "with": null, "extends": "syncthing" },
         { "kind": "download", "host": "github.com", "url": "https://github.com/x" },
-        { "kind": "source", "address": "github:ada/nami-packages/packages/syncthing", "commit": "4f1c2a9b0d3e", "reviewed": false }
+        { "kind": "source", "address": "github:ada/nami-packages/packages/syncthing", "commit": "4f1c2a9b0d3e", "reviewed": false },
+        { "kind": "setting", "key": "setuid", "text": "setuid program: bin/syncthing-helper (runs as root)" },
+        { "kind": "file", "path": "/etc/syncthing/config.xml", "mode": "0600", "owner": "root:root", "dropin": false, "source": "config.xml" },
+        { "kind": "program", "name": "syncthing", "version": "2.1.7", "pinned": true }
     ]))
     .unwrap();
     let lines: Vec<String> = effect_lines(&effects).into_iter().map(|(_, l)| l).collect();
@@ -778,12 +794,16 @@ fn each_effect_is_said_exactly() {
             "built on this computer: nixpkgs' syncthing with changes",
             "downloads from github.com",
             "source github:ada/nami-packages/packages/syncthing @ 4f1c2a9, not reviewed by nami",
+            "setuid program: bin/syncthing-helper (runs as root)",
+            "writes /etc/syncthing/config.xml (0600 root:root), copied from config.xml",
         ]
     );
+    assert_eq!(effect_lines(&effects)[11].0, "settings");
     let gone: Vec<String> = effects.iter().filter_map(Effect::removed).collect();
     assert_eq!(gone[0], "stops and removes the system unit caddy.service");
     assert!(gone.contains(&"removes /etc/caddy/Caddyfile".to_string()) && gone.contains(&"removes the group syncthing".to_string()));
-    assert_eq!(gone.len(), 7);
+    assert!(gone.contains(&"undoes: setuid program: bin/syncthing-helper (runs as root)".to_string()));
+    assert_eq!(gone.len(), 9);
 }
 
 #[cfg(test)]
@@ -1451,10 +1471,18 @@ pub fn start_once(n: u64) -> Result<(), String> {
     Err(said.lines().map(|l| l.trim().trim_start_matches("error: ")).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n"))
 }
 
+/// pkexec, where the system has it (never one found first on PATH).
+pub fn pkexec() -> &'static str {
+    ["/run/wrappers/bin/pkexec", "/usr/bin/pkexec", "/bin/pkexec"].into_iter().find(|p| Path::new(p).is_file()).unwrap_or("/run/wrappers/bin/pkexec")
+}
+
+/// Where the system has nami, for what runs as root: one of these, never what NAMI says.
+pub const NAMI_AS_ROOT: [&str; 3] = ["/nami/bin/nami", "/nix/var/nami/bin/nami", "/run/current-system/sw/bin/nami"];
+
 /// nami, as root: through pkexec (namiOS's session from its ISO may, without a password).
 fn nami_as_root() -> Command {
-    let nami = ["/nami/bin/nami", "/nix/var/nami/bin/nami", "/run/current-system/sw/bin/nami"].into_iter().find(|p| Path::new(p).is_file()).map(std::ffi::OsString::from).unwrap_or_else(program);
-    let mut c = Command::new("pkexec");
+    let nami = NAMI_AS_ROOT.into_iter().find(|p| Path::new(p).is_file()).unwrap_or(NAMI_AS_ROOT[2]);
+    let mut c = Command::new(pkexec());
     c.arg(nami);
     c
 }
@@ -1709,16 +1737,24 @@ pub fn backups() -> Result<Backups, String> {
 pub struct UsbDisk {
     pub label: String,
     pub bytes: u64,
+    /// Its file system's UUID: the backups go to this disk alone, not another with its label.
+    pub uuid: Option<String>,
 }
 
 pub fn usb_disks() -> Vec<UsbDisk> {
-    let Ok(out) = Command::new("lsblk").args(["-J", "-b", "-o", "LABEL,SIZE,HOTPLUG,TYPE"]).output() else { return Vec::new() };
-    let Ok(v) = serde_json::from_slice::<serde_json::Value>(&out.stdout) else { return Vec::new() };
+    let Ok(out) = Command::new("lsblk").args(["-J", "-b", "-o", "LABEL,SIZE,HOTPLUG,TYPE,UUID"]).output() else { return Vec::new() };
+    usb_disks_in(&out.stdout)
+}
+
+/// The USB disks with a label in what `lsblk -J -b -o LABEL,SIZE,HOTPLUG,TYPE,UUID` says.
+fn usb_disks_in(json: &[u8]) -> Vec<UsbDisk> {
+    let Ok(v) = serde_json::from_slice::<serde_json::Value>(json) else { return Vec::new() };
     fn walk(v: &serde_json::Value, hot: bool, out: &mut Vec<UsbDisk>) {
         for d in v.as_array().into_iter().flatten() {
             let hot = hot || d["hotplug"].as_bool() == Some(true) || d["hotplug"].as_str() == Some("1");
             if let Some(label) = d["label"].as_str().filter(|l| hot && !l.is_empty()) {
-                out.push(UsbDisk { label: label.to_string(), bytes: d["size"].as_u64().or_else(|| d["size"].as_str().and_then(|s| s.parse().ok())).unwrap_or(0) });
+                let uuid = d["uuid"].as_str().filter(|u| !u.is_empty() && u.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')).map(String::from);
+                out.push(UsbDisk { label: label.to_string(), bytes: d["size"].as_u64().or_else(|| d["size"].as_str().and_then(|s| s.parse().ok())).unwrap_or(0), uuid });
             }
             walk(&d["children"], hot, out);
         }
@@ -1726,6 +1762,22 @@ pub fn usb_disks() -> Vec<UsbDisk> {
     let mut disks = Vec::new();
     walk(&v["blockdevices"], false, &mut disks);
     disks
+}
+
+#[cfg(test)]
+#[test]
+fn a_usb_disk_is_known_by_its_file_systems_uuid() {
+    let said = br#"{"blockdevices": [
+        {"label": null, "size": 64000000000, "hotplug": true, "type": "disk", "uuid": null, "children": [
+            {"label": "Backups", "size": 63000000000, "hotplug": true, "type": "part", "uuid": "1c0e7a52-9f3b-4d1e-8a0c-2b7f6e5d4c3a"}
+        ]},
+        {"label": "Inside", "size": 500000000000, "hotplug": false, "type": "part", "uuid": "aaaa-bbbb"},
+        {"label": "Odd", "size": "1000", "hotplug": "1", "type": "part", "uuid": "x y"}
+    ]}"#;
+    let disks = usb_disks_in(said);
+    assert_eq!(disks.len(), 2);
+    assert_eq!((disks[0].label.as_str(), disks[0].uuid.as_deref()), ("Backups", Some("1c0e7a52-9f3b-4d1e-8a0c-2b7f6e5d4c3a")));
+    assert_eq!((disks[1].label.as_str(), disks[1].uuid.as_deref(), disks[1].bytes), ("Odd", None, 1000));
 }
 
 /// Back up now (`systemctl start nami-backup-now`: an admin's password, through polkit).
@@ -1744,10 +1796,12 @@ pub fn my_backup_now() -> Result<String, String> {
     if out.status.success() { Ok(String::from_utf8_lossy(&out.stdout).trim().to_string()) } else { Err(said(&out.stderr)) }
 }
 
+/// The system's nami-backup: what restores as root (never one NAMI_BACKUP names).
+pub const NAMI_BACKUP_AS_ROOT: &str = "/run/current-system/sw/bin/nami-backup";
+
 /// Bring `paths` back as backup `id` has them (as root, through pkexec).
 pub fn restore(id: &str, paths: &[String]) -> Result<(), String> {
-    let bin = std::env::var("NAMI_BACKUP").unwrap_or_else(|_| "/run/current-system/sw/bin/nami-backup".into());
-    let out = Command::new("pkexec").arg(bin).arg("restore").arg(id).args(paths).output().map_err(|e| format!("can't run pkexec: {e}"))?;
+    let out = Command::new(pkexec()).arg(NAMI_BACKUP_AS_ROOT).arg("restore").arg(id).args(paths).output().map_err(|e| format!("can't run pkexec: {e}"))?;
     if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).trim().lines().last().unwrap_or("The restore failed.").to_string()) }
 }
 
@@ -2051,6 +2105,17 @@ pub fn checks() -> UnboundedReceiver<Checked> {
 #[cfg(test)]
 mod tests {
     use super::Examples;
+
+    #[test]
+    fn what_runs_as_root_is_the_systems_own() {
+        // (Whatever NAMI and NAMI_BACKUP say: the system's own paths.)
+        let c = super::nami_as_root();
+        let program = c.get_program().to_string_lossy().into_owned();
+        let first = c.get_args().next().unwrap().to_string_lossy().into_owned();
+        assert!(program.starts_with('/') && program.ends_with("/pkexec"), "{program}");
+        assert!(super::NAMI_AS_ROOT.contains(&first.as_str()), "{first}");
+        assert!(super::NAMI_BACKUP_AS_ROOT.starts_with("/run/current-system/"));
+    }
 
     #[test]
     fn what_failed_is_said_without_nami_s_notes() {

@@ -103,8 +103,6 @@ pub struct InstallFile {
     pub asking: Option<String>,
     pub removing: Option<String>,
     pub back: Option<Page>,
-    /// Install it once it's looked at (asked from outside: `install-file:`).
-    pub install_when_known: bool,
 }
 
 impl InstallFile {
@@ -148,17 +146,6 @@ fn size_words(n: u64) -> String {
     }
 }
 
-/// Show `path` and install it, as Install would (asked from the desktop).
-pub fn open_and_install(g: &mut Shell, path: PathBuf, cx: &mut Context<Shell>) {
-    open(g, path, cx);
-    let f = &mut g.install_file;
-    match &f.info {
-        Some(Ok(i)) if !f.busy() && i.blocked.is_none() => install(g, cx),
-        None => f.install_when_known = true,
-        _ => {}
-    }
-}
-
 pub fn open(g: &mut Shell, path: PathBuf, cx: &mut Context<Shell>) {
     if g.page != Page::InstallFile {
         g.install_file.back = Some(g.page);
@@ -184,11 +171,7 @@ fn look(path: PathBuf, cx: &mut Context<Shell>) {
         let info = cx.background_executor().spawn(async move { package_info(&p) }).await;
         let _ = this.update(cx, |g, cx| {
             if g.install_file.path.as_ref() == Some(&path) {
-                let ready = info.as_ref().is_ok_and(|i| i.blocked.is_none() && i.installed.as_deref() != Some(i.version.as_str()));
                 g.install_file.info = Some(info);
-                if std::mem::take(&mut g.install_file.install_when_known) && ready {
-                    install(g, cx);
-                }
                 cx.notify();
             }
         });
@@ -317,7 +300,8 @@ fn tell_installed(info: &Info, app: Option<&FileApp>) {
         if entry.is_some() {
             cmd.args(["--action=open=Open", "--action=default=Open"]);
         }
-        cmd.arg(format!("{name} is installed"));
+        // (What follows is words, never options, whatever the app's called.)
+        cmd.arg("--").arg(format!("{name} is installed"));
         if entry.is_none() && !commands.is_empty() {
             cmd.arg(format!("Run it in a terminal: {}.", commands.join(", ")));
         }
@@ -422,8 +406,8 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                 cx.notify();
             })))
             .into_any_element(),
-        _ if info.installed.is_some() => button("file-add", "Install This Version", true, true).on_click(cx.listener(|this, _, _, cx| install(this, cx))).into_any_element(),
-        _ => button("file-add", "Install", true, true).on_click(cx.listener(|this, _, _, cx| install(this, cx))).into_any_element(),
+        _ if info.installed.is_some() => button("file-add", "Install This Version", true, true).relative().child(crate::look::placed("file-add")).on_click(cx.listener(|this, _, _, cx| install(this, cx))).into_any_element(),
+        _ => button("file-add", "Install", true, true).relative().child(crate::look::placed("file-add")).on_click(cx.listener(|this, _, _, cx| install(this, cx))).into_any_element(),
     };
     let open = entry.filter(|_| !asking && !matches!(state, State::Installing(_) | State::Removing) && (info.installed.is_some() || state == State::Installed));
     page = page.child(

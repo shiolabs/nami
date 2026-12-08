@@ -118,7 +118,15 @@ pub(crate) fn forward(command: &Command, root: &std::path::Path) -> Result<()> {
     let unlocked = !profile::is_admin() && (matches!(command, Command::Apply { file: Some(f), .. } if is_system_config(f)) || matches!(command, Command::Apply { system: true, .. } | Command::Rollback { system: true, .. } | Command::Upgrade { system: true, dry_run: false, .. } | Command::OsUpdate { set_up: false }));
     if !profile::is_root() && (profile::is_admin() || unlocked) && changes_system(command) {
         let socket = store::daemon_socket(root);
-        let args: Vec<String> = std::env::args().skip(1).collect();
+        let args: Vec<String> = match command {
+            // The file it found, by name: the daemon asks for no password for the computer's own alone.
+            Command::Layers { file, json, .. } => {
+                let mut args = vec!["layers".to_string(), "--update".into(), layers_file(file.clone()).display().to_string()];
+                args.extend(json.then(|| "--json".to_string()));
+                args
+            }
+            _ => std::env::args().skip(1).collect(),
+        };
         let code = daemon::client::run(&socket, &args, &std::env::current_dir()?)?;
         std::process::exit(code);
     }

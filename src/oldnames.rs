@@ -131,6 +131,8 @@ pub fn rename_note(path: &Path) -> Option<String> {
 /// Someone else's file, not theirs to rename: a layer from a repo, the store's, or (without
 /// sudo) the computer's in /etc/nami, which `sudo nami migrate` renames.
 fn not_theirs(path: &Path) -> bool {
+    // (A Mac's /nix can be a link to a folder: a path through that folder is the store's too.)
+    let path = &crate::mac_store::logical(Path::new("/"), path);
     path.starts_with("/nix/store") || path.starts_with(crate::layers::own_dir()) || path.starts_with(crate::layers::system_dir()) || (in_etc_nami(path) && !crate::profile::is_root())
 }
 

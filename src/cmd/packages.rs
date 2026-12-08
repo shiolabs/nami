@@ -355,6 +355,25 @@ pub(crate) fn search(root: &std::path::Path, term: String, all: bool, category: 
 }
 
 pub(crate) fn install(store: &Store, profiles: &Profiles, packages: Vec<String>) -> Result<()> {
+    // A community package said yes to at a commit: listed by its address, pinned at that commit.
+    let mut approved = Vec::new();
+    let packages: Vec<String> = packages
+        .into_iter()
+        .map(|p| match community::split_approved(&p) {
+            (a, Some(c)) => {
+                approved.push((a.to_string(), c.to_string()));
+                a.to_string()
+            }
+            // A tap's cask said yes to at a commit: set up at that commit, which nami.lock keeps.
+            _ => match casks::split_approved(&p) {
+                (a, Some(c)) => {
+                    casks::approve(a, c);
+                    a.to_string()
+                }
+                _ => p,
+            },
+        })
+        .collect();
     let managed = match profiles.managed_config()? {
         None if profiles.is_system() && profile::is_root() => Some(ensure_system_config(&profiles)?),
         None if !profiles.is_system() => Some(ensure_user_config(&profiles)?),
@@ -376,7 +395,7 @@ pub(crate) fn install(store: &Store, profiles: &Profiles, packages: Vec<String>)
                 new::write_package(&shared, p)?;
             }
         }
-        // A cask nami can't install yet, like a .pkg, isn't written into the file.
+        // A cask nami can't install yet, like one with steps run as it's installed, isn't written into the file.
         if index::MAC {
             let index = Index::load(&store).ok();
             for w in casks::want(&packages, index.as_ref(), |t| casks::known(t) == Some(true)) {
@@ -410,6 +429,10 @@ pub(crate) fn install(store: &Store, profiles: &Profiles, packages: Vec<String>)
             if let Some(d) = new.iter().find(|d| d.severity == config::Severity::Error && d.message.contains("Homebrew's casks have only")) {
                 return Err(errors::coded_hint(errors::Code::NotFound, format!("{}; nothing was changed", d.message), d.hint.clone().unwrap_or_else(|| "`nami info cask:<token>` says its newest version.".into())));
             }
+        }
+        let lock = crate::lock::path_for(&file);
+        for (address, commit) in &approved {
+            crate::layers::pin_approved(&lock, address, commit)?;
         }
         tell::set_intent(tell::Intent::Install { names: packages.clone(), file: said_file(&file, &profiles) });
         return edit_and_apply(&store, &profiles, &file, &ops, false);
@@ -573,29 +596,86 @@ pub(crate) fn list(store: &Store, profiles: &Profiles, json: bool) -> Result<()>
 
 /// Whether installing `p` asks first: a community package always, one with effects here too.
 pub(crate) fn asks_first(p: &str) -> bool {
+    // A cask from someone's tap, the first time: its tap's owner is trusted from then on.
+    if index::MAC && casks::is_tap_entry(p) {
+        return true;
+    }
+    let p = community::split_approved(p).0;
     community::is_recipe_address(p) || (config::is_plain_entry(p) && !crate::effects::of_catalog(p).is_empty())
+}
+
+/// A tap's cask, asked about before it's installed: what it is and does, read at the tap's
+/// newest commit (or the one carried), and a yes, No by default. A tap the file already has a
+/// cask from is trusted, so nothing's asked. Returns the entry to install, carrying the commit.
+fn confirm_tap(given: &str, listed: &[String], system: bool, terminal: bool) -> Result<String> {
+    use std::io::Write;
+    let (p, carried) = casks::split_approved(given);
+    let tap = casks::tap_of(p).unwrap_or_default();
+    if listed.iter().any(|l| casks::tap_of(l).as_deref() == Some(tap.as_str())) {
+        return Ok(given.to_string());
+    }
+    let (text, commit) = casks::show_tap(p, carried, system)?;
+    eprint!("{text}");
+    let approved = casks::approved(p, &commit);
+    if !terminal {
+        return Err(errors::coded_hint(
+            errors::Code::NeedsInput,
+            format!("{p} is a cask from someone's tap ({tap}); nothing was changed"),
+            format!("Read what it does above, then: nami install --yes {approved}"),
+        ));
+    }
+    eprint!("Install it, and trust the tap {tap} from now on? [y/N] ");
+    std::io::stderr().flush()?;
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer)?;
+    if !matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
+        anyhow::bail!("not installed; nothing was changed");
+    }
+    Ok(approved)
 }
 
 /// Before a package that does more than install its program goes in a file: what it does, and
 /// a yes. A community package asks with No as the answer by default, and without a terminal
 /// (or with --json) only --yes says it; one of nami's with effects asks with Yes by default,
 /// and a script's install goes on after saying them. Once it's listed, it isn't asked again.
-pub(crate) fn confirm_packages(root: &std::path::Path, packages: &[String], system: bool, json: bool) -> Result<()> {
+///
+/// Returns the packages to install: a community package carries the commit that was shown
+/// (community::approved), so the install sets up that commit and no other.
+pub(crate) fn confirm_packages(root: &std::path::Path, packages: &[String], system: bool, json: bool) -> Result<Vec<String>> {
     use std::io::{IsTerminal, Write};
     let store = Store::open_to_look(root)?;
     let file = if system { system_config() } else { Store::open_direct_readonly(root).ok().and_then(|s| Profiles::personal(&s).ok()?.managed_config().ok().flatten()).unwrap_or_else(personal_config) };
     let listed: Vec<String> = config::listed_packages(&std::fs::read_to_string(&file).unwrap_or_default()).into_iter().map(|(n, _)| n).collect();
+    let lock = crate::lock::path_for(&file);
     let terminal = !json && std::io::stdin().is_terminal();
-    for p in packages.iter().filter(|p| asks_first(p) && !listed.iter().any(|l| index::split_version(l).0 == index::split_version(p).0)) {
+    let mut out = Vec::new();
+    for given in packages {
+        if index::MAC && casks::is_tap_entry(given) {
+            if listed.iter().any(|l| l == casks::split_approved(given).0) {
+                out.push(given.clone());
+            } else {
+                out.push(confirm_tap(given, &listed, system, terminal)?);
+            }
+            continue;
+        }
+        let (p, carried) = community::split_approved(given);
+        if !asks_first(p) || listed.iter().any(|l| index::split_version(l).0 == index::split_version(p).0) {
+            out.push(given.clone());
+            continue;
+        }
         let community = community::is_recipe_address(p);
-        let shown = if community { community::show(&store, p, system)? } else { community::show_catalog(&store, p, system)? };
+        // The commit that will be set up: the one said yes to, else the one its repo is pinned
+        // at next to the file, else its newest.
+        let pinned = carried.map(String::from).or_else(|| crate::layers::pinned_rev(&lock, p));
+        let shown = if community { community::show_at(&store, p, system, pinned.as_deref())? } else { community::show_catalog(&store, p, system)? };
+        out.push(if community { community::approved(p, &shown.commit) } else { given.clone() });
         eprint!("{}", community::said(&shown, style::err()));
         if !terminal {
             if community {
                 return Err(errors::coded_hint(
                     errors::Code::NeedsInput,
                     format!("{p} is a community package, from someone's repo; nothing was changed"),
-                    format!("Read what it does above, then: nami install --yes {p}"),
+                    format!("Read what it does above, then: nami install --yes {}", community::approved(p, &shown.commit)),
                 ));
             }
             continue;
@@ -615,5 +695,5 @@ pub(crate) fn confirm_packages(root: &std::path::Path, packages: &[String], syst
             anyhow::bail!("not installed; nothing was changed");
         }
     }
-    Ok(())
+    Ok(out)
 }

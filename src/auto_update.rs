@@ -32,6 +32,7 @@ ExecStart={}/bin/nami os-update
 Nice=19
 IOSchedulingClass=idle
 TimeoutStartSec=3h
+PrivateTmp=true
 ",
         crate::migrate::seen(root).display()
     )
@@ -365,6 +366,8 @@ mod tests {
         assert_eq!(dir, root.join("etc/systemd/system"));
         assert!(std::fs::read_to_string(dir.join(UPDATE_TIMER)).unwrap().contains("OnCalendar=daily"));
         assert!(std::fs::read_to_string(dir.join(SERVICE)).unwrap().contains("ExecStart=/nami/bin/nami os-update"));
+        // Root's update has a /tmp of its own: nothing anyone put in /tmp is in its way.
+        assert!(std::fs::read_to_string(dir.join(SERVICE)).unwrap().contains("\nPrivateTmp=true\n"));
         assert_eq!(std::fs::read_link(dir.join("timers.target.wants").join(UPDATE_TIMER)).unwrap(), Path::new("/etc/systemd/system/nami-update.timer"));
         assert!(!set_up_systemd(&root, true).unwrap());
         assert!(set_up_systemd(&root, false).unwrap());

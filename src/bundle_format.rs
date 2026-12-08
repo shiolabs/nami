@@ -18,7 +18,7 @@
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{symlink, PermissionsExt};
+use std::os::unix::fs::{symlink, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -505,10 +505,16 @@ fn nar_node(path: &Path, w: &mut impl Write) -> io::Result<()> {
 /// writable so the cache can be cleaned.
 pub fn unpack(r: &mut impl Read, dest: &Path, from: &[u8], to: &[u8]) -> io::Result<()> {
     expect(r, "nix-archive-1")?;
-    node(r, dest, from, to)
+    node(r, dest, from, to, 0)
 }
 
-fn node(r: &mut impl Read, path: &Path, from: &[u8], to: &[u8]) -> io::Result<()> {
+/// Folders inside folders a part may hold. PATH_MAX stops a real tree long before this.
+const MAX_DEPTH: usize = 1024;
+
+fn node(r: &mut impl Read, path: &Path, from: &[u8], to: &[u8], depth: usize) -> io::Result<()> {
+    if depth > MAX_DEPTH {
+        return Err(bad(format!("NAR: folders nested more than {MAX_DEPTH} deep")));
+    }
     expect(r, "(")?;
     expect(r, "type")?;
     match read_str(r)?.as_str() {
@@ -532,7 +538,8 @@ fn node(r: &mut impl Read, path: &Path, from: &[u8], to: &[u8]) -> io::Result<()
             if !from.is_empty() {
                 replace_all(&mut data, from, to);
             }
-            let mut f = File::create(path)?;
+            // A new file, never one a link points to.
+            let mut f = fs::OpenOptions::new().write(true).create_new(true).custom_flags(libc::O_NOFOLLOW).mode(0o600).open(path)?;
             f.write_all(&data)?;
             f.set_permissions(fs::Permissions::from_mode(if executable { 0o555 } else { 0o444 }))?;
             set_mtime(&f)?;
@@ -549,6 +556,9 @@ fn node(r: &mut impl Read, path: &Path, from: &[u8], to: &[u8]) -> io::Result<()
         }
         "directory" => {
             fs::create_dir(path)?;
+            // Sorted and once each, as Nix writes them: a name twice could make a link and then
+            // write through it.
+            let mut last: Option<String> = None;
             loop {
                 match read_str(r)?.as_str() {
                     ")" => break,
@@ -559,8 +569,12 @@ fn node(r: &mut impl Read, path: &Path, from: &[u8], to: &[u8]) -> io::Result<()
                         if name.is_empty() || name == "." || name == ".." || name.contains('/') || name.contains('\0') {
                             return Err(bad(format!("NAR: unsafe name {name:?}")));
                         }
+                        if last.as_ref().is_some_and(|prev| prev.as_bytes() >= name.as_bytes()) {
+                            return Err(bad(format!("NAR: {name:?} repeated or out of order")));
+                        }
                         expect(r, "node")?;
-                        node(r, &path.join(name), from, to)?;
+                        node(r, &path.join(&name), from, to, depth + 1)?;
+                        last = Some(name);
                         expect(r, ")")?;
                     }
                     other => return Err(bad(format!("NAR: unexpected {other:?}"))),
@@ -754,6 +768,31 @@ mod tests {
         assert_eq!(fs::read_link(out.join("lib")).unwrap().to_str(), Some("/tmp/abcde/bbb-lib/lib"));
         use std::os::unix::fs::MetadataExt;
         assert_eq!(fs::metadata(out.join("bin/hi")).unwrap().mtime(), 1);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A link and then a file of the same name would write wherever the link points.
+    #[test]
+    fn a_repeated_name_never_writes_through_a_link() {
+        let dir = std::env::temp_dir().join(format!("nami-bundle-twice-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let victim = dir.join("victim");
+        fs::write(&victim, "mine").unwrap();
+        let mut nar = Vec::new();
+        for t in ["nix-archive-1", "(", "type", "directory", "entry", "(", "name", "x", "node", "(", "type", "symlink", "target", victim.to_str().unwrap(), ")", ")",
+                  "entry", "(", "name", "x", "node", "(", "type", "regular", "contents", "pwned", ")", ")", ")"] {
+            s(&mut nar, t.as_bytes());
+        }
+        assert!(unpack(&mut nar.as_slice(), &dir.join("out"), b"", b"").is_err());
+        assert_eq!(fs::read_to_string(&victim).unwrap(), "mine");
+        let mut nar = Vec::new();
+        for t in ["nix-archive-1", "(", "type", "regular", "contents", "pwned", ")"] {
+            s(&mut nar, t.as_bytes());
+        }
+        std::os::unix::fs::symlink(&victim, dir.join("top")).unwrap();
+        assert!(unpack(&mut nar.as_slice(), &dir.join("top"), b"", b"").is_err());
+        assert_eq!(fs::read_to_string(&victim).unwrap(), "mine");
         fs::remove_dir_all(&dir).unwrap();
     }
 }

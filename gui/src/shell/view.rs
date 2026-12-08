@@ -824,8 +824,15 @@ impl Shell {
         if self.explore.app.is_none() {
             self.install_note = "none";
         }
+        // A file's page (a download to install): still looking at it, or shown, with its Install.
+        let file = match (&self.page, &self.install_file.info) {
+            (Page::InstallFile, None) => "looking",
+            (Page::InstallFile, Some(Ok(_))) => "shown",
+            (Page::InstallFile, Some(Err(_))) => "unreadable",
+            _ => "none",
+        };
         let now = format!(
-            "bar={bar}\nsaid={}\nundo={}\npage={:?}\nread={}\nglance={}\nsidebar={sidebar}\nwifi_password={}\ninstall={}\n",
+            "bar={bar}\nsaid={}\nundo={}\npage={:?}\nread={}\nglance={}\nsidebar={sidebar}\nwifi_password={}\ninstall={}\nfile={file}\n",
             if bar == "none" { "" } else { said },
             undo as u8,
             self.page,

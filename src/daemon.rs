@@ -29,6 +29,11 @@ use crate::store::{base_name, valid_store_name, Store, STORE_DIR};
 
 const MAX_NAR: u64 = 16 << 30;
 
+/// Connections served at once, from one account and from all: past that, a
+/// client that never finishes (or thousands of them) can't take every thread.
+const MAX_PER_USER: usize = 16;
+const MAX_CONNECTIONS: usize = 128;
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Request {
@@ -70,12 +75,18 @@ pub fn serve(root: &Path) -> Result<()> {
     // A thread per connection: a client that never asks holds up nobody, nor
     // does an admin's command, which locks the store itself.
     let turns = Turns::default();
+    let slots = Slots::default();
     std::thread::scope(|s| {
         for conn in listener.incoming() {
             match conn {
-                Ok(conn) => {
+                Ok(mut conn) => {
+                    let Some(slot) = slots.take(peer_uid(&conn).unwrap_or(u32::MAX)) else {
+                        let _ = writeln!(conn, "{}", json!({ "error": "nami's daemon is busy with too many requests at once; try again in a moment" }));
+                        continue;
+                    };
                     let (store, turns) = (&store, &turns);
                     s.spawn(move || {
+                        let _slot = slot;
                         if let Err(e) = handle(store, turns, conn) {
                             eprintln!("nami daemon: {e:#}");
                         }
@@ -86,6 +97,35 @@ pub fn serve(root: &Path) -> Result<()> {
         }
     });
     Ok(())
+}
+
+/// How many connections each account has open.
+#[derive(Default)]
+struct Slots(Mutex<std::collections::HashMap<u32, usize>>);
+
+struct Slot<'a>(&'a Slots, u32);
+
+impl Slots {
+    fn take(&self, uid: u32) -> Option<Slot<'_>> {
+        let mut open = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if open.values().sum::<usize>() >= MAX_CONNECTIONS || open.get(&uid).copied().unwrap_or(0) >= MAX_PER_USER {
+            return None;
+        }
+        *open.entry(uid).or_insert(0) += 1;
+        Some(Slot(self, uid))
+    }
+}
+
+impl Drop for Slot<'_> {
+    fn drop(&mut self) {
+        let mut open = self.0 .0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(n) = open.get_mut(&self.1) {
+            *n -= 1;
+            if *n == 0 {
+                open.remove(&self.1);
+            }
+        }
+    }
 }
 
 /// The store's requests go one at a time: they all hold the store lock
@@ -137,7 +177,10 @@ fn doing(request: &Request) -> String {
 fn handle(store: &Store, turns: &Turns, conn: UnixStream) -> Result<()> {
     let mut reader = BufReader::new(conn.try_clone()?);
     let mut line = String::new();
+    // The request comes at once; a client that sends none gives its place up.
+    conn.set_read_timeout(Some(std::time::Duration::from_secs(60)))?;
     (&mut reader).take(1 << 24).read_line(&mut line)?;
+    conn.set_read_timeout(None)?;
     let writer = Arc::new(Mutex::new(conn));
     let request: Request = match serde_json::from_str(&line) {
         Ok(r) => r,
@@ -197,6 +240,7 @@ fn handle(store: &Store, turns: &Turns, conn: UnixStream) -> Result<()> {
                 Ok(Value::String(result?.display().to_string()))
             }
             Request::Build { job } => {
+                job.check_inputs()?;
                 let index = Index::load(store)?;
                 let built = Builder::new(store, &index).run(job)?;
                 Ok(serde_json::to_value(built.outputs)?)
@@ -295,9 +339,52 @@ fn recipe_args_ok(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// The command as root nami gets it, with every file it names settled once,
+/// here: resolved from the asker's folder (`cwd`), never the daemon's, and
+/// handed on as the path that was checked. The computer's own file goes on as
+/// `config::system_file()` itself, so nothing put in its place after the
+/// check is what runs; `system-use` of a copy of it applies the computer's
+/// file. `asks_password` decides on what this returns.
+pub fn pinned(args: &[String], cwd: &Path) -> Result<Vec<String>> {
+    pinned_in(args, cwd, &crate::config::system_file())
+}
+
+fn pinned_in(args: &[String], cwd: &Path, system: &Path) -> Result<Vec<String>> {
+    let Some(first) = args.first().map(String::as_str) else { return Ok(Vec::new()) };
+    match first {
+        "apply" | "layers" => {
+            let canon = |p: &Path| fs::canonicalize(p).ok();
+            let (ours, folder) = (canon(system), system.parent().and_then(canon));
+            let mut out = vec![first.to_string()];
+            for a in &args[1..] {
+                ensure!(!a.starts_with('-') || (a.starts_with("--") && a != "--"), "nami {first} doesn't take {a:?} this way: name the file itself");
+                if a.starts_with("--") {
+                    out.push(a.clone());
+                    continue;
+                }
+                let found = canon(&Path::new(cwd).join(a));
+                out.push(match found {
+                    Some(f) if Some(&f) == ours.as_ref() || (first == "layers" && Some(&f) == folder.as_ref()) => system.display().to_string(),
+                    Some(f) => f.to_str().map(String::from).unwrap_or_else(|| a.clone()),
+                    // Not a file (a repo's address): it asks, as it is.
+                    None => a.clone(),
+                });
+            }
+            Ok(out)
+        }
+        "system-use" if same_as(args, system) => {
+            let mut out = vec!["apply".to_string(), system.display().to_string()];
+            out.extend(args.iter().filter(|a| ["--locked", "--upgrade", "--dry-run"].contains(&a.as_str())).cloned());
+            Ok(out)
+        }
+        _ => Ok(args.to_vec()),
+    }
+}
+
 /// What a command changes for everyone, in words for the password box; None
-/// if it needs no password. Applying the file as it is, updating and
-/// cleaning up need none: the file is as an admin wanted it.
+/// if it needs no password. Applying the computer's file as it is, updating
+/// from where it already does and cleaning up need none: the file is as an
+/// admin wanted it. Decided on `pinned`'s args.
 pub fn asks_password(args: &[String]) -> Option<String> {
     let first = args.first()?.as_str();
     let named: Vec<&str> = args[1..].iter().map(String::as_str).filter(|a| !a.starts_with('-')).collect();
@@ -321,12 +408,15 @@ pub fn asks_password(args: &[String]) -> Option<String> {
         "remove" => Some(format!("{} {} being removed from the system, for everyone on this computer.", list(&named), if named.len() == 1 { "is" } else { "are" })),
         "undo" | "rollback" => Some("This computer is going back to an earlier change, for everyone on it.".into()),
         "start-once" => Some("This computer is starting an earlier version, once, for everyone on it.".into()),
-        // An admin's first login applies the computer's own file before
-        // there's a desktop to ask in: nothing changes for anyone.
-        "system-use" if same_as_computers(args) => None,
+        // (An admin's first login applies the computer's own file before
+        // there's a desktop to ask in: `pinned` makes that an `apply` of it.)
         "system-use" | "system-init" => Some("This computer's settings are changing, for everyone on it.".into()),
         "apply" if args.iter().any(|a| a == "--password-stdin") => Some("Someone's password on this computer is changing.".into()),
-        "apply" if named.iter().any(|f| fs::canonicalize(f).ok() != fs::canonicalize(crate::config::system_file()).ok()) => Some("This computer's settings are changing, for everyone on it.".into()),
+        "apply" if named.iter().any(|f| Path::new(f) != crate::config::system_file()) => Some("This computer's settings are changing, for everyone on it.".into()),
+        // Root reads the file and writes its nami.lock beside it: only the computer's goes without.
+        "layers" if named.len() != 1 || Path::new(named[0]) != crate::config::system_file() => Some("This computer's settings are changing, for everyone on it.".into()),
+        // Where the catalog comes from and the keys it's checked with are the computer's trust.
+        "update" if !args[1..].iter().all(|a| a == "--refresh" || a == "--json") => Some("Where this computer gets its apps is changing, for everyone on it.".into()),
         _ => None,
     }
 }
@@ -345,10 +435,10 @@ pub fn unlocked(args: &[String]) -> (String, bool) {
     (about, true)
 }
 
-fn same_as_computers(args: &[String]) -> bool {
+fn same_as(args: &[String], system: &Path) -> bool {
     let Some(from) = args.iter().position(|a| a == "--from").and_then(|i| args.get(i + 1)).map(Path::new).filter(|p| p.is_absolute()) else { return false };
     let file = if from.is_dir() { crate::oldnames::find_in(from, crate::config::SYSTEM_FILE) } else { from.to_path_buf() };
-    match (fs::read(&file), fs::read(crate::config::system_file())) {
+    match (fs::read(&file), fs::read(system)) {
         (Ok(theirs), Ok(ours)) => theirs == ours,
         _ => false,
     }
@@ -403,6 +493,12 @@ const OLD_POLKIT_ACTION: &str = "org.trayos.change-computer";
 const POLKIT_ACTIONS: &[&str] = &["/run/current-system/sw/share/polkit-1/actions", "/usr/share/polkit-1/actions", "/etc/polkit-1/actions"];
 
 pub fn polkit_tool(name: &str) -> Option<std::path::PathBuf> {
+    system_program(name)
+}
+
+/// The computer's own program of that name, from its system folders, never
+/// from a PATH someone else set.
+pub fn system_program(name: &str) -> Option<std::path::PathBuf> {
     ["/run/current-system/sw/bin", "/usr/bin", "/bin"].iter().map(|d| Path::new(d).join(name)).find(|p| p.is_file())
 }
 
@@ -431,7 +527,7 @@ fn allowed(conn: &UnixStream, pid: u32, uid: u32, about: &str, admin: bool, inte
         .args(["--detail", "polkit.message", about, "--detail", "namios.about", about, "--detail", "trayos.about", about])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
         .spawn()
         .context("asking polkit")?;
     // Nobody answering for 10 minutes is a no, as is the asker going away.
@@ -447,14 +543,12 @@ fn allowed(conn: &UnixStream, pid: u32, uid: u32, about: &str, admin: bool, inte
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     };
-    let mut said = String::new();
-    if let Some(mut e) = child.stderr.take() {
-        let _ = e.read_to_string(&mut said);
-    }
     match status.and_then(|s| s.code()) {
         Some(0) => Ok(()),
-        // polkit itself isn't running: nothing to ask with.
-        _ if said.contains("org.freedesktop.PolicyKit1") && (said.contains("not provided") || said.contains("ServiceUnknown") || said.contains("NameHasNoOwner")) => {
+        // polkit itself isn't running, even now pkcheck has asked D-Bus to
+        // start it: nothing to ask with. (Told by its process, never by what
+        // pkcheck says, which carries words the asker chose.)
+        _ if !polkitd_in(Path::new("/proc")) => {
             ensure!(admin, "{NO_POLKIT}");
             Ok(())
         }
@@ -464,21 +558,34 @@ fn allowed(conn: &UnixStream, pid: u32, uid: u32, about: &str, admin: bool, inte
     }
 }
 
+/// Whether polkit's daemon runs: a process called polkitd in `proc` (or a
+/// wrapper's ".polkitd-wrapped", which the kernel cuts to 15 letters).
+fn polkitd_in(proc: &Path) -> bool {
+    fs::read_dir(proc)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_name().to_str().is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit())))
+        .any(|e| fs::read_to_string(e.path().join("comm")).is_ok_and(|c| c.trim_end().trim_start_matches('.').starts_with("polkitd")))
+}
+
 fn run_for_admin(conn: &UnixStream, writer: &Arc<Mutex<UnixStream>>, args: Vec<String>, cwd: String, stdin: Option<String>) -> Result<()> {
     let send = |v: Value| {
         let _ = writeln!(writer.lock().unwrap(), "{v}");
     };
-    let who = (|| -> Result<String> {
+    let who = (|| -> Result<(String, Vec<String>)> {
         let uid = peer_uid(conn)?;
         let (name, gid) = crate::profile::user_by_uid(uid).ok_or_else(|| anyhow::anyhow!("no user with uid {uid}"))?;
         // namiOS's login screen sets up a computer from an image for anyone:
         // namiOS says who may (`nami first-person`).
         if let Some(allowed) = crate::nami_os::plugin().and_then(|os| os.daemon_allows(&args, uid, &name)) {
             allowed?;
-            return Ok(name);
+            return Ok((name, args.clone()));
         }
         let admin = uid == 0 || crate::profile::is_admin_user(&name, gid);
         ensure!(args.first().is_some_and(|a| ADMIN_COMMANDS.contains(&a.as_str())), "only {} can run this way", ADMIN_COMMANDS.join(", "));
+        // What's checked below is what runs.
+        let args = pinned(&args, Path::new(&cwd))?;
         if args.first().is_some_and(|a| a == "config") {
             config_args_ok(&args)?;
         }
@@ -496,9 +603,9 @@ fn run_for_admin(conn: &UnixStream, writer: &Arc<Mutex<UnixStream>>, args: Vec<S
             let interactive = interactive && !noninteractive_peer(pid);
             allowed(conn, asker(pid, uid), uid, &about, admin, interactive)?;
         }
-        Ok(name)
+        Ok((name, args))
     })();
-    let name = match who {
+    let (name, args) = match who {
         Ok(n) => n,
         Err(e) => {
             send(json!({ "error": format!("{e:#}") }));
@@ -622,7 +729,7 @@ pub mod client {
 
     pub fn run_with(socket: &Path, args: &[String], cwd: &Path, stdin: Option<String>) -> Result<i32> {
         // pkttyagent asks in this terminal when there's no desktop to ask in.
-        let _asker = asks_password(args).and_then(|_| tty_agent());
+        let _asker = pinned(args, cwd).ok().and_then(|a| asks_password(&a)).and_then(|_| tty_agent());
         let mut conn = UnixStream::connect(socket).with_context(|| format!("connecting to the nami daemon at {}", socket.display()))?;
         writeln!(conn, "{}", serde_json::to_string(&Request::Run { args: args.to_vec(), cwd: cwd.display().to_string(), stdin })?)?;
         conn.flush()?;
@@ -727,9 +834,110 @@ mod tests {
         assert!(asks_password(&args("undo 3")).is_some());
         assert!(asks_password(&args("rollback")).is_some());
         assert!(asks_password(&args("apply --password-stdin")).is_some());
-        for none in ["apply", "upgrade", "gc --keep 5", "self-update", "update --refresh", "layers --update"] {
+        for none in ["apply", "upgrade", "gc --keep 5", "self-update", "update --refresh", "update --refresh --json"] {
             assert_eq!(asks_password(&args(none)), None, "{none}");
         }
+        let system = crate::config::system_file().display().to_string();
+        assert_eq!(asks_password(&args(&format!("apply {system}"))), None);
+        assert_eq!(asks_password(&args(&format!("layers --update {system}"))), None);
+    }
+
+    // Where the catalog comes from and the keys it's checked with are the
+    // computer's trust: changing either takes the password.
+    #[test]
+    fn changing_what_the_computer_trusts_asks_for_a_password() {
+        use super::asks_password;
+        for cmd in [
+            "update --from http://127.0.0.1:8000/menu/x --trust evil:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+            "update --from http://127.0.0.1:8000/menu/x --unsigned --drvs /home/a/drvs",
+            "update --from=http://127.0.0.1:8000/menu/x",
+            "update --refresh --icons /home/a/icons",
+            "update --trust x:y",
+        ] {
+            assert_eq!(asks_password(&args(cmd)).as_deref(), Some("Where this computer gets its apps is changing, for everyone on it."), "{cmd}");
+        }
+    }
+
+    // Any file but the computer's own, for `layers` too, takes the password:
+    // root reads it and writes nami.lock beside it.
+    #[test]
+    fn layers_of_another_file_asks_for_a_password() {
+        use super::asks_password;
+        for cmd in ["layers --update", "layers --update /home/a/x/system.nami.yaml", "layers /home/a/x", "layers --update etc/nami/system.nami.yaml"] {
+            assert!(asks_password(&args(cmd)).is_some(), "{cmd}");
+        }
+    }
+
+    // The daemon decides on the path root nami is given, resolved from the
+    // asker's folder: never its own, where `etc/nami/system.nami.yaml` from /
+    // was the computer's file while root nami read the asker's.
+    #[test]
+    fn a_file_is_checked_where_it_is_read() {
+        use super::*;
+        let dir = std::env::temp_dir().join(format!("nami-daemon-pinned-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let (computer, theirs) = (dir.join("root/etc/nami"), dir.join("home/x/etc/nami"));
+        fs::create_dir_all(&computer).unwrap();
+        fs::create_dir_all(&theirs).unwrap();
+        let system = computer.join("system.nami.yaml");
+        fs::write(&system, "packages: [jq]\n").unwrap();
+        fs::write(theirs.join("system.nami.yaml"), "packages: [evil]\n").unwrap();
+        let s = |p: &Path| p.display().to_string();
+        let pin = |line: &str, cwd: &Path| pinned_in(&args(line), cwd, &system);
+
+        // Relative to the asker's folder: their own file, by its full path.
+        let got = pin("apply etc/nami/system.nami.yaml", &dir.join("home/x")).unwrap();
+        assert_eq!(got, vec!["apply".to_string(), s(&fs::canonicalize(theirs.join("system.nami.yaml")).unwrap())]);
+        // The computer's, however it's named: handed on as the computer's file itself.
+        assert_eq!(pin("apply etc/nami/system.nami.yaml --locked", &dir.join("root")).unwrap(), vec!["apply".to_string(), s(&system), "--locked".into()]);
+        std::os::unix::fs::symlink(&system, dir.join("link.yaml")).unwrap();
+        assert_eq!(pin("apply link.yaml", &dir).unwrap()[1], s(&system));
+        assert_eq!(pin("layers --update root/etc/nami", &dir).unwrap(), vec!["layers".to_string(), "--update".into(), s(&system)]);
+        // What clap would read as a file without the daemon seeing it as one.
+        assert!(pin("apply -- link.yaml", &dir).is_err());
+        assert!(pin("apply -", &dir).is_err());
+        // A repo's address is no file: it goes on as it is (and asks).
+        assert_eq!(pin("apply github:ada/nami-config", &dir).unwrap()[1], "github:ada/nami-config");
+
+        // system-use of a folder holding the same file: the computer's file is applied.
+        let copy = dir.join("repo/computer");
+        fs::create_dir_all(&copy).unwrap();
+        fs::write(copy.join("system.nami.yaml"), "packages: [jq]\n").unwrap();
+        assert_eq!(pin(&format!("system-use --from {} --upgrade", s(&copy)), &dir).unwrap(), vec!["apply".to_string(), s(&system), "--upgrade".into()]);
+        fs::write(copy.join("system.nami.yaml"), "packages: [evil]\n").unwrap();
+        assert_eq!(pin(&format!("system-use --from {}", s(&copy)), &dir).unwrap()[0], "system-use");
+        assert!(asks_password(&args(&format!("system-use --from {}", s(&copy)))).is_some());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn one_account_cant_take_every_connection() {
+        use super::*;
+        let slots = Slots::default();
+        let mine: Vec<_> = (0..MAX_PER_USER).map(|_| slots.take(1000).unwrap()).collect();
+        assert!(slots.take(1000).is_none());
+        assert!(slots.take(1001).is_some(), "someone else still gets in");
+        drop(mine);
+        assert!(slots.take(1000).is_some());
+        let all: Vec<_> = (0..MAX_CONNECTIONS as u32).filter_map(|u| slots.take(2000 + u)).collect();
+        assert_eq!(all.len(), MAX_CONNECTIONS);
+        assert!(slots.take(1).is_none());
+    }
+
+    #[test]
+    fn polkit_is_told_by_its_process() {
+        use super::*;
+        let dir = std::env::temp_dir().join(format!("nami-daemon-proc-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("12")).unwrap();
+        fs::write(dir.join("12/comm"), "bash\n").unwrap();
+        assert!(!polkitd_in(&dir));
+        fs::create_dir_all(dir.join("345")).unwrap();
+        fs::write(dir.join("345/comm"), "polkitd\n").unwrap();
+        assert!(polkitd_in(&dir));
+        fs::write(dir.join("345/comm"), ".polkitd-wrappe\n").unwrap();
+        assert!(polkitd_in(&dir));
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

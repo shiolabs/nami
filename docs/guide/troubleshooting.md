@@ -33,6 +33,7 @@ ada · only you
 | `the nami daemon isn't running` | `sudo systemctl enable --now nami-daemon`. If it won't start, `journalctl -u nami-daemon` says why. |
 | `the nami daemon closed the connection` | The daemon restarted. Run the command again. |
 | `no package catalog here yet` | Run the installer again. |
+| On a Mac: `Restart the Mac, then install nami again` | An empty `/nix` from an earlier Nix or nami install is still there until macOS starts again. Restart, then run the installer again. |
 | `... isn't signed` or `signed by "nami-1", which this machine doesn't trust` | Pass the key with `--trust`, or `--unsigned` for a catalog you built yourself. |
 | `the signature by "nami-1" doesn't match` | The catalog was changed after it was signed. Don't use it; fetch it again from nami's site. |
 

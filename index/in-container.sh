@@ -55,7 +55,7 @@ case ${SYSTEM:-x86_64-linux} in *-darwin|aarch64-linux)
     | reduce (inputs | select(.outputs)) as $j ({};
         .[$j.attr] = ({name: $j.name, outputs: $j.outputs}
           + (if $j.meta.description then {description: $j.meta.description} else {} end)
-          + (if ($j.meta.homepage | type) == "string" then {homepage: $j.meta.homepage} else {} end)
+          + (if ($j.meta.homepage | type) == "string" and ($j.meta.homepage | test("^https?://"; "i")) then {homepage: $j.meta.homepage} else {} end)
           + (if $j.meta.mainProgram then {mainProgram: $j.meta.mainProgram} else {} end)
           + (($j.meta.license | if type == "array" then .[0] else . end) as $l
              | if ($l | type) == "object" and $l.spdxId then {license: $l.spdxId} else {} end)
@@ -124,7 +124,7 @@ jq -n --rawfile drvs $T/drv-hashes.txt --rawfile uncached $OUT/uncached.txt '
   | reduce (inputs | select(.outputs)) as $j ({};
       .[$j.attr] = ({name: $j.name, outputs: $j.outputs}
         + (if $j.meta.description then {description: $j.meta.description} else {} end)
-        + (if ($j.meta.homepage | type) == "string" then {homepage: $j.meta.homepage} else {} end)
+        + (if ($j.meta.homepage | type) == "string" and ($j.meta.homepage | test("^https?://"; "i")) then {homepage: $j.meta.homepage} else {} end)
         + (if $j.meta.mainProgram then {mainProgram: $j.meta.mainProgram} else {} end)
         + (($j.meta.license | if type == "array" then .[0] else . end) as $l
            | if ($l | type) == "object" and $l.spdxId then {license: $l.spdxId} else {} end)

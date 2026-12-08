@@ -1,0 +1,23 @@
+# Git, with its settings written by nami.
+#
+#   packages:
+#     - git:
+#         config:                          # ~/.config/git/config
+#           user: { name: Ada Lovelace, email: ada@example.org }
+#           init: { defaultBranch: main }
+#         ignore: [.DS_Store, "*.swp"]     # ~/.config/git/ignore
+#
+# (`nami import` writes Home Manager's programs.git into ~/.gitconfig, as
+# before: git reads both.)
+extends: git
+settings-files:
+  config:
+    path: ~/.config/git/config
+    format: gitconfig
+    keys:
+      user: map
+      alias: map
+  ignore:
+    path: ~/.config/git/ignore
+    format: lines
+    type: list

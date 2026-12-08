@@ -72,7 +72,7 @@ The catalog of every package nami can install is signed, and a computer takes on
 sudo nami update --from https://example.org/menu/nixos-unstable --trust cat-1:...
 ```
 
-`--from` takes a channel or one index file, and `--trust` adds the key it's signed with. `--unsigned` takes a catalog you built yourself, with no signature.
+`--from` takes a channel or one index file, and `--trust` adds the key it's signed with. That key vouches for catalogs alone, never for nami itself. `--unsigned` takes a catalog you built yourself, with no signature. Without sudo, an admin gives their password for any of these.
 
 ## Sign a catalog you built
 

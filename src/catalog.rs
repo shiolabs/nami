@@ -7,7 +7,9 @@
 //! SHA256SUMS), but not by the same keys: a catalog is checked with
 //! `CatalogKeys`, a release with `ReleaseKeys`, and nami's own catalog keys
 //! (packaging/catalog-keys, which GitHub's runners sign catalogs with) are in
-//! the first alone.
+//! the first alone. A key `nami update --trust` adds is a catalog's, never a
+//! release's: releases are checked with nami's release keys, built in, and
+//! those in root's release-keys file, which only nami's installer writes.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -40,10 +42,26 @@ fn keys_file(store: &Store) -> PathBuf {
 }
 
 /// The keys this computer's catalog-keys.json lists: the installer's and
-/// `nami update --trust`'s. Never used as they are: a catalog is checked with
-/// `CatalogKeys`, nami's own releases with `ReleaseKeys`.
+/// `nami update --trust`'s. For catalogs alone (`CatalogKeys`).
 fn file_keys(store: &Store) -> Vec<String> {
     fs::read(keys_file(store)).ok().and_then(|d| serde_json::from_slice(&d).ok()).unwrap_or_default()
+}
+
+/// Keys nami's releases may be signed with besides its own: one per line
+/// (name:base64), written by nami's installer (setup.sh) as root.
+pub const RELEASE_KEYS_FILE: &str = "release-keys";
+
+/// The release-keys file's keys, when it's root's (or this nami's) alone: one
+/// others may write in counts for nothing.
+fn release_file_keys(store: &Store) -> Vec<String> {
+    use std::os::unix::fs::MetadataExt;
+    let path = store.var_dir().join(RELEASE_KEYS_FILE);
+    // SAFETY: geteuid can't fail.
+    let me = unsafe { libc::geteuid() };
+    match path.symlink_metadata() {
+        Ok(m) if m.is_file() && (m.uid() == 0 || m.uid() == me) && m.mode() & 0o022 == 0 => listed(&fs::read_to_string(&path).unwrap_or_default()),
+        _ => Vec::new(),
+    }
 }
 
 /// Keys that vouch for a catalog (its index, its JSON, its version histories):
@@ -52,9 +70,10 @@ fn file_keys(store: &Store) -> Vec<String> {
 pub struct CatalogKeys(Vec<String>);
 
 /// Keys that vouch for nami itself (a release's SHA256SUMS: `nami
-/// self-update`, the daily update): this computer's, but never one of nami's
-/// catalog keys, even where catalog-keys.json lists one. Whoever has a catalog
-/// key (GitHub's runners do) can't make a nami that computers take.
+/// self-update`, the daily update): nami's release keys and the release-keys
+/// file's, never catalog-keys.json's (`nami update --trust` writes those),
+/// and never one of nami's catalog keys. Whoever has a catalog key (GitHub's
+/// runners do), or could add one, can't make a nami that computers take.
 #[derive(Clone, Debug)]
 pub struct ReleaseKeys(Vec<String>);
 
@@ -99,7 +118,13 @@ impl CatalogKeys {
 
 impl ReleaseKeys {
     pub fn of(store: &Store) -> Self {
-        Self::without(file_keys(store), &catalog_only())
+        let mut keys = listed(OWN_KEYS);
+        for k in release_file_keys(store) {
+            if key_bytes(&k).is_some() && !keys.contains(&k) {
+                keys.push(k);
+            }
+        }
+        Self::without(keys, &catalog_only())
     }
 
     /// `keys`, but none of `catalog_only`, by the key itself (whatever it's called).
@@ -163,7 +188,8 @@ pub fn trust(store: &Store, key: &str) -> Result<Trusted> {
 
 /// Compared by the key itself, never by name: anyone may call a key "tray-3".
 /// The keys nami's releases are signed with (and its catalogs were, before
-/// CATALOG_KEYS): a computer trusts them by its catalog-keys.json.
+/// CATALOG_KEYS): built in for releases; for a catalog, a computer trusts
+/// them by its catalog-keys.json.
 const OWN_KEYS: &str = include_str!("../packaging/keys");
 
 /// The keys that sign nami's catalogs and nothing else: trusted for catalogs
@@ -218,7 +244,15 @@ fn check(sha256: &str, sig_text: &str, trusted: &[String]) -> Result<String> {
     }
 }
 
+/// Each index's .sig also says when it was signed (`made`, index::made_line), so a computer
+/// never takes an older catalog in place of the one it has.
 pub fn sign(store: &Store, path: &Path, key_name: Option<&str>) -> Result<Vec<PathBuf>> {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    sign_made(store, path, key_name, Some(now))
+}
+
+/// `sign`, saying the indexes were made at `made` (None: not saying, as before).
+pub(crate) fn sign_made(store: &Store, path: &Path, key_name: Option<&str>, made: Option<u64>) -> Result<Vec<PathBuf>> {
     let (name, key) = crate::push::load_key(store, key_name)?;
     let histories = path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n == "versions" || n.starts_with("versions-"));
     let files: Vec<PathBuf> = if path.is_dir() {
@@ -240,7 +274,21 @@ pub fn sign(store: &Store, path: &Path, key_name: Option<&str>) -> Result<Vec<Pa
     for f in &files {
         let data = fs::read(f).with_context(|| format!("reading {}", f.display()))?;
         let sig = key.sign(&message(&data));
-        fs::write(PathBuf::from(format!("{}.sig", f.display())), format!("{name}:{}\n", B64.encode(sig.to_bytes())))?;
+        let mut text = format!("{name}:{}\n", B64.encode(sig.to_bytes()));
+        let file_name = f.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if let Some(made) = made.filter(|_| !histories && file_name.starts_with("index-")) {
+            // Of the catalog's JSON, as a computer has it once it's taken (an .xz unpacked).
+            let json = if file_name.ends_with(".xz") {
+                let mut d = Vec::new();
+                liblzma::read::XzDecoder::new(&data[..]).read_to_end(&mut d).with_context(|| format!("reading {}", f.display()))?;
+                d
+            } else {
+                data.clone()
+            };
+            text.push_str(&crate::index::made_line(&name, &key, &sha256_hex(&json), made));
+            text.push('\n');
+        }
+        fs::write(PathBuf::from(format!("{}.sig", f.display())), text)?;
     }
     Ok(files)
 }
@@ -378,7 +426,7 @@ mod tests {
         fs::write(keys_file(&store), serde_json::to_vec(&[releases[1].clone(), built_in[0].clone()]).unwrap()).unwrap();
         let catalogs = CatalogKeys::of(&store);
         assert!(catalogs.0.contains(&releases[1]) && catalogs.0.contains(&built_in[0]));
-        assert_eq!(ReleaseKeys::of(&store).0, vec![releases[1].clone()]);
+        assert_eq!(ReleaseKeys::of(&store).0, releases);
         assert_eq!(ReleaseKeys::of(&store).verify(b"x", &format!("{}:{}", built_in[0].split_once(':').unwrap().0, B64.encode([0u8; 64]))).unwrap_err().to_string(), format!("signed by {:?}, a key nami takes for catalogs, never for nami itself", built_in[0].split_once(':').unwrap().0));
 
         // `nami update --trust` with one: nothing written, for an older nami to take for a release.
@@ -389,6 +437,39 @@ mod tests {
         assert_eq!(trust(&store, &releases[1]).unwrap(), Trusted::Already);
         assert_eq!(file_keys(&store), vec![releases[1].clone()]);
         assert!(CatalogKeys::of(&store).0.contains(&built_in[0]));
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    // `nami update --trust` went through the daemon without a password, and
+    // the key it added vouched for nami's releases too. Now a key it adds is a
+    // catalog's alone; releases take nami's own and the release-keys file's.
+    #[test]
+    fn a_trusted_catalog_key_never_vouches_for_a_release() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("nami-release-keys-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let store = Store::open_direct(&root, false).unwrap();
+        let (theirs, theirs_public) = pair(9, "evil-1");
+        let sums = b"0000  nami-9.9.9-x86_64-linux.tar.gz\n";
+        let by_them = signed(&theirs, "evil-1", sums);
+        assert_eq!(trust(&store, &theirs_public).unwrap(), Trusted::Added);
+        assert_eq!(CatalogKeys::of(&store).verify(sums, &by_them).unwrap(), "evil-1");
+        assert!(ReleaseKeys::of(&store).verify(sums, &by_them).unwrap_err().downcast_ref::<Untrusted>().is_some());
+        assert!(ReleaseKeys::of(&store).0.iter().all(|k| listed(OWN_KEYS).contains(k)));
+
+        // The installer's file: its key counts, while the file is root's alone.
+        let (rel, rel_public) = pair(10, "fork-1");
+        let file = store.var_dir().join(RELEASE_KEYS_FILE);
+        fs::write(&file, format!("# a fork's\n{rel_public}\n")).unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(ReleaseKeys::of(&store).verify(sums, &signed(&rel, "fork-1", sums)).unwrap(), "fork-1");
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o666)).unwrap();
+        assert!(ReleaseKeys::of(&store).verify(sums, &signed(&rel, "fork-1", sums)).is_err());
+        // A catalog key there is still no release key.
+        let cat = catalog_only().remove(0);
+        fs::write(&file, format!("{cat}\n")).unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(!ReleaseKeys::of(&store).0.contains(&cat));
         fs::remove_dir_all(&root).unwrap();
     }
 
@@ -460,6 +541,44 @@ mod tests {
         let pair = key.to_keypair_bytes();
         assert_eq!(B64.encode(pair), "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwfqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA==");
         assert_eq!(SigningKey::from_keypair_bytes(&pair).unwrap().to_bytes(), key.to_bytes());
+    }
+
+    // Without OpenSSL 3 (a Mac's openssl is LibreSSL) the web installer took
+    // the checksum alone, from the same server as the download. Now it checks
+    // the signature with Perl there, or installs nothing: its Perl takes a real
+    // release's signature and refuses a changed one.
+    #[test]
+    fn the_web_installer_checks_the_signature_without_openssl_too() {
+        let installer = include_str!("../packaging/install-web.sh");
+        assert!(!installer.contains("Checksum matches"), "no checksum-only way through");
+        let perl_ok = std::process::Command::new("perl").args(["-MMath::BigInt", "-MDigest::SHA", "-MMIME::Base64", "-e", "1"]).status().is_ok_and(|s| s.success());
+        if !perl_ok {
+            eprintln!("no perl here: the installer's Perl isn't tried");
+            return;
+        }
+        let script = installer.split_once("<<'PERL'\n").unwrap().1.split_once("\nPERL\n").unwrap().0;
+        let dir = std::env::temp_dir().join(format!("nami-install-web-ed25519-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("ed25519.pl"), script).unwrap();
+        let sums = include_bytes!("../tests/fixtures/release/SHA256SUMS");
+        let sig = include_str!("../tests/fixtures/release/SHA256SUMS.sig").lines().next().unwrap().split_once(':').unwrap().1.trim().to_string();
+        let key = listed(OWN_KEYS).into_iter().find(|k| k.starts_with("tray-3:")).unwrap().split_once(':').unwrap().1.to_string();
+        let checks = |msg: &[u8], key: &str, sig: &str| {
+            fs::write(dir.join("msg"), msg).unwrap();
+            std::process::Command::new("perl").arg(dir.join("ed25519.pl")).args([key, sig]).arg(dir.join("msg")).status().unwrap().success()
+        };
+        assert!(checks(&message(sums), &key, &sig));
+        let mut changed = sums.to_vec();
+        changed[0] ^= 1;
+        assert!(!checks(&message(&changed), &key, &sig));
+        let other = listed(OWN_KEYS).into_iter().find(|k| !k.starts_with("tray-3:")).unwrap().split_once(':').unwrap().1.to_string();
+        assert!(!checks(&message(sums), &other, &sig));
+        // One made here, by a key of our own.
+        let (k, public) = pair(11, "t-1");
+        let made = B64.encode(k.sign(&message(b"hello")).to_bytes());
+        assert!(checks(&message(b"hello"), public.split_once(':').unwrap().1, &made));
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     // The web installer checks a release's signature with openssl, building the

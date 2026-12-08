@@ -19,6 +19,20 @@
     "long_about": "Add a downloaded app to the launcher\n\nPut a program built for another distribution (an AppImage, a downloaded app) in the launcher, with its own name and picture when it brings them",
     "subcommands": {}
   },
+  "allow": {
+    "about": "Let the cd hook load this project",
+    "after_help": "Examples:\n  # Let the cd hook load the project here\n  $ nami allow\n\n  # Take the permission back\n  $ nami allow --remove",
+    "aliases": [],
+    "args": [
+      "Arg { id: \"dir\", help: Some(StyledStr(\"The project's folder, or its project.nami.yaml (default: the nearest above here)\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(0), val_names: [\"DIR\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
+      "Arg { id: \"remove\", help: Some(StyledStr(\"Take the permission back\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"remove\"), disp_ord: Some(0), val_names: [\"REMOVE\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+      "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
+      "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
+    ],
+    "hidden": false,
+    "long_about": "Let the cd hook load this project\n\nLet `nami hook` load the project here (or in DIR) when you cd into it, as it is now: its file, its nami.lock and the local files it lists. When any of them changes, the hook asks again. --remove takes the permission back",
+    "subcommands": {}
+  },
   "apply": {
     "about": "Make this computer match its nami file",
     "after_help": "Examples:\n  # Apply your nami file\n  $ nami apply\n\n  # See what would change first\n  $ nami apply --dry-run\n\n  # Set this computer up from your config repo\n  $ nami apply github:ada/nami-config",
@@ -1445,6 +1459,7 @@
           "Arg { id: \"what\", action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(1), val_names: [\"WHAT\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
           "Arg { id: \"system\", help: Some(StyledStr(\"Into system.nami.yaml's packages/ folder\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"system\"), disp_ord: Some(0), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
           "Arg { id: \"json\", action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"json\"), disp_ord: Some(1), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"yes\", help: Some(StyledStr(\"Don't ask: you've read what it sets up for everyone\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), short: Some('y'), long: Some(\"yes\"), disp_ord: Some(2), val_names: [\"YES\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],

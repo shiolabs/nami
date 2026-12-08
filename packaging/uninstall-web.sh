@@ -61,8 +61,14 @@ fi
 
 if [ -z "$yes" ]; then
   nix=""; [ -e /nix/var/nix/db/db.sqlite ] && nix=1
-  own=""; [ -f /Library/LaunchDaemons/dev.namios.store.plist ] && own=1
+  # A Mac's /nix that nami made: a link to its folder (install-mac.sh), or the volume of an
+  # earlier install.
+  own="" folder=""
+  t=$(readlink /nix 2>/dev/null || true); t=${t#/}; t=${t#System/Volumes/Data/}
+  [ "$t" = nami/nix ] && own=1 folder=1
+  [ -f /Library/LaunchDaemons/dev.namios.store.plist ] && own=1
   if [ -n "$nix" ]; then store="its part of the store (Nix keeps /nix and its own)"
+  elif [ -n "$mac" ] && [ -n "$folder" ]; then store="its store (/nix, the folder /System/Volumes/Data/nami/nix)"
   elif [ -n "$mac" ] && [ -n "$own" ]; then store="its store (the Nix Store volume, /nix)"
   else store="its store (/nix/store)"
   fi

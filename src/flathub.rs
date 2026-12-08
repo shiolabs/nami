@@ -34,12 +34,12 @@ pub fn is_flathub(entry: &str) -> bool {
 }
 
 /// An app id as Flatpak takes one: three or more dot-separated parts of letters, digits,
-/// _ and -, the first not starting with a digit.
+/// _ and -, the first not starting with a digit, none starting with - (never an option).
 pub fn valid_id(id: &str) -> bool {
     let parts: Vec<&str> = id.split('.').collect();
     id.len() <= 255
         && parts.len() >= 3
-        && parts.iter().all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+        && parts.iter().all(|p| !p.is_empty() && !p.starts_with('-') && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'))
         && !parts[0].starts_with(|c: char| c.is_ascii_digit())
 }
 
@@ -130,7 +130,7 @@ impl Flatpak {
             return Ok(());
         }
         self.ensure_remote()?;
-        let mut args = vec!["install", "--user", "--noninteractive", "-y", REMOTE];
+        let mut args = vec!["install", "--user", "--noninteractive", "-y", REMOTE, "--"];
         args.extend(ids.iter().map(String::as_str));
         self.change(&args)?;
         // namiOS's GTK 3 look for them; a failure here isn't the app's.
@@ -138,7 +138,7 @@ impl Flatpak {
             let have = self.installed(true).unwrap_or_default();
             let themes: Vec<&str> = THEMES.iter().copied().filter(|t| !have.contains_key(*t)).collect();
             if !themes.is_empty() {
-                let mut args = vec!["install", "--user", "--noninteractive", "-y", REMOTE];
+                let mut args = vec!["install", "--user", "--noninteractive", "-y", REMOTE, "--"];
                 args.extend(themes);
                 if let Err(e) = self.change(&args) {
                     crate::say!("warning: GTK's look for Flatpak's apps: {e:#}");
@@ -153,7 +153,7 @@ impl Flatpak {
         if ids.is_empty() {
             return Ok(());
         }
-        let mut args = vec!["uninstall", "--user", "--noninteractive", "-y"];
+        let mut args = vec!["uninstall", "--user", "--noninteractive", "-y", "--"];
         args.extend(ids.iter().map(String::as_str));
         self.change(&args)?;
         if let Err(e) = self.change(&["uninstall", "--user", "--unused", "--noninteractive", "-y"]) {
@@ -711,6 +711,8 @@ mod tests {
         assert!(!valid_id("org.gnome"));
         assert!(!valid_id("org..Calculator"));
         assert!(!valid_id("1org.gnome.Calculator"));
+        assert!(!valid_id("org.gnome.-Calculator"));
+        assert!(!valid_id("--x.y.z"));
         assert!(!valid_id("org.gnome.Calc ulator"));
         assert_eq!(id("flathub:org.gnome.Calculator"), Some("org.gnome.Calculator"));
         assert_eq!(id("gnome-calculator"), None);
@@ -818,9 +820,9 @@ mod tests {
         assert_eq!(std::fs::read_link(services.join("org.x.Kept.service")).unwrap(), exported.join("org.x.Kept.service"));
         assert!(services.join("org.x.Gone.service").symlink_metadata().is_err());
         let asked = std::fs::read_to_string(&log).unwrap();
-        assert!(asked.contains("uninstall --user --noninteractive -y org.x.Gone\n"), "{asked}");
+        assert!(asked.contains("uninstall --user --noninteractive -y -- org.x.Gone\n"), "{asked}");
         assert!(asked.contains("remote-add --user --if-not-exists flathub "), "{asked}");
-        assert!(asked.contains("install --user --noninteractive -y flathub org.x.New\n"), "{asked}");
+        assert!(asked.contains("install --user --noninteractive -y flathub -- org.x.New\n"), "{asked}");
         // Only what nami put there: not what's kept, nor what the person installed themselves.
         assert!(!asked.contains("org.x.Kept\n") && !asked.contains("org.x.Mine"), "{asked}");
         // No step that had any: Flatpak isn't asked.

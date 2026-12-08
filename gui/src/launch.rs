@@ -191,12 +191,18 @@ fn entry_dirs() -> Vec<PathBuf> {
 
 /// Of an app's menu entries, the one that starts it; never a hidden one.
 /// None: not on the computer.
+/// A menu entry's file name as a package says it: one name, not a path.
+fn entry_id_ok(id: &str) -> bool {
+    !id.is_empty() && !id.contains('/') && !id.contains('\0') && id != "." && id != ".."
+}
+
 pub fn app_entry(attr: &str, ids: &[String]) -> Option<PathBuf> {
     if crate::look::MAC {
         return mac_app(attr);
     }
     let short = attr.rsplit('.').next().unwrap_or(attr).to_lowercase();
-    let mut ranked: Vec<&String> = ids.iter().collect();
+    // (A menu entry's name, never a path: nothing outside the menus' folders.)
+    let mut ranked: Vec<&String> = ids.iter().filter(|id| entry_id_ok(id)).collect();
     ranked.sort_by_key(|id| {
         let id = id.to_lowercase();
         if id == format!("{short}.desktop") { 0 } else if id.contains(&short) { 1 } else if id.starts_with("startcenter") { 2 } else { 3 }
@@ -315,4 +321,16 @@ fn without_field_codes(exec: &str) -> String {
 fn exec_lines_lose_their_field_codes() {
     assert_eq!(without_field_codes("gimp-2.10 %U"), "gimp-2.10");
     assert_eq!(without_field_codes("vlc --started-from-file %U --x 100%%"), "vlc --started-from-file --x 100%");
+}
+
+#[cfg(test)]
+mod entry_tests {
+    #[test]
+    fn an_entry_is_named_never_a_path() {
+        assert!(super::entry_id_ok("org.gimp.GIMP.desktop"));
+        assert!(!super::entry_id_ok("../../../tmp/evil.desktop"));
+        assert!(!super::entry_id_ok("/tmp/evil.desktop"));
+        assert!(!super::entry_id_ok(".."));
+        assert!(!super::entry_id_ok(""));
+    }
 }

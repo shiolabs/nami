@@ -239,7 +239,16 @@ pub fn read_with_layers(file: &Path) -> Result<(Project, Vec<crate::layers::Used
         let hint = msg.starts_with("unknown field").then(|| format!(" ({})", crate::config::unknown_key_hint(msg.split('`').nth(1).and_then(|bad| crate::config::closest(bad, KEYS))))).unwrap_or_default();
         anyhow!("{}: {msg}{hint}", file.display())
     })?;
+    check_env_names(file, &project)?;
     Ok((project, used))
+}
+
+/// Each env: name is one a shell can export, since they're written into shell code.
+fn check_env_names(file: &Path, project: &Project) -> Result<()> {
+    if let Some(bad) = project.env.keys().find(|k| !crate::up::valid_var(k)) {
+        bail!("{}: env: {bad:?} isn't a variable name (letters, digits and _, not starting with a digit)", file.display());
+    }
+    Ok(())
 }
 
 const BUILD_TOOLS: &[&str] = &[
@@ -365,25 +374,33 @@ pub fn prepare(store: &Store, profiles: &Profiles, file: &Path, locked: bool, up
 
     let mut entries = Vec::new();
     let mut locked_now = BTreeMap::new();
+    let mut followed_now = BTreeMap::new();
     for name in &wanted {
         if crate::ops::is_remote(name) {
             let index = index.as_ref().ok_or_else(|| anyhow!("no package catalog here yet; run `sudo nami update --from ...`"))?;
-            let b = { let mut b = Builder::new(store, index); b.allow_unfree = project.unfree.unwrap_or(true); b };
+            let b = { let mut b = Builder::new(store, index); b.allow_unfree = project.unfree.unwrap_or(true); b.upgrade = upgrade; b };
             // (A recipe folder follows its repo's pin: `nami layers --update` moves it too.)
             let pinned = old_lock.packages.get(name).filter(|_| !upgrade).filter(|l| crate::community::fetched(name).is_none_or(|(_, at)| l.rev.as_deref() == Some(at.as_str())));
-            let (entry, rev) = match pinned {
-                Some(l) if l.paths.iter().all(|p| store.is_valid(crate::store::base_name(p))) => (Entry { attr: name.clone(), name: l.name.clone(), paths: l.paths.clone() }, l.rev.clone()),
+            // One that follows its releases builds the release this lock has it at.
+            let followed = old_lock.followed.get(name);
+            let (entry, rev, built) = match pinned {
+                Some(l) if l.paths.iter().all(|p| store.is_valid(crate::store::base_name(p))) => (Entry { attr: name.clone(), name: l.name.clone(), paths: l.paths.clone() }, l.rev.clone(), false),
                 Some(l) => {
+                    crate::follow::seed(name, followed);
                     let (e, sha) = crate::ops::resolve_remote(&b, store, name, l.rev.as_deref())?;
                     ensure!(!locked || e.paths == l.paths, "{name} builds something different from what the lock says");
-                    (e, Some(sha))
+                    (e, Some(sha), true)
                 }
                 None => {
                     ensure!(!locked, "{name} isn't in the lock; run without --locked to add it");
+                    crate::follow::seed(name, followed);
                     let (e, sha) = crate::ops::resolve_remote(&b, store, name, None)?;
-                    (e, Some(sha))
+                    (e, Some(sha), true)
                 }
             };
+            if let Some(f) = if built { crate::follow::taken(name) } else { followed.cloned() } {
+                followed_now.insert(name.clone(), f);
+            }
             locked_now.insert(name.clone(), lock::Locked { name: entry.name.clone(), paths: entry.paths.clone(), rev, inputs: Vec::new() });
             entries.push(entry);
             continue;
@@ -409,6 +426,7 @@ pub fn prepare(store: &Store, profiles: &Profiles, file: &Path, locked: bool, up
                 let index = index.as_ref().ok_or_else(|| anyhow!("no package catalog here yet; run `sudo nami update --from ...`"))?;
                 let mut b = Builder::new(store, index);
                 b.allow_unfree = project.unfree.unwrap_or(true);
+                b.upgrade = upgrade;
                 crate::ops::resolve(&b, index, &dir, name)?
             }
         };
@@ -469,6 +487,8 @@ pub fn prepare(store: &Store, profiles: &Profiles, file: &Path, locked: bool, up
         runtime: old_lock.runtime.clone(), // never a project's; kept rather than dropped
         layers: old_lock.layers.clone(),
         sources: lock::load(&lock_path).map(|l| l.sources).unwrap_or_else(|_| old_lock.sources.clone()),
+        latest: lock::load(&lock_path).map(|l| l.latest).unwrap_or_else(|_| old_lock.latest.clone()),
+        followed: followed_now,
     };
     if locked {
         ensure!(new_lock.packages == old_lock.packages, "{lock_name} would change; run without --locked");
@@ -539,6 +559,7 @@ fn develop_rc(store: &Store, index: &Index, dir: &Path, project: &Project, env: 
     // The project is outside the store: the compiler mustn't skip its paths (-I ~/code/x).
     rc += "export NIX_ENFORCE_PURITY=0\n";
     for (k, v) in env {
+        ensure!(crate::up::valid_var(k), "env: {k:?} isn't a variable name (letters, digits and _)");
         rc += &format!("export {k}={}\n", quote(v));
     }
     rc += &format!("export NAMI_PROJECT={}\n", quote(&dir.display().to_string()));
@@ -623,6 +644,8 @@ pub fn exports(vars: &[(String, String)], fish: bool) -> String {
     let quote = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
     let lists = ["PATH", "XDG_DATA_DIRS", "MANPATH"];
     vars.iter()
+        // A name a shell can't export is shell code: never written.
+        .filter(|(k, _)| crate::up::valid_var(k))
         .map(|(k, v)| match (fish, lists.contains(&k.as_str())) {
             (true, true) => format!("set -gx {k} {}\n", v.split(':').filter(|p| !p.is_empty()).map(quote).collect::<Vec<_>>().join(" ")),
             (true, false) => format!("set -gx {k} {}\n", quote(v)),
@@ -740,9 +763,120 @@ fn saved_vars() -> BTreeMap<String, Option<String>> {
     serde_json::from_slice(&bytes).unwrap_or_default()
 }
 
-fn stamp(file: &Path) -> String {
+fn stamp(file: &Path, trust: &Path) -> String {
     let m = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).map(|t| format!("{:?}", t)).unwrap_or_default();
-    format!("{}|{}|{}", file.display(), m(file), m(&lock_for(file)))
+    // The allowed list too: `nami allow` loads the project at the next prompt.
+    format!("{}|{}|{}|{}", file.display(), m(file), m(&lock_for(file)), m(trust))
+}
+
+// ---- Projects you allowed (`nami allow`) ----
+//
+// The cd hook runs a project's setup in your shell: its env:, its tools on PATH. A folder
+// you cloned or unpacked is someone else's, so the hook loads only a project you allowed,
+// as it was when you allowed it: its file, its nami.lock and the local files it lists.
+
+/// Where the projects you allowed are kept: `$XDG_DATA_HOME/nami/allowed-projects.json`.
+pub fn trust_file() -> PathBuf {
+    std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+        .unwrap_or_else(|| PathBuf::from("/nonexistent"))
+        .join("nami/allowed-projects.json")
+}
+
+fn allowed_list(trust: &Path) -> BTreeMap<String, String> {
+    fs::read(trust).ok().and_then(|d| serde_json::from_slice(&d).ok()).unwrap_or_default()
+}
+
+fn canonical(file: &Path) -> Result<PathBuf> {
+    file.canonicalize().with_context(|| format!("reading {}", file.display()))
+}
+
+/// A SHA-256 over the project's file, its nami.lock, and the local files and package
+/// folders it names (`./tools`, `../shared.nami.yaml`), and what those name in turn.
+pub fn digest(file: &Path) -> Result<String> {
+    let mut h = Sha256::new();
+    let mut seen = std::collections::BTreeSet::new();
+    fn add(h: &mut Sha256, path: &Path, seen: &mut std::collections::BTreeSet<PathBuf>, depth: usize) {
+        let Ok(path) = path.canonicalize() else { return };
+        if depth > 8 || !seen.insert(path.clone()) {
+            return;
+        }
+        let Ok(data) = fs::read(&path) else { return };
+        h.update(path.as_os_str().as_encoded_bytes());
+        h.update([0]);
+        h.update((data.len() as u64).to_le_bytes());
+        h.update(&data);
+        // What it names by a local path, wherever in it.
+        let Ok(text) = std::str::from_utf8(&data) else { return };
+        let Ok(value) = serde_yaml::from_str::<serde_yaml::Value>(text) else { return };
+        let base = path.parent().unwrap_or(Path::new("/")).to_path_buf();
+        let mut named = Vec::new();
+        fn strings(v: &serde_yaml::Value, out: &mut Vec<String>) {
+            match v {
+                serde_yaml::Value::String(s) => out.push(s.clone()),
+                serde_yaml::Value::Sequence(l) => l.iter().for_each(|x| strings(x, out)),
+                serde_yaml::Value::Mapping(m) => m.iter().for_each(|(k, x)| {
+                    strings(k, out);
+                    strings(x, out)
+                }),
+                serde_yaml::Value::Tagged(t) => strings(&t.value, out),
+                _ => {}
+            }
+        }
+        strings(&value, &mut named);
+        for s in named.iter().filter(|s| s.starts_with("./") || s.starts_with("../")) {
+            let p = base.join(s);
+            if p.is_dir() {
+                for name in [crate::build::RECIPE_FILE, "checks.nami.yaml", "default.nami.yaml"] {
+                    add(h, &crate::oldnames::find_in(&p, name), seen, depth + 1);
+                }
+            } else if crate::oldnames::has_nami_extension(&p) || p.extension().is_some_and(|e| e == "yaml" || e == "yml") {
+                add(h, &p, seen, depth + 1);
+            }
+        }
+    }
+    let file = canonical(file)?;
+    add(&mut h, &file, &mut seen, 0);
+    let lock = lock_for(&file);
+    if let Ok(data) = fs::read(&lock) {
+        h.update(b"\0lock\0");
+        h.update(&data);
+    }
+    Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Whether the project at `file` is one you allowed, unchanged since.
+pub fn allowed(trust: &Path, file: &Path) -> bool {
+    let Ok(path) = canonical(file) else { return false };
+    allowed_list(trust).get(&path.display().to_string()).is_some_and(|d| digest(&path).is_ok_and(|now| &now == d))
+}
+
+/// `nami allow`: the hook loads this project, as it is now. `allow: false` forgets it.
+pub fn allow(trust: &Path, file: &Path, allow: bool) -> Result<()> {
+    let path = canonical(file)?;
+    let mut list = allowed_list(trust);
+    if allow {
+        list.insert(path.display().to_string(), digest(&path)?);
+    } else {
+        list.remove(&path.display().to_string());
+    }
+    if let Some(d) = trust.parent() {
+        fs::create_dir_all(d).with_context(|| format!("making {}", d.display()))?;
+    }
+    crate::store::write_atomic(trust, &serde_json::to_vec_pretty(&list)?)
+}
+
+/// A project file someone else could have put there: owned by another person (not you or
+/// root), or in a folder anyone can write to (like /tmp). The hook passes it by.
+pub fn planted(file: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let me = unsafe { libc::geteuid() };
+    let owned = |p: &Path| fs::metadata(p).is_ok_and(|m| m.uid() == me || m.uid() == 0);
+    let open = |p: &Path| fs::metadata(p).is_ok_and(|m| m.mode() & 0o002 != 0);
+    let dir = file.parent().unwrap_or(Path::new("."));
+    !owned(file) || !owned(dir) || open(dir) || fs::symlink_metadata(file).is_ok_and(|m| m.file_type().is_symlink() && !owned(&canonical(file).unwrap_or_default()))
 }
 
 /// NAMI_PLATE_<name> is what an older nami set.
@@ -753,11 +887,15 @@ fn hook_var(name: &str) -> Option<String> {
 /// `nami hook-env`, run before every prompt. Silent, and doesn't touch the
 /// store, when nothing changed.
 pub fn hook_env(fish: bool, prepare: impl FnOnce(&Path) -> Result<Vec<(String, String)>>) -> Result<String> {
-    let here = std::env::current_dir()?;
-    let target = find(&here);
+    hook_env_in(&std::env::current_dir()?, &trust_file(), fish, prepare)
+}
+
+fn hook_env_in(here: &Path, trust: &Path, fish: bool, prepare: impl FnOnce(&Path) -> Result<Vec<(String, String)>>) -> Result<String> {
+    // One someone else could have put there isn't looked at.
+    let target = find(here).filter(|f| !planted(f));
     let active = hook_var("DIR").filter(|s| !s.is_empty());
     let target_dir = target.as_ref().and_then(|f| f.parent()).map(|d| d.display().to_string());
-    if target_dir == active && target.as_ref().map(|f| stamp(f)) == hook_var("STAMP") {
+    if target_dir == active && target.as_ref().map(|f| stamp(f, trust)) == hook_var("STAMP") {
         return Ok(String::new());
     }
     let quote = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
@@ -765,7 +903,7 @@ pub fn hook_env(fish: bool, prepare: impl FnOnce(&Path) -> Result<Vec<(String, S
     let unset = |k: &str| if fish { format!("set -e {k}\n") } else { format!("unset {k}\n") };
     let saved = saved_vars();
     let mut out = String::new();
-    for (k, v) in &saved {
+    for (k, v) in saved.iter().filter(|(k, _)| crate::up::valid_var(k)) {
         match v {
             Some(v) => {
                 out += &set(k, v);
@@ -789,9 +927,16 @@ pub fn hook_env(fish: bool, prepare: impl FnOnce(&Path) -> Result<Vec<(String, S
     let dir = file.parent().unwrap_or(Path::new("."));
     // Remember this project even if it fails, so it isn't retried at every prompt.
     out += &set("NAMI_HOOK_DIR", &dir.display().to_string());
-    out += &set("NAMI_HOOK_STAMP", &stamp(&file));
+    out += &set("NAMI_HOOK_STAMP", &stamp(&file, trust));
+    // Only one you allowed, as it was then: nothing is fetched, built or opened before.
+    if !allowed(trust, &file) {
+        let again = if allowed_list(trust).contains_key(&canonical(&file).map(|f| f.display().to_string()).unwrap_or_default()) { " changed since you allowed it" } else { "" };
+        eprintln!("nami: {} has a project{again}; `nami allow` loads it here", dir.display());
+        return Ok(out);
+    }
     match prepare(&file) {
         Ok(vars) => {
+            let vars: Vec<(String, String)> = vars.into_iter().filter(|(k, _)| crate::up::valid_var(k)).collect();
             let before: BTreeMap<String, Option<String>> = vars.iter().map(|(k, _)| (k.clone(), std::env::var(k).ok())).collect();
             for (k, v) in &vars {
                 out += &if fish && ["PATH", "XDG_DATA_DIRS", "MANPATH"].contains(&k.as_str()) {
@@ -957,6 +1102,73 @@ mod tests {
         let plain = format!("stdenv={}\nsource \"$stdenv/setup\"\necho ok", dir.display());
         let out = std::process::Command::new("bash").arg("-c").arg(&plain).env("Z", dir.join("zig")).output().unwrap();
         assert!(!out.status.success() || !String::from_utf8_lossy(&out.stdout).contains("ok"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_env_name_is_one_a_shell_can_export() {
+        let p: Project = serde_yaml::from_str("env:\n  'X;touch /tmp/pwned;Y': v\n").unwrap();
+        let e = check_env_names(Path::new("project.nami.yaml"), &p).unwrap_err().to_string();
+        assert!(e.contains("isn't a variable name"), "{e}");
+        let p: Project = serde_yaml::from_str("env:\n  RUST_LOG: debug\n  _X1: y\n").unwrap();
+        assert!(check_env_names(Path::new("project.nami.yaml"), &p).is_ok());
+        for bad in ["1X", "A-B", "$(id)", "A B", ""] {
+            assert!(!crate::up::valid_var(bad), "{bad}");
+        }
+        // Written only when it's a name: never shell code.
+        let out = exports(&[("$(id)".into(), "x".into()), ("OK".into(), "it's".into())], false);
+        assert_eq!(out, "export OK='it'\\''s'\n");
+    }
+
+    #[test]
+    fn the_hook_loads_only_a_project_you_allowed_as_it_was() {
+        let dir = tree("allow");
+        let trust = dir.join("data/allowed-projects.json");
+        let file = dir.join("a/project.nami.yaml");
+        fs::write(&file, "packages: [./tool]\nenv: { A: b }\n").unwrap();
+        fs::create_dir_all(dir.join("a/tool")).unwrap();
+        fs::write(dir.join("a/tool/package.nami.yaml"), "name: tool\n").unwrap();
+        let deep = dir.join("a/b");
+        let ran = std::cell::Cell::new(0);
+        let run = |trust: &Path| {
+            hook_env_in(&deep, trust, false, |_| {
+                ran.set(ran.get() + 1);
+                Ok(vec![("A".into(), "b".into())])
+            })
+            .unwrap()
+        };
+        // Not allowed: nothing prepared, no variable but the hook's own.
+        let out = run(&trust);
+        assert!(!out.contains("export A="), "{out}");
+        assert!(!allowed(&trust, &file));
+        allow(&trust, &file, true).unwrap();
+        assert!(allowed(&trust, &file));
+        assert!(run(&trust).contains("export A='b'"));
+        // A changed file, lock or package folder it lists: asked again.
+        fs::write(dir.join("a/tool/package.nami.yaml"), "name: tool\nshell: evil\n").unwrap();
+        assert!(!allowed(&trust, &file));
+        allow(&trust, &file, true).unwrap();
+        fs::write(dir.join("a/nami.lock"), "{}\n").unwrap();
+        assert!(!allowed(&trust, &file));
+        allow(&trust, &file, true).unwrap();
+        fs::write(&file, "packages: [./tool]\nenv: { A: c }\n").unwrap();
+        assert!(!run(&trust).contains("export A="));
+        allow(&trust, &file, false).unwrap();
+        assert!(!allowed(&trust, &file));
+        assert_eq!(ran.get(), 1);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_project_in_a_folder_anyone_can_write_to_is_passed_by() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tree("planted");
+        let file = dir.join("a/project.nami.yaml");
+        fs::write(&file, "packages: []\n").unwrap();
+        assert!(!planted(&file));
+        fs::set_permissions(dir.join("a"), fs::Permissions::from_mode(0o1777)).unwrap();
+        assert!(planted(&file));
+        fs::set_permissions(dir.join("a"), fs::Permissions::from_mode(0o755)).unwrap();
         fs::remove_dir_all(&dir).unwrap();
     }
 }

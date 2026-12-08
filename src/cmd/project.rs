@@ -22,6 +22,24 @@ pub(crate) fn hook_env(root: &std::path::Path, fish: bool) -> Result<()> {
     Ok(())
 }
 
+/// `nami allow`: the cd hook loads this project, as it is now (or no longer, `--remove`).
+pub(crate) fn allow(dir: Option<PathBuf>, remove: bool) -> Result<()> {
+    let file = project::locate_local(dir.as_ref().map(|d| d.to_string_lossy()).as_deref())?;
+    let file = if file.is_dir() { project::file_in(&file).with_context(|| format!("no {} in {}", project::FILE, file.display()))? } else { file };
+    let folder = file.parent().unwrap_or(std::path::Path::new(".")).display().to_string();
+    if remove {
+        project::allow(&project::trust_file(), &file, false)?;
+        println!("The project in {folder} isn't loaded when you cd into it any more.");
+        return Ok(());
+    }
+    anyhow::ensure!(!project::planted(&file), "{} belongs to someone else, or is in a folder anyone can write to: nami doesn't load it by itself", file.display());
+    // What's allowed is what's read, so a mistake is said now, not at every prompt.
+    project::read(&file)?;
+    project::allow(&project::trust_file(), &file, true)?;
+    println!("The project in {folder} is loaded when you cd into it. If it changes, nami asks again.");
+    Ok(())
+}
+
 pub(crate) fn new(root: &std::path::Path, folder: Option<PathBuf>, from: Option<String>, force: bool, json: bool) -> Result<()> {
     match from {
         None if json => println!("{}", new::list_json()),
@@ -45,6 +63,10 @@ pub(crate) fn new(root: &std::path::Path, folder: Option<PathBuf>, from: Option<
             // Root's copy stays the admins' to change.
             if profile::is_root() && computers(&dir) {
                 share_config_with_admins()?;
+            }
+            // One you made yourself: the cd hook loads it.
+            if let Some(file) = project::file_in(&dir).filter(|f| !profile::is_root() && !project::planted(f)) {
+                project::allow(&project::trust_file(), &file, true).unwrap_or_else(|e| eprintln!("warning: couldn't let the cd hook load it: {e:#}"));
             }
             if let (Some(_), Ok(dir)) = (project::file_in(&dir), dir.canonicalize())
                 && let Ok(store) = Store::open(&root) {

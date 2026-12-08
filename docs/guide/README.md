@@ -14,6 +14,7 @@ How to use nami, on the distribution you have. The same pages are at
 - [Changes and undo](changes.md)
 - [Sync](sync.md)
 - [Secrets](secrets.md)
+- [Settings for your programs](program-settings.md)
 - [Config repos and sets](config-repos.md)
 
 ## Build and ship

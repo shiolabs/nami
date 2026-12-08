@@ -77,8 +77,40 @@ nami downloads each app from its developer and checks it against the checksum in
 
 - Casks have only the newest version of an app, so `nami install cask:rectangle@0.80` doesn't work.
 - `nami upgrade` moves casks to the newest version, and so does the daily update. Apps that update themselves, like Chrome or Rectangle, are left as they are.
-- nami installs casks that are an app and nothing more. A cask that needs Apple's installer (a .pkg, like Zoom), its own installer, other casks, or a newer macOS says why when you try. `nami info cask:zoom` says it too.
 - Command-line programs inside an app come with it: `code` for Visual Studio Code.
+- A cask that needs its own installer, steps run as it's installed, other casks, or a newer macOS says why when you try. `nami info cask:<token>` says it too.
+
+#### Programs, fonts and installers
+
+Not every cask is an app. nami installs the other kinds too, and `nami info cask:<token>` says what each one puts in place before you install it.
+
+| A cask with | What nami does | When you remove it |
+|---|---|---|
+| Command-line programs (`binary`) | Links each one into your PATH, with the name the cask gives it | The links go |
+| Fonts (`font`) | Copies them into ~/Library/Fonts, or /Library/Fonts with `--system` | nami's copies go; fonts you put there stay |
+| A folder of apps (`suite`) | Puts the folder in nami Apps | The folder goes |
+| Apple's installer (`pkg`) | Asks first, then runs the installer as root | The files the installer put in place go |
+
+```sh
+nami info cask:font-fira-code      # what it puts in place
+nami install cask:font-fira-code
+```
+
+Programs are marked as downloaded, as apps are, so macOS checks each one the first time it runs. A cask without a checksum is installed only if it's an app Apple has notarized, so a program or a font needs a checksum.
+
+An installer runs as root, so nami never runs one without asking. Before it runs, nami shows the exact command, who signed the package, the scripts it runs, and where its files go, and asks **Run it?**. Gatekeeper must accept the package. Without a terminal, nami doesn't run it unless you said `nami install --yes`. You type your password for `sudo`. nami keeps the package's receipt (`pkgutil --files`), and when you remove the cask it removes exactly those files, and the folders they leave empty, and asks for your password again.
+
+#### Casks from a tap
+
+Some developers publish their casks in a Homebrew tap of their own, a GitHub repo named `homebrew-<tap>`. Write the cask as `cask:<owner>/<tap>/<token>`:
+
+```sh
+nami install cask:ada/tools/agy      # Casks/agy.rb in github.com/ada/homebrew-tools
+```
+
+The first time, nami shows what the cask is and does, read from the tap's newest commit, and asks whether to install it and trust the tap from now on. Nobody at nami or Homebrew reviews a tap. nami.lock pins the tap's commit, so the same cask is installed again on another Mac. `nami upgrade` moves it to the tap's newest commit and says what changed: the version, where it downloads from, what it puts in place. The daily update leaves it as it is.
+
+A cask file is Ruby, and nami never runs it. It reads only plain lines: `version`, `sha256`, `url` (with `#{version}` in it, and nothing else), `name`, `desc`, `homepage`, `app`, `binary`, `font` and `depends_on macos:`. A cask with anything more, like `on_arm`, `if`, `preflight`, an uninstall script, or anything else in `#{...}`, isn't installed, and nami says what it couldn't read.
 
 The installer also puts [the nami app](nami-app.md) in your Applications folder, as **nami**. It opens like any other app. Don't want the app? Install with `curl -fsSL https://namios.dev/install | sh -s -- --no-app`. To remove it, drag nami from Applications to the Trash, and updates leave it out. To add it later, run the installer again.
 
@@ -95,9 +127,11 @@ nami updates itself once a day on a Mac too, with the apps you installed for eve
 
 On an Intel Mac, packages come from nixpkgs 26.05, the last release that builds for Intel Macs. It's supported until the end of 2026.
 
-nami keeps what it installs in `/nix`, on an APFS volume of its own named Nix Store, the way the Nix installer does. The volume shares your disk's free space, doesn't show in Finder, and is encrypted when FileVault is on. If Nix is already on your Mac, nami uses its `/nix` and adds nothing. macOS keeps the top of the disk read-only, so on a Mac nami's own files are in `/nix/var/nami`, on the same volume, not in `/nami`.
+nami keeps what it installs in `/nix`. macOS keeps the top of the disk read-only, so `/nix` is a link to a folder on your Mac's disk, `/System/Volumes/Data/nami/nix`. It isn't a separate volume: it shares your disk's free space, is encrypted with the rest of your disk when FileVault is on, and is left out of Time Machine backups. Installing needs no restart. If Nix is already on your Mac, nami uses its `/nix` and adds nothing. nami's own files are in `/nix/var/nami`, not in `/nami`.
 
-To uninstall nami from a Mac, choose **nami > Uninstall nami…** in the nami app, or run `sudo nami self-uninstall` in Terminal. It removes the Nix Store volume too, unless Nix uses it. Dragging the app to the Trash removes only the app. [Uninstall nami](#uninstall-nami) has the details.
+On a Mac where an earlier nami was installed, `/nix` may be an APFS volume of its own named Nix Store, the way the Nix installer makes it. It keeps working as it is, and uninstalling nami removes it. `nami doctor` shows which one your Mac has.
+
+To uninstall nami from a Mac, choose **nami > Uninstall nami…** in the nami app, or run `sudo nami self-uninstall` in Terminal. It removes nami's folder and its line in /etc/synthetic.conf (or the Nix Store volume), unless Nix uses them. The `/nix` link goes the next time your Mac restarts. Dragging the app to the Trash removes only the app. [Uninstall nami](#uninstall-nami) has the details.
 
 ## Set up from your config repo
 
@@ -230,6 +264,16 @@ sudo nami import /etc/nixos/configuration.nix    # NixOS → /etc/nami/system.na
 nami import ~/dotfiles --to user --dry-run       # show what it would write
 ```
 
+A module's options become the program's settings when its package says where they go: Zed's `userSettings` and `extensions`, Helix's `settings` and `languages`, Go's `env` and `telemetry`, Claude Code's `settings`, `memory` and `rules`, and AeroSpace's settings. They're written under the package, as in [Settings for your programs](program-settings.md), and `lib.getExe pkgs.gopls` becomes the program's name, `gopls`, never a path in the store that changes with each update.
+
+```yaml file="~/.config/nami/user.nami.yaml" diff
+  packages:
++   - go:
++       env:
++         GOPATH: ~/Developer/.go
++       telemetry: off
+```
+
 Import merges into the file and applies nothing, so run `nami apply` next. What has no nami equivalent, like overlays or the bootloader, is listed at the end of the file. If you're leaving home-manager, remove it and switch first, so its links in your home go away.
 
 | Nix | nami |
@@ -279,4 +323,4 @@ In a script, run it with `sh -s -- --yes`.
 - Your home folder and everything in it.
 - Anything in `/nix/store` that isn't nami's, like the packages of a Nix you installed yourself.
 
-The services and `/etc` files that `nami apply` set up go, and files they replaced come back. On a Mac, the Nix Store volume goes too, unless Nix uses it. If you installed the `.deb` or `.rpm`, `sudo nami self-uninstall` removes the package for you.
+The services and `/etc` files that `nami apply` set up go, and files they replaced come back. On a Mac, nami's folder for `/nix` (or the Nix Store volume) goes too, unless Nix uses it. If you installed the `.deb` or `.rpm`, `sudo nami self-uninstall` removes the package for you.

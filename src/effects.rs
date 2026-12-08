@@ -16,7 +16,19 @@ pub enum Effect {
     Unit { scope: String, name: String, enabled: bool, starts: String, runs_as: Option<String> },
     /// A Mac's launchd agent.
     Launchd { name: String, starts: String },
-    File { path: String, mode: String, owner: String, dropin: bool },
+    File {
+        path: String,
+        mode: String,
+        owner: String,
+        dropin: bool,
+        /// Where its content is copied from (`source:`), as the package writes it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source: Option<String>,
+        /// A program's settings file (`settings-files:`): its format, written from the settings
+        /// a person gives under the package.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        format: Option<String>,
+    },
     Shell { shells: Vec<String>, lines: BTreeMap<String, String> },
     Group { name: String, members: String },
     /// Built on this computer: with a build system, or nixpkgs' program with changes.
@@ -26,7 +38,15 @@ pub enum Effect {
     Program { name: String, version: String, pinned: bool },
     /// A community package's repo and commit; nobody at nami reviewed it.
     Source { address: String, commit: String, reviewed: bool },
+    /// Anything else its setup changes, by its key, said exactly: a setuid program, login (PAM)
+    /// rules, a unit kept off, the environment, boot and kernel, drivers, other packages...
+    Setting { key: String, text: String },
 }
+
+/// The setup keys the other effects say: every other key is a Setting.
+const SAID_BY_OTHERS: &[&str] = &["services", "files", "shell", "groups"];
+/// Not setup: what it is, and nami's own bookkeeping.
+const NOT_SETUP: &[&str] = &["name", "format", crate::build::FORKED_FROM];
 
 /// Where its setup goes: everyone's (system.nami.yaml) or one person's.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -58,7 +78,8 @@ fn file_effect(path: &str, v: &Value, scope: Scope) -> Effect {
         (None, None) => "root:root".to_string(),
     };
     let dropin = path.contains(".service.d/") || path.contains(".socket.d/") || path.contains(".timer.d/");
-    Effect::File { path: path.to_string(), mode, owner, dropin }
+    let source = get("source");
+    Effect::File { path: path.to_string(), mode, owner, dropin, source, format: None }
 }
 
 fn strings(v: &Value) -> Vec<String> {
@@ -145,6 +166,10 @@ pub fn of_text(text: &str, scope: Scope, mac: bool) -> Vec<Effect> {
         }
     }
     out.extend(nested_files);
+    for (path, format) in crate::package_settings::effects(text) {
+        let owner = if path.starts_with("~/") { "you" } else { "root:root" };
+        out.push(Effect::File { path, mode: "0644".into(), owner: owner.into(), dropin: false, source: None, format: Some(format.into()) });
+    }
     match setup.get("shell") {
         Some(Value::Mapping(m)) => {
             let lines: BTreeMap<String, String> = m.iter().filter_map(|(k, v)| Some((k.as_str()?.to_string(), strings(v).join("; ")))).collect();
@@ -168,7 +193,70 @@ pub fn of_text(text: &str, scope: Scope, mac: bool) -> Vec<Effect> {
             }
         }
     }
+    for (k, v) in &setup {
+        let key = k.as_str().map(String::from).unwrap_or_else(|| verbatim(k));
+        if SAID_BY_OTHERS.contains(&key.as_str()) || NOT_SETUP.contains(&key.as_str()) {
+            continue;
+        }
+        out.extend(settings(&key, v, scope));
+    }
     out
+}
+
+/// A value as it's written, on one line: text as it is, a list's items joined with " · ", the
+/// rest in JSON.
+fn verbatim(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.trim_end().replace('\n', " ⏎ "),
+        Value::Number(n) => n.to_string(),
+        Value::Bool(b) => b.to_string(),
+        Value::Null => "(empty)".into(),
+        Value::Sequence(l) if l.iter().all(|x| !matches!(x, Value::Mapping(_) | Value::Sequence(_))) => l.iter().map(verbatim).collect::<Vec<_>>().join(" · "),
+        Value::Tagged(t) => format!("{} {}", t.tag, verbatim(&t.value)),
+        other => serde_json::to_string(other).unwrap_or_default(),
+    }
+}
+
+/// The Settings one setup key makes, each exactly.
+fn settings(key: &str, v: &Value, scope: Scope) -> Vec<Effect> {
+    let one = |text: String| Effect::Setting { key: key.to_string(), text };
+    let each = |m: &serde_yaml::Mapping, say: &dyn Fn(&str, &Value) -> String| -> Vec<Effect> {
+        m.iter().map(|(k, x)| one(say(&k.as_str().map(String::from).unwrap_or_else(|| verbatim(k)), x))).collect()
+    };
+    match (key, v) {
+        ("setuid", Value::Sequence(l)) => l.iter().map(|p| one(format!("setuid root: {} — runs as root for whoever starts it (a copy in /run/wrappers/bin)", verbatim(p)))).collect(),
+        ("setuid", other) => vec![one(format!("setuid root: {} — runs as root for whoever starts it (a copy in /run/wrappers/bin)", verbatim(other)))],
+        ("login", Value::Mapping(m)) => each(m, &|k, x| {
+            if k == "all" { format!("login (PAM) rules for every login: {}", verbatim(x)) } else { format!("login (PAM) rules for {k}: {}", verbatim(x)) }
+        }),
+        ("without", Value::Sequence(l)) => l
+            .iter()
+            .map(|x| {
+                let n = verbatim(x);
+                if crate::services::UNIT_TYPES.iter().any(|t| n.ends_with(t)) { one(format!("keeps {n} off (masked)")) } else { one(format!("leaves out {n}")) }
+            })
+            .collect(),
+        ("env", Value::Mapping(m)) => {
+            let whose = if scope == Scope::System { "everyone's environment" } else { "your environment" };
+            each(m, &|k, x| format!("{whose}: {k}={}", verbatim(x)))
+        }
+        ("boot" | "drivers", Value::Mapping(m)) => each(m, &|k, x| format!("{key} {k}: {}", verbatim(x))),
+        ("packages", Value::Sequence(l)) => vec![one(format!("also installs: {}", l.iter().map(verbatim).collect::<Vec<_>>().join(", ")))],
+        ("users", Value::Mapping(m)) => each(m, &|k, x| format!("user {k}: {}", verbatim(x))),
+        (_, other) => vec![one(format!("{key}: {}", verbatim(other)))],
+    }
+}
+
+/// The setup key an effect says, for the question's check that each is said.
+pub fn key_of(e: &Effect) -> Option<&str> {
+    Some(match e {
+        Effect::Unit { .. } | Effect::Launchd { .. } => "services",
+        Effect::File { .. } => "files",
+        Effect::Shell { .. } => "shell",
+        Effect::Group { .. } => "groups",
+        Effect::Setting { key, .. } => key,
+        _ => return None,
+    })
 }
 
 /// The compact tags for a result row: service, system files, shell init, builds.
@@ -185,6 +273,10 @@ pub fn tags(effects: &[Effect]) -> Vec<String> {
             Effect::File { path, .. } if !path.starts_with("~/") => add("system files"),
             Effect::Shell { .. } => add("shell init"),
             Effect::Build { .. } => add("builds"),
+            Effect::Setting { key, .. } if key == "setuid" => add("setuid"),
+            Effect::Setting { key, .. } if key == "login" => add("login rules"),
+            Effect::Setting { key, .. } if key == "boot" || key == "drivers" => add("boot"),
+            Effect::Setting { .. } => add("system settings"),
             _ => {}
         }
     }
@@ -209,7 +301,11 @@ pub fn line(e: &Effect) -> String {
             s
         }
         Effect::Launchd { name, starts } => format!("launchd agent {name} — started at {starts}"),
-        Effect::File { path, mode, owner, dropin } => format!("{} {path} ({mode} {owner})", if *dropin { "drop-in" } else { "writes" }),
+        Effect::File { path, format: Some(format), .. } => format!("writes {path} ({format}) from the settings you give under the package"),
+        Effect::File { path, mode, owner, dropin, source, .. } => {
+            let from = source.as_deref().map(|s| format!(", copied from {s}")).unwrap_or_default();
+            format!("{} {path} ({mode} {owner}){from}", if *dropin { "drop-in" } else { "writes" })
+        }
         Effect::Shell { shells, lines } => {
             let first = shells.iter().find_map(|s| lines.get(s)).cloned().unwrap_or_default();
             let shown = lines.get("zsh").or(lines.get("bash")).cloned().unwrap_or(first);
@@ -226,6 +322,7 @@ pub fn line(e: &Effect) -> String {
         Effect::Source { address, commit, reviewed } => {
             format!("source {address} @ {}{}", &commit[..commit.len().min(7)], if *reviewed { "" } else { ", not reviewed by nami" })
         }
+        Effect::Setting { text, .. } => text.clone(),
     }
 }
 
@@ -270,6 +367,7 @@ pub fn removed_line(e: &Effect) -> Option<String> {
         Effect::File { path, .. } => Some(format!("{path} — removed")),
         Effect::Shell { shells, .. } => Some(format!("shell init ({}) — removed", shells.join(", "))),
         Effect::Group { name, .. } => Some(format!("group {name} — removed")),
+        Effect::Setting { text, .. } => Some(format!("{text} — undone")),
         _ => None,
     }
 }
@@ -327,5 +425,33 @@ mod tests {
         assert_eq!(lines("extends: syncthing@2.1\nservices:\n  - syncthing.service\n", Scope::System, false)[0], "program: syncthing 2.1 from nixpkgs (pinned by the package)");
         // A plain one: nothing.
         assert!(of_text("extends: htop\n", Scope::User, false).is_empty());
+    }
+
+    #[test]
+    fn every_setup_key_is_said_exactly() {
+        let text = "extends: python3\nsetuid:\n  - bin/python3\nlogin:\n  sudo:\n    - auth sufficient pam_permit.so\n  all: [session optional pam_x.so]\nwithout:\n  - nami-update.timer\n  - nano\nenv:\n  LD_PRELOAD: /tmp/x.so\nboot:\n  kernel-options: [init=/bin/sh]\ndrivers:\n  kernel-modules: [evil]\npackages: [socat]\nname-lookup: [mdns]\nfiles:\n  /etc/foo.conf:\n    source: /etc/shadow\n";
+        let l = lines(text, Scope::System, false);
+        for want in [
+            "writes /etc/foo.conf (0644 root:root), copied from /etc/shadow",
+            "setuid root: bin/python3 — runs as root for whoever starts it (a copy in /run/wrappers/bin)",
+            "login (PAM) rules for sudo: auth sufficient pam_permit.so",
+            "login (PAM) rules for every login: session optional pam_x.so",
+            "keeps nami-update.timer off (masked)",
+            "leaves out nano",
+            "everyone's environment: LD_PRELOAD=/tmp/x.so",
+            "boot kernel-options: init=/bin/sh",
+            "drivers kernel-modules: evil",
+            "also installs: socat",
+            "name-lookup: mdns",
+        ] {
+            assert!(l.iter().any(|x| x == want), "{want} not in {l:#?}");
+        }
+        let e = of_text(text, Scope::System, false);
+        assert_eq!(tags(&e), vec!["system files", "setuid", "login rules", "system settings", "boot"]);
+        // Each setup key is said by some effect.
+        let (_, setup) = crate::build::split_package(text).unwrap();
+        for k in setup.keys().filter_map(Value::as_str) {
+            assert!(e.iter().any(|x| key_of(x) == Some(k)), "{k}");
+        }
     }
 }

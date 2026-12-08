@@ -6,9 +6,9 @@
 //!                      | "symlink" "target" <str>
 //!                      | "directory" ("entry" "(" "name" <str> "node" node ")")* ) ")"
 
-use std::fs::{self, File, FileTimes, Permissions};
+use std::fs::{self, File, FileTimes, OpenOptions, Permissions};
 use std::io::{self, Read, Write};
-use std::os::unix::fs::{symlink, PermissionsExt};
+use std::os::unix::fs::{symlink, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -16,6 +16,15 @@ use anyhow::{bail, ensure, Context, Result};
 use sha2::{Digest, Sha256};
 
 const MAX_STR: u64 = 64 * 1024;
+
+/// Folders inside folders an archive may hold. PATH_MAX stops a real tree long before this.
+pub const MAX_DEPTH: usize = 1024;
+
+/// A new file, never an existing one or one a link points to: unpacking writes only into the
+/// tree it makes.
+pub fn create_new(path: &Path) -> io::Result<File> {
+    OpenOptions::new().read(true).write(true).create_new(true).custom_flags(libc::O_NOFOLLOW).mode(0o600).open(path)
+}
 
 /// Names that differ only in case in one folder on a Mac's store (APFS ignores case): the
 /// second and later get this and a number, as Nix's `use-case-hack` does on macOS, so a store
@@ -167,14 +176,15 @@ pub fn unpack(r: &mut impl Read, dest: &Path) -> Result<()> {
 
 fn unpack_with(r: &mut impl Read, dest: &Path, hack: bool) -> Result<()> {
     expect(r, "nix-archive-1")?;
-    node(r, dest, hack)
+    node(r, dest, hack, 0)
 }
 
 fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
     hay.windows(needle.len()).position(|w| w == needle)
 }
 
-fn node(r: &mut impl Read, path: &Path, hack: bool) -> Result<()> {
+fn node(r: &mut impl Read, path: &Path, hack: bool, depth: usize) -> Result<()> {
+    ensure!(depth <= MAX_DEPTH, "NAR: folders nested more than {MAX_DEPTH} deep");
     expect(r, "(")?;
     expect(r, "type")?;
     match read_str(r)?.as_str() {
@@ -189,7 +199,7 @@ fn node(r: &mut impl Read, path: &Path, hack: bool) -> Result<()> {
                 bail!("NAR: expected 'contents', got {tag:?}");
             }
             let len = read_u64(r)?;
-            let mut f = File::create(path).with_context(|| format!("creating {}", path.display()))?;
+            let mut f = create_new(path).with_context(|| format!("creating {}", path.display()))?;
             let copied = io::copy(&mut r.take(len), &mut f)?;
             if copied != len {
                 bail!("NAR: truncated file contents");
@@ -210,6 +220,9 @@ fn node(r: &mut impl Read, path: &Path, hack: bool) -> Result<()> {
             fs::create_dir(path).with_context(|| format!("creating {}", path.display()))?;
             // With the case hack: how many of each lowercase name so far.
             let mut seen: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
+            // Nix writes a folder's names sorted and once each, and refuses any other order: a
+            // name twice could make a link and then write through it.
+            let mut last: Option<String> = None;
             loop {
                 match read_str(r)?.as_str() {
                     ")" => break,
@@ -220,6 +233,10 @@ fn node(r: &mut impl Read, path: &Path, hack: bool) -> Result<()> {
                         if name.is_empty() || name == "." || name == ".." || name.contains('/') || name.contains('\0') {
                             bail!("NAR: unsafe entry name {name:?}");
                         }
+                        if let Some(prev) = &last {
+                            ensure!(prev.as_bytes() < name.as_bytes(), "NAR: entry {name:?} comes after {prev:?} (repeated or out of order)");
+                        }
+                        last = Some(name.clone());
                         expect(r, "node")?;
                         let name = if hack {
                             ensure!(!name.contains(CASE_HACK_SUFFIX), "NAR: entry name {name:?} has {CASE_HACK_SUFFIX:?} in it");
@@ -236,7 +253,7 @@ fn node(r: &mut impl Read, path: &Path, hack: bool) -> Result<()> {
                         } else {
                             name
                         };
-                        node(r, &path.join(name), hack)?;
+                        node(r, &path.join(name), hack, depth + 1)?;
                         expect(r, ")")?;
                     }
                     other => bail!("NAR: unexpected {other:?} in directory"),
@@ -337,35 +354,22 @@ mod tests {
         for t in ["(", "type", "directory"] {
             s(&mut nar, t.as_bytes());
         }
-        for (name, body) in [("Makefile", "a"), ("aa", "c"), ("makefile", "b"), ("makeFile", "d")] {
-            let _ = body;
+        for (name, body) in [("Makefile", "a"), ("aa", "c"), ("makeFile", "d"), ("makefile", "b")] {
             for t in ["entry", "(", "name", name, "node", "(", "type", "regular", "contents", body, ")", ")"] {
                 s(&mut nar, t.as_bytes());
             }
         }
         s(&mut nar, b")");
-        // Nix sorts them by bytes; the archive above doesn't, but unpacking doesn't mind.
         let dir = std::env::temp_dir().join(format!("nami-nar-hack-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let out = dir.join("out");
         unpack_with(&mut nar.as_slice(), &out, true).unwrap();
         assert_eq!(fs::read_to_string(out.join("Makefile")).unwrap(), "a");
-        assert_eq!(fs::read_to_string(out.join("makefile~nix~case~hack~1")).unwrap(), "b");
-        assert_eq!(fs::read_to_string(out.join("makeFile~nix~case~hack~2")).unwrap(), "d");
+        assert_eq!(fs::read_to_string(out.join("makeFile~nix~case~hack~1")).unwrap(), "d");
+        assert_eq!(fs::read_to_string(out.join("makefile~nix~case~hack~2")).unwrap(), "b");
         let mut again = Vec::new();
         dump_with(&out, &mut again, true).unwrap();
-        let mut sorted = Vec::new();
-        s(&mut sorted, b"nix-archive-1");
-        for t in ["(", "type", "directory"] {
-            s(&mut sorted, t.as_bytes());
-        }
-        for (name, body) in [("Makefile", "a"), ("aa", "c"), ("makeFile", "d"), ("makefile", "b")] {
-            for t in ["entry", "(", "name", name, "node", "(", "type", "regular", "contents", body, ")", ")"] {
-                s(&mut sorted, t.as_bytes());
-            }
-        }
-        s(&mut sorted, b")");
-        assert_eq!(again, sorted);
+        assert_eq!(again, nar);
         // A name with the suffix in an archive is refused, rather than taken for the hack's.
         let mut bad = Vec::new();
         for t in ["nix-archive-1", "(", "type", "directory", "entry", "(", "name", "x~nix~case~hack~1", "node", "(", "type", "regular", "contents", "", ")", ")", ")"] {
@@ -374,5 +378,47 @@ mod tests {
         assert!(unpack_with(&mut bad.as_slice(), &dir.join("bad"), true).is_err());
         crate::store::make_writable(&dir).unwrap();
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn archive(tokens: &[&str]) -> Vec<u8> {
+        let mut nar = Vec::new();
+        for t in tokens {
+            s(&mut nar, t.as_bytes());
+        }
+        nar
+    }
+
+    /// A link and then a file of the same name would write wherever the link points.
+    #[test]
+    fn a_repeated_name_is_refused_and_nothing_is_written_through_a_link() {
+        let dir = std::env::temp_dir().join(format!("nami-nar-twice-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let victim = dir.join("victim");
+        fs::write(&victim, "mine").unwrap();
+        let nar = archive(&["nix-archive-1", "(", "type", "directory",
+            "entry", "(", "name", "x", "node", "(", "type", "symlink", "target", victim.to_str().unwrap(), ")", ")",
+            "entry", "(", "name", "x", "node", "(", "type", "regular", "contents", "pwned", ")", ")", ")"]);
+        assert!(unpack(&mut nar.as_slice(), &dir.join("out")).is_err());
+        assert_eq!(fs::read_to_string(&victim).unwrap(), "mine");
+        // Out of order is refused the same way.
+        let nar = archive(&["nix-archive-1", "(", "type", "directory",
+            "entry", "(", "name", "b", "node", "(", "type", "regular", "contents", "", ")", ")",
+            "entry", "(", "name", "a", "node", "(", "type", "regular", "contents", "", ")", ")", ")"]);
+        assert!(unpack(&mut nar.as_slice(), &dir.join("out2")).is_err());
+        // A file never goes through a link that's already there, even at the top.
+        std::os::unix::fs::symlink(&victim, dir.join("top")).unwrap();
+        let nar = archive(&["nix-archive-1", "(", "type", "regular", "contents", "pwned", ")"]);
+        assert!(unpack(&mut nar.as_slice(), &dir.join("top")).is_err());
+        assert_eq!(fs::read_to_string(&victim).unwrap(), "mine");
+        crate::store::make_writable(&dir).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn folders_nested_too_deep_are_refused() {
+        let nar = archive(&["(", "type", "directory", ")"]);
+        let err = node(&mut nar.as_slice(), Path::new("/nonexistent-nami-depth"), false, MAX_DEPTH + 1).unwrap_err();
+        assert!(err.to_string().contains("nested"), "{err}");
     }
 }

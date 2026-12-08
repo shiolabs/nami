@@ -76,6 +76,16 @@ eval "$(nami hook bash)"     # zsh: nami hook zsh
 
 In fish, add `nami hook fish | source` to `config.fish`. With direnv instead, put `eval "$(nami env)"` in an `.envrc`.
 
+The hook loads only a project you allowed. A project you cloned could set anything in your shell, so the first time you `cd` into one, nami says so on one line and loads nothing:
+
+```text
+nami: /home/ada/code/shop has a project; `nami allow` loads it here
+```
+
+Read its `project.nami.yaml`, then run `nami allow` in its folder. nami remembers the project as it is then: its file, its `nami.lock` and the local files and package folders it lists. If any of them changes, the hook stops loading it and asks again. Projects you make with `nami new` are allowed already. `nami allow --remove` takes the permission back. The hook passes by a project file that belongs to someone else, or that sits in a folder anyone can write to, such as `/tmp`.
+
+Names under `env:` are variable names: letters, digits and `_`, not starting with a digit.
+
 ## Run a task
 
 A task is a named command. Give it a description and the tasks it needs first when it says more than one line.

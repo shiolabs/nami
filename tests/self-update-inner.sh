@@ -34,6 +34,9 @@ nami catalog sign $S/releases/9.9.9/SHA256SUMS --key test-1 >/dev/null
 (cd $S && /nix/var/nami/profiles/default/bin/python3 -m http.server 8000 >/tmp/http.log 2>&1 &)
 sleep 2
 nami update --from http://localhost:8000/menu/nixos-unstable --trust "$key" 2>&1 | tail -2
+# A --trust key is for catalogs alone: releases take nami's own keys and root's release-keys
+# file (which nami's installer writes), one key a line.
+printf '%s\n' "$key" > /nix/var/nami/release-keys && chown 0:0 /nix/var/nami/release-keys && chmod 644 /nix/var/nami/release-keys
 useradd -m -s /bin/bash -G sudo bob
 
 echo "== updating by itself"

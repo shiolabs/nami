@@ -2,17 +2,22 @@
 # Takes nami off a Mac: what install-mac.sh did, undone. (uninstall.sh is Linux's.)
 #   sudo sh /nix/var/nami/uninstall.sh
 #
-# The store volume ("Nix Store" at /nix) goes with it when nami made it and nothing else
-# uses it. When Nix shares it (installed before nami, or after), only nami's parts go:
+# /nix goes with it when nami made it and nothing else uses it: the folder it leads to
+# (/System/Volumes/Data/nami/nix) and its line in /etc/synthetic.conf, or, on a Mac installed before
+# that, the store volume ("Nix Store" at /nix), its fstab line and the LaunchDaemon that
+# mounts it. When Nix shares it (installed before nami, or after), only nami's parts go:
 # its state (/nix/var/nami), its roots in Nix's (/nix/var/nix/gcroots/nami), its daemon,
-# its shell lines. Nix, its store and the volume stay, as they are.
+# its shell lines. Nix, its store and /nix stay, as they are.
 set -eu
 [ "$(uname -s)" = Darwin ] || { echo "uninstall-mac.sh is for macOS (uninstall.sh is Linux's)"; exit 1; }
 [ "$(id -u)" -eq 0 ] || { echo "run as root (sudo $0)"; exit 1; }
-# This script is on the volume it takes away (/nix/var/nami/uninstall.sh): run from a copy,
-# as sh reads it while it runs.
+# The folder /nix leads to, and the link as synthetic.conf says it: install-mac.sh's.
+NIX_FOLDER=/System/Volumes/Data/nami/nix
+NIX_LINK=System/Volumes/Data/nami/nix
+# This script is in the folder or volume it takes away (/nix/var/nami/uninstall.sh): run from
+# a copy, as sh reads it while it runs.
 case $0 in
-  /nix/*)
+  /nix/*|"$NIX_FOLDER"/*|/nami/nix/*)
     copy=$(mktemp /tmp/nami-uninstall.XXXXXX)
     cp "$0" "$copy"
     NAMI_UNINSTALL_COPY=$copy exec sh "$copy" "$@" ;;
@@ -100,7 +105,11 @@ if [ -d "/Library/Application Support/nami" ]; then
   echo "removed the apps from Homebrew's casks nami kept (/Library/Application Support/nami)"
 fi
 
-# Whether nami made the volume (its LaunchDaemon mounts it), and whether Nix uses it.
+# Whether nami made /nix (a link to its folder, or a volume its LaunchDaemon mounts), and
+# whether Nix uses it.
+folder=0
+t=$(readlink /nix 2>/dev/null || true); t=${t#/}; t=${t#System/Volumes/Data/}
+if [ -L /nix ] && [ "$t" = "${NIX_LINK#System/Volumes/Data/}" ]; then folder=1; fi
 ours=0; [ -f "$STORE_PLIST" ] && ours=1
 nix=0; [ -e /nix/var/nix/db/db.sqlite ] && nix=1
 
@@ -108,9 +117,27 @@ if [ "$nix" = 1 ]; then
   # Nix owns the store: nami lets go of its paths (nix-collect-garbage frees them).
   rm -rf -- /nix/var/nix/gcroots/nami /nix/var/nix/gcroots/tray /nix/var/nami
   echo "released nami's store paths to Nix (nix-collect-garbage removes them); Nix and /nix stay"
-  if [ "$ours" = 1 ]; then
+  if [ "$folder" = 1 ]; then
+    echo "$NIX_FOLDER was made by nami and is Nix's now: it stays, and /nix with it"
+  elif [ "$ours" = 1 ]; then
     echo "the volume \"$LABEL\" was made by nami and is Nix's now: it stays, mounted by $STORE_PLIST"
   fi
+elif [ "$folder" = 1 ]; then
+  # nami's folder, nobody else's: it goes, and with it everything in /nix. Nothing else to
+  # undo: no volume, no fstab line, nothing that mounts it (its Time Machine exclusion was
+  # kept on the folder).
+  if [ -d "$NIX_FOLDER" ]; then
+    chmod -R u+w "$NIX_FOLDER" 2>/dev/null || true
+    rm -rf -- "$NIX_FOLDER"
+    echo "removed $NIX_FOLDER (/nix and everything nami installed)"
+  fi
+  # nami's folder around it, when nothing else is in it.
+  rmdir "${NIX_FOLDER%/*}" 2>/dev/null || true
+  if [ -f /etc/synthetic.conf ]; then
+    /usr/bin/sed -i '' -e "\\|^nix${tab}${NIX_LINK}\$|d" -e "\\|^nix${tab}${NIX_FOLDER}\$|d" /etc/synthetic.conf
+    /usr/bin/grep -Eqv '^[[:space:]]*(#|$)' /etc/synthetic.conf || rm -f /etc/synthetic.conf
+  fi
+  echo "/nix, a link to nothing now, goes when the Mac restarts"
 elif [ "$ours" = 1 ]; then
   # nami's volume, nobody else's: the volume goes, and with it everything in /nix.
   uuid=$(/usr/sbin/diskutil info "$LABEL" 2>/dev/null | /usr/bin/awk -F': *' '/Volume UUID/ {print $2; exit}')

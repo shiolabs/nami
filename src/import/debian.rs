@@ -93,14 +93,17 @@ fn dconf_dump(root: &Path, p: &Person) -> Option<std::result::Result<String, Str
     cmd.args(["dump", "/"]);
     let me_here = root == Path::new("/") && std::env::var_os("HOME").is_some_and(|h| Path::new(&h) == p.home);
     if !me_here {
-        // Someone else's, or an old disk's: read their database file itself.
-        let profile = std::env::temp_dir().join(format!("nami-import-dconf-{}", std::process::id()));
+        // Someone else's, or an old disk's: read their database file itself. The profile goes in
+        // a scratch folder of our own: a name others can guess could be theirs to point elsewhere.
+        let Ok(scratch) = crate::new::private_scratch("nami-import-dconf") else { return Some(Err("couldn't write a dconf profile".into())) };
+        let profile = scratch.join("profile");
         if std::fs::write(&profile, "user-db:user\n").is_err() {
+            let _ = std::fs::remove_dir_all(&scratch);
             return Some(Err("couldn't write a dconf profile".into()));
         }
         cmd.env("DCONF_PROFILE", &profile).env("XDG_CONFIG_HOME", p.home.join(".config")).env_remove("DBUS_SESSION_BUS_ADDRESS");
         let out = cmd.output();
-        let _ = std::fs::remove_file(&profile);
+        let _ = std::fs::remove_dir_all(&scratch);
         return Some(dump_result(out));
     }
     Some(dump_result(cmd.output()))

@@ -18,7 +18,8 @@ pub struct Report {
     pub files: Vec<(String, String)>,
 }
 
-/// A `!secret` value, in a line or as a block after it: `<secret>` instead.
+/// A `!secret` value, or a password's (its hash too: `password:`), in a line or as a block
+/// after it: `<secret>` instead.
 pub fn without_secrets(text: &str) -> String {
     let mut out = Vec::new();
     let mut block: Option<usize> = None;
@@ -30,10 +31,11 @@ pub fn without_secrets(text: &str) -> String {
             }
             block = None;
         }
-        match line.find("!secret") {
+        let at = line.find("!secret").or_else(|| password_value_at(line));
+        match at {
             Some(at) => {
-                let rest = line[at + "!secret".len()..].trim();
-                if rest.starts_with('|') || rest.starts_with('>') {
+                let rest = line[at..].strip_prefix("!secret").unwrap_or(&line[at..]).trim();
+                if rest.is_empty() || rest.starts_with('|') || rest.starts_with('>') {
                     block = Some(indent);
                 }
                 out.push(format!("{}<secret>", &line[..at]));
@@ -42,6 +44,18 @@ pub fn without_secrets(text: &str) -> String {
         }
     }
     out.join("\n")
+}
+
+/// Where the value starts in a line `password: ...` (any key ending in password, in a list
+/// too); None for other lines.
+fn password_value_at(line: &str) -> Option<usize> {
+    let (key, _) = line.split_once(':')?;
+    let key = key.trim().trim_start_matches("- ").trim().trim_matches(['"', '\'']);
+    if !key.to_ascii_lowercase().ends_with("password") || key.contains(' ') {
+        return None;
+    }
+    let colon = line.find(':')? + 1;
+    Some(colon + (line.len() - colon - line[colon..].trim_start().len()).min(1))
 }
 
 fn nami(args: &[&str]) -> String {
@@ -139,5 +153,9 @@ mod tests {
     fn secrets_left_out() {
         let text = "env:\n  KEY: !secret \"YWdl\"\n  OTHER: 1\nfiles:\n  a: !secret |\n    line one\n    line two\n  b: 2\n";
         assert_eq!(without_secrets(text), "env:\n  KEY: <secret>\n  OTHER: 1\nfiles:\n  a: <secret>\n  b: 2");
+        let users = "users:\n  ada:\n    password: $6$salt$hash\n    hashed_password: \"$y$j9T$x\"\n    shell: zsh\n  - password: |\n      $6$abc\n  bob: { admin: true }\n";
+        let said = without_secrets(users);
+        assert!(!said.contains('$'), "{said}");
+        assert!(said.contains("    password: <secret>") && said.contains("    hashed_password: <secret>") && said.contains("shell: zsh") && said.contains("bob:"), "{said}");
     }
 }

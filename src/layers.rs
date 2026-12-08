@@ -48,7 +48,7 @@ pub fn set_mode(m: Mode) {
     *LOOKED_UP.lock().unwrap() = None;
 }
 
-fn mode() -> Mode {
+pub(crate) fn mode() -> Mode {
     match MODE.load(Ordering::Relaxed) {
         1 => Mode::Locked,
         2 => Mode::Update,
@@ -219,12 +219,78 @@ fn files_at(src: &Source, rev: &str) -> Result<PathBuf> {
     Ok(dest)
 }
 
+/// What a package folder sets up, a line each, as the install question says it.
+fn effect_lines(root: &Path, folder: &str) -> Vec<String> {
+    let text = std::fs::read_to_string(crate::oldnames::find_in(&root.join(folder), crate::build::RECIPE_FILE)).unwrap_or_default();
+    crate::effects::of_text(&text, crate::effects::Scope::System, crate::index::MAC).iter().map(crate::effects::line).collect()
+}
+
+/// Moving a package's pin from `old` to `new`: when what it sets up changes, the changes are
+/// said and taken only with a yes, in a terminal. Elsewhere the pin stays.
+fn take_changed_effects(src: &Source, old: &str, new: &str) -> Result<bool> {
+    use std::io::{IsTerminal, Write};
+    let after = effect_lines(&files_at(src, new)?, &src.layer);
+    let before = files_at(src, old).map(|r| effect_lines(&r, &src.layer)).unwrap_or_default();
+    if before == after {
+        return Ok(true);
+    }
+    let e = crate::style::err();
+    eprintln!("{}", e.bold(&format!("{}/{} sets up something else at {}:", src.key, src.layer, &new[..12])));
+    for l in before.iter().filter(|l| !after.contains(l)) {
+        eprintln!("  - {l}");
+    }
+    for l in after.iter().filter(|l| !before.contains(l)) {
+        eprintln!("  + {l}");
+    }
+    if !std::io::stdin().is_terminal() {
+        eprintln!("{}", e.dim(&format!("Kept at {}: `nami layers --update` in a terminal reads the changes and asks.", &old[..12])));
+        return Ok(false);
+    }
+    eprint!("Take the new commit? [y/N] ");
+    std::io::stderr().flush()?;
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer)?;
+    let yes = matches!(answer.trim().to_lowercase().as_str(), "y" | "yes");
+    if !yes {
+        eprintln!("{}", e.dim(&format!("Kept at {}.", &old[..12])));
+    }
+    Ok(yes)
+}
+
 /// A recipe folder from a repo, as the file next to `lock` has it pinned, if it's here:
 /// what `nami remove` reads to say what goes.
 pub fn pinned_folder(lock: &Path, inc: &str) -> Option<PathBuf> {
     let src = parse(inc).ok()?;
     let pin = crate::lock::load(lock).ok()?.layers.get(&src.key)?.clone();
     Some(files_here(&src, &pin.rev)?.join(&src.layer)).filter(|d| d.is_dir())
+}
+
+/// The commit `inc`'s repo is pinned at in `lock`, if it is.
+pub fn pinned_rev(lock: &Path, inc: &str) -> Option<String> {
+    let src = parse(inc).ok()?;
+    crate::lock::load(lock).ok()?.layers.get(&src.key).filter(|p| p.url == src.url).map(|p| p.rev.clone())
+}
+
+/// Pins `inc`'s repo in `lock` at `rev`, the commit whose effects were shown and said yes to,
+/// so the install sets up that commit and no other. One pinned elsewhere already is refused:
+/// what was shown isn't what would be set up.
+pub fn pin_approved(lock: &Path, inc: &str, rev: &str) -> Result<()> {
+    ensure!(is_commit(rev), "{rev:?} isn't a commit");
+    let src = parse(inc)?;
+    let mut l = crate::lock::load(lock)?;
+    match l.layers.get(&src.key) {
+        Some(p) if p.url == src.url && p.rev.eq_ignore_ascii_case(rev) => return Ok(()),
+        Some(p) => bail!(
+            "{} is pinned at {} in {}, not at {}, the commit you were shown: nothing was changed. Install it again to see what it does at its commit",
+            src.key,
+            &p.rev[..p.rev.len().min(12)],
+            lock.display(),
+            &rev[..12]
+        ),
+        None => {}
+    }
+    l.layers.insert(src.key.clone(), Pin { url: src.url, git_ref: src.git_ref, rev: rev.to_lowercase() });
+    crate::lock::save(lock, &l)
 }
 
 pub fn layer_file(root: &Path, layer: &str) -> Option<PathBuf> {
@@ -304,7 +370,8 @@ impl Session {
                 if rev != p.rev {
                     eprintln!("{}", crate::style::err().line(&format!("~ {}: {} -> {} (pinned in {lock_name})", src.key, &p.rev[..12], &rev[..12])));
                 }
-                rev
+                // A package that sets up something else at the new commit: said, and a yes first.
+                if recipe && rev != p.rev && !take_changed_effects(&src, &p.rev, &rev)? { p.rev } else { rev }
             }
             (Some(p), Mode::Offline) => {
                 ensure!(files_here(&src, &p.rev).is_some(), "{} is pinned at {} in {lock_name}, but isn't fetched here yet: {pin_it} in that folder fetches it", src.key, &p.rev[..12]);
@@ -409,6 +476,26 @@ mod tests {
             assert!(parse(bad).is_err(), "{bad}");
         }
         assert!(is_remote("github:a/b") && is_remote("git+file:///x") && !is_remote("./x.nami.yaml") && !is_remote("ubuntu"));
+    }
+
+    #[test]
+    fn the_commit_said_yes_to_is_the_one_pinned() {
+        let d = std::env::temp_dir().join(format!("nami-layers-approved-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let lock = d.join("nami.lock");
+        let (a, b) = ("a".repeat(40), "b".repeat(40));
+        let pkg = "github:ada/p/packages/x";
+        assert_eq!(pinned_rev(&lock, pkg), None);
+        pin_approved(&lock, pkg, &a).unwrap();
+        assert_eq!(pinned_rev(&lock, pkg).as_deref(), Some(a.as_str()));
+        // Another package of the same repo, at the same commit: fine.
+        pin_approved(&lock, "github:ada/p/packages/y", &a).unwrap();
+        // Pinned at another commit than the one shown: refused, the pin as it was.
+        assert!(pin_approved(&lock, pkg, &b).unwrap_err().to_string().contains("the commit you were shown"));
+        assert_eq!(pinned_rev(&lock, pkg).as_deref(), Some(a.as_str()));
+        assert!(pin_approved(&lock, pkg, "main").is_err());
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

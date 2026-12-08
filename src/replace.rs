@@ -217,21 +217,31 @@ fn commit(store: &Store, from: &str, to: &str, pairs: &[(String, String)], refer
     store.commit_path(&tmp, &format!("{STORE_DIR}/{to}"), references)
 }
 
+/// A copy of the tree at `from`, paths written over. Folder by folder from a
+/// list, not by calling itself, and each file through a window of its own
+/// size: run by the daemon as root, on a path anyone may have added, it holds
+/// neither a deep tree's calls nor a large file in memory.
 fn copy(from: &Path, to: &Path, pairs: &HashMap<&[u8], (&[u8], &[u8])>) -> Result<()> {
-    let meta = from.symlink_metadata()?;
-    if meta.file_type().is_symlink() {
-        let target = written_over(fs::read_link(from)?.as_os_str().as_encoded_bytes(), pairs);
-        // SAFETY: from an OsStr's bytes, with ASCII written over ASCII.
-        std::os::unix::fs::symlink(unsafe { std::ffi::OsStr::from_encoded_bytes_unchecked(&target) }, to)?;
-    } else if meta.is_dir() {
-        fs::create_dir(to)?;
-        for e in fs::read_dir(from)? {
-            let e = e?;
-            copy(&e.path(), &to.join(e.file_name()), pairs)?;
+    let mut todo = vec![(from.to_path_buf(), to.to_path_buf())];
+    while let Some((from, to)) = todo.pop() {
+        let meta = from.symlink_metadata()?;
+        if meta.file_type().is_symlink() {
+            let target = written_over(fs::read_link(&from)?.as_os_str().as_encoded_bytes(), pairs);
+            // SAFETY: from an OsStr's bytes, with ASCII written over ASCII.
+            std::os::unix::fs::symlink(unsafe { std::ffi::OsStr::from_encoded_bytes_unchecked(&target) }, &to)?;
+        } else if meta.is_dir() {
+            fs::create_dir(&to)?;
+            for e in fs::read_dir(&from)? {
+                let e = e?;
+                todo.push((e.path(), to.join(e.file_name())));
+            }
+        } else {
+            ensure!(meta.is_file(), "{} is neither a file, a folder nor a link", from.display());
+            let mut out = std::io::BufWriter::new(fs::File::create_new(&to)?);
+            write_over(fs::File::open(&from)?, &mut out, pairs)?;
+            std::io::Write::flush(&mut out)?;
+            fs::set_permissions(&to, fs::Permissions::from_mode(meta.permissions().mode() & 0o755 | 0o200))?;
         }
-    } else {
-        fs::write(to, written_over(&fs::read(from)?, pairs))?;
-        fs::set_permissions(to, fs::Permissions::from_mode(meta.permissions().mode() & 0o755 | 0o200))?;
     }
     Ok(())
 }
@@ -239,23 +249,65 @@ fn copy(from: &Path, to: &Path, pairs: &HashMap<&[u8], (&[u8], &[u8])>) -> Resul
 /// Old paths are found by their 32-character hash, as Nix finds references. Where only the
 /// hashes differ, a hash alone is written over too.
 fn written_over(data: &[u8], pairs: &HashMap<&[u8], (&[u8], &[u8])>) -> Vec<u8> {
+    let mut out = Vec::with_capacity(data.len());
+    write_over(data, &mut out, pairs).expect("writing to memory");
+    out
+}
+
+/// `written_over`, from `input` to `output` a piece at a time: what's kept
+/// is one piece and the longest path's length.
+fn write_over(input: impl std::io::Read, output: &mut impl std::io::Write, pairs: &HashMap<&[u8], (&[u8], &[u8])>) -> std::io::Result<()> {
+    write_over_by(input, output, pairs, 1 << 20)
+}
+
+fn write_over_by(mut input: impl std::io::Read, output: &mut impl std::io::Write, pairs: &HashMap<&[u8], (&[u8], &[u8])>, piece: usize) -> std::io::Result<()> {
     let is_b32 = |b: u8| b.is_ascii_digit() || (b.is_ascii_lowercase() && !b"eotu".contains(&b));
-    let mut out = data.to_vec();
-    let mut run = 0usize;
-    for i in 0..data.len() {
-        run = if is_b32(data[i]) { run + 1 } else { 0 };
-        if run < 32 {
-            continue;
+    // How far a match starting at a byte may look and write.
+    let reach = pairs.values().map(|(o, n)| o.len().max(n.len())).max().unwrap_or(0).max(32);
+    // As read (where matches are looked for) and as written over; `next`: the next byte to look at.
+    let (mut data, mut out): (Vec<u8>, Vec<u8>) = (Vec::new(), Vec::new());
+    let (mut next, mut run) = (0usize, 0usize);
+    loop {
+        let start = data.len();
+        data.resize(start + piece, 0);
+        let mut got = 0;
+        while got < piece {
+            match input.read(&mut data[start + got..]) {
+                Ok(0) => break,
+                Ok(n) => got += n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
+            }
         }
-        let at = i + 1 - 32;
-        let Some((old, new)) = pairs.get(&data[at..=i]) else { continue };
-        if old[32..] == new[32..] {
-            out[at..=i].copy_from_slice(&new[..32]);
-        } else if data[at..].starts_with(old) {
-            out[at..at + new.len()].copy_from_slice(new);
+        data.truncate(start + got);
+        out.extend_from_slice(&data[start..]);
+        let end = got < piece;
+        // A match ending at byte i starts at i + 1 - 32 and looks `reach` bytes on from there.
+        let upto = if end { data.len() } else { (data.len() + 32).saturating_sub(reach) };
+        for i in next..upto {
+            run = if is_b32(data[i]) { run + 1 } else { 0 };
+            if run < 32 {
+                continue;
+            }
+            let at = i + 1 - 32;
+            let Some((old, new)) = pairs.get(&data[at..=i]) else { continue };
+            if old[32..] == new[32..] {
+                out[at..=i].copy_from_slice(&new[..32]);
+            } else if data[at..].starts_with(old) && at + new.len() <= out.len() {
+                out[at..at + new.len()].copy_from_slice(new);
+            }
+        }
+        next = next.max(upto);
+        // What no match still to come starts in is done.
+        let done = if end { out.len() } else { next.saturating_sub(31) };
+        output.write_all(&out[..done])?;
+        data.drain(..done);
+        out.drain(..done);
+        next -= done;
+        if end {
+            return Ok(());
         }
     }
-    out
 }
 
 #[cfg(test)]
@@ -272,6 +324,66 @@ mod tests {
         let pairs_named = [(format!("{a}-libpng-1.6"), format!("{b}-libpng-1.7"))];
         let m: HashMap<&[u8], (&[u8], &[u8])> = pairs_named.iter().map(|(o, n)| (&o.as_bytes()[..32], (o.as_bytes(), n.as_bytes()))).collect();
         assert_eq!(written_over(format!("/nix/store/{a}-libpng-1.6/x {a}").as_bytes(), &m), format!("/nix/store/{b}-libpng-1.7/x {a}").into_bytes());
+    }
+
+    // A file is written over a piece at a time now (the root daemon held two
+    // whole copies of one): the same bytes as the whole file at once, wherever
+    // the pieces end, a path cut in two by them too.
+    #[test]
+    fn a_piece_at_a_time_is_the_same_as_all_at_once() {
+        fn whole(data: &[u8], pairs: &HashMap<&[u8], (&[u8], &[u8])>) -> Vec<u8> {
+            let is_b32 = |b: u8| b.is_ascii_digit() || (b.is_ascii_lowercase() && !b"eotu".contains(&b));
+            let mut out = data.to_vec();
+            let mut run = 0usize;
+            for i in 0..data.len() {
+                run = if is_b32(data[i]) { run + 1 } else { 0 };
+                if run < 32 {
+                    continue;
+                }
+                let at = i + 1 - 32;
+                let Some((old, new)) = pairs.get(&data[at..=i]) else { continue };
+                if old[32..] == new[32..] {
+                    out[at..=i].copy_from_slice(&new[..32]);
+                } else if data[at..].starts_with(old) {
+                    out[at..at + new.len()].copy_from_slice(new);
+                }
+            }
+            out
+        }
+        let (a, b, c, d) = ("a".repeat(32), "b".repeat(32), "c".repeat(32), "d".repeat(32));
+        let pairs = [(format!("{a}-libpng-1.6"), format!("{b}-libpng-1.7")), (format!("{c}-zlib-1.3"), format!("{d}-zlib-1.3"))];
+        let m: HashMap<&[u8], (&[u8], &[u8])> = pairs.iter().map(|(o, n)| (&o.as_bytes()[..32], (o.as_bytes(), n.as_bytes()))).collect();
+        let text = format!("x{a}-libpng-1.6/lib:{c}-zlib-1.3 {a} 9{c}{a}-libpng-1.6\0\x01{c}-zlib-1.3/{a}-libpng-1.6");
+        let want = whole(text.as_bytes(), &m);
+        assert_ne!(want, text.as_bytes());
+        for piece in [1, 2, 7, 31, 32, 33, 40, 64, 1000] {
+            let mut got = Vec::new();
+            write_over_by(text.as_bytes(), &mut got, &m, piece).unwrap();
+            assert_eq!(String::from_utf8_lossy(&got), String::from_utf8_lossy(&want), "pieces of {piece}");
+        }
+        assert_eq!(written_over(text.as_bytes(), &m), want);
+        assert_eq!(written_over(b"", &m), b"");
+    }
+
+    // A deep tree is copied without a call per level, and a FIFO isn't opened.
+    #[test]
+    fn copies_a_deep_tree_and_refuses_a_fifo() {
+        let dir = std::env::temp_dir().join(format!("nami-replace-copy-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let mut deep = dir.join("from");
+        for _ in 0..200 {
+            deep = deep.join("d");
+        }
+        fs::create_dir_all(&deep).unwrap();
+        fs::write(deep.join("f"), "x").unwrap();
+        let m = HashMap::new();
+        copy(&dir.join("from"), &dir.join("to"), &m).unwrap();
+        assert_eq!(fs::read(dir.join("to").join(deep.strip_prefix(dir.join("from")).unwrap()).join("f")).unwrap(), b"x");
+        let fifo = std::ffi::CString::new(dir.join("from/zz").to_str().unwrap()).unwrap();
+        // SAFETY: a path we made, as a C string.
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o644) }, 0);
+        assert!(copy(&dir.join("from"), &dir.join("to2"), &m).is_err());
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

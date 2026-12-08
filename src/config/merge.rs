@@ -22,7 +22,11 @@ pub(super) fn load_whole(text: &str, name: &str, base: &Path) -> anyhow::Result<
     let used = layers.finish();
     let (value, mine) = value?;
     let value = crate::wifi::expand(value, name)?;
-    let mine = crate::wifi::expand(mine, name)?;
+    let mut mine = crate::wifi::expand(mine, name)?;
+    let mut value = value;
+    // A program's settings under its package, as the files they are.
+    crate::package_settings::expand(&mut value, name, base)?;
+    crate::package_settings::expand(&mut mine, name, base)?;
     let order: Vec<Value> = mine.as_mapping().map(|m| m.keys().cloned().collect()).unwrap_or_default();
     let mut value = complete(value, name, &mine)?;
     if let Some(m) = value.as_mapping_mut() {
@@ -87,7 +91,7 @@ pub(super) fn written_keys(merged: Value, sources: &[(String, Value)]) -> Value 
                 }
             }
             "wrappers" => {
-                let paths = v.as_sequence().into_iter().flatten().filter_map(Value::as_str).map(|w| Value::from(w.strip_prefix("4755 ").unwrap_or(w))).collect();
+                let paths = v.as_sequence().into_iter().flatten().filter_map(Value::as_str).map(|w| Value::from(super::read::wrapper_owner(w.strip_prefix("4755 ").unwrap_or(w)).1)).collect();
                 out.insert("setuid".into(), Value::Sequence(paths));
             }
             "early-boot" => under(&mut out, "boot", "microcode".into(), v),
@@ -183,21 +187,49 @@ fn local_paths(value: &mut Value, at: &dyn Fn(&str) -> String) {
     }
 }
 
-/// `source: ./x` anywhere in it, rewritten by `at`.
-fn local_sources(value: &mut Value, at: &dyn Fn(&str) -> String) {
+/// `source: ./x` anywhere in it, rewritten by `at`. `inside`: a folder from a repo, whose
+/// sources stay in it: never an absolute path, `~`, or a way out with `..` or a link.
+fn local_sources(value: &mut Value, at: &dyn Fn(&str) -> String, inside: Option<&Path>, name: &str) -> anyhow::Result<()> {
     match value {
         Value::Mapping(m) => {
             for (k, v) in m.iter_mut() {
                 match v {
-                    Value::String(s) if k.as_str() == Some("source") && !s.starts_with('/') && !s.starts_with('~') => *s = at(s),
-                    _ => local_sources(v, at),
+                    Value::String(s) if k.as_str() == Some("source") => {
+                        if let Some(dir) = inside {
+                            *s = confined_source(s, at, dir).map_err(|why| anyhow::anyhow!("{name}: source: {s}: {why}"))?;
+                        } else if !s.starts_with('/') && !s.starts_with('~') {
+                            *s = at(s);
+                        }
+                    }
+                    _ => local_sources(v, at, inside, name)?,
                 }
             }
         }
-        Value::Sequence(l) => l.iter_mut().for_each(|v| local_sources(v, at)),
-        Value::Tagged(t) => local_sources(&mut t.value, at),
+        Value::Sequence(l) => l.iter_mut().try_for_each(|v| local_sources(v, at, inside, name))?,
+        Value::Tagged(t) => local_sources(&mut t.value, at, inside, name)?,
         _ => {}
     }
+    Ok(())
+}
+
+/// A source in a folder from a repo, as a full path in it; Err says why it isn't one.
+fn confined_source(s: &str, at: &dyn Fn(&str) -> String, dir: &Path) -> Result<String, String> {
+    const OWN: &str = "a package from a repo takes its files from its own folder";
+    if s.starts_with('/') || s.starts_with('~') || s.split('/').any(|c| c == "..") {
+        return Err(OWN.into());
+    }
+    let full = at(s);
+    let dir = absolute(dir);
+    if !Path::new(&full).starts_with(&dir) {
+        return Err(OWN.into());
+    }
+    // A link in the repo could point anywhere: where it leads stays in the folder too.
+    if let Ok(real) = Path::new(&full).canonicalize()
+        && !real.starts_with(&dir)
+    {
+        return Err(format!("{OWN}, and it leads to {}", real.display()));
+    }
+    Ok(full)
 }
 
 pub(super) fn relative_to(path: &Path, from: &Path) -> String {
@@ -315,6 +347,19 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
                 continue;
             };
             let (build, setup) = crate::build::split_package(&text).map_err(|e| anyhow::anyhow!("{name}: {path}/package.nami.yaml: {e}"))?;
+            let folder_name = dir.canonicalize().ok().and_then(|d| d.file_name().map(|f| f.to_string_lossy().into_owned()));
+            // Whose programs its setuid: names: its own (the catalog's program it sets up, or
+            // what it builds); a package of nami's own, here on disk, may name one it lists.
+            let owner = match build.is_none() {
+                true => crate::build::program_of(&text).or_else(|| crate::yaml_text::from_str(&text).ok().and_then(|v| v.get("name")?.as_str().map(String::from))).or(folder_name.clone()),
+                false => folder_name.clone(),
+            };
+            let own = from_repo.is_none() && folder_name.as_deref().is_some_and(crate::new::is_package);
+            let label = format!("{path}/package.nami.yaml");
+            super::read::SETUID_OWNER.with(|o| match owner.filter(|_| !own) {
+                Some(p) => o.borrow_mut().insert(label.clone(), crate::index::split_version(&p).0.to_string()),
+                None => o.borrow_mut().remove(&label),
+            });
             if build.is_none() {
                 // The program: what `extends:` names (at its version: `syncthing@2.1`), else its name.
                 let program = crate::build::program_of(&text);
@@ -322,16 +367,18 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
                 let folder = dir.canonicalize().ok().and_then(|d| d.file_name().map(|f| f.to_string_lossy().into_owned()));
                 let pkg = program.clone().or(own_name).or(folder).ok_or_else(|| anyhow::anyhow!("{name}: {path}: which package? (name:)"))?;
                 FOLDERS.with(|f| f.borrow_mut().insert(crate::index::split_version(&pkg).0.to_string(), setup.clone()));
+                crate::package_settings::remember(&[&path, crate::index::split_version(&pkg).0], crate::index::split_version(&pkg).0, &text);
                 *p = Value::String(pkg);
             } else if let Some(folder) = dir.canonicalize().ok().and_then(|d| d.file_name().map(|f| f.to_string_lossy().into_owned())) {
                 // One that builds its program can still be a desktop, like niri.
+                crate::package_settings::remember(&[&path, &folder], &folder, &text);
                 FOLDERS.with(|f| f.borrow_mut().insert(folder, setup.clone()));
             }
             if let Some(k) = setup.keys().filter_map(Value::as_str).find(|k| SINGLE_KEYS.contains(k)) {
                 anyhow::bail!("{name}: {path}/package.nami.yaml: {k}: a package only adds; {k}: goes in the file that lists it");
             }
             // Even with nothing to set up, its checks.nami.yaml comes along.
-            folders.push((format!("{path}/package.nami.yaml"), dir, serde_yaml::to_string(&Value::Mapping(setup))?, from_repo));
+            folders.push((label, dir, serde_yaml::to_string(&Value::Mapping(setup))?, from_repo));
         }
     }
     // How deep each package is listed, so for single values the nearer one wins.
@@ -361,7 +408,10 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
         };
         local_paths(&mut own, &at);
         if kind != Kind::Project {
-            local_sources(&mut own, &at);
+            // A package folder from a repo (a community package) reads only its own folder;
+            // a layer from a repo, only its repo.
+            let inside = repo.map(|r| if is_package_nami(name) { base } else { r });
+            local_sources(&mut own, &at, inside, name)?;
         }
     }
     let mut merged = Value::Mapping(Default::default());
@@ -635,4 +685,34 @@ fn merge_at(under: Value, over: Value, at: &mut Vec<String>) -> anyhow::Result<V
         }
         (_, b) => b,
     })
+}
+
+#[cfg(test)]
+mod source_tests {
+    use super::*;
+
+    #[test]
+    fn a_package_from_a_repo_takes_files_from_its_own_folder() {
+        let dir = std::env::temp_dir().join(format!("nami-merge-source-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("repo/packages/p/conf")).unwrap();
+        std::fs::write(dir.join("repo/packages/p/conf/a.conf"), "a").unwrap();
+        std::fs::write(dir.join("repo/secret"), "s").unwrap();
+        std::os::unix::fs::symlink("/etc/hostname", dir.join("repo/packages/p/link")).unwrap();
+        let folder = absolute(&dir.join("repo/packages/p"));
+        let at = |p: &str| tidy(&folder.join(p)).display().to_string();
+        let mut v: Value = serde_yaml::from_str("files:\n  /etc/a.conf: { source: ./conf/a.conf }\n").unwrap();
+        local_sources(&mut v, &at, Some(&folder), "p/package.nami.yaml").unwrap();
+        assert_eq!(v["files"]["/etc/a.conf"]["source"].as_str().unwrap(), folder.join("conf/a.conf").display().to_string());
+        for bad in ["/etc/shadow", "~/.ssh/id_ed25519", "../../secret", "conf/../../../secret", "./link"] {
+            let mut v: Value = serde_yaml::from_str(&format!("files:\n  /etc/x: {{ source: \"{bad}\" }}\n")).unwrap();
+            let e = local_sources(&mut v, &at, Some(&folder), "p/package.nami.yaml").map(|_| String::new()).unwrap_or_else(|e| e.to_string());
+            assert!(e.contains("takes its files from its own folder") || (bad == "./link" && !Path::new("/etc/hostname").exists()), "{bad}: {e}");
+        }
+        // Your own files: as they were.
+        let mut v: Value = serde_yaml::from_str("files:\n  /etc/x: { source: /etc/hosts }\n").unwrap();
+        local_sources(&mut v, &at, None, "system.nami.yaml").unwrap();
+        assert_eq!(v["files"]["/etc/x"]["source"].as_str(), Some("/etc/hosts"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

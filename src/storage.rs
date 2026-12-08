@@ -154,8 +154,9 @@ pub struct Disk {
     pub used: u64,
     /// What can still be written (not what's kept for root).
     pub free: u64,
-    /// A Mac's: the store is a volume of its own (the Nix Store volume) in an APFS container
-    /// it shares with the Mac's other volumes. `size`, `used` and `free` are the container's,
+    /// A Mac's: the store is in an APFS container it shares with the Mac's other volumes (on
+    /// the Data volume, in the folder /nix leads to; or, installed before that, on the Nix
+    /// Store volume). `size`, `used` and `free` are the container's,
     /// as Finder, System Settings and `diskutil info` (Container Total and Free Space) say them.
     pub container: bool,
 }

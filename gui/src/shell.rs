@@ -112,6 +112,20 @@ pub struct Unlock {
     open: Option<std::time::Instant>,
     unlocking: bool,
     watching: bool,
+    /// An admin's change went on: polkit may be keeping their password.
+    kept: bool,
+}
+
+/// Whether an admin's kept password is to be let go now: once what they allowed has ended.
+fn keep_admin_password(admin: bool, kept: &mut bool, changing: bool) -> bool {
+    if !admin {
+        return false;
+    }
+    if changing {
+        *kept = true;
+        return false;
+    }
+    std::mem::take(kept)
 }
 
 pub const UNLOCKED_FOR: std::time::Duration = std::time::Duration::from_secs(5 * 60);
@@ -141,7 +155,7 @@ impl Unlock {
 impl Drop for Unlock {
     /// Closing the window locks it, and polkit's grant goes too.
     fn drop(&mut self) {
-        if self.open.is_some() {
+        if self.open.is_some() || self.kept {
             nami::forget_password();
         }
     }
@@ -338,14 +352,26 @@ impl Shell {
                             return;
                         }
                     }
-                    // Once what's waiting for Apply is known, so each goes on alone.
+                    // Asked for from outside (the launcher): the app's page, with its Install for
+                    // the person to click. Nothing's installed only because it was asked.
                     if this.ready {
-                        for attr in installs::take_asked() {
-                            this.install_asked(&attr, false, cx);
+                        if let Some(attr) = installs::take_asked().pop() {
+                            this.go_asked(&format!("app:{attr}"), cx);
+                            if cx.windows().is_empty() {
+                                let me = cx.entity();
+                                cx.defer(move |cx| open_window(me, cx));
+                                return;
+                            }
                         }
                     }
+                    // An admin's password is kept by polkit for a few minutes: once a change is
+                    // done, it's let go, so nothing asked of Settings later rides on it.
+                    let changing = this.busy() || this.unlock.asking || this.jobs.iter().any(|j| j.state == jobs::State::Waiting);
+                    if keep_admin_password(this.admin(), &mut this.unlock.kept, changing) {
+                        this.lock_settings(cx);
+                    }
                     // Unlocking was for that window alone; with nothing left to do, quit.
-                    if cx.windows().is_empty() && !this.busy() && !this.unlock.asking {
+                    if cx.windows().is_empty() && !this.admin() && !this.busy() && !this.unlock.asking {
                         this.lock_settings(cx);
                     }
                     let idle = this.ready && !this.busy() && !this.install_file.busy() && !this.jobs.iter().any(|j| j.state == jobs::State::Waiting);
@@ -692,19 +718,9 @@ impl Shell {
                 let words = page["find:".len()..].to_string();
                 self.search.update(cx, |s, cx| s.set(cx, &words));
             }
-            // As a row's Remove does once confirmed, for tests/vm-quick.sh.
-            _ if page.starts_with("remove:") => {
-                let attr = &page["remove:".len()..];
-                self.page = Page::Discover;
-                self.explore.app = None;
-                let entry = pages::packages(&self.user).into_iter().find(|e| pages::entry_name(e) == attr);
-                if let (Some(entry), Some(file)) = (entry, self.file(false)) {
-                    self.uninstall(file, attr, entry, cx);
-                }
-            }
-            _ if page.starts_with("install-file:") => {
-                self.explore.app = None;
-                pages::install_file::open_and_install(self, PathBuf::from(&page["install-file:".len()..]), cx);
+            _ if only_asks(page).is_some() => {
+                let asked = only_asks(page).unwrap_or_default();
+                self.go_asked(&asked, cx);
             }
             _ if page.starts_with("file:") => {
                 self.explore.app = None;
@@ -799,7 +815,13 @@ impl Shell {
     }
 
     pub fn lock_settings(&mut self, cx: &mut Context<Self>) {
-        if self.admin() || self.unlock.open.is_none() {
+        // An admin's: what polkit kept of their password goes, and the next change asks again.
+        if self.admin() {
+            self.unlock.given = None;
+            cx.background_executor().spawn(async { nami::forget_password() }).detach();
+            return;
+        }
+        if self.unlock.open.is_none() {
             return;
         }
         self.unlock.locked();
@@ -1459,6 +1481,41 @@ fn only_desktop_differs(file: &Path, applied: &str) -> bool {
     };
     let now = std::fs::read_to_string(file).ok().and_then(|t| without(&t));
     now.is_some() && now == without(applied)
+}
+
+/// A request from outside (`--page`, nami-gui-settings) to remove or install: only the question,
+/// with Remove or Install for the person to click. Nothing changes only because it was asked.
+fn only_asks(page: &str) -> Option<String> {
+    if let Some(attr) = page.strip_prefix("remove:") {
+        return Some(format!("ask-remove:{attr}"));
+    }
+    page.strip_prefix("install-file:").map(|path| format!("file:{path}"))
+}
+
+#[cfg(test)]
+#[test]
+fn a_remove_or_install_asked_from_outside_only_asks() {
+    assert_eq!(only_asks("remove:cowsay").as_deref(), Some("ask-remove:cowsay"));
+    assert_eq!(only_asks("install-file:/home/ada/Downloads/x.deb").as_deref(), Some("file:/home/ada/Downloads/x.deb"));
+    for page in ["ask-remove:cowsay", "file:/x.deb", "app:cowsay", "find:remove:x"] {
+        assert_eq!(only_asks(page), None, "{page}");
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn an_admins_kept_password_goes_after_each_change() {
+    let mut kept = false;
+    // Nothing done: nothing to let go.
+    assert!(!keep_admin_password(true, &mut kept, false));
+    // A change going on (a proposal approved, an app for everyone): kept till it ends.
+    assert!(!keep_admin_password(true, &mut kept, true));
+    assert!(!keep_admin_password(true, &mut kept, true));
+    assert!(keep_admin_password(true, &mut kept, false), "let go once it's done");
+    assert!(!keep_admin_password(true, &mut kept, false), "once");
+    // Not an admin: Settings' own lock does it (Unlock).
+    assert!(!keep_admin_password(false, &mut kept, true));
+    assert!(!keep_admin_password(false, &mut kept, false));
 }
 
 #[cfg(test)]

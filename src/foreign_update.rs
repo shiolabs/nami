@@ -324,6 +324,36 @@ impl std::fmt::Display for Offline {
 }
 impl std::error::Error for Offline {}
 
+/// GitHub's API turned a lookup away: its limit for this address is reached for now.
+#[derive(Debug)]
+struct RateLimited(String);
+
+impl std::fmt::Display for RateLimited {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for RateLimited {}
+
+/// Why a lookup couldn't be made at all, in words, when that's all it was: no network, or
+/// GitHub's limit on lookups. None for any other failure.
+pub(crate) fn not_reached(e: &anyhow::Error) -> Option<String> {
+    if let Some(o) = e.downcast_ref::<Offline>() {
+        return Some(o.to_string());
+    }
+    e.downcast_ref::<RateLimited>().map(|_| "GitHub's limit on lookups is reached for now".to_string())
+}
+
+/// The errors a lookup gives without the network (`true`) or on GitHub's limit, for tests.
+#[cfg(test)]
+pub(crate) fn not_reached_error(offline: bool) -> anyhow::Error {
+    if offline {
+        anyhow::Error::new(Offline("api.github.com (connection refused)".into()))
+    } else {
+        anyhow::Error::new(RateLimited("api.github.com said 403 for https://api.github.com/repos/x/y/releases/latest".into()))
+    }
+}
+
 #[derive(Debug)]
 struct Refused {
     why: String,
@@ -378,6 +408,8 @@ fn response(url: &str) -> Result<Option<crate::net::Response>> {
     match req.call() {
         Ok(r) => Ok(Some(r)),
         Err(crate::net::Error::Status(404 | 410, _)) => Ok(None),
+        // GitHub's API says 403 or 429 when its limit on lookups is reached.
+        Err(crate::net::Error::Status(code @ (403 | 429), _)) if url.starts_with(&github_api()) => Err(anyhow::Error::new(RateLimited(format!("{} said {code} for {url}", host(url))))),
         Err(crate::net::Error::Status(code, _)) => bail!("{} said {code} for {url}", host(url)),
         Err(crate::net::Error::Transport(t)) => Err(anyhow::Error::new(Offline(format!("{} ({t})", host(url))))),
     }
@@ -550,6 +582,14 @@ fn apt(rec: &Record, s: &Source, trust: &mut Trust, fetch: bool) -> Result<Found
         }
     };
     let fields = deb::parse_control(&release);
+    // A signed list that says until when it holds: an old copy served again (holding back a
+    // fix) is refused once that's passed, as apt does.
+    if let Some(until) = fields.get("Valid-Until").and_then(|v| release_time(v)) {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        if until < now {
+            return Err(refused(format!("The signed list of versions at {place} ran out on {}: it may be an old copy, so the update wasn't installed.", openpgp::date(until))));
+        }
+    }
     if !flat {
         let named = [fields.get("Suite"), fields.get("Codename")];
         if !named.iter().flatten().any(|v| *v == &s.suite) {
@@ -614,6 +654,36 @@ fn apt(rec: &Record, s: &Source, trust: &mut Trust, fetch: bool) -> Result<Found
         return Err(refused(format!("The download at {place} isn't the {} {} its list says, so it wasn't installed.", rec.name, shown_version(&version))));
     }
     Ok(Found::Newer { version: shown_version(&version), file: Some(to) })
+}
+
+/// A Release file's time, as apt writes it: `Sat, 06 Dec 2025 12:00:00 UTC` (or +hhmm).
+fn release_time(v: &str) -> Option<u64> {
+    let mut w: Vec<&str> = v.split_whitespace().collect();
+    if w.first().is_some_and(|d| d.ends_with(',')) {
+        w.remove(0);
+    }
+    let [d, mon, y, hms, rest @ ..] = w.as_slice() else { return None };
+    let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let m = months.iter().position(|n| n.eq_ignore_ascii_case(mon))? as i64 + 1;
+    let (d, y): (i64, i64) = (d.parse().ok()?, y.parse().ok()?);
+    let t: Vec<i64> = hms.split(':').map(|p| p.parse().ok()).collect::<Option<_>>()?;
+    let [hh, mm, ss] = t.as_slice() else { return None };
+    let offset = match rest.first().copied() {
+        None | Some("UTC" | "GMT" | "Z" | "UT") => 0,
+        Some(z) if (z.starts_with('+') || z.starts_with('-')) && z.len() == 5 => {
+            let n: i64 = z[1..].parse().ok()?;
+            let s = (n / 100) * 3600 + (n % 100) * 60;
+            if z.starts_with('-') { -s } else { s }
+        }
+        Some(_) => return None,
+    };
+    // Howard Hinnant's days-from-civil.
+    let (y2, m2) = if m <= 2 { (y - 1, m + 9) } else { (y, m - 3) };
+    let era = y2.div_euclid(400);
+    let yoe = y2 - era * 400;
+    let doy = (153 * m2 + 2) / 5 + d - 1;
+    let days = era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468;
+    u64::try_from(days * 86400 + hh * 3600 + mm * 60 + ss - offset).ok()
 }
 
 fn xml_text<'a>(x: &'a str, tag: &str) -> Option<&'a str> {
@@ -714,27 +784,61 @@ fn yum(rec: &Record, s: &Source, trust: &mut Trust, fetch: bool) -> Result<Found
     Ok(Found::Newer { version: best.ver, file: Some(to) })
 }
 
-struct Release {
-    tag: String,
-    assets: Vec<(String, String, Option<String>, u64)>,
+pub(crate) struct Release {
+    pub tag: String,
+    pub prerelease: bool,
+    /// (name, download URL, the sha256 GitHub gives, size).
+    pub assets: Vec<(String, String, Option<String>, u64)>,
 }
 
-fn releases(repo: &str) -> Result<Vec<Release>> {
-    let api = std::env::var("NAMI_GITHUB_API").unwrap_or_else(|_| "https://api.github.com".into());
-    let data = get(&format!("{api}/repos/{repo}/releases?per_page=30"), 16 << 20)?;
-    let v: serde_json::Value = serde_json::from_slice(&data)?;
-    Ok(v.as_array().into_iter().flatten().filter(|r| !r["draft"].as_bool().unwrap_or(false) && !r["prerelease"].as_bool().unwrap_or(false)).map(|r| Release {
+fn github_api() -> String {
+    std::env::var("NAMI_GITHUB_API").unwrap_or_else(|_| "https://api.github.com".into())
+}
+
+/// A release as GitHub's API gives it; None for a draft.
+pub(crate) fn release_of(r: &serde_json::Value) -> Option<Release> {
+    if !r.is_object() || r["draft"].as_bool().unwrap_or(false) {
+        return None;
+    }
+    Some(Release {
         tag: r["tag_name"].as_str().unwrap_or("").to_string(),
+        prerelease: r["prerelease"].as_bool().unwrap_or(false),
         assets: r["assets"].as_array().into_iter().flatten().map(|a| (
             a["name"].as_str().unwrap_or("").to_string(),
             a["browser_download_url"].as_str().unwrap_or("").to_string(),
             a["digest"].as_str().and_then(|d| d.strip_prefix("sha256:")).map(str::to_lowercase),
             a["size"].as_u64().unwrap_or(0),
         )).collect(),
-    }).collect())
+    })
 }
 
-fn tag_version(tag: &str) -> &str {
+/// A repo's releases as its API lists them, newest first: no drafts, and prereleases only
+/// when asked for.
+pub(crate) fn releases_in(data: &[u8], prereleases: bool) -> Result<Vec<Release>> {
+    let v: serde_json::Value = serde_json::from_slice(data)?;
+    Ok(v.as_array().into_iter().flatten().filter_map(release_of).filter(|r| prereleases || !r.prerelease).collect())
+}
+
+fn releases(repo: &str) -> Result<Vec<Release>> {
+    github_releases(repo, false)
+}
+
+pub(crate) fn github_releases(repo: &str, prereleases: bool) -> Result<Vec<Release>> {
+    releases_in(&get(&format!("{}/repos/{repo}/releases?per_page=30", github_api()), 16 << 20)?, prereleases)
+}
+
+/// The release a repo marks as its latest (never a draft or a prerelease), or the one at
+/// `tag`. None when there's none.
+pub(crate) fn github_release(repo: &str, tag: Option<&str>) -> Result<Option<Release>> {
+    let url = match tag {
+        None => format!("{}/repos/{repo}/releases/latest", github_api()),
+        Some(t) => format!("{}/repos/{repo}/releases/tags/{t}", github_api()),
+    };
+    let Some(data) = get_opt(&url, 16 << 20)? else { return Ok(None) };
+    Ok(release_of(&serde_json::from_slice(&data)?))
+}
+
+pub(crate) fn tag_version(tag: &str) -> &str {
     let t = tag.rsplit('/').next().unwrap_or(tag);
     let t = t.trim_start_matches(|c: char| !c.is_ascii_digit());
     if t.is_empty() { tag } else { t }
@@ -775,7 +879,7 @@ fn github(rec: &Record, repo: &str, fetch: bool) -> Result<Found> {
     Ok(Found::Newer { version: theirs.to_string(), file: Some(to) })
 }
 
-fn glob(pattern: &str, name: &str) -> bool {
+pub(crate) fn glob(pattern: &str, name: &str) -> bool {
     let parts: Vec<&str> = pattern.split('*').collect();
     if parts.len() == 1 {
         return pattern == name;
@@ -1481,6 +1585,18 @@ pub(super) fn restore_outside(places: &Places, o: Outside) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn release_times_as_apt_writes_them() {
+        assert_eq!(release_time("Thu, 01 Jan 1970 00:00:00 UTC"), Some(0));
+        assert_eq!(release_time("Sat, 06 Dec 2025 12:00:00 UTC"), Some(1765022400));
+        assert_eq!(release_time("6 Dec 2025 12:00:00 GMT"), Some(1765022400));
+        assert_eq!(release_time("Sat, 06 Dec 2025 13:30:00 +0130"), Some(1765022400));
+        assert_eq!(release_time("Sat, 06 Dec 2025 10:00:00 -0200"), Some(1765022400));
+        assert_eq!(release_time("Thu, 29 Feb 2024 00:00:00 UTC"), Some(1709164800));
+        assert_eq!(release_time("soon"), None);
+        assert_eq!(release_time("Sat, 06 Foo 2025 12:00:00 UTC"), None);
+    }
 
     #[test]
     fn keys_named_in_scripts_and_sources() {

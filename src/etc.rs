@@ -446,8 +446,8 @@ pub fn activate(root: &Path, var_dir: &Path, link_base: &Path, new: Option<&EtcS
 pub fn place(src: &Path, dest: &Path, wanted: &str, recorded: Option<&str>, mode: Option<u32>, said: &mut Vec<String>) -> Result<bool> {
     let current = hash(dest);
     if current.as_deref() == Some(wanted) {
-        if let Some(m) = mode.filter(|_| dest.is_file()) {
-            fs::set_permissions(dest, fs::Permissions::from_mode(m))?;
+        if let Some(m) = mode.filter(|_| dest.symlink_metadata().is_ok_and(|d| d.is_file())) {
+            unfollowed(dest, false)?.set_permissions(fs::Permissions::from_mode(m))?;
         }
         return Ok(false);
     }
@@ -483,15 +483,27 @@ fn copy_out(src: &Path, dest: &Path, mode: Option<u32>) -> Result<()> {
             let e = e?;
             copy_out(&e.path(), &dest.join(e.file_name()), None)?;
         }
-        fs::set_permissions(dest, fs::Permissions::from_mode(0o755))?;
+        unfollowed(dest, true)?.set_permissions(fs::Permissions::from_mode(0o755))?;
     } else if meta.file_type().is_symlink() {
         std::os::unix::fs::symlink(fs::read_link(src)?, dest)?;
     } else {
-        fs::copy(src, dest)?;
+        // A new file of our own, never through a link someone left there; its mode set on it.
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut out = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(dest)?;
+        std::io::copy(&mut fs::File::open(src)?, &mut out)?;
         let exec = meta.permissions().mode() & 0o111 != 0;
-        fs::set_permissions(dest, fs::Permissions::from_mode(mode.unwrap_or(if exec { 0o755 } else { 0o644 })))?;
+        out.set_permissions(fs::Permissions::from_mode(mode.unwrap_or(if exec { 0o755 } else { 0o644 })))?;
     }
     Ok(())
+}
+
+/// `path` opened as itself, never a link: a folder if `dir`, else a plain file.
+fn unfollowed(path: &Path, dir: bool) -> Result<fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let flags = libc::O_NOFOLLOW | libc::O_NONBLOCK | if dir { libc::O_DIRECTORY } else { 0 };
+    let f = fs::OpenOptions::new().read(true).custom_flags(flags).open(path).with_context(|| format!("opening {}", path.display()))?;
+    anyhow::ensure!(dir || f.metadata()?.is_file(), "{} isn't a plain file", path.display());
+    Ok(f)
 }
 
 pub fn hash(path: &Path) -> Option<String> {
@@ -540,6 +552,33 @@ pub fn restore_backup(dest: &Path, said: &mut Vec<String>) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn copies_out_never_write_through_a_link() {
+        let tmp = std::env::temp_dir().join(format!("nami-etc-copy-links-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("etc")).unwrap();
+        fs::write(tmp.join("src"), "new\n").unwrap();
+        fs::write(tmp.join("victim"), "keep\n").unwrap();
+        // A link where the copy goes: refused, its target untouched.
+        std::os::unix::fs::symlink(tmp.join("victim"), tmp.join("etc/planted")).unwrap();
+        assert!(copy_out(&tmp.join("src"), &tmp.join("etc/planted"), Some(0o600)).is_err());
+        assert_eq!(fs::read_to_string(tmp.join("victim")).unwrap(), "keep\n");
+        // A link left where place's new copy goes: removed, and the file placed.
+        std::os::unix::fs::symlink(tmp.join("victim"), tmp.join("etc/.x.conf.nami-new")).unwrap();
+        let wanted = hash(&tmp.join("src")).unwrap();
+        assert!(place(&tmp.join("src"), &tmp.join("etc/x.conf"), &wanted, None, Some(0o640), &mut Vec::new()).unwrap());
+        assert_eq!(fs::read_to_string(tmp.join("etc/x.conf")).unwrap(), "new\n");
+        assert_eq!(fs::symlink_metadata(tmp.join("etc/x.conf")).unwrap().permissions().mode() & 0o777, 0o640);
+        assert_eq!(fs::read_to_string(tmp.join("victim")).unwrap(), "keep\n");
+        // Already right, but a link: its target's mode isn't changed.
+        fs::set_permissions(tmp.join("victim"), fs::Permissions::from_mode(0o644)).unwrap();
+        let victim = hash(&tmp.join("victim")).unwrap();
+        std::os::unix::fs::symlink(tmp.join("victim"), tmp.join("etc/y.conf")).unwrap();
+        let _ = place(&tmp.join("victim"), &tmp.join("etc/y.conf"), &victim, None, Some(0o600), &mut Vec::new());
+        assert_eq!(fs::metadata(tmp.join("victim")).unwrap().permissions().mode() & 0o777, 0o644);
+        let _ = fs::remove_dir_all(&tmp);
+    }
 
     #[test]
     fn only_etc_and_not_the_dangerous_parts() {

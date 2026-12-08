@@ -22,8 +22,10 @@
 # what's on them is this computer's or yours, and Tailscale's own rules
 # say who's on the tailnet); ping and IPv6's own messages; the names of
 # printers and computers on the network (mDNS), and devices there
-# answering when asked (UPnP, WS-Discovery); an address from the network
-# (DHCP); and what sharing this connection (a hotspot) needs.
+# answering when this computer asked them (UPnP, WS-Discovery: to the port
+# it asked from, for 10 seconds); an address from the network (DHCP); and
+# what sharing this connection (a hotspot) needs, on the hotspot's own
+# network (NetworkManager's 10.42.x.x).
 #
 # nftables, a table of its own (inet nami_firewall): Docker's, Tailscale's
 # and others' tables stay theirs. firewall.service loads it before the
@@ -80,11 +82,20 @@ files:
     rules=$(allowed)
     private4="10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16"
     private6="fe80::/10, fc00::/7"
+    # A hotspot's own network: NetworkManager's, for a shared connection.
+    hotspot="10.42.0.0/16"
     ruleset() {
       cat <<RULES
     table inet nami_firewall
     delete table inet nami_firewall
     table inet nami_firewall {
+      set asked {
+        type inet_service; flags dynamic,timeout; timeout 10s
+      }
+      chain output {
+        type filter hook output priority filter; policy accept;
+        udp dport { 1900, 3702, 5353 } add @asked { udp sport } comment "this computer asking devices on the network"
+      }
       chain input {
         type filter hook input priority filter; policy drop;
         ct state established,related accept
@@ -99,10 +110,10 @@ files:
         udp dport 5353 accept comment "names of computers and printers on the network (mDNS)"
         udp sport 67 udp dport 68 accept comment "an address from the network (DHCP)"
         ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept comment "an address from the network (DHCPv6)"
-        ip saddr { $private4 } udp sport { 1900, 3702, 5353 } accept comment "devices on the network answering (UPnP, WS-Discovery, mDNS)"
-        ip6 saddr { $private6 } udp sport { 1900, 3702, 5353 } accept comment "devices on the network answering (UPnP, WS-Discovery, mDNS)"
-        udp dport 67 accept comment "sharing this connection (hotspot): addresses"
-        ip saddr { $private4 } meta l4proto { tcp, udp } th dport 53 accept comment "sharing this connection (hotspot): names"
+        ip saddr { $private4 } udp sport { 1900, 3702, 5353 } udp dport @asked accept comment "devices on the network answering when asked (UPnP, WS-Discovery, mDNS)"
+        ip6 saddr { $private6 } udp sport { 1900, 3702, 5353 } udp dport @asked accept comment "devices on the network answering when asked (UPnP, WS-Discovery, mDNS)"
+        ip daddr { 255.255.255.255, $hotspot } udp sport 68 udp dport 67 accept comment "sharing this connection (hotspot): addresses"
+        ip saddr { $hotspot } ip daddr { $hotspot } meta l4proto { tcp, udp } th dport 53 accept comment "sharing this connection (hotspot): names"
     $rules
         counter comment "blocked"
       }

@@ -93,6 +93,8 @@ nami catalog sign $S/releases/9.9.9/SHA256SUMS --key test-1 >/dev/null
 http=$!
 sleep 2
 nami update --from http://localhost:8000/menu/nixos-unstable --trust "$key" >/dev/null 2>&1
+# (0.19.0 takes a --trust key for releases too; nami now, only root's release-keys file's.)
+printf '%s\n' "$key" > /nix/var/nami/release-keys && chown 0:0 /nix/var/nami/release-keys && chmod 644 /nix/var/nami/release-keys
 
 echo "== 0.19.0 updates itself"
 check "0.19.0's self-update installs this nami" 'nami self-update >/tmp/update.log 2>&1; cat /tmp/update.log; grep -q "Updated nami to 9.9.9" /tmp/update.log'

@@ -28,9 +28,8 @@ pub enum NamiUpdate {
 }
 
 pub fn mac_update_command(nami: &str) -> (String, Vec<String>) {
-    let run = format!("{nami} self-update");
-    let script = format!("do shell script \"{}\" with prompt \"nami wants to update nami.\" with administrator privileges", run.replace('\\', "\\\\").replace('"', "\\\""));
-    ("/usr/bin/osascript".into(), vec!["-e".into(), script])
+    use crate::pages::uninstall_nami::{as_mac_administrator, shell_word};
+    as_mac_administrator(&format!("{} self-update", shell_word(nami)), "nami wants to update nami.")
 }
 
 fn update_mac_nami(g: &mut Shell, cx: &mut Context<Shell>) {
@@ -510,6 +509,6 @@ mod nami_update_tests {
     fn a_macs_nami_updates_through_macos_box() {
         let (p, args) = super::mac_update_command("/nix/var/nami/bin/nami");
         assert_eq!(p, "/usr/bin/osascript");
-        assert_eq!(args, vec!["-e".to_string(), "do shell script \"/nix/var/nami/bin/nami self-update\" with prompt \"nami wants to update nami.\" with administrator privileges".to_string()]);
+        assert_eq!(args, vec!["-e".to_string(), "do shell script \"'/nix/var/nami/bin/nami' self-update\" with prompt \"nami wants to update nami.\" with administrator privileges".to_string()]);
     }
 }

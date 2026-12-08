@@ -260,7 +260,7 @@ impl Refreshed {
     pub fn undo(&self) -> Result<()> {
         for (path, was) in self.before.iter().rev() {
             match was {
-                Some(bytes) => std::fs::write(path, bytes)?,
+                Some(bytes) => write_unfollowed(path, bytes)?,
                 None => std::fs::remove_file(path)?,
             }
         }
@@ -286,38 +286,90 @@ fn files_in(dir: &Path) -> Result<Vec<(PathBuf, Vec<u8>)>> {
 fn same_owner(shared: &Path, path: &Path) -> Result<()> {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
     let top = std::fs::metadata(shared)?;
-    std::os::unix::fs::chown(path, Some(top.uid()), Some(top.gid()))?;
-    let dir = std::fs::metadata(path)?.is_dir();
+    // Through what was opened, never a link.
+    let f = crate::profile::open_unfollowed(path)?;
+    std::os::unix::fs::fchown(&f, Some(top.uid()), Some(top.gid()))?;
+    let dir = f.metadata()?.is_dir();
     let mode = match (dir, top.mode() & 0o020 != 0) {
         (true, _) => top.mode() & 0o7777,
         (false, true) => 0o664,
         (false, false) => 0o644,
     };
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))?;
+    f.set_permissions(std::fs::Permissions::from_mode(mode))?;
     Ok(())
 }
 
-fn copy_tree(from: &Path, to: &Path) -> Result<()> {
-    std::fs::create_dir_all(to)?;
-    for e in std::fs::read_dir(from)?.flatten() {
-        let (src, dst, kind) = (e.path(), to.join(e.file_name()), e.file_type()?);
-        if kind.is_dir() {
-            copy_tree(&src, &dst)?;
-        } else if kind.is_file() {
-            std::fs::copy(&src, &dst)?;
+/// Writes `bytes` into the plain file at `path` (made 0644 if new), never through a link or
+/// into a file that has other names too.
+fn write_unfollowed(path: &Path, bytes: &[u8]) -> Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let mut f = std::fs::OpenOptions::new().write(true).create(true).mode(0o644).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY)
+        .open(path).with_context(|| format!("writing {}", path.display()))?;
+    let m = f.metadata()?;
+    ensure!(m.is_file() && m.nlink() == 1, "{} isn't a plain file of its own: leaving it as it is", path.display());
+    f.set_len(0)?;
+    f.write_all(bytes).with_context(|| format!("writing {}", path.display()))?;
+    Ok(())
+}
+
+/// Makes the folders from `top` down to `dir`, each a real folder: a link among them would
+/// have nami write somewhere else. New ones are `top`'s owner's if `owned`.
+fn real_folders(top: &Path, dir: &Path, owned: bool) -> Result<()> {
+    let rel = dir.strip_prefix(top).with_context(|| format!("{} isn't in {}", dir.display(), top.display()))?;
+    let mut at = top.to_path_buf();
+    for c in rel.components() {
+        at.push(c);
+        match std::fs::symlink_metadata(&at) {
+            Ok(m) => ensure!(m.is_dir(), "{} is a link or a file: leaving nami's packages as they are", at.display()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                std::fs::create_dir(&at)?;
+                if owned {
+                    same_owner(top, &at)?;
+                }
+            }
+            Err(e) => return Err(e.into()),
         }
     }
     Ok(())
 }
 
+fn copy_tree(from: &Path, to: &Path) -> Result<()> {
+    std::fs::create_dir(to)?;
+    for e in std::fs::read_dir(from)?.flatten() {
+        let (src, dst, kind) = (e.path(), to.join(e.file_name()), e.file_type()?);
+        if kind.is_dir() {
+            copy_tree(&src, &dst)?;
+        } else if kind.is_file() {
+            use std::os::unix::fs::OpenOptionsExt;
+            let mut out = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&dst)?;
+            std::io::copy(&mut std::fs::File::open(&src)?, &mut out)?;
+        }
+    }
+    Ok(())
+}
+
+/// A new folder of our own in the temp folder, for us alone: nobody else can guess its name
+/// beforehand or put anything in it.
+pub(crate) fn private_scratch(prefix: &str) -> Result<PathBuf> {
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
+    let template = std::env::temp_dir().join(format!("{prefix}-XXXXXX"));
+    let mut bytes = std::ffi::CString::new(template.as_os_str().as_bytes())?.into_bytes_with_nul();
+    // SAFETY: a NUL-terminated buffer that mkdtemp fills in where the X's are; it makes the folder 0700.
+    if unsafe { libc::mkdtemp(bytes.as_mut_ptr().cast()) }.is_null() {
+        bail!("can't make a scratch folder in {}: {}", std::env::temp_dir().display(), std::io::Error::last_os_error());
+    }
+    bytes.pop();
+    Ok(PathBuf::from(std::ffi::OsString::from_vec(bytes)))
+}
+
 /// The example packages the computer uses now, found as making the computer finds them: read in
 /// a scratch copy with all of them at hand, so what `without:` leaves out stays out.
 fn needed_now(shared: &Path, computer: &Path) -> Result<BTreeSet<String>> {
-    let scratch = std::env::temp_dir().join(format!("nami-refresh-{}-{}", std::process::id(), &crate::catalog::sha256_hex(shared.to_string_lossy().as_bytes())[..8]));
-    let _ = std::fs::remove_dir_all(&scratch);
+    let scratch = private_scratch("nami-refresh")?;
     let packages = scratch.join(crate::config::PACKAGES_DIR);
     let found = (|| -> Result<BTreeSet<String>> {
-        std::fs::create_dir_all(&packages)?;
+        std::fs::create_dir(&packages)?;
         for e in std::fs::read_dir(shared)?.flatten() {
             if e.file_type()?.is_dir() && !e.file_name().to_string_lossy().starts_with('.') {
                 copy_tree(&e.path(), &packages.join(e.file_name()))?;
@@ -347,6 +399,9 @@ pub fn refresh_packages(shared: &Path, computer: &Path) -> Result<Refreshed> {
         Some((dir, f)) => format!("{dir}/{}", crate::oldnames::current(f)),
         None => crate::oldnames::current(rel),
     };
+    for n in [&note, &old_note] {
+        ensure!(std::fs::symlink_metadata(n).map_or(true, |m| m.is_file()), "{} is a link or a folder: leaving nami's packages as they are", n.display());
+    }
     let seen: Option<std::collections::BTreeMap<String, String>> = std::fs::read_to_string(&note)
         .or_else(|_| std::fs::read_to_string(&old_note))
         .ok()
@@ -360,6 +415,11 @@ pub fn refresh_packages(shared: &Path, computer: &Path) -> Result<Refreshed> {
         }
     }
     here.extend(needed_now(shared, computer)?);
+    // Each package folder a real folder (or not there yet), never a link to somewhere else.
+    for name in &here {
+        let dir = shared.join(name);
+        ensure!(std::fs::symlink_metadata(&dir).map_or(true, |m| m.is_dir()), "{} is a link or a file: leaving nami's packages as they are", dir.display());
+    }
     let mut done = Refreshed::default();
     let mut written = Vec::new();
     for name in here {
@@ -374,10 +434,7 @@ pub fn refresh_packages(shared: &Path, computer: &Path) -> Result<Refreshed> {
         let prefix = format!("packages/{name}/");
         let ours: Vec<(PathBuf, &[u8])> = EXAMPLES.iter().filter_map(|(r, b)| Some((dir.join(r.strip_prefix(&prefix)?), *b))).collect();
         let mut changed = false;
-        if !dir.exists() {
-            std::fs::create_dir_all(&dir)?;
-            same_owner(shared, &dir)?;
-        }
+        real_folders(shared, &dir, true)?;
         for (path, bytes) in &ours {
             let was = theirs.iter().find(|(p, _)| p == path).map(|(_, b)| b);
             written.push((rel_of(path), sha(bytes)));
@@ -386,15 +443,14 @@ pub fn refresh_packages(shared: &Path, computer: &Path) -> Result<Refreshed> {
             }
             if let (None, Some(was)) = (&seen, was) {
                 let keep = shared.join(BEFORE_DIR).join(path.strip_prefix(shared).unwrap_or(path));
-                std::fs::create_dir_all(keep.parent().unwrap())?;
-                std::fs::write(&keep, was)?;
+                real_folders(shared, keep.parent().unwrap(), false)?;
+                write_unfollowed(&keep, was)?;
             }
-            if let Some(parent) = path.parent().filter(|p| !p.exists()) {
-                std::fs::create_dir_all(parent)?;
-                same_owner(shared, parent)?;
+            if let Some(parent) = path.parent() {
+                real_folders(shared, parent, true)?;
             }
             done.before.push((path.clone(), was.cloned()));
-            std::fs::write(path, bytes).with_context(|| format!("writing {}", path.display()))?;
+            write_unfollowed(path, bytes)?;
             if was.is_none() {
                 same_owner(shared, path)?;
             }
@@ -411,7 +467,7 @@ pub fn refresh_packages(shared: &Path, computer: &Path) -> Result<Refreshed> {
     }
     let text: String = written.iter().map(|(rel, hash)| format!("{hash}  {rel}\n")).collect();
     let had_note = note.exists();
-    std::fs::write(&note, text)?;
+    write_unfollowed(&note, text.as_bytes())?;
     if !had_note {
         same_owner(shared, &note)?;
     }
@@ -626,6 +682,46 @@ mod tests {
         let again = refresh_packages(&shared, &computer).unwrap();
         assert!(again.kept.is_empty() && again.changed.is_empty(), "a note from before names it package.nami: the same file");
         std::fs::remove_dir_all(&top).unwrap();
+    }
+
+    #[test]
+    fn refreshing_never_writes_through_a_link() {
+        let top = std::env::temp_dir().join(format!("nami-refresh-links-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        let (shared, computer, elsewhere) = (top.join("packages"), top.join("pc"), top.join("elsewhere"));
+        for d in [&shared, &computer, &elsewhere] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        std::fs::write(computer.join("system.nami.yaml"), "packages:\n  - base\n").unwrap();
+        std::fs::write(elsewhere.join("secret"), "keep\n").unwrap();
+        // A package folder the computer needs, a link to somewhere else.
+        std::os::unix::fs::symlink(&elsewhere, shared.join("base")).unwrap();
+        assert!(refresh_packages(&shared, &computer).unwrap_err().to_string().contains("is a link"));
+        assert_eq!(std::fs::read_to_string(elsewhere.join("secret")).unwrap(), "keep\n");
+        std::fs::remove_file(shared.join("base")).unwrap();
+        // The note, a link to a file elsewhere.
+        std::os::unix::fs::symlink(elsewhere.join("secret"), shared.join(WRITTEN_NOTE)).unwrap();
+        assert!(refresh_packages(&shared, &computer).is_err());
+        assert_eq!(std::fs::read_to_string(elsewhere.join("secret")).unwrap(), "keep\n");
+        std::fs::remove_file(shared.join(WRITTEN_NOTE)).unwrap();
+        // Where replaced files are kept, a link.
+        std::fs::create_dir_all(shared.join("base")).unwrap();
+        std::fs::write(shared.join("base/package.nami.yaml"), "old\n").unwrap();
+        std::os::unix::fs::symlink(&elsewhere, shared.join(BEFORE_DIR)).unwrap();
+        assert!(refresh_packages(&shared, &computer).is_err());
+        assert!(!elsewhere.join("base").exists());
+        std::fs::remove_file(shared.join(BEFORE_DIR)).unwrap();
+        refresh_packages(&shared, &computer).unwrap();
+        std::fs::remove_dir_all(&top).unwrap();
+    }
+
+    #[test]
+    fn scratch_folders_are_new_and_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let (a, b) = (private_scratch("nami-test-scratch").unwrap(), private_scratch("nami-test-scratch").unwrap());
+        assert_ne!(a, b);
+        assert_eq!(std::fs::symlink_metadata(&a).unwrap().permissions().mode() & 0o777, 0o700);
+        let _ = (std::fs::remove_dir(&a), std::fs::remove_dir(&b));
     }
 
     #[test]

@@ -1,4 +1,5 @@
-"""Tests for packages-data.py's community packages: python3 -I packaging/packages-data-test.py"""
+"""Tests for packages-data.py's community packages, Homebrew's casks and Flathub's apps:
+python3 -I packaging/packages-data-test.py (no network: Homebrew and Flathub are fixtures)"""
 import json
 import lzma
 import os
@@ -64,7 +65,7 @@ class PackagesData(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.dir)
 
-    def run_it(self, out, community=None):
+    def run_it(self, out, community=None, env=None):
         path = os.path.join(self.site, "menu", "community.json")
         if community is None:
             if os.path.exists(path):
@@ -73,7 +74,10 @@ class PackagesData(unittest.TestCase):
             with open(path, "w") as f:
                 f.write(community if isinstance(community, str) else json.dumps(community))
         out = os.path.join(self.dir, out)
-        subprocess.run([sys.executable, "-I", SCRIPT, self.site, out, self.apps], check=True, capture_output=True)
+        # Homebrew and Flathub only from fixtures (nowhere, unless a test gives some).
+        nowhere = os.path.join(self.dir, "nowhere")
+        env = {**os.environ, "HOMEBREW_CASKS": nowhere, "HOMEBREW_INSTALLS": nowhere, "FLATHUB_API": nowhere, **(env or {})}
+        subprocess.run([sys.executable, "-I", SCRIPT, self.site, out, self.apps], check=True, capture_output=True, env=env)
         with open(os.path.join(out, "live")) as f:
             live = json.load(f)
         files = {}
@@ -148,6 +152,94 @@ class PackagesData(unittest.TestCase):
         self.assertEqual(first, again)
         self.assertEqual(first["v"], other["v"])
         self.assertNotEqual(first["community"], other["community"])
+
+
+    def fixture(self, name, data):
+        path = os.path.join(self.dir, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write(data if isinstance(data, str) else json.dumps(data))
+        return path
+
+    def mac_catalog(self, icons):
+        """A Mac's catalog beside Linux's, with the casks' icons it names."""
+        with open(os.path.join(self.site, "menu", "rev1", "index-aarch64-darwin.json.xz"), "wb") as f:
+            f.write(lzma.compress(json.dumps({**CATALOG, "nami:cask-icons": {"name": "nami-cask-icons-1", "outputs": {}, "uncached": True, **icons}}).encode()))
+
+    def casks(self):
+        return self.fixture("cask.json", [
+            {"token": "firefox", "name": ["Mozilla Firefox"], "desc": "Web browser", "homepage": "https://www.mozilla.org/firefox/", "version": "150.0", "deprecated": False, "disabled": False},
+            {"token": "rectangle", "name": ["Rectangle"], "desc": "Move and resize <b>windows</b> &amp; more", "homepage": "javascript:alert(1)", "version": "0.80"},
+            {"token": "old-app", "name": ["Old"], "desc": "Gone", "homepage": "https://old.example", "version": "1", "deprecated": True},
+            {"token": "dead-app", "name": ["Dead"], "desc": "Disabled", "version": "1", "disabled": True},
+            {"token": "../evil", "name": ["Evil"]},
+            {"token": "Upper", "name": ["Upper"]},
+            {"token": "weird", "name": "<img src=x onerror=alert(1)>", "desc": ["not text"], "homepage": 7, "version": {"v": 1}},
+            {"token": "long", "name": ["x" * 500], "desc": "line\none\u0000\u202etwo", "homepage": "https://example.org/" + "a" * 600},
+            "not a cask",
+        ])
+
+    def test_homebrew_casks(self):
+        self.mac_catalog({"cask_icons": {"firefox": "a" * 64, "../x": "b" * 64}, "cask_icons_later": {"rectangle": "c" * 64, "long": "not a sha"}})
+        installs = self.fixture("installs.json", {"items": [{"cask": "rectangle", "count": "2,000"}, {"cask": "firefox", "count": "1,000"}, {"cask": 7}]})
+        live, files = self.run_it("casks", env={"HOMEBREW_CASKS": self.casks(), "HOMEBREW_INSTALLS": installs})
+        name = live["homebrew"]
+        self.assertRegex(name, r"^homebrew-[0-9a-f]{12}\.json$")
+        self.assertNotIn("flathub", live)
+        rows = json.loads(files[name])
+        self.assertEqual([r[0] for r in rows], ["rectangle", "firefox", "long", "old-app", "weird"])
+        by = {r[0]: r for r in rows}
+        self.assertEqual(by["firefox"], ["firefox", "Mozilla Firefox", "Web browser", "150.0", "https://www.mozilla.org/firefox/", "a" * 64, 0])
+        # Markup stripped (the page escapes the rest), a homepage only http(s).
+        self.assertEqual(by["rectangle"], ["rectangle", "Rectangle", "Move and resize windows & more", "0.80", "", "c" * 64, 0])
+        self.assertEqual(by["old-app"][6], 1)
+        self.assertEqual(by["weird"], ["weird", "weird", "", "", "", "", 0])
+        self.assertEqual(len(by["long"][1]), 100)
+        self.assertEqual(by["long"][2], "line one two")
+        self.assertEqual(by["long"][4], "")
+        self.assertEqual(by["long"][5], "")
+
+    def test_flathub_apps(self):
+        api = os.path.join(self.dir, "flathub")
+        self.fixture("flathub/search-1.json", {"totalPages": 2, "hits": [
+            {"app_id": "org.gnome.Calculator", "name": "Calculator", "summary": "Perform <i>arithmetic</i>", "type": "desktop-application", "installs_last_month": 50},
+            {"app_id": "org.freedesktop.Platform", "name": "Platform", "type": "runtime"},
+            {"app_id": "com.example.Old", "name": "Old", "type": "desktop-application", "isEol": True},
+            {"app_id": "bad id", "name": "Bad"},
+            {"app_id": "com.example.Evil", "name": "Evil", "summary": 7, "homepage": "javascript:alert(1)", "installs_last_month": "9"},
+        ]})
+        self.fixture("flathub/search-2.json", {"totalPages": 2, "hits": [
+            {"app_id": "org.mozilla.firefox", "name": "Firefox", "summary": "Web browser", "installs_last_month": 500, "urls": {"homepage": "https://www.mozilla.org"}},
+        ]})
+        # One the search left out, from Flathub's list of apps and its own page.
+        self.fixture("flathub/appstream.json", ["org.gnome.Calculator", "org.kde.kate", "../../etc", "org.gone.App"])
+        self.fixture("flathub/appstream/org.kde.kate.json", {"id": "org.kde.kate", "name": "Kate", "summary": "Advanced text editor", "type": "desktop-application", "urls": {"homepage": "https://kate-editor.org"}})
+        live, files = self.run_it("flathub", env={"FLATHUB_API": api})
+        rows = json.loads(files[live["flathub"]])
+        self.assertNotIn("homebrew", live)
+        self.assertEqual(rows, [
+            ["org.mozilla.firefox", "Firefox", "Web browser", "https://www.mozilla.org"],
+            ["org.gnome.Calculator", "Calculator", "Perform arithmetic", ""],
+            ["com.example.Evil", "Evil", "", ""],
+            ["org.kde.kate", "Kate", "Advanced text editor", "https://kate-editor.org"],
+        ])
+
+    def test_one_that_cant_be_fetched_keeps_the_live_ones(self):
+        live, files = self.run_it("first", env={"HOMEBREW_CASKS": self.casks()})
+        # The site now serves that search; then Homebrew can't be reached.
+        os.makedirs(os.path.join(self.site, "search", live["v"]))
+        for name, data in files.items():
+            with open(os.path.join(self.site, "search", live["v"], name), "wb") as f:
+                f.write(data)
+        with open(os.path.join(self.site, "search", "live"), "w") as f:
+            json.dump(live, f)
+        again, more = self.run_it("second")
+        self.assertEqual(again["homebrew"], live["homebrew"])
+        self.assertEqual(more[again["homebrew"]], files[live["homebrew"]])
+        # A broken list is the same as none.
+        self.fixture("broken.json", "{not json")
+        third, _ = self.run_it("third", env={"HOMEBREW_CASKS": os.path.join(self.dir, "broken.json")})
+        self.assertEqual(third["homebrew"], live["homebrew"])
 
 
 if __name__ == "__main__":

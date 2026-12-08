@@ -464,25 +464,39 @@ impl Store {
         if tmp.symlink_metadata().is_ok() {
             remove_tree(tmp)?;
         }
+        // The signature covers the hash and size, not the body or where it is: the body is kept
+        // aside (unnamed, beside the tree) and checked before any of it is unpacked.
+        let mut nar = self.fetch_checked_nar(info, tmp.parent().unwrap_or(Path::new(".")))?;
+        nar::unpack(&mut std::io::BufReader::new(&mut nar), tmp).with_context(|| format!("unpacking {}", info.store_path))
+    }
+
+    /// The NAR the narinfo names, decompressed into an unnamed file in `dir`, once its size
+    /// and hash match the signed ones. Never more than `NarSize` is taken in.
+    fn fetch_checked_nar(&self, info: &NarInfo, dir: &Path) -> Result<File> {
+        ensure!(safe_nar_url(&info.url), "{}: its URL {:?} points outside the cache, so it isn't used", info.store_path, info.url);
         let body = self
             .cache_get(&info.cache, &info.url)?
             .with_context(|| format!("{}/{} is missing", info.cache, info.url))?;
+        // Compressed, it's never much bigger than the archive; this only stops an endless body.
+        let body = body.take(info.nar_size.saturating_mul(2).saturating_add(1 << 20));
         let decompressed: Box<dyn Read> = match info.compression.as_str() {
             "zstd" => Box::new(zstd::stream::read::Decoder::new(body)?),
             "xz" => Box::new(liblzma::read::XzDecoder::new(body)),
             "none" => Box::new(body),
             other => bail!("unsupported NAR compression {other:?}"),
         };
-        let mut hashing = nar::HashingReader::new(decompressed);
-        nar::unpack(&mut hashing, tmp).with_context(|| format!("unpacking {}", info.store_path))?;
-        std::io::copy(&mut hashing, &mut std::io::sink())?;
-
+        let mut hashing = nar::HashingReader::new(decompressed.take(info.nar_size.saturating_add(1)));
+        let path = dir.join(format!(".nami-nar-{}-{}", info.base_name(), std::process::id()));
+        let _ = fs::remove_file(&path);
+        let mut file = nar::create_new(&path).with_context(|| format!("creating {}", path.display()))?;
+        let _ = fs::remove_file(&path);
+        std::io::copy(&mut hashing, &mut file).with_context(|| format!("downloading {}", info.store_path))?;
         let (size, hash) = (hashing.count, hashing.finish());
         if size != info.nar_size || hash != info.nar_hash {
-            remove_tree(tmp)?;
             bail!("{}: NAR hash mismatch (got {hash}, {size} bytes)", info.store_path);
         }
-        Ok(())
+        std::io::Seek::rewind(&mut file)?;
+        Ok(file)
     }
 
     pub fn register(&self, logical: &str, references: Vec<String>) -> Result<()> {
@@ -738,12 +752,41 @@ fn put_in_place(tmp: &Path, dest: &Path) -> std::io::Result<()> {
     }
 }
 
-pub fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
+/// A narinfo's `URL` is a path inside its cache: never absolute, never climbing out with `..`
+/// (a `file://` cache would read any file the reader can).
+fn safe_nar_url(url: &str) -> bool {
+    !url.is_empty() && !url.starts_with('/') && !url.contains('\0') && !url.contains("://") && url.split(['/', '\\']).all(|part| part != "..")
+}
 
-    let tmp = path.with_extension("tmp");
-    fs::write(&tmp, data)?;
-    File::open(&tmp)?.sync_all()?;
-    fs::rename(&tmp, path)?;
+pub fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
+    write_atomic_mode(path, data, 0o644)
+}
+
+/// Written beside `path` as `<path>.tmp.<pid>`, a new file that's never one a link points to
+/// (root writes these in folders others may own), then renamed over `path`.
+pub fn write_atomic_mode(path: &Path, data: &[u8], mode: u32) -> Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut name = path.file_name().with_context(|| format!("{} isn't a file name", path.display()))?.to_os_string();
+    name.push(format!(".tmp.{}", std::process::id()));
+    let tmp = path.with_file_name(name);
+    let open = || fs::OpenOptions::new().write(true).create_new(true).custom_flags(libc::O_NOFOLLOW).mode(mode).open(&tmp);
+    let mut f = match open() {
+        Ok(f) => f,
+        // Left by an earlier run with this pid: only a plain file is taken away, never followed.
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            fs::remove_file(&tmp).with_context(|| format!("removing {}", tmp.display()))?;
+            open()?
+        }
+        Err(e) => return Err(e).with_context(|| format!("creating {}", tmp.display())),
+    };
+    // The umask only ever narrows the mode; this puts back exactly `mode` (passwd stays readable).
+    let written = f.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(mode)).and_then(|_| f.write_all(data)).and_then(|_| f.sync_all());
+    drop(f);
+    if let Err(e) = written.and_then(|_| fs::rename(&tmp, path)) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e).with_context(|| format!("writing {}", path.display()));
+    }
     Ok(())
 }
 
@@ -790,6 +833,88 @@ fn retry_said(url: &str, e: &crate::net::Error, secs: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
+    fn token(out: &mut Vec<u8>, v: &[u8]) {
+        out.extend((v.len() as u64).to_le_bytes());
+        out.extend(v);
+        out.resize(out.len() + (8 - v.len() % 8) % 8, 0);
+    }
+
+    /// A body that doesn't match the signed hash and size never reaches the disk, not even a
+    /// link it makes; a URL outside the cache isn't read.
+    #[test]
+    fn a_nar_is_checked_before_anything_is_unpacked() {
+        let dir = std::env::temp_dir().join(format!("nami-store-nar-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("cache/nar")).unwrap();
+        let store = super::Store::open_direct_readonly(&dir.join("root")).unwrap();
+        let mut good = Vec::new();
+        for t in ["nix-archive-1", "(", "type", "regular", "contents", "hi", ")"] {
+            token(&mut good, t.as_bytes());
+        }
+        let mut evil = Vec::new();
+        for t in ["nix-archive-1", "(", "type", "directory", "entry", "(", "name", "x", "node", "(", "type", "symlink", "target", "/nonexistent", ")", ")", ")"] {
+            token(&mut evil, t.as_bytes());
+        }
+        let mut h = crate::nar::HashingReader::new(good.as_slice());
+        std::io::copy(&mut h, &mut std::io::sink()).unwrap();
+        let (size, hash) = (h.count, h.finish());
+        let info = |url: &str| crate::narinfo::NarInfo {
+            store_path: "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-x".into(),
+            url: url.into(),
+            compression: "none".into(),
+            nar_hash: hash.clone(),
+            nar_size: size,
+            references: vec![],
+            sigs: vec![],
+            cache: format!("file://{}", dir.join("cache").display()),
+        };
+        fs::write(dir.join("cache/nar/good.nar"), &good).unwrap();
+        fs::write(dir.join("cache/nar/evil.nar"), &evil).unwrap();
+        let mut longer = good.clone();
+        longer.extend([0u8; 64]);
+        fs::write(dir.join("cache/nar/longer.nar"), &longer).unwrap();
+        fs::write(dir.join("outside.nar"), &good).unwrap();
+        let out = dir.join("out");
+        fs::create_dir_all(&out).unwrap();
+
+        assert!(store.unpack_nar(&info("nar/evil.nar"), &out.join("evil")).is_err());
+        assert!(out.join("evil").symlink_metadata().is_err());
+        assert!(store.unpack_nar(&info("nar/longer.nar"), &out.join("longer")).is_err());
+        assert!(out.join("longer").symlink_metadata().is_err());
+        for url in ["../outside.nar", "nar/../../outside.nar", &dir.join("outside.nar").display().to_string()] {
+            assert!(store.unpack_nar(&info(url), &out.join("outside")).is_err(), "{url}");
+        }
+        store.unpack_nar(&info("nar/good.nar"), &out.join("good")).unwrap();
+        assert_eq!(fs::read_to_string(out.join("good")).unwrap(), "hi");
+        // Nothing is left beside it.
+        assert_eq!(fs::read_dir(&out).unwrap().count(), 1);
+        super::make_writable(&dir).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Root writes these in folders others may own: a link at the temporary name is never followed.
+    #[test]
+    fn write_atomic_never_writes_through_a_link() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("nami-store-atomic-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let victim = dir.join("victim");
+        fs::write(&victim, "mine").unwrap();
+        let file = dir.join("nami.lock");
+        std::os::unix::fs::symlink(&victim, dir.join(format!("nami.lock.tmp.{}", std::process::id()))).unwrap();
+        std::os::unix::fs::symlink(&victim, dir.join("nami.tmp")).unwrap();
+        super::write_atomic(&file, b"lock").unwrap();
+        assert_eq!(fs::read_to_string(&victim).unwrap(), "mine");
+        assert_eq!(fs::read_to_string(&file).unwrap(), "lock");
+        assert!(!fs::symlink_metadata(&file).unwrap().file_type().is_symlink());
+        super::write_atomic_mode(&dir.join("secret"), b"s", 0o600).unwrap();
+        assert_eq!(fs::metadata(dir.join("secret")).unwrap().permissions().mode() & 0o777, 0o600);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn a_retry_says_the_server_and_why_in_words() {
         // Nothing listens on port 9 here: the connection is refused.

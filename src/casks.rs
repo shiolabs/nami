@@ -2,10 +2,17 @@
 //! isn't used: nami reads the casks' JSON (formulae.brew.sh/api), downloads the app from its
 //! developer, checks it, and keeps it on the Mac's own volume with a store path that links to it.
 //!
-//! Only casks that are an app and nothing more are installed; one that needs a `pkg`, an
-//! installer, fonts, other casks or formulae is refused, saying why (`plan`). A cask without a
-//! sha256 (`no_check`) is installed only if Gatekeeper accepts the app as notarized by Apple.
-//! On Linux, cask entries are left out so one user.nami.yaml does for both.
+//! A cask's apps go in Applications (nami Apps), a suite (a folder of apps) too; its programs
+//! (`binary`) are linked into the profile's bin, so they're in PATH; its fonts are copied into
+//! ~/Library/Fonts (/Library/Fonts for everyone's); an installer package (`pkg`) runs as root
+//! only after a question that shows what runs (pkg.rs). Removing the cask removes each of them.
+//! One that needs another installer, steps run as it's installed, other casks or formulae is
+//! refused, saying why (`plan`). A cask without a sha256 (`no_check`) is installed only if
+//! Gatekeeper accepts its apps as notarized by Apple. `cask:owner/tap/token` is a cask from
+//! someone's tap (tap.rs). On Linux, cask entries are left out so one user.nami.yaml does for both.
+
+pub mod pkg;
+pub mod tap;
 
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
@@ -66,7 +73,20 @@ pub const NOT_A_CASK: &str = " isn't one of Homebrew's casks";
 pub fn check_entry(p: &str) -> Option<(crate::config::Severity, String, Option<String>)> {
     use crate::config::Severity;
     let t = token(p)?;
+    // Someone's tap: read from it as it's installed.
+    if let Some(tp) = tap::parse(t) {
+        if !crate::index::MAC {
+            return Some((Severity::Note, format!("{p}: a Mac app from the tap {}, left out on Linux", tp.name()), None));
+        }
+        return None;
+    }
     let (tok, version) = split_version(t, |x| find(x).is_some());
+    if version.is_some() && tap::is_tap(tok) {
+        return Some((Severity::Error, format!("{p}: a tap's cask is the version its tap has: write {PREFIX}{tok}"), None));
+    }
+    if t.contains('/') {
+        return Some((Severity::Error, format!("{p}: a cask from a tap is written cask:owner/tap/token"), None));
+    }
     if !valid_token(tok) {
         return Some((Severity::Error, format!("{p}: a cask is named by its token, as cask:rectangle"), Some("`nami search <word>` finds them, on a Mac".into())));
     }
@@ -278,7 +298,15 @@ pub struct Link {
     pub wrapper: bool,
 }
 
+/// A program from the download, outside any app, linked into the profile's bin as `name`.
 #[derive(Debug, Clone, PartialEq)]
+pub struct Program {
+    pub name: String,
+    /// Where it is in the download.
+    pub source: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Plan {
     pub token: String,
     pub name: String,
@@ -291,20 +319,70 @@ pub struct Plan {
     pub nested: Option<String>,
     pub apps: Vec<AppPart>,
     pub links: Vec<Link>,
+    /// Folders of apps, put in Applications whole.
+    pub suites: Vec<AppPart>,
+    pub programs: Vec<Program>,
+    /// Font files in the download.
+    pub fonts: Vec<String>,
+    /// Installer packages in the download (pkg.rs).
+    pub pkgs: Vec<String>,
     pub auto_updates: bool,
     pub notes: Vec<String>,
 }
 
+/// In a cask's kept folder, beside its apps: the rest of its download, where its programs,
+/// fonts and installer packages are. No app or suite has this name.
+pub const FILES: &str = "nami-files";
+
+impl Plan {
+    /// Whatever it puts in place besides apps comes from the rest of its download.
+    pub fn keeps_files(&self) -> bool {
+        !self.programs.is_empty() || !self.fonts.is_empty() || !self.pkgs.is_empty()
+    }
+
+    /// Where each part is in the download.
+    fn sources(&self) -> impl Iterator<Item = &str> {
+        self.apps.iter().chain(&self.suites).map(|a| a.source.as_str()).chain(self.programs.iter().map(|p| p.source.as_str())).chain(self.fonts.iter().map(String::as_str)).chain(self.pkgs.iter().map(String::as_str))
+    }
+}
+
+/// What a cask puts in place, each part said plainly: the question before an install, and `nami
+/// info`, say these.
+pub fn effects(plan: &Plan, system: bool) -> Vec<String> {
+    let (path, fonts) = if system { ("everyone's PATH", "/Library/Fonts") } else { ("your PATH", "~/Library/Fonts") };
+    let mut out = Vec::new();
+    for a in &plan.apps {
+        out.push(format!("puts {} in Applications (nami Apps)", a.target));
+    }
+    for s in &plan.suites {
+        out.push(format!("puts the folder {}, with its apps, in Applications (nami Apps)", s.target));
+    }
+    for l in &plan.links {
+        out.push(format!("links the program {} into {path}, from {}", l.name, l.app));
+    }
+    for p in &plan.programs {
+        out.push(format!("links the program {} into {path}", p.name));
+    }
+    for f in &plan.fonts {
+        out.push(format!("copies the font {} into {fonts}", file_name(f)));
+    }
+    for k in &plan.pkgs {
+        out.push(format!("runs Apple's installer as root with {} (asks first, showing what it runs and puts in place)", file_name(k)));
+    }
+    out
+}
+
+fn file_name(p: &str) -> String {
+    Path::new(p).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.to_string())
+}
+
 const BROWSER: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15";
 
-const APP_ONLY: &str = "For now, nami installs Homebrew's casks that are an app and nothing more.";
+const APP_ONLY: &str = "nami installs casks of apps, command-line programs, fonts and installer packages (.pkg).";
 
 fn needs(kind: &str) -> Option<&'static str> {
     Some(match kind {
-        "pkg" => "Apple's installer (a .pkg), which runs with an administrator's rights",
         "installer" => "its developer's own installer, run as it's installed",
-        "suite" => "a folder of apps of its own (a suite)",
-        "font" => "fonts",
         "qlplugin" => "a Quick Look plug-in",
         "prefpane" => "a System Settings pane",
         "screen_saver" => "a screen saver",
@@ -345,7 +423,10 @@ pub fn plan(c: &Cask, here: &Platform) -> std::result::Result<Plan, String> {
     }
     let version = c.version.clone().filter(|v| !v.trim().is_empty()).ok_or_else(|| format!("{name}: Homebrew's cask has no version of it for this Mac"))?;
     let url = c.url.clone().filter(|u| !u.trim().is_empty()).ok_or_else(|| format!("{name}: Homebrew's cask has no download of it for this Mac"))?;
-    if !(url.starts_with("https://") || url.starts_with("http://")) {
+    if url.starts_with("http://") {
+        return Err(format!("{name}'s download isn't on https, so nami doesn't download it"));
+    }
+    if !url.starts_with("https://") {
         return Err(format!("{name}'s download isn't a web address nami downloads ({})", url.split(':').next().unwrap_or_default()));
     }
     let sha256 = match c.sha256.as_deref().map(str::trim) {
@@ -353,9 +434,6 @@ pub fn plan(c: &Cask, here: &Platform) -> std::result::Result<Plan, String> {
         Some(s) if s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit()) => Some(s.to_ascii_lowercase()),
         _ => return Err(format!("{name}: Homebrew's cask has no checksum nami can read")),
     };
-    if sha256.is_none() && !url.starts_with("https://") {
-        return Err(format!("{name}'s download has no checksum in Homebrew's cask and isn't on https, so nothing says it's the developer's"));
-    }
     if let Some(dep) = c.depends_on.as_ref().and_then(Value::as_object) {
         for (k, v) in dep {
             match k.as_str() {
@@ -432,7 +510,10 @@ pub fn plan(c: &Cask, here: &Platform) -> std::result::Result<Plan, String> {
         }
         Some(_) => None,
     };
-    let (mut apps, mut wants, mut programs) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut apps, mut wants, mut programs, mut suites, mut fonts, mut pkgs) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let named = |source: &str, target: Option<&str>| -> String {
+        target.and_then(|t| Path::new(t).file_name()).or_else(|| Path::new(source).file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+    };
     for a in &c.artifacts {
         let Some(o) = a.as_object() else { continue };
         for (kind, v) in o {
@@ -447,11 +528,22 @@ pub fn plan(c: &Cask, here: &Platform) -> std::result::Result<Plan, String> {
                     if !inside(source) || !source.ends_with(".app") {
                         return Err(format!("{name}: its app is somewhere nami doesn't go ({source})"));
                     }
-                    let target = option(&list, "target").map(|t| Path::new(t).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).unwrap_or_else(|| Path::new(source).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+                    let target = named(source, option(&list, "target"));
                     if !target.ends_with(".app") || target.starts_with('.') || target.contains(['/', '\t', '\n']) {
                         return Err(format!("{name}: its app's name isn't one nami puts in Applications ({target})"));
                     }
                     apps.push(AppPart { source: source.to_string(), target });
+                }
+                "suite" => {
+                    let Some(source) = list.first().and_then(Value::as_str) else { continue };
+                    if !inside(source) {
+                        return Err(format!("{name}: its folder of apps is somewhere nami doesn't go ({source})"));
+                    }
+                    let target = named(source, option(&list, "target"));
+                    if target.is_empty() || target.ends_with(".app") || target.starts_with('.') || target == FILES || target.contains(['/', '\t', '\n']) {
+                        return Err(format!("{name}: its folder of apps has a name nami doesn't put in Applications ({target})"));
+                    }
+                    suites.push(AppPart { source: source.to_string(), target });
                 }
                 "binary" => {
                     let Some(source) = list.first().and_then(Value::as_str) else { continue };
@@ -462,6 +554,29 @@ pub fn plan(c: &Cask, here: &Platform) -> std::result::Result<Plan, String> {
                     let (Some(name_), Some(exe)) = (list.first().and_then(Value::as_str), option(&list, "executable")) else { continue };
                     programs.push((exe.to_string(), Some(name_.to_string()), true));
                 }
+                "font" => {
+                    let Some(source) = list.first().and_then(Value::as_str) else { continue };
+                    if !inside(source) || file_name(source).starts_with('.') {
+                        return Err(format!("{name}: its font is somewhere nami doesn't go ({source})"));
+                    }
+                    if !fonts.iter().any(|f: &String| file_name(f) == file_name(source)) {
+                        fonts.push(source.to_string());
+                    }
+                }
+                "pkg" => {
+                    let Some(source) = list.first().and_then(Value::as_str) else { continue };
+                    if !inside(source) || !source.ends_with(".pkg") {
+                        return Err(format!("{name}: its installer package is somewhere nami doesn't go ({source})"));
+                    }
+                    let opts = |k: &str| list.iter().skip(1).find_map(|o| o.get(k).filter(|v| !v.is_null() && *v != &Value::Bool(false)));
+                    if opts("allow_untrusted").is_some() {
+                        return Err(format!("{name}'s installer package isn't signed in a way macOS trusts (allow_untrusted), and it runs as root, so nami doesn't install it"));
+                    }
+                    if opts("choices").is_some() {
+                        return Err(format!("nami can't install {name} yet: its installer package is run with choices of what to install, which nami doesn't make"));
+                    }
+                    pkgs.push(source.to_string());
+                }
                 k if IGNORED.contains(&k) => {}
                 k => wants.push(needs(k).map(String::from).unwrap_or_else(|| format!("what Homebrew calls {k}"))),
             }
@@ -471,37 +586,60 @@ pub fn plan(c: &Cask, here: &Platform) -> std::result::Result<Plan, String> {
         wants.dedup();
         return Err(format!("nami can't install {name} yet: it needs {}. {APP_ONLY}", crate::tell::and_list(&wants)));
     }
-    if apps.is_empty() {
-        return Err(format!("nami can't install {name} yet: it has no app to put in Applications. {APP_ONLY}"));
-    }
-    let mut links = Vec::new();
+    // A program's place: in one of its apps (`$APPDIR/X.app/...`, or `X.app/...` in the download),
+    // else in the download (Homebrew's staged path, `$HOMEBREW_PREFIX/Caskroom/<token>/<version>/`).
+    let staged = format!("$HOMEBREW_PREFIX/Caskroom/{}/{version}/", c.token);
+    let (mut links, mut outside) = (Vec::new(), Vec::new());
     for (source, target, wrapper) in programs {
-        let within = source.strip_prefix("$APPDIR/").and_then(|rest| {
+        let source = source.strip_prefix(&staged).unwrap_or(&source).to_string();
+        let in_app = |rest: &str, by_source: bool| -> Option<(String, String)> {
+            // In a suite: the folder is what's in nami Apps.
+            if let Some((s, inner)) = suites.iter().find_map(|s: &AppPart| Some((s, rest.strip_prefix(&format!("{}/", if by_source { &s.source } else { &s.target }))?))) {
+                return inside(inner).then(|| (s.target.clone(), inner.to_string()));
+            }
             let (app, inner) = rest.split_once(".app/")?;
             let app = format!("{app}.app");
-            (apps.iter().any(|a| a.target == app) && inside(inner)).then(|| (app, inner.to_string()))
-        });
-        let Some((app, rest)) = within else {
-            if wrapper {
-                // A wrapper of something outside its app: left aside.
-                continue;
-            }
-            return Err(format!("nami can't install {name} yet: it needs {}. {APP_ONLY}", needs("binary").unwrap_or_default()));
+            let a = apps.iter().find(|a| if by_source { a.source == app } else { a.target == app })?;
+            inside(inner).then(|| (a.target.clone(), inner.to_string()))
         };
-        let program = target.as_deref().and_then(|t| Path::new(t).file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| rest.rsplit('/').next().unwrap_or(&rest).to_string());
+        let within = match source.strip_prefix("$APPDIR/") {
+            Some(rest) => in_app(rest, false),
+            None => in_app(&source, true),
+        };
+        let program = named(within.as_ref().map(|(_, r)| r.as_str()).unwrap_or(&source), target.as_deref());
         if program.is_empty() || program.starts_with('.') || program.contains(['/', '\n', '\'']) {
             continue;
         }
-        if !links.iter().any(|l: &Link| l.name == program) {
-            links.push(Link { name: program, app, rest, wrapper });
+        match within {
+            Some((app, rest)) => {
+                if !links.iter().any(|l: &Link| l.name == program) {
+                    links.push(Link { name: program, app, rest, wrapper });
+                }
+            }
+            // A wrapper of something outside its app: left aside.
+            None if wrapper => {}
+            None if inside(&source) && !source.starts_with('$') => {
+                if !links.iter().any(|l: &Link| l.name == program) && !outside.iter().any(|p: &Program| p.name == program) {
+                    outside.push(Program { name: program, source });
+                }
+            }
+            None => return Err(format!("nami can't install {name} yet: its program {program} is somewhere nami doesn't go ({source})")),
         }
+    }
+    if apps.is_empty() && suites.is_empty() && links.is_empty() && outside.is_empty() && fonts.is_empty() && pkgs.is_empty() {
+        return Err(format!("nami can't install {name} yet: it has nothing nami puts in place. {APP_ONLY}"));
+    }
+    // Without a checksum, only an app Apple has notarized vouches for the download; programs and
+    // fonts beside it have nothing to vouch for them.
+    if sha256.is_none() && (!outside.is_empty() || !fonts.is_empty()) {
+        return Err(format!("Homebrew's cask of {name} has no checksum, and its programs or fonts aren't an app Apple's notarization vouches for, so nami doesn't install it"));
     }
     let mut notes = Vec::new();
     if c.deprecated == Some(true) {
         let why = c.deprecation_reason.as_deref().map(|r| format!(" ({})", r.replace('_', " "))).unwrap_or_default();
         notes.push(format!("Homebrew has deprecated its cask of {name}{why}: it may go from Homebrew's casks"));
     }
-    Ok(Plan { token: c.token.clone(), name, version, url, sha256, headers, nested, apps, links, auto_updates: c.auto_updates == Some(true), notes })
+    Ok(Plan { token: c.token.clone(), name, version, url, sha256, headers, nested, apps, links, suites, programs: outside, fonts, pkgs, auto_updates: c.auto_updates == Some(true), notes })
 }
 
 fn macos_needed(v: &Value, here: &Platform) -> Option<String> {
@@ -562,6 +700,9 @@ pub struct Summary {
     pub refusal: Option<String>,
     #[serde(default)]
     pub no_check: bool,
+    /// What it puts in place besides apps (`effects`), said for a person's install.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<String>,
 }
 
 pub fn summarize(v: &Value, here: &Platform, installs: &BTreeMap<String, u64>) -> Option<Summary> {
@@ -574,8 +715,9 @@ pub fn summarize(v: &Value, here: &Platform, installs: &BTreeMap<String, u64>) -
         version: c.version.clone().unwrap_or_default(),
         installs: installs.get(&c.token).copied().unwrap_or(0),
         auto_updates: c.auto_updates == Some(true),
-        apps: plan.as_ref().map(|p| p.apps.iter().map(|a| a.target.clone()).collect()).unwrap_or_default(),
+        apps: plan.as_ref().map(|p| p.apps.iter().chain(&p.suites).map(|a| a.target.clone()).collect()).unwrap_or_default(),
         no_check: c.sha256.as_deref() == Some("no_check"),
+        effects: plan.as_ref().map(|p| if p.suites.is_empty() && p.programs.is_empty() && p.fonts.is_empty() && p.pkgs.is_empty() { Vec::new() } else { effects(p, false) }).unwrap_or_default(),
         refusal: plan.err(),
         token: c.token,
     })
@@ -788,25 +930,58 @@ pub fn install(store: &crate::store::Store, wanted: &[Wanted], old: &crate::lock
         // The file may have called it `cask:x` or `x` before.
         let other = if w.listed == w.token { format!("{PREFIX}{}", w.token) } else { w.token.clone() };
         let had = [&w.listed, &other].into_iter().filter_map(|n| old.packages.get(n)).find(|l| l.name.starts_with(&format!("{PREFIX}{}-", w.token)) && !l.paths.is_empty() && l.paths.iter().all(|p| store.is_valid(crate::store::base_name(p))));
+        let from_tap = tap::parse(&w.token);
+        // A tap's cask: at the commit said yes to, else at nami.lock's.
+        let pinned = approved_commit(&w.token).or_else(|| [&w.listed, &other].into_iter().filter_map(|n| old.packages.get(n)).find_map(|l| l.rev.clone()));
+        if let (Some(l), Some(t)) = (had, &from_tap) {
+            // `nami upgrade` alone moves it to the tap's newest; the daily update leaves it.
+            let newer = if upgrade == Upgrade::Newest { tap_moved(t, l.rev.as_deref()) } else { None };
+            match newer {
+                Some(commit) => match install_one(store, w, system, Some(&commit)) {
+                    Ok(i) => done.push(i),
+                    Err(e) => {
+                        crate::say!("warning: {} stays as it is: {e:#}", w.listed);
+                        done.push(Installed { entry: Entry { attr: w.listed.clone(), name: l.name.clone(), paths: l.paths.clone() }, lock: l.clone() });
+                    }
+                },
+                None => done.push(Installed { entry: Entry { attr: w.listed.clone(), name: l.name.clone(), paths: l.paths.clone() }, lock: l.clone() }),
+            }
+            continue;
+        }
         if let Some(l) = had {
             let version = l.name.strip_prefix(&format!("{PREFIX}{}-", w.token)).unwrap_or_default().to_string();
             let newest = find(&w.token);
-            let keep = kept(&version, newest, upgrade, || newest.zip(folder.as_deref()).is_some_and(|(s, f)| is_open(s, f)));
+            let mut keep = kept(&version, newest, upgrade, || newest.zip(folder.as_deref()).is_some_and(|(s, f)| is_open(s, f)));
+            // An installer that runs as root is run only when someone's there to ask.
+            if keep == Keep::Newer && upgrade == Upgrade::NewestClosed && newest.is_some_and(|s| s.effects.iter().any(|e| e.contains(" as root"))) {
+                keep = Keep::AsksFirst;
+            }
             match (&keep, newest) {
                 (Keep::UpdatesItself, Some(s)) => crate::say!("{} updates itself, so nami upgrade leaves it at {version} (Homebrew's cask has {})", s.name, s.version),
                 (Keep::Open, Some(s)) => crate::say!("{} is open, so it stays at {version} for now: {} comes once it's quit", s.name, s.version),
+                (Keep::AsksFirst, Some(s)) => crate::say!("{} {} runs Apple's installer as root, so it stays at {version} until you run nami upgrade", s.name, s.version),
                 _ => {}
             }
             if keep != Keep::Newer {
                 done.push(Installed { entry: Entry { attr: w.listed.clone(), name: l.name.clone(), paths: l.paths.clone() }, lock: l.clone() });
                 continue;
             }
+            // The newer one can't be had: the one there stays, rather than going.
+            match install_one(store, w, system, None) {
+                Ok(i) => done.push(i),
+                Err(e) => {
+                    crate::say!("warning: {} stays at {version}: {e:#}", w.listed);
+                    done.push(Installed { entry: Entry { attr: w.listed.clone(), name: l.name.clone(), paths: l.paths.clone() }, lock: l.clone() });
+                }
+            }
+            continue;
         }
-        if locked {
+        // A tap's cask pinned at a commit is the same cask again; Homebrew's has only its newest.
+        if locked && !(from_tap.is_some() && pinned.is_some()) {
             left.push((w.listed.clone(), format!("nami.lock's {} isn't here, and {}", w.token, newest_only(&w.token))));
             continue;
         }
-        match install_one(store, w, system) {
+        match install_one(store, w, system, pinned.as_deref()) {
             Ok(i) => done.push(i),
             Err(e) => left.push((w.listed.clone(), format!("{e:#}"))),
         }
@@ -814,6 +989,132 @@ pub fn install(store: &crate::store::Store, wanted: &[Wanted], old: &crate::lock
     (done, left)
 }
 
+/// The commit a tap's cask is at now, when that's not `at`; what changed in the cask is said.
+fn tap_moved(t: &tap::Tap, at: Option<&str>) -> Option<String> {
+    let newest = match tap::newest_commit(t) {
+        Ok(c) => c,
+        Err(e) => {
+            crate::say!("warning: cask:{} stays as it is: {e:#}", t.address());
+            return None;
+        }
+    };
+    if at == Some(newest.as_str()) {
+        return None;
+    }
+    let here = Platform::here();
+    let read = |commit: &str| -> Option<Plan> {
+        let v = tap::read(&tap::fetch(t, commit).ok()?, &t.token).ok()?;
+        plan(&Cask::read(&v, &here).ok()?, &here).ok()
+    };
+    let (old, new) = (at.and_then(read), read(&newest));
+    let changed = match (&old, &new) {
+        (Some(o), Some(n)) => tap_changes(o, n),
+        _ => Vec::new(),
+    };
+    let from = at.map(|c| format!(" since {}", &c[..c.len().min(12)])).unwrap_or_default();
+    if changed.is_empty() {
+        crate::say!("The tap {} changed{from} (now at {}); cask:{} is as it was", t.name(), &newest[..12], t.address());
+        // The same cask: nothing to download again, the lock keeps its commit.
+        if old.is_some() && old == new {
+            return None;
+        }
+    } else {
+        crate::say!("The tap {} changed cask:{}{from} (now at {}):", t.name(), t.address(), &newest[..12]);
+        for c in &changed {
+            crate::say!("  {c}");
+        }
+    }
+    Some(newest)
+}
+
+/// What changed in a tap's cask between two commits, said plainly.
+pub fn tap_changes(old: &Plan, new: &Plan) -> Vec<String> {
+    let mut out = Vec::new();
+    if old.version != new.version {
+        out.push(format!("version {} → {}", old.version, new.version));
+    }
+    let host = |u: &str| u.split('/').nth(2).unwrap_or_default().to_string();
+    if host(&old.url) != host(&new.url) {
+        out.push(format!("downloads from {} now, not {}", host(&new.url), host(&old.url)));
+    } else if old.url != new.url && old.version == new.version {
+        out.push(format!("downloads {}", new.url));
+    }
+    if old.sha256 != new.sha256 && old.version == new.version {
+        out.push("its checksum changed, for the same version".into());
+    }
+    if old.sha256.is_some() && new.sha256.is_none() {
+        out.push("it has no checksum now".into());
+    }
+    let (was, now) = (effects(old, false), effects(new, false));
+    out.extend(now.iter().filter(|e| !was.contains(e)).map(|e| format!("now {e}")));
+    out.extend(was.iter().filter(|e| !now.contains(e)).map(|e| format!("no longer {e}")));
+    out
+}
+
+// ---------- Taps said yes to ----------
+
+/// How an install carries the tap's commit whose cask was shown and said yes to, from the
+/// question to the install: `cask:owner/tap/token#approved=<commit>`.
+const APPROVED: &str = "#approved=";
+
+static APPROVALS: std::sync::Mutex<BTreeMap<String, String>> = std::sync::Mutex::new(BTreeMap::new());
+
+pub fn approved(p: &str, commit: &str) -> String {
+    format!("{p}{APPROVED}{commit}")
+}
+
+/// A tap's cask entry, and the commit said yes to if it carries one.
+pub fn split_approved(p: &str) -> (&str, Option<&str>) {
+    match p.rsplit_once(APPROVED) {
+        Some((a, c)) if tap::is_commit(c) && token(a).is_some_and(tap::is_tap) => (a, Some(c)),
+        _ => (p, None),
+    }
+}
+
+/// The install that follows sets the tap's cask up at this commit.
+pub fn approve(p: &str, commit: &str) {
+    if let Some(t) = token(p) {
+        APPROVALS.lock().unwrap().insert(t.to_string(), commit.to_string());
+    }
+}
+
+fn approved_commit(token: &str) -> Option<String> {
+    APPROVALS.lock().unwrap().get(token).cloned()
+}
+
+/// Whether `p` is a cask from someone's tap: `cask:owner/tap/token`.
+pub fn is_tap_entry(p: &str) -> bool {
+    token(split_approved(p).0).is_some_and(tap::is_tap)
+}
+
+/// The tap a listed entry is from, `owner/tap`.
+pub fn tap_of(p: &str) -> Option<String> {
+    token(split_approved(p).0).and_then(tap::parse).map(|t| t.name())
+}
+
+/// Before a tap's cask is first installed: what it is and does, read at `commit` (else the
+/// tap's newest), and the commit shown. Nobody reviewed it: its tap's owner is trusted from here.
+pub fn show_tap(p: &str, commit: Option<&str>, system: bool) -> Result<(String, String)> {
+    let t = token(p).and_then(tap::parse).with_context(|| format!("{p} isn't a cask from a tap (cask:owner/tap/token)"))?;
+    let commit = match commit {
+        Some(c) => c.to_string(),
+        None => tap::newest_commit(&t)?,
+    };
+    let v = tap::read(&tap::fetch(&t, &commit)?, &t.token).with_context(|| format!("reading {}'s cask {}", t.name(), t.token))?;
+    let here = Platform::here();
+    let c = Cask::read(&v, &here)?;
+    let plan = plan(&c, &here).map_err(anyhow::Error::msg)?;
+    let mut out = format!("{p}: {} {}, from the tap {}\n", plan.name, plan.version, t.name());
+    if let Some(d) = c.desc.as_deref().filter(|d| !d.trim().is_empty()) {
+        out += &format!("  {d}\n");
+    }
+    out += &format!("  from github.com/{}/{} at {}, not reviewed by nami or Homebrew\n", t.owner, t.repo, &commit[..12]);
+    out += &format!("  downloads from {}{}\n", plan.url.split('/').nth(2).unwrap_or_default(), if plan.sha256.is_none() { " (no checksum: its apps must be notarized by Apple)" } else { "" });
+    for e in effects(&plan, system) {
+        out += &format!("  {e}\n");
+    }
+    Ok((out, commit))
+}
 /// Whether one of the cask's apps runs from nami Apps: that copy is what Spotlight and the
 /// Dock open.
 fn is_open(s: &Summary, folder: &Path) -> bool {
@@ -825,6 +1126,8 @@ enum Keep {
     As,
     UpdatesItself,
     Open,
+    /// Its newer one runs an installer as root: not without someone to ask.
+    AsksFirst,
     Newer,
 }
 
@@ -851,13 +1154,30 @@ fn work_dir() -> Result<PathBuf> {
     cache_dir().context("no home folder to download into")
 }
 
-fn install_one(store: &crate::store::Store, w: &Wanted, system: bool) -> Result<Installed> {
+/// The cask's JSON: Homebrew's, or read from a tap's file at a commit (the tap's newest when
+/// none is pinned), and that commit.
+fn cask_json(token: &str, commit: Option<&str>) -> Result<(Value, Option<String>)> {
+    let Some(t) = tap::parse(token) else {
+        ensure!(valid_token(token), "{token:?} isn't a cask's name");
+        return Ok((page(token)?, None));
+    };
+    let commit = match commit {
+        Some(c) => c.to_string(),
+        None => tap::newest_commit(&t)?,
+    };
+    let text = tap::fetch(&t, &commit)?;
+    let v = tap::read(&text, &t.token).with_context(|| format!("reading {}'s cask {} (at {})", t.name(), t.token, &commit[..12]))?;
+    Ok((v, Some(commit)))
+}
+
+fn install_one(store: &crate::store::Store, w: &Wanted, system: bool, commit: Option<&str>) -> Result<Installed> {
     ensure!(crate::index::MAC, "Homebrew's casks are Mac apps");
-    ensure!(valid_token(&w.token), "{:?} isn't a cask's name", w.token);
-    let v = page(&w.token)?;
+    let (v, rev) = cask_json(&w.token, commit)?;
     let here = Platform::here();
     let cask = Cask::read(&v, &here)?;
-    let plan = plan(&cask, &here).map_err(anyhow::Error::msg)?;
+    let mut plan = plan(&cask, &here).map_err(anyhow::Error::msg)?;
+    // A tap's cask is named by its whole address, so it's never taken for Homebrew's own.
+    plan.token = w.token.clone();
     if let Some(why) = &w.why {
         crate::say!("{}: {} {FROM} ({why})", w.listed, plan.name);
     }
@@ -865,7 +1185,7 @@ fn install_one(store: &crate::store::Store, w: &Wanted, system: bool) -> Result<
         crate::say!("warning: {n}");
     }
     let folder = crate::mac_apps::folder(system, store.root()).context("no home folder for nami Apps")?;
-    let work = work_dir()?.join(format!("{}-{}", plan.token, std::process::id()));
+    let work = work_dir()?.join(format!("{}-{}", store_name(&plan.token, "work"), std::process::id()));
     if work.symlink_metadata().is_ok() {
         crate::store::remove_tree(&work)?;
     }
@@ -873,8 +1193,14 @@ fn install_one(store: &crate::store::Store, w: &Wanted, system: bool) -> Result<
     let made = (|| -> Result<String> {
         let file = download(&plan, &work.join("download"))?;
         let unpacked = work.join("unpacked");
-        unpack(&file, &unpacked, &work)?;
-        let _ = std::fs::remove_file(&file);
+        // An installer package downloaded as it is: it's the download's one file.
+        if kind_of(&file)? == Kind::Pkg && let [pkg] = plan.pkgs.as_slice() && !pkg.contains('/') {
+            std::fs::create_dir_all(&unpacked)?;
+            std::fs::rename(&file, unpacked.join(pkg))?;
+        } else {
+            unpack(&file, &unpacked, &work)?;
+            let _ = std::fs::remove_file(&file);
+        }
         let root = match &plan.nested {
             Some(n) => {
                 let inner = work.join("nested");
@@ -886,19 +1212,36 @@ fn install_one(store: &crate::store::Store, w: &Wanted, system: bool) -> Result<
         let root = inner_disk_image(&plan, root, &work)?;
         let stage = work.join("stage");
         stage_apps(&plan, &root, &stage, &folder)?;
-        for a in &plan.apps {
-            check(&plan, &stage.join("Applications").join(&a.target))?;
+        let bundles = bundles_of(&plan, &stage.join("Applications"));
+        for b in &bundles {
+            check(&plan, b)?;
         }
         // Gatekeeper stops an app on its first open unless its signature holds: note which hold
         // before nami copies them, to catch a copy that breaks one.
-        let signed: Vec<bool> = plan.apps.iter().map(|a| !crate::index::MAC || codesign_verify(&stage.join("Applications").join(&a.target)).is_ok()).collect();
+        let signed: Vec<bool> = bundles.iter().map(|b| !crate::index::MAC || codesign_verify(b).is_ok()).collect();
         let name = store_name(&plan.token, &plan.version);
         let kept = keep_apps(store, &stage.join("Applications"), &name, &work)?;
         link_apps(&plan, &stage, &kept)?;
+        // An installer package runs from nami's kept copy, which only root can change: what's
+        // shown is what runs.
+        let mut records = Vec::new();
+        for p in &plan.pkgs {
+            records.push(run_pkg(&plan, &w.listed, &kept.join(FILES).join(p), &work, system)?);
+        }
+        if !records.is_empty() {
+            let dir = stage.join(pkg::RECORDS);
+            std::fs::create_dir_all(&dir)?;
+            let mut all = pkg::Record { cask: w.listed.clone(), receipts: Vec::new() };
+            for r in records {
+                all.receipts.extend(r.receipts);
+            }
+            std::fs::write(dir.join(pkg::record_name(&w.listed)), serde_json::to_vec_pretty(&all)?)?;
+        }
         let path = store.add_path(&stage, &name)?;
         if crate::index::MAC {
-            for (a, signed) in plan.apps.iter().zip(&signed) {
-                match codesign_verify(&kept.join(&a.target)) {
+            for (b, signed) in bundles.iter().zip(&signed) {
+                let rel = b.strip_prefix(stage.join("Applications")).unwrap_or(b);
+                match codesign_verify(&kept.join(rel)) {
                     Ok(()) => {}
                     // nami's copy lost what the developer's had: macOS would refuse it.
                     Err(why) if *signed => bail!("{}'s signature didn't hold in nami's copy ({why}), so it isn't installed. Please tell us: nami report", plan.name),
@@ -915,13 +1258,43 @@ fn install_one(store: &crate::store::Store, w: &Wanted, system: bool) -> Result<
     let path = made?;
     let name = entry_name(&plan.token, &plan.version);
     let entry = Entry { attr: w.listed.clone(), name: name.clone(), paths: vec![path.clone()] };
-    Ok(Installed { entry, lock: crate::lock::Locked { name, paths: vec![path], rev: None, inputs: Vec::new() } })
+    Ok(Installed { entry, lock: crate::lock::Locked { name, paths: vec![path], rev, inputs: Vec::new() } })
+}
+
+/// The apps a staged cask has: each app, and each app at a suite's top.
+fn bundles_of(plan: &Plan, apps: &Path) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = plan.apps.iter().map(|a| apps.join(&a.target)).collect();
+    for s in &plan.suites {
+        let mut inner: Vec<PathBuf> = std::fs::read_dir(apps.join(&s.target)).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "app") && p.symlink_metadata().is_ok_and(|m| m.is_dir())).collect();
+        inner.sort();
+        out.extend(inner);
+    }
+    out
+}
+
+/// An installer package: checked by Gatekeeper, shown, asked about, then run as root.
+fn run_pkg(plan: &Plan, cask: &str, pkg: &Path, work: &Path, system: bool) -> Result<pkg::Record> {
+    let root = crate::profile::is_root();
+    let verdict = assess_as(pkg, "install");
+    let notarized = verdict == Verdict::Notarized;
+    match (&verdict, plan.sha256.is_some()) {
+        (Verdict::Notarized, _) | (Verdict::Accepted(_), true) => {}
+        (Verdict::Accepted(s), false) => bail!("{}'s installer package isn't notarized by Apple (Gatekeeper: {s}), and the cask has no checksum; it runs as root, so nami doesn't run it", plan.name),
+        (Verdict::Rejected(why), _) => bail!("Gatekeeper doesn't accept {}'s installer package ({why}); it runs as root, so nami doesn't run it", plan.name),
+    }
+    let shown = pkg::expand(pkg, &work.join("pkg-expanded")).unwrap_or_default();
+    let signer = pkg::check_signature(pkg);
+    if system && !root {
+        crate::say!("(For everyone's apps, the installer runs as it would for anyone.)");
+    }
+    pkg::ask(&pkg::question(&plan.name, pkg, signer.as_deref(), notarized, &shown, root), cask)?;
+    pkg::run(cask, pkg, &shown, root)
 }
 
 /// Some zips hold a disk image the cask doesn't mention (Homebrew opens it anyway): when the
 /// cask's apps aren't in what was unpacked but one disk image is, use that image's files.
 fn inner_disk_image(plan: &Plan, root: PathBuf, work: &Path) -> Result<PathBuf> {
-    if plan.apps.iter().all(|a| root.join(&a.source).symlink_metadata().is_ok()) {
+    if plan.sources().all(|s| root.join(s).symlink_metadata().is_ok()) {
         return Ok(root);
     }
     let images = disk_images_in(&root);
@@ -1037,7 +1410,7 @@ fn unpack(file: &Path, dest: &Path, work: &Path) -> Result<()> {
         Kind::Zip | Kind::Tar => crate::archive::unpack_bytes(&std::fs::read(file)?, dest, false),
         Kind::Dmg if crate::index::MAC => from_disk_image(file, dest, work),
         Kind::Dmg => bail!("a disk image is unpacked on a Mac"),
-        Kind::Pkg => bail!("the download is an installer package (.pkg), not an app. {APP_ONLY}"),
+        Kind::Pkg => bail!("the download is an installer package (.pkg), and the cask doesn't say to run it"),
         Kind::Other => bail!("the download isn't a zip, a tar or a disk image (.dmg), which is what nami unpacks"),
     }
 }
@@ -1106,18 +1479,67 @@ fn mount_points(plist: &str) -> Vec<PathBuf> {
     out
 }
 
-/// The store path's tree: the apps in `Applications/`, and programs in `bin/` that lead to the
-/// copies in nami Apps, so Terminal runs the same app Spotlight opens, updates included.
+/// `rel` in `root`, through links only where they stay inside it: what a program, a font or an
+/// installer package is in the download. None when it isn't there, or leads out.
+fn within_download(root: &Path, rel: &str) -> Option<PathBuf> {
+    let mut at = PathBuf::new();
+    let mut todo: std::collections::VecDeque<String> = Path::new(rel).components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+    let mut hops = 0;
+    while let Some(c) = todo.pop_front() {
+        match c.as_str() {
+            "." => continue,
+            ".." => {
+                if !at.pop() {
+                    return None;
+                }
+                continue;
+            }
+            _ => {}
+        }
+        let next = at.join(&c);
+        let meta = root.join(&next).symlink_metadata().ok()?;
+        if !meta.file_type().is_symlink() {
+            at = next;
+            continue;
+        }
+        hops += 1;
+        let target = std::fs::read_link(root.join(&next)).ok()?;
+        if hops > 16 || target.is_absolute() {
+            return None;
+        }
+        for c in target.components().rev() {
+            todo.push_front(c.as_os_str().to_string_lossy().into_owned());
+        }
+    }
+    (!at.as_os_str().is_empty()).then(|| root.join(at))
+}
+
+/// The store path's tree: the apps and suites in `Applications/`, and programs in `bin/` that
+/// lead to the copies in nami Apps, so Terminal runs the same app Spotlight opens, updates
+/// included. The rest of the download, when it has programs, fonts or installer packages, goes
+/// beside the apps as `nami-files`, to be kept with them.
 fn stage_apps(plan: &Plan, root: &Path, stage: &Path, folder: &Path) -> Result<()> {
     let apps = stage.join("Applications");
     std::fs::create_dir_all(&apps)?;
-    for a in &plan.apps {
+    for a in plan.apps.iter().chain(&plan.suites) {
         let from = root.join(&a.source);
         let found = from.symlink_metadata().is_ok_and(|m| m.is_dir());
         ensure!(found, "{}'s download has no {}", plan.name, a.source);
         let to = apps.join(&a.target);
         ensure!(to.symlink_metadata().is_err(), "{} has two apps named {}", plan.name, a.target);
         std::fs::rename(&from, &to).with_context(|| format!("moving {}", a.source))?;
+    }
+    if plan.keeps_files() {
+        for p in &plan.programs {
+            let found = within_download(root, &p.source).is_some_and(|f| f.is_file());
+            ensure!(found, "{}'s download has no program {} (or it leads out of the download)", plan.name, p.source);
+        }
+        // A font and an installer package are files of their own, not links.
+        for f in plan.fonts.iter().chain(&plan.pkgs) {
+            let found = within_download(root, f).is_some_and(|at| at == root.join(f.trim_start_matches("./")) && at.symlink_metadata().is_ok_and(|m| m.is_file()));
+            ensure!(found, "{}'s download has no {f}", plan.name);
+        }
+        std::fs::rename(root, apps.join(FILES)).context("keeping the rest of the download")?;
     }
     if plan.links.is_empty() {
         return Ok(());
@@ -1156,8 +1578,7 @@ pub fn dir(root: &Path) -> PathBuf {
 }
 
 /// Puts the apps into nami's casks folder: directly as root, else through the daemon (the folder
-/// is root's). The folder name has the start of the archive's hash, so other contents get
-/// another folder.
+/// is root's). The folder name has the archive's hash, so other contents get another folder.
 fn keep_apps(store: &crate::store::Store, apps: &Path, name: &str, work: &Path) -> Result<PathBuf> {
     let signatures = take_signatures(apps)?;
     if !signatures.is_empty() {
@@ -1308,16 +1729,40 @@ fn xattr_set(p: &Path, name: &str, value: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// Every file in `dir`, marked as downloaded (`com.apple.quarantine`), as Homebrew marks what it
+/// unpacks. Links aren't followed.
+fn quarantine_files(dir: &Path) {
+    #[cfg(target_os = "macos")]
+    {
+        let value = format!("{QUARANTINE_FLAGS};{:08x};nami;", now());
+        let mut todo = vec![dir.to_path_buf()];
+        let mut failed = 0;
+        while let Some(p) = todo.pop() {
+            let Ok(meta) = p.symlink_metadata() else { continue };
+            if meta.is_dir() {
+                todo.extend(std::fs::read_dir(&p).into_iter().flatten().flatten().map(|e| e.path()));
+            } else if meta.is_file() && xattr_set(&p, "com.apple.quarantine", value.as_bytes()).is_err() {
+                failed += 1;
+            }
+        }
+        if failed > 0 {
+            crate::say!("warning: couldn't mark {failed} of a cask's files as downloaded");
+        }
+    }
+    let _ = dir;
+}
+
 /// Unpacks an archive of a cask's apps into nami's casks folder, unless it's there. Read-only,
-/// as the store is.
+/// as the store is. The folder is named by the archive's whole hash: anyone may add one through
+/// the daemon, so a folder that's there is reused only when it's the very same contents.
 pub fn add_folder(root: &Path, nar: &Path, nar_hash: &str, name: &str) -> Result<PathBuf> {
     let token_version = name.strip_prefix("cask-").filter(|_| crate::store::valid_store_name(name)).with_context(|| format!("{name:?} isn't a cask's name"))?;
-    let short: String = nar_hash.trim_start_matches("sha256:").chars().filter(char::is_ascii_alphanumeric).take(12).collect();
-    ensure!(short.len() == 12, "a cask's archive without its hash");
+    let hash = nar_hash.trim_start_matches("sha256:");
+    ensure!(hash.len() == 52 && hash.chars().all(|c| c.is_ascii_alphanumeric()), "a cask's archive without its hash");
     let dir = dir(root);
     std::fs::create_dir_all(&dir).with_context(|| format!("can't make {}", dir.display()))?;
-    let folder = dir.join(format!("{token_version}-{short}"));
-    if folder.is_dir() {
+    let folder = dir.join(format!("{token_version}-{hash}"));
+    if folder.symlink_metadata().is_ok_and(|m| m.is_dir()) {
         return Ok(folder);
     }
     let new = dir.join(format!(".new-{}-{token_version}", std::process::id()));
@@ -1336,6 +1781,9 @@ pub fn add_folder(root: &Path, nar: &Path, nar_hash: &str, name: &str) -> Result
     use std::os::unix::fs::PermissionsExt;
     let mode = |m: u32| std::fs::Permissions::from_mode(m);
     let _ = std::fs::set_permissions(&new, mode(0o755));
+    // A cask's programs and the rest of its download are marked as downloaded, as its apps are in
+    // nami Apps: Gatekeeper checks a program the first time it runs.
+    quarantine_files(&new.join(FILES));
     if let Err(e) = std::fs::rename(&new, &folder) {
         let _ = crate::store::remove_tree(&new);
         if !folder.is_dir() {
@@ -1347,14 +1795,78 @@ pub fn add_folder(root: &Path, nar: &Path, nar_hash: &str, name: &str) -> Result
     Ok(folder)
 }
 
+/// The store path's links to what's kept: its apps and suites, its programs (in `bin/`, so in
+/// PATH) and its fonts (in `Library/Fonts/`, copied from there as the profile changes).
 fn link_apps(plan: &Plan, stage: &Path, kept: &Path) -> Result<()> {
     let apps = stage.join("Applications");
     crate::store::remove_tree(&apps)?;
     std::fs::create_dir_all(&apps)?;
-    for a in &plan.apps {
+    for a in plan.apps.iter().chain(&plan.suites) {
         std::os::unix::fs::symlink(kept.join(&a.target), apps.join(&a.target))?;
     }
+    let files = kept.join(FILES);
+    if !plan.programs.is_empty() {
+        let bin = stage.join("bin");
+        std::fs::create_dir_all(&bin)?;
+        for p in &plan.programs {
+            let to = bin.join(&p.name);
+            if to.symlink_metadata().is_ok() {
+                crate::say!("warning: {} has two programs named {}; PATH has the first", plan.name, p.name);
+                continue;
+            }
+            std::os::unix::fs::symlink(files.join(&p.source), &to)?;
+        }
+    }
+    if !plan.fonts.is_empty() {
+        let fonts = stage.join("Library/Fonts");
+        std::fs::create_dir_all(&fonts)?;
+        for f in &plan.fonts {
+            std::os::unix::fs::symlink(files.join(f), fonts.join(file_name(f)))?;
+        }
+    }
     Ok(())
+}
+
+/// As a profile changes (a Mac's): its casks' fonts copied in, or taken away, and what an
+/// installer package put in place removed once no cask of the profile has it. Never fails a change.
+pub fn follow(store: &crate::store::Store, system: bool, packages: &[Entry]) {
+    let dirs: Vec<PathBuf> = packages.iter().filter(|e| is_cask_entry(e)).flat_map(|e| e.paths.iter().map(|p| store.phys(p))).collect();
+    let root = store.root();
+    if let (Some(folder), Some(list)) = (crate::mac_apps::fonts_folder(system, root), crate::mac_apps::fonts_list(system, root))
+        && let Err(e) = crate::mac_apps::sync_fonts(&folder, &list, &fonts_in(&dirs)) {
+            crate::say!("warning: couldn't update the fonts in {}: {e:#}", folder.display());
+        }
+    if let Some(list) = pkgs_list(system, root) {
+        pkg::sync(&list, &pkg::records_in(&dirs), crate::profile::is_root());
+    }
+}
+
+/// The fonts of casks' store paths (on disk at `dirs`), by file name, and the kept file each is.
+fn fonts_in(dirs: &[PathBuf]) -> Vec<(String, PathBuf)> {
+    let mut out: Vec<(String, PathBuf)> = Vec::new();
+    for d in dirs {
+        let mut names: Vec<_> = std::fs::read_dir(d.join("Library/Fonts")).into_iter().flatten().flatten().collect();
+        names.sort_by_key(|e| e.file_name());
+        for e in names {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if out.iter().any(|(n, _)| *n == name) {
+                crate::say!("warning: two casks have the font {name}; the first one's is used");
+                continue;
+            }
+            let at = std::fs::read_link(e.path()).ok().filter(|t| t.is_absolute()).unwrap_or_else(|| e.path());
+            out.push((name, at));
+        }
+    }
+    out
+}
+
+/// Which installer packages' files are nami's to remove: a person's, or the computer's.
+fn pkgs_list(system: bool, root: &Path) -> Option<PathBuf> {
+    if system {
+        return Some(root.join("Library/Application Support/nami/pkgs.json"));
+    }
+    let home = std::env::var_os("HOME").filter(|h| !h.is_empty())?;
+    Some(Path::new(&home).join("Library/Application Support/nami/pkgs.json"))
 }
 
 /// A new folder nothing links to yet, between keeping its apps and adding its store path, is
@@ -1369,12 +1881,15 @@ pub fn sweep(store: &crate::store::Store) -> (usize, u64) {
     for e in std::fs::read_dir(store.var_dir().join("db")).into_iter().flatten().flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
         let Some(base) = name.strip_suffix(".json").filter(|b| b.contains("-cask-")) else { continue };
-        let apps = store.phys(&format!("{}/{base}/Applications", crate::store::STORE_DIR));
-        for a in std::fs::read_dir(&apps).into_iter().flatten().flatten() {
-            if let Ok(to) = std::fs::read_link(a.path())
-                && let Some(folder) = to.strip_prefix(&dir).ok().and_then(|r| r.components().next()) {
-                    live.insert(folder.as_os_str().to_os_string());
-                }
+        // Its apps, programs and fonts link into its folder.
+        for part in ["Applications", "bin", "Library/Fonts"] {
+            let links = store.phys(&format!("{}/{base}/{part}", crate::store::STORE_DIR));
+            for a in std::fs::read_dir(&links).into_iter().flatten().flatten() {
+                if let Ok(to) = std::fs::read_link(a.path())
+                    && let Some(folder) = to.strip_prefix(&dir).ok().and_then(|r| r.components().next()) {
+                        live.insert(folder.as_os_str().to_os_string());
+                    }
+            }
         }
     }
     let (mut n, mut size) = (0, 0);
@@ -1435,7 +1950,12 @@ fn check(plan: &Plan, app: &Path) -> Result<()> {
 
 /// Gatekeeper's assessment. With Gatekeeper turned off, the same rule checked with codesign.
 pub fn assess(app: &Path) -> Verdict {
-    let out = Command::new("/usr/sbin/spctl").args(["--assess", "--type", "execute", "-vv"]).arg(app).stdin(Stdio::null()).output();
+    assess_as(app, "execute")
+}
+
+/// `install`: an installer package's.
+fn assess_as(app: &Path, kind: &str) -> Verdict {
+    let out = Command::new("/usr/sbin/spctl").args(["--assess", "--type", kind, "-vv"]).arg(app).stdin(Stdio::null()).output();
     let Ok(out) = out else { return Verdict::Rejected("spctl couldn't run".into()) };
     let text = format!("{}{}", String::from_utf8_lossy(&out.stderr), String::from_utf8_lossy(&out.stdout));
     read_assessment(out.status.success(), &text, app).unwrap_or_else(|| {
@@ -1736,7 +2256,8 @@ pub fn item(s: &Summary, installed: Option<&str>) -> crate::query::Item {
         description: s.desc.clone(),
         homepage: s.homepage.clone(),
         license: None,
-        app: true,
+        // A cask of programs or fonts alone has no app to open.
+        app: !s.apps.is_empty() || s.effects.is_empty(),
         installed: installed.is_some(),
         program: None,
         icon: None,
@@ -1753,8 +2274,8 @@ pub fn item(s: &Summary, installed: Option<&str>) -> crate::query::Item {
         source: Some(SOURCE.to_string()),
         unavailable: s.refusal.clone(),
         community: None,
-        effects: Vec::new(),
-        effect_tags: Vec::new(),
+        effects: s.effects.iter().map(|t| crate::effects::Effect::Setting { key: "cask".into(), text: t.clone() }).collect(),
+        effect_tags: if s.effects.iter().any(|e| e.contains(" as root")) { vec!["installer as root".into()] } else { Vec::new() },
     }
 }
 
@@ -1995,8 +2516,9 @@ mod tests {
 
     #[test]
     fn what_nami_doesnt_install_yet() {
+        // Zoom's installer package would do; the steps it runs after aren't.
         let zoom = planned("zoom", &ARM_SEQUOIA).unwrap_err();
-        assert_eq!(zoom, "nami can't install Zoom yet: it needs Apple's installer (a .pkg), which runs with an administrator's rights and steps run as it's installed. For now, nami installs Homebrew's casks that are an app and nothing more.");
+        assert_eq!(zoom, "nami can't install Zoom yet: it needs steps run as it's installed. nami installs casks of apps, command-line programs, fonts and installer packages (.pkg).");
         let docker = planned("docker-desktop", &ARM_SEQUOIA).unwrap_err();
         assert_eq!(docker, format!("nami can't install Docker Desktop yet: it needs steps run as it's installed. {APP_ONLY}"));
         // A cask that needs another, or Homebrew's formulae; one that's disabled.
@@ -2007,22 +2529,184 @@ mod tests {
         v["disabled"] = Value::Bool(true);
         v["disable_reason"] = Value::String("fails_gatekeeper_check".into());
         assert_eq!(plan(&Cask::read(&v, &ARM_SEQUOIA).unwrap(), &ARM_SEQUOIA).unwrap_err(), "Rectangle is disabled in Homebrew's casks (fails gatekeeper check), so nami doesn't install it");
-        // A font; a git repo's; no checksum on http.
+        // A git repo's; no checksum on http; nothing to put in place.
         let mut v = fixture("rectangle");
-        v["artifacts"] = serde_json::json!([{ "font": ["X.ttf"] }]);
-        assert!(plan(&Cask::read(&v, &ARM_SEQUOIA).unwrap(), &ARM_SEQUOIA).unwrap_err().contains("it needs fonts"));
+        v["artifacts"] = serde_json::json!([{ "zap": [{ "trash": ["~/x"] }] }]);
+        assert_eq!(plan(&Cask::read(&v, &ARM_SEQUOIA).unwrap(), &ARM_SEQUOIA).unwrap_err(), format!("nami can't install Rectangle yet: it has nothing nami puts in place. {APP_ONLY}"));
         let mut v = fixture("rectangle");
         v["url"] = Value::String("git+https://example.org/x.git".into());
         assert!(plan(&Cask::read(&v, &ARM_SEQUOIA).unwrap(), &ARM_SEQUOIA).unwrap_err().contains("isn't a web address"));
-        let mut v = fixture("google-chrome");
-        v["url"] = Value::String("http://dl.google.com/chrome.dmg".into());
-        assert!(plan(&Cask::read(&v, &ARM_SEQUOIA).unwrap(), &ARM_SEQUOIA).unwrap_err().contains("no checksum"));
+        for cask in ["google-chrome", "rectangle"] {
+            let mut v = fixture(cask);
+            v["url"] = Value::String("http://dl.google.com/chrome.dmg".into());
+            assert!(plan(&Cask::read(&v, &ARM_SEQUOIA).unwrap(), &ARM_SEQUOIA).unwrap_err().contains("isn't on https"), "{cask}");
+        }
         let mut v = fixture("rectangle");
         v["artifacts"] = serde_json::json!([{ "app": ["../../Evil.app"] }]);
         assert!(plan(&Cask::read(&v, &ARM_SEQUOIA).unwrap(), &ARM_SEQUOIA).is_err());
         let mut v = fixture("rectangle");
         v["artifacts"] = serde_json::json!([{ "app": ["Rectangle.app", { "target": "/Applications/Utilities/Rect.app" }] }]);
         assert_eq!(plan(&Cask::read(&v, &ARM_SEQUOIA).unwrap(), &ARM_SEQUOIA).unwrap().apps[0].target, "Rect.app");
+    }
+
+    #[test]
+    fn programs_fonts_suites_and_installers() {
+        let cli = planned("antigravity-cli", &ARM_SEQUOIA).unwrap();
+        assert!(cli.apps.is_empty() && cli.links.is_empty() && cli.keeps_files());
+        assert_eq!(cli.programs, vec![
+            Program { name: "antigravity".into(), source: "antigravity-cli-1.0.0/bin/agy".into() },
+            Program { name: "agy-helper".into(), source: "antigravity-cli-1.0.0/bin/agy-helper".into() },
+        ]);
+        assert_eq!(effects(&cli, false), ["links the program antigravity into your PATH", "links the program agy-helper into your PATH"]);
+        assert_eq!(effects(&cli, true)[0], "links the program antigravity into everyone's PATH");
+        let font = planned("font-fira-code", &ARM_SEQUOIA).unwrap();
+        assert_eq!(font.fonts, ["ttf/FiraCode-Bold.ttf", "ttf/FiraCode-Regular.ttf", "variable_ttf/FiraCode-VF.ttf"]);
+        assert_eq!(effects(&font, false)[0], "copies the font FiraCode-Bold.ttf into ~/Library/Fonts");
+        assert_eq!(effects(&font, true)[2], "copies the font FiraCode-VF.ttf into /Library/Fonts");
+        let pkg = planned("example-pkg", &ARM_SEQUOIA).unwrap();
+        assert_eq!(pkg.pkgs, ["Example-2.0.pkg"]);
+        assert_eq!(effects(&pkg, false), ["runs Apple's installer as root with Example-2.0.pkg (asks first, showing what it runs and puts in place)"]);
+        let suite = planned("example-suite", &ARM_SEQUOIA).unwrap();
+        assert_eq!(suite.suites, vec![AppPart { source: "Example Suite".into(), target: "Example Suite".into() }]);
+        assert_eq!(suite.links, vec![Link { name: "writer".into(), app: "Example Suite".into(), rest: "Example Writer.app/Contents/MacOS/writer".into(), wrapper: false }]);
+        assert!(!suite.keeps_files());
+        // What it does is in the list's summary, and so in `nami info`.
+        let s = summarize(&fixture("example-pkg"), &ARM_SEQUOIA, &BTreeMap::new()).unwrap();
+        assert!(s.refusal.is_none() && s.effects.len() == 1);
+        let it = item(&s, None);
+        assert_eq!((it.effects.len(), it.effect_tags.as_slice()), (1, ["installer as root".to_string()].as_slice()));
+        assert!(summarize(&fixture("rectangle"), &ARM_SEQUOIA, &BTreeMap::new()).unwrap().effects.is_empty());
+
+        let with = |cask: &str, artifacts: Value| {
+            let mut v = fixture(cask);
+            v["artifacts"] = artifacts;
+            plan(&Cask::read(&v, &ARM_SEQUOIA).unwrap(), &ARM_SEQUOIA)
+        };
+        for outside in ["/usr/local/bin/x", "../x", "$HOME/x", "$APPDIR/Other.app/x", "$HOMEBREW_PREFIX/bin/x"] {
+            let e = with("antigravity-cli", serde_json::json!([{ "binary": [outside] }])).unwrap_err();
+            assert!(e.contains("is somewhere nami doesn't go"), "{outside}: {e}");
+        }
+        assert!(with("font-fira-code", serde_json::json!([{ "font": ["../x.ttf"] }])).is_err());
+        assert!(with("font-fira-code", serde_json::json!([{ "font": [".hidden.ttf"] }])).is_err());
+        assert!(with("example-pkg", serde_json::json!([{ "pkg": ["X.pkg", { "allow_untrusted": true }] }])).unwrap_err().contains("allow_untrusted"));
+        assert!(with("example-pkg", serde_json::json!([{ "pkg": ["X.pkg", { "choices": [{ "choiceIdentifier": "x" }] }] }])).unwrap_err().contains("choices"));
+        assert!(with("example-pkg", serde_json::json!([{ "pkg": ["../X.pkg"] }])).is_err());
+        assert!(with("example-pkg", serde_json::json!([{ "pkg": ["X.dmg"] }])).is_err());
+        for name in [FILES, "X.app", ".x"] {
+            assert!(with("example-suite", serde_json::json!([{ "suite": ["S", { "target": name }] }])).is_err(), "{name}");
+        }
+        // Without a checksum only an app Apple has notarized vouches for the download.
+        let mut v = fixture("antigravity-cli");
+        v["sha256"] = Value::String("no_check".into());
+        assert!(plan(&Cask::read(&v, &ARM_SEQUOIA).unwrap(), &ARM_SEQUOIA).unwrap_err().contains("has no checksum"));
+        let mut v = fixture("google-chrome");
+        v["artifacts"] = serde_json::json!([{ "app": ["Google Chrome.app"] }, { "font": ["x.ttf"] }]);
+        assert!(plan(&Cask::read(&v, &ARM_SEQUOIA).unwrap(), &ARM_SEQUOIA).unwrap_err().contains("has no checksum"));
+    }
+
+    #[test]
+    fn casks_from_taps() {
+        assert!(is_tap_entry("cask:ada/tools/agy") && !is_tap_entry("cask:agy") && !is_tap_entry("agy") && !is_tap_entry("cask:ada/agy"));
+        assert_eq!(tap_of("cask:ada/homebrew-tools/agy").as_deref(), Some("ada/tools"));
+        let c = "0123456789abcdef0123456789abcdef01234567";
+        let a = approved("cask:ada/tools/agy", c);
+        assert_eq!(split_approved(&a), ("cask:ada/tools/agy", Some(c)));
+        assert!(is_tap_entry(&a));
+        assert_eq!(split_approved(&approved("cask:rectangle", c)).1, None, "only a tap's");
+        assert_eq!(split_approved("cask:ada/tools/agy#approved=nope").1, None);
+        approve("cask:ada/tools/agy", c);
+        assert_eq!(approved_commit("ada/tools/agy").as_deref(), Some(c));
+        // `nami check` of one: on Linux, left out; a version or a wrong shape isn't one.
+        if !crate::index::MAC {
+            assert_eq!(check_entry("cask:ada/tools/agy").unwrap().1, "cask:ada/tools/agy: a Mac app from the tap ada/tools, left out on Linux");
+        }
+        assert_eq!(check_entry("cask:ada/agy").unwrap().0, crate::config::Severity::Error);
+        // An entry and its store name.
+        assert_eq!(store_name("ada/tools/agy", "1.0"), "cask-ada_tools_agy-1.0");
+        let e = Entry { attr: "cask:ada/tools/agy".into(), name: entry_name("ada/tools/agy", "1.4.2"), paths: vec![] };
+        assert_eq!((entry_token(&e), entry_version(&e).as_str()), (Some("ada/tools/agy"), "1.4.2"));
+        // What changed between two commits, said.
+        let old = planned("antigravity-cli", &ARM_SEQUOIA).unwrap();
+        let mut new = old.clone();
+        new.version = "1.1.0".into();
+        new.url = "https://elsewhere.example/agy.tar.gz".into();
+        new.fonts.push("x.ttf".into());
+        new.programs.pop();
+        assert_eq!(tap_changes(&old, &new), [
+            "version 1.0.0 → 1.1.0",
+            "downloads from elsewhere.example now, not example.org",
+            "now copies the font x.ttf into ~/Library/Fonts",
+            "no longer links the program agy-helper into your PATH",
+        ]);
+        let mut same = old.clone();
+        same.sha256 = Some("0".repeat(64));
+        assert_eq!(tap_changes(&old, &same), ["its checksum changed, for the same version"]);
+        assert!(tap_changes(&old, &old).is_empty());
+    }
+
+    /// A cask's programs and fonts: the rest of its download kept with it, its programs linked
+    /// into bin, its fonts copied as the profile changes, and its folder kept while it's linked.
+    #[test]
+    fn programs_and_fonts_kept_and_followed() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("nami-casks-files-{}", std::process::id()));
+        let _ = crate::store::remove_tree(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let store = crate::store::Store::open_direct(&root, false).unwrap();
+        let work = root.join("work");
+        let download = work.join("unpacked");
+        let bin = download.join("antigravity-cli-1.0.0/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("agy"), "#!/bin/sh
+echo agy
+").unwrap();
+        std::fs::set_permissions(bin.join("agy"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::os::unix::fs::symlink("agy", bin.join("agy-helper")).unwrap();
+        std::fs::create_dir_all(download.join("fonts")).unwrap();
+        std::fs::write(download.join("fonts/Agy Mono.ttf"), "font").unwrap();
+        let mut plan = planned("antigravity-cli", &ARM_SEQUOIA).unwrap();
+        plan.fonts = vec!["fonts/Agy Mono.ttf".into()];
+        let folder = root.join("home/Applications/nami Apps");
+        let stage = work.join("stage");
+        stage_apps(&plan, &download, &stage, &folder).unwrap();
+        assert!(stage.join("Applications").join(FILES).join("antigravity-cli-1.0.0/bin/agy").is_file());
+        assert!(!download.exists());
+        let kept = keep_apps(&store, &stage.join("Applications"), &store_name("antigravity-cli", "1.0.0"), &work).unwrap();
+        link_apps(&plan, &stage, &kept).unwrap();
+        assert_eq!(std::fs::read_link(stage.join("bin/antigravity")).unwrap(), kept.join(FILES).join("antigravity-cli-1.0.0/bin/agy"));
+        assert_eq!(std::fs::read_link(stage.join("bin/agy-helper")).unwrap(), kept.join(FILES).join("antigravity-cli-1.0.0/bin/agy-helper"));
+        assert_eq!(std::fs::read_to_string(stage.join("bin/agy-helper")).unwrap(), "#!/bin/sh
+echo agy
+");
+        assert_eq!(std::fs::read_link(stage.join("Library/Fonts/Agy Mono.ttf")).unwrap(), kept.join(FILES).join("fonts/Agy Mono.ttf"));
+        let path = store.add_path(&stage, &store_name("antigravity-cli", "1.0.0")).unwrap();
+        // The profile has it: its font is copied into the fonts folder, and taken away with it.
+        let fonts = fonts_in(&[store.phys(&path)]);
+        assert_eq!(fonts, vec![("Agy Mono.ttf".to_string(), kept.join(FILES).join("fonts/Agy Mono.ttf"))]);
+        let (into, list) = (root.join("home/Library/Fonts"), root.join("home/Library/Application Support/nami/fonts"));
+        crate::mac_apps::sync_fonts(&into, &list, &fonts).unwrap();
+        assert_eq!(std::fs::read_to_string(into.join("Agy Mono.ttf")).unwrap(), "font");
+        crate::mac_apps::sync_fonts(&into, &list, &[]).unwrap();
+        assert!(!into.join("Agy Mono.ttf").exists());
+        // Linked from bin alone, the folder stays through gc.
+        std::fs::File::open(&kept).unwrap().set_modified(std::time::SystemTime::now() - Duration::from_secs(2 * SPARE_FOR)).unwrap();
+        assert_eq!(sweep(&store), (0, 0));
+        assert!(kept.exists());
+
+        // A program that leads out of the download, or a font that's a link, isn't staged.
+        let other = work.join("other");
+        std::fs::create_dir_all(other.join("antigravity-cli-1.0.0/bin")).unwrap();
+        std::os::unix::fs::symlink("/etc/passwd", other.join("antigravity-cli-1.0.0/bin/agy")).unwrap();
+        std::os::unix::fs::symlink("agy", other.join("antigravity-cli-1.0.0/bin/agy-helper")).unwrap();
+        let e = stage_apps(&planned("antigravity-cli", &ARM_SEQUOIA).unwrap(), &other, &work.join("stage2"), &folder).unwrap_err();
+        assert!(e.to_string().contains("leads out of the download"), "{e}");
+        std::fs::create_dir_all(work.join("third/fonts")).unwrap();
+        std::os::unix::fs::symlink("/etc/passwd", work.join("third/fonts/x.ttf")).unwrap();
+        let fonts_only = Plan { name: "X".into(), fonts: vec!["fonts/x.ttf".into()], ..Default::default() };
+        assert!(stage_apps(&fonts_only, &work.join("third"), &work.join("stage3"), &folder).is_err());
+        assert_eq!(within_download(&work.join("third"), "fonts/../fonts/x.ttf"), None);
+        assert_eq!(within_download(&work.join("third"), "../third/fonts"), None);
+        crate::store::remove_tree(&root).unwrap();
     }
 
     #[test]
@@ -2070,7 +2754,7 @@ mod tests {
         assert!(it.installed && it.app && it.source.as_deref() == Some("cask") && it.about.as_deref() == Some("Rectangle updates itself."));
         assert_eq!(it.title.as_deref(), Some("Rectangle"));
         let z = item(zoom, None);
-        assert!(z.unavailable.as_deref().is_some_and(|a| a.contains("Apple's installer")) && !z.installed);
+        assert!(z.unavailable.as_deref().is_some_and(|a| a.contains("steps run as it's installed")) && !z.installed);
     }
 
     #[test]
@@ -2315,10 +2999,10 @@ mod tests {
         let kept = keep_apps(&store, &stage.join("Applications"), "cask-foo-1.0", &work).unwrap();
         assert!(kept.starts_with(dir(&root)), "{}", kept.display());
         let name = kept.file_name().unwrap().to_string_lossy().into_owned();
-        assert!(name.starts_with("foo-1.0-") && name.len() == "foo-1.0-".len() + 12, "{name}");
+        assert!(name.starts_with("foo-1.0-") && name.len() == "foo-1.0-".len() + 52, "{name}");
         assert_eq!(std::fs::read_to_string(kept.join("Foo.app/Contents/MacOS/foo")).unwrap(), "foo 1");
         assert_eq!(keep_apps(&store, &stage.join("Applications"), "cask-foo-1.0", &work).unwrap(), kept);
-        let plan = Plan { token: "foo".into(), name: "Foo".into(), version: "1.0".into(), url: String::new(), sha256: None, headers: vec![], nested: None, apps: vec![AppPart { source: "Foo.app".into(), target: "Foo.app".into() }], links: vec![], auto_updates: false, notes: vec![] };
+        let plan = Plan { token: "foo".into(), name: "Foo".into(), version: "1.0".into(), url: String::new(), sha256: None, headers: vec![], nested: None, apps: vec![AppPart { source: "Foo.app".into(), target: "Foo.app".into() }], ..Default::default() };
         link_apps(&plan, &stage, &kept).unwrap();
         assert_eq!(std::fs::read_link(stage.join("Applications/Foo.app")).unwrap(), kept.join("Foo.app"));
         let path = store.add_path(&stage, "cask-foo-1.0").unwrap();
@@ -2372,6 +3056,30 @@ mod tests {
         assert_eq!(kept("7.0", find("zoom"), Upgrade::Newest, closed), Keep::As);
         assert_eq!(kept("1.0", None, Upgrade::Newest, closed), Keep::As);
         assert_eq!(installed_versions(&mine).get("iterm2").map(String::as_str), Some("3.6"));
+    }
+
+    /// Anyone may add a folder through the daemon: one is reused only for the very same
+    /// archive, by its whole hash, never by the start of it.
+    #[test]
+    fn a_kept_folder_is_named_by_the_whole_hash() {
+        let d = std::env::temp_dir().join(format!("nami-cask-folder-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("apps/X.app")).unwrap();
+        std::fs::write(d.join("apps/X.app/x"), "x").unwrap();
+        let nar = d.join("apps.nar");
+        let mut w = crate::nar::HashingWriter::new(std::fs::File::create(&nar).unwrap());
+        crate::nar::dump(&d.join("apps"), &mut w).unwrap();
+        let hash = w.finish();
+        let full = hash.trim_start_matches("sha256:");
+        // Someone else's folder under the short name of the same hash isn't taken.
+        std::fs::create_dir_all(dir(&d.join("root")).join(format!("x-1.0-{}", &full[..12]))).unwrap();
+        let folder = add_folder(&d.join("root"), &nar, &hash, "cask-x-1.0").unwrap();
+        assert_eq!(folder.file_name().unwrap().to_str().unwrap(), format!("x-1.0-{full}"));
+        assert_eq!(std::fs::read_to_string(folder.join("X.app/x")).unwrap(), "x");
+        assert_eq!(add_folder(&d.join("root"), &nar, &hash, "cask-x-1.0").unwrap(), folder);
+        assert!(add_folder(&d.join("root"), &nar, &format!("sha256:{}", &full[..12]), "cask-x-1.0").is_err());
+        crate::store::make_writable(&d).unwrap();
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     /// The daily update leaves an open app as it is; `nami upgrade` doesn't.

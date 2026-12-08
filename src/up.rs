@@ -212,7 +212,8 @@ fn valid_name(name: &str) -> bool {
     !name.is_empty() && name.len() <= 64 && name.starts_with(|c: char| c.is_ascii_alphanumeric()) && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-fn valid_var(k: &str) -> bool {
+/// A name a shell can export: letters, digits and _, not starting with a digit.
+pub fn valid_var(k: &str) -> bool {
     k.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 

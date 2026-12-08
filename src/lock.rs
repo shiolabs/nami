@@ -93,6 +93,14 @@ pub struct Lock {
     pub layers: BTreeMap<String, crate::layers::Pin>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub sources: BTreeMap<String, SourcePin>,
+    /// Next to a package.nami.yaml with `version: latest`: the release it's at, for each kind of
+    /// computer (crate::follow).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub latest: BTreeMap<String, crate::follow::Pin>,
+    /// The same for the community packages a file lists, by their address: the release each is
+    /// at here, so a new checkout of their repo builds the same one.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub followed: BTreeMap<String, BTreeMap<String, crate::follow::Pin>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -162,9 +170,13 @@ pub fn save(path: &Path, lock: &Lock) -> Result<()> {
         layers: &'a BTreeMap<String, crate::layers::Pin>,
         #[serde(skip_serializing_if = "BTreeMap::is_empty")]
         sources: &'a BTreeMap<String, SourcePin>,
+        #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+        latest: &'a BTreeMap<String, crate::follow::Pin>,
+        #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+        followed: &'a BTreeMap<String, BTreeMap<String, crate::follow::Pin>>,
     }
-    let Lock { version: _, catalog, packages, runtime, layers, sources } = lock;
-    let written = Written { version: VERSION, system: this_system(), catalog, packages, runtime, layers, sources };
+    let Lock { version: _, catalog, packages, runtime, layers, sources, latest, followed } = lock;
+    let written = Written { version: VERSION, system: this_system(), catalog, packages, runtime, layers, sources, latest, followed };
     let mut data = serde_json::to_vec_pretty(&written)?;
     data.push(b'\n');
     if fs::read(path).ok().as_deref() == Some(&data[..]) {
@@ -178,26 +190,29 @@ pub fn save(path: &Path, lock: &Lock) -> Result<()> {
     crate::store::write_atomic(path, &data)
 }
 
-/// A recipe's pins: the `sources` of the nami.lock next to its package.nami.yaml. Saving changes
-/// only that key, so a project's packages in the same lock stay. The hashes are the same on
-/// every kind of computer, so a lock of only pins has no `system`.
+/// A recipe's pins: the `sources` of the nami.lock next to its package.nami.yaml, and the
+/// release a `version: latest` is at (`latest`). Saving changes only those keys, so a project's
+/// packages in the same lock stay. The hashes are the same on every kind of computer, and
+/// releases are kept for each, so a lock of only pins has no `system`.
 pub struct Pins {
     path: PathBuf,
     sources: BTreeMap<String, SourcePin>,
+    latest: BTreeMap<String, crate::follow::Pin>,
     changed: bool,
 }
 
 impl Pins {
     pub fn load(dir: &Path) -> Result<Pins> {
         let path = crate::oldnames::find(&dir.join("nami.lock"));
-        let sources = match fs::read(&path) {
+        let (sources, latest) = match fs::read(&path) {
             Ok(data) => {
                 let raw: serde_json::Value = serde_json::from_slice(&data).with_context(|| format!("reading {}", path.display()))?;
-                serde_json::from_value(raw.get("sources").cloned().unwrap_or_default()).ok().unwrap_or_default()
+                let key = |k: &str| raw.get(k).cloned().unwrap_or_default();
+                (serde_json::from_value(key("sources")).ok().unwrap_or_default(), serde_json::from_value(key("latest")).ok().unwrap_or_default())
             }
-            Err(_) => BTreeMap::new(),
+            Err(_) => (BTreeMap::new(), BTreeMap::new()),
         };
-        Ok(Pins { path, sources, changed: false })
+        Ok(Pins { path, sources, latest, changed: false })
     }
 
     pub fn path(&self) -> &Path {
@@ -225,6 +240,18 @@ impl Pins {
         self.sources.keys().cloned().collect()
     }
 
+    /// The release a `version: latest` is at, for each kind of computer.
+    pub fn latest(&self) -> &BTreeMap<String, crate::follow::Pin> {
+        &self.latest
+    }
+
+    pub fn set_latest(&mut self, system: &str, pin: crate::follow::Pin) {
+        if self.latest.get(system) != Some(&pin) {
+            self.latest.insert(system.to_string(), pin);
+            self.changed = true;
+        }
+    }
+
     pub fn save(&mut self) -> Result<bool> {
         if !self.changed {
             return Ok(false);
@@ -234,17 +261,23 @@ impl Pins {
             Err(_) => serde_json::Map::new(),
         };
         raw.remove("sources");
+        raw.remove("latest");
         let mut data = if raw.keys().all(|k| k == "version") {
             #[derive(Serialize)]
             struct Written<'a> {
                 version: u32,
                 #[serde(skip_serializing_if = "BTreeMap::is_empty")]
                 sources: &'a BTreeMap<String, SourcePin>,
+                #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+                latest: &'a BTreeMap<String, crate::follow::Pin>,
             }
-            serde_json::to_vec_pretty(&Written { version: VERSION, sources: &self.sources })?
+            serde_json::to_vec_pretty(&Written { version: VERSION, sources: &self.sources, latest: &self.latest })?
         } else {
             if !self.sources.is_empty() {
                 raw.insert("sources".into(), serde_json::to_value(&self.sources)?);
+            }
+            if !self.latest.is_empty() {
+                raw.insert("latest".into(), serde_json::to_value(&self.latest)?);
             }
             serde_json::to_vec_pretty(&raw)?
         };

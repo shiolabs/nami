@@ -417,7 +417,7 @@ fn no_window(why: &str) -> ! {
     }
     let say = format!("nami's window couldn't open: {why}. The window needs Vulkan. Run `nami doctor` to check the graphics drivers, or use `nami --help` to do the same things from the terminal.");
     eprintln!("{say}");
-    let _ = std::process::Command::new("notify-send").args(["--app-name=nami", "nami's window couldn't open", &say]).status();
+    let _ = std::process::Command::new("notify-send").args(["--app-name=nami", "--", "nami's window couldn't open", &say]).status();
     std::process::exit(1)
 }
 

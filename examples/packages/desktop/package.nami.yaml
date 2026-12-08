@@ -121,10 +121,13 @@ files:
   /etc/polkit-1/rules.d/20-desktop.rules: |
     polkit.addRule(function(action, subject) {
       // Joining a Wi-Fi network: everyone's in this group, and it shouldn't take an admin's password.
-      if (subject.local && subject.active && subject.isInGroup("networkmanager") && action.id.indexOf("org.freedesktop.NetworkManager.") == 0) return polkit.Result.YES;
+      // Saving the network for the computer is all that takes past NetworkManager's own defaults
+      // (looking for networks, connecting: anyone at the computer); the computer's name, its DNS
+      // for everyone, reloading and rolling back stay an admin's.
+      if (subject.local && subject.active && subject.isInGroup("networkmanager") && action.id == "org.freedesktop.NetworkManager.settings.modify.system") return polkit.Result.YES;
       if (!subject.local || !subject.active || !subject.isInGroup("wheel")) return polkit.Result.NOT_HANDLED;
       var id = action.id;
-      if (id.indexOf("org.freedesktop.udisks2.filesystem-mount") == 0 || id == "org.freedesktop.udisks2.encrypted-unlock-system" ||
+      if (id.indexOf("org.freedesktop.NetworkManager.") == 0 || id.indexOf("org.freedesktop.udisks2.filesystem-mount") == 0 || id == "org.freedesktop.udisks2.encrypted-unlock-system" ||
           id == "org.freedesktop.udisks2.filesystem-fstab" || id.indexOf("org.freedesktop.timedate1.") == 0 ||
           id == "org.freedesktop.locale1.set-locale")
         return polkit.Result.YES;

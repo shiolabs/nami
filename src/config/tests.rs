@@ -534,7 +534,11 @@ fn package_nami_keys() {
     assert_eq!(os.without, ["nano"]);
     assert_eq!(os.login_services["mytool"], "su");
     assert_eq!(os.login, ["auth optional pam_x.so"]);
-    assert_eq!(os.wrappers, ["4755 bin/mytool"]);
+    // Only in its own package's files: mydesk can't make another package's program setuid.
+    assert_eq!(os.wrappers, ["4755 mydesk:bin/mytool"]);
+    // nami's own sudo and other-linuxes-desktop (fusermount is fuse's, which it lists): as written.
+    let own = load_text(&format!("packages: [{}, {}]\n", ex("sudo"), ex("other-linuxes-desktop")), SYSTEM_FILE, &dir).unwrap().os.unwrap();
+    assert!(own.wrappers.contains(&"4755 bin/sudo".to_string()) && own.wrappers.contains(&"4755 bin/fusermount".to_string()), "{:?}", own.wrappers);
     assert_eq!((os.early_boot.clone(), os.initrd_modules.clone(), os.firmware.clone()), (vec!["intel-ucode.img".to_string()], vec!["dm_crypt".to_string()], vec!["linux-firmware".to_string()]));
     // gdm, which it lists, brings a drop-in of its own.
     assert!(os.units.contains_key("mytool.service") && os.units.contains_key("user/me.path"));
@@ -854,7 +858,9 @@ fn a_packages_own_setup_is_under_it() {
     let e = load_text("packages:\n  jq:\n", USER_FILE, Path::new(".")).unwrap_err().to_string();
     assert!(e.contains("packages: a list, `- name` a line"), "{e}");
     let e = load_text("packages:\n  - git:\n      colour: auto\n", USER_FILE, Path::new(".")).unwrap_err().to_string();
-    assert!(e.contains("git: colour: under a package go its files"), "{e}");
+    assert!(e.contains("git: colour: isn't one of git's settings (config, ignore)"), "{e}");
+    let e = load_text("packages:\n  - jq:\n      colour: auto\n", USER_FILE, Path::new(".")).unwrap_err().to_string();
+    assert!(e.contains("jq: colour: under a package go its files"), "{e}");
     let c = load_text("services:\n  - adguardhome:\n      /etc/adguardhome.yaml:\n        dns: { port: 53 }\n  - syncthing\n", SYSTEM_FILE, Path::new(".")).unwrap();
     assert_eq!(c.files["/etc/adguardhome.yaml"]["dns"]["port"], Value::from(53));
     assert_eq!(c.services["adguardhome"]["restart-on"][0], Value::from("/etc/adguardhome.yaml"));
@@ -1415,3 +1421,29 @@ mod edits {
     }
 }
 
+
+/// A program's settings under its package: written as its file, from nami's own package or
+/// one of your packages/ folder, and checked against what the package says it takes.
+#[test]
+fn settings_under_a_package_become_its_file() {
+    let d = std::env::temp_dir().join(format!("nami-package-settings-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(d.join("packages/mytool")).unwrap();
+    std::fs::write(d.join("packages/mytool/package.nami.yaml"), "extends: hello\nsettings-files:\n  config:\n    path: ~/.config/mytool/conf\n    format: ini\n    defaults: { core: { color: auto, pager: less } }\n    keys: { core.color: [auto, always, never] }\n").unwrap();
+    let text = "packages:\n  - mytool:\n      config:\n        core: { color: always }\n  - helix:\n      settings:\n        theme: onedark\n";
+    let c = load_text(text, USER_FILE, &d).unwrap();
+    let files = c.home.unwrap().files;
+    assert_eq!(files[".config/mytool/conf"], Value::String("[core]\ncolor = always\npager = less\n".into()));
+    assert_eq!(files[".config/helix/config.toml"]["theme"], Value::from("onedark"));
+    let errors = |t: &str| -> Vec<String> { check(t, USER_FILE, &d, None).into_iter().filter(|x| x.severity == Severity::Error).map(|x| format!("{}: {}", x.line, x.message)).collect() };
+    assert!(errors(text).is_empty(), "{:?}", errors(text));
+    assert_eq!(errors("packages:\n  - mytool:\n      config:\n        core: { color: purple }\n"), ["3: packages: mytool: config: core.color: \"purple\" is one of auto, always, never, not text"]);
+    assert_eq!(errors("packages:\n  - helix:\n      setings: { theme: x }\n"), ["3: packages: helix: setings: isn't one of helix's settings (settings, languages)"]);
+    assert!(errors("packages:\n  - jq:\n      colour: auto\n")[0].contains("jq's declares none"));
+    // A person's file in their home: not in system.nami.yaml.
+    let e = load_text("packages:\n  - helix:\n      settings: { theme: x }\n", SYSTEM_FILE, &d).unwrap_err().to_string();
+    assert!(e.contains("in a person's home: give it in their user.nami.yaml"), "{e}");
+    let e = load_text("packages:\n  - helix:\n      settings: { theme: x }\nfiles:\n  ~/.config/helix/config.toml: { theme: y }\n", USER_FILE, &d).unwrap_err().to_string();
+    assert!(e.contains("is in files: too"), "{e}");
+    let _ = std::fs::remove_dir_all(&d);
+}

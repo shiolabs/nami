@@ -41,7 +41,7 @@ pub struct Item {
     /// Set when it isn't from the catalog: `flathub`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
-    /// Why nami can't install it here, such as a cask that needs a .pkg; Install isn't offered.
+    /// Why nami can't install it here, such as a cask with steps run as it's installed; Install isn't offered.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unavailable: Option<String>,
     /// A community recipe's repo, what it sets up and what was tested (`source: community`).

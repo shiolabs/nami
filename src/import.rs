@@ -83,6 +83,9 @@ pub struct Found {
     /// home.files: path relative to ~ -> text, settings or `{ source: <absolute path> }`.
     pub files: BTreeMap<String, Value>,
     pub settings: BTreeMap<String, BTreeMap<String, Value>>,
+    /// A program's settings, as its package file declares them: package -> setting -> value
+    /// (`- zed-editor:` with `settings:` under it).
+    pub package_settings: BTreeMap<String, BTreeMap<String, Value>>,
     pub tasks: BTreeMap<String, String>,
     pub develop: bool,
     /// NixOS's are the computer's; after `retarget`, the target file's.
@@ -352,7 +355,9 @@ impl Reader {
             self.found.warn(w);
         }
         for p in self.ev.bin_refs.take() {
-            self.found.warn(format!("{p}: used as ${{pkgs.{p}}}/bin/…, so it's added as a package"));
+            if !self.found.packages.iter().any(|(a, _)| *a == p) {
+                self.found.warn(format!("{p}: its program is used by name rather than by its store path, so it's added as a package"));
+            }
             self.found.package(&p, "a ${pkgs…}/bin path");
         }
         for p in self.ev.share_refs.take() {
@@ -1123,6 +1128,8 @@ impl Reader {
         let mut git = Mapping::new();
         let shell = matches!(name, "bash" | "zsh" | "fish");
         let hm = kind == Kind::HomeManager;
+        // Options a package file of nami's maps onto its program's settings (its `import:`).
+        let declared = if hm { crate::package_settings::for_module(&format!("programs.{name}")) } else { None };
         // A shell's options may name package files (`${pkgs.x}/share/...`),
         // down to its plugins' sources.
         self.ev.shell_text.set(shell);
@@ -1143,6 +1150,11 @@ impl Reader {
             }
             let what = format!("programs.{name}.{k}");
             let on = matches!(v, Val::Bool(true));
+            if let Some(d) = &declared
+                && self.package_option(d, &what, k, &v)
+            {
+                continue;
+            }
             match (name, k.as_str()) {
                 (_, "shellAliases") if shell => self.aliases(&v, &what),
                 ("fish", "shellAbbrs") => self.aliases(&v, &what),
@@ -1255,6 +1267,80 @@ impl Reader {
             _ => return false,
         }
         true
+    }
+
+    /// `programs.<name>.<k>` as its package's settings, by the package file's `import:`.
+    /// False: it says nothing of the option.
+    fn package_option(&mut self, d: &crate::package_settings::Declared, what: &str, k: &str, v: &Val) -> bool {
+        if let Some((_, why)) = d.import.skip.iter().find(|(o, _)| o == k) {
+            self.found.skip(what, why.clone());
+            return true;
+        }
+        if let Some((_, t)) = d.import.options.iter().find(|(o, _)| o == k) {
+            self.package_setting(d, t, v, what);
+            return true;
+        }
+        // Options of options: `telemetry.mode`.
+        let prefix = format!("{k}.");
+        if !d.import.options.iter().any(|(o, _)| o.starts_with(&prefix)) {
+            return false;
+        }
+        for (sub, t) in self.attrs(v) {
+            let sv = self.force(&t);
+            if matches!(sv, Val::Null) {
+                continue;
+            }
+            let full = format!("{what}.{sub}");
+            match d.import.options.iter().find(|(o, _)| *o == format!("{prefix}{sub}")) {
+                Some((_, target)) => self.package_setting(d, target, &sv, &full),
+                None => self.found.skip(full, "no nami equivalent"),
+            }
+        }
+        true
+    }
+
+    fn package_setting(&mut self, d: &crate::package_settings::Declared, t: &crate::package_settings::Target, v: &Val, what: &str) {
+        use crate::package_settings::Format;
+        let Some(f) = d.file(&t.setting) else {
+            return self.found.skip(what, format!("{}'s {} are for another kind of computer", d.package, t.setting));
+        };
+        // A file named by its path is copied from it; text is the file's text.
+        let one = |r: &Self, v: &Val| -> std::result::Result<Value, String> {
+            match v {
+                Val::Path(p) if f.format == Format::Lines => Ok(source(&p.display().to_string())),
+                v => r.ev.to_yaml(v),
+            }
+        };
+        let value = if t.each {
+            match self.strs(v) {
+                Some(items) => Ok(Value::Mapping(items.into_iter().map(|i| (Value::String(i), Value::Bool(true))).collect())),
+                None => Err("a list nami can't read".to_string()),
+            }
+        } else if f.path.contains('*') {
+            // One file each: their text, or the file it names.
+            self.attrs(v).into_iter().map(|(n, t)| one(self, &self.force(&t)).map(|x| (Value::String(n), x))).collect::<std::result::Result<Mapping, _>>().map(Value::Mapping)
+        } else {
+            one(self, v)
+        };
+        let mut value = match value {
+            Ok(x) => x,
+            Err(why) => return self.found.skip(what, why),
+        };
+        // An env file's ~/ is your home wherever it is.
+        if f.format == Format::Env
+            && let (Some(home), Value::Mapping(m)) = (self.ev.home_dir.clone(), &mut value)
+        {
+            for x in m.values_mut() {
+                if let Value::String(s) = x
+                    && let Some(rest) = s.strip_prefix(&format!("{}/", home.trim_end_matches('/')))
+                {
+                    *s = format!("~/{rest}");
+                }
+            }
+        }
+        let value = t.at.iter().rev().fold(value, |inner, k| Value::Mapping(Mapping::from_iter([(Value::String(k.clone()), inner)])));
+        let at = self.found.package_settings.entry(d.package.clone()).or_default().entry(t.setting.clone()).or_insert(Value::Null);
+        *at = if at.is_null() { value } else { crate::package_settings::merge(std::mem::take(at), value) };
     }
 
     fn settings_file(&mut self, rel: &str, v: &Val, what: &str) {
@@ -2115,6 +2201,7 @@ fn retarget(found: &mut Found, tier: Tier, target_dir: &Path) {
         moved.extend(std::mem::take(&mut found.generated).into_keys().map(|k| (format!("home file {k}"), elsewhere("dotfiles"))));
         moved.extend(std::mem::take(&mut found.files).into_keys().map(|k| (format!("home file {k}"), elsewhere("dotfiles"))));
         moved.extend(std::mem::take(&mut found.settings).into_keys().map(|k| (format!("settings {k}"), elsewhere("desktop settings"))));
+        moved.extend(std::mem::take(&mut found.package_settings).into_keys().map(|k| (format!("{k}'s settings"), elsewhere("programs' settings"))));
     }
     if tier == Tier::System {
         moved.extend(std::mem::take(&mut found.env).into_keys().map(|k| (format!("env {k}"), elsewhere("environment variables"))));
@@ -2190,7 +2277,7 @@ pub fn merge(text: &str, found: &Found, tier: Tier, source_name: &str) -> Result
         }
     }
     for (p, _) in &found.packages {
-        if !listed.contains(p) && found.login_shell.as_ref() != Some(p) {
+        if !listed.contains(p) && found.login_shell.as_ref() != Some(p) && !found.package_settings.contains_key(p) {
             added.push(format!("package {p}"));
             ops.extend(crate::config::add_package(&text, p)?);
         }
@@ -2202,6 +2289,36 @@ pub fn merge(text: &str, found: &Found, tier: Tier, source_name: &str) -> Result
             let own = Mapping::from_iter([(Value::from("login-shell"), Value::Bool(true))]);
             ops.push(Op::Add { path: path(&["packages"]), value: Value::Mapping(Mapping::from_iter([(Value::from(sh.as_str()), Value::Mapping(own))])) });
             added.push(format!("login-shell {sh} (terminals open it)"));
+        }
+    }
+    // A program's settings go under its package: `- zed-editor:`, with `settings:` under it.
+    for (pkg, settings) in &found.package_settings {
+        let has = crate::config::listed_packages(&text).into_iter().find(|(n, _)| crate::index::split_version(n).0 == pkg);
+        let mut own = match has.as_ref().map(|(_, w)| w) {
+            Some(Value::Mapping(w)) => match w.get(pkg.as_str()) {
+                Some(Value::Mapping(o)) => o.clone(),
+                Some(Value::Null) | None => Mapping::new(),
+                Some(version) => Mapping::from_iter([(Value::from("version"), version.clone())]),
+            },
+            _ => Mapping::new(),
+        };
+        let mut changed = false;
+        for (k, v) in settings {
+            match own.get(k.as_str()) {
+                Some(old) if old == v => {}
+                Some(old) => kept.push(format!("{pkg} {k}: kept {}", serde_yaml::to_string(old).unwrap_or_default().trim())),
+                None => {
+                    own.insert(Value::from(k.as_str()), v.clone());
+                    added.push(format!("{pkg}'s {k}"));
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            if let Some((_, w)) = has {
+                ops.push(Op::Remove { path: path(&["packages"]), value: w });
+            }
+            ops.push(Op::Add { path: path(&["packages"]), value: Value::Mapping(Mapping::from_iter([(Value::from(pkg.as_str()), Value::Mapping(own))])) });
         }
     }
     let mut set = |p: Vec<String>, value: Value, label: String| match lookup(&existing, &p) {
@@ -2914,6 +3031,54 @@ mod tests {
         assert!(text.contains("\n  ~/.gitconfig:\n    user:\n      email: ada@example.org\n"), "{text}");
         assert!(text.contains("  ~/.vimrc: |\n    set number\n"), "{text}");
         assert!(text.contains("\nservices:\n") && text.contains("  - syncthing\n") && text.contains("  - notes-sync:\n      run: rclone bisync"), "{text}");
+    }
+
+    /// The Home Manager module from a person's issue, as written there: every option becomes
+    /// its program's settings, except what Claude Code has nowhere nami can write to.
+    #[test]
+    fn programs_options_become_their_packages_settings() {
+        let (kind, mut f) = read("issue2/default.nix", None);
+        assert_eq!(kind, Kind::HomeManager);
+        let yv = |s: &str| -> Value { serde_yaml::from_str(s).unwrap() };
+        assert_eq!(unconverted(&f), ["programs.claude-code.lspServers", "programs.claude-code.plugins"], "{:?}", f.unconverted);
+        let home = std::env::var("HOME").unwrap();
+        let s = &f.package_settings;
+        // Your home, whoever's it is: not the path of the computer it was imported on.
+        assert_eq!(s["go"]["env"], yv("GOPATH: ~/Developer/.go"));
+        assert_eq!(s["go"]["telemetry"], Value::String("off".into()));
+        assert_eq!(s["helix"]["languages"], yv("language-server: { gopls: { config: { gofumpt: true } } }"));
+        let zed = &s["zed-editor"]["settings"];
+        assert_eq!(zed["auto_install_extensions"], yv("golangci-lint: true"));
+        assert_eq!(zed["languages"]["Go"]["language_servers"], yv("[gopls, golangci-lint]"));
+        // lib.getExe pkgs.gopls: the program by its name, never a store path.
+        assert_eq!(zed["lsp"]["gopls"]["binary"]["path"], Value::String("gopls".into()));
+        assert_eq!(zed["lsp"]["golangci-lint"]["initialization_options"]["command"][5], Value::String("--output.text.path=".into()));
+        assert!(s["claude-code"]["rules"]["go"].as_str().unwrap().starts_with("---\npaths: [\"**/*.go\", \"**/go.mod\"]\n---\n- Use `gofumpt`"));
+        assert!(!serde_yaml::to_string(s).unwrap().contains(&home) || home.is_empty());
+        for p in ["air", "delve", "gofumpt", "golangci-lint", "golangci-lint-langserver", "gopls", "go"] {
+            assert!(attrs(&f).contains(&p), "{p}: {:?}", attrs(&f));
+        }
+        assert!(f.files.is_empty(), "{:?}", f.files);
+
+        // Written into user.nami.yaml, it reads, checks clean, and makes the files.
+        check_packages(&mut f, None);
+        let dir = fixture("issue2");
+        retarget(&mut f, Tier::User, &dir);
+        let (text, _, _) = merge("", &f, Tier::User, "default.nix").unwrap();
+        assert!(text.contains("  - go:\n      env:\n        GOPATH: ~/Developer/.go\n      telemetry: off\n"), "{text}");
+        assert!(text.contains("  - zed-editor:\n      settings:\n"), "{text}");
+        assert!(!text.contains("  - go\n"), "go once, with its settings: {text}");
+        let diags = crate::config::check(&text, crate::config::USER_FILE, &dir, None);
+        let errors: Vec<_> = diags.iter().filter(|d| d.severity == crate::config::Severity::Error).map(|d| &d.message).collect();
+        assert!(errors.is_empty(), "{errors:?}\n{text}");
+        let config = crate::config::parse_config_in(&text, crate::config::USER_FILE, Some(&dir)).unwrap();
+        let files = &config.home.unwrap().files;
+        let go_env = if crate::index::MAC { "Library/Application Support/go/env" } else { ".config/go/env" };
+        assert_eq!(files[go_env], Value::String(format!("GOPATH={}/Developer/.go\n", home.trim_end_matches('/'))));
+        assert!(files[".config/zed/settings.json"]["content"]["lsp"]["gopls"]["initialization_options"]["gofumpt"] == Value::Bool(true));
+        assert_eq!(crate::home::render(".config/helix/languages.toml", &files[".config/helix/languages.toml"]).unwrap(), "[language-server.gopls.config]\ngofumpt = true\n");
+        assert!(files[".claude/rules/go.md"].as_str().unwrap().ends_with("- GOPATH is `~/Developer/.go`.\n"));
+        assert!(text.contains("#   programs.claude-code.plugins: nami doesn't install Claude Code plugins yet"), "{text}");
     }
 
     #[test]

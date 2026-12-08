@@ -57,7 +57,9 @@ pub fn of(root: &Path, paths: &[String]) -> Vec<App> {
         names.sort();
         for name in names {
             let source = format!("{path}/Applications/{name}");
-            if !follow(root, Path::new(&source)).is_some_and(|p| on_disk(root, &p).is_dir()) {
+            let Some(real) = follow(root, Path::new(&source)).map(|p| on_disk(root, &p)).filter(|p| p.is_dir()) else { continue };
+            // A folder that isn't an app is a suite: a folder with apps in it, copied whole.
+            if !name.ends_with(".app") && bundles(&real).is_empty() {
                 continue;
             }
             if apps.iter().any(|a| a.name == name) {
@@ -70,8 +72,19 @@ pub fn of(root: &Path, paths: &[String]) -> Vec<App> {
     apps
 }
 
+/// An app's name, or a suite's (a folder of apps).
 fn usable(name: &str) -> bool {
-    name.ends_with(".app") && name.len() > 4 && !name.starts_with('.') && !name.contains(['/', '\t', '\n'])
+    !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\t', '\n'])
+}
+
+/// The apps a copy has: itself, or a suite's apps at its top.
+fn bundles(p: &Path) -> Vec<PathBuf> {
+    if p.extension().is_some_and(|e| e == "app") {
+        return vec![p.to_path_buf()];
+    }
+    let mut out: Vec<PathBuf> = fs::read_dir(p).into_iter().flatten().flatten().map(|e| e.path()).filter(|a| a.extension().is_some_and(|e| e == "app") && a.symlink_metadata().is_ok_and(|m| m.is_dir())).collect();
+    out.sort();
+    out
 }
 
 fn shown(name: &str) -> &str {
@@ -175,6 +188,8 @@ pub fn sync(folder: &Path, apps: &[App], root: &Path, user: bool) -> Result<()> 
 
 fn put(root: &Path, app: &App, folder: &Path, dest: &Path, user: bool) -> Result<()> {
     let real = follow(root, Path::new(&app.source)).with_context(|| format!("{} isn't there", app.source))?;
+    // (A link in it to the folder /nix leads to is the store all the same.)
+    let real = crate::mac_store::logical(root, &real);
     let new = folder.join(format!(".{}.nami-new", app.name));
     let _ = remove(&new);
     // A cask's app on the Mac's own volume is cloned and shares its blocks; anything else is copied.
@@ -187,7 +202,7 @@ fn put(root: &Path, app: &App, folder: &Path, dest: &Path, user: bool) -> Result
         }
     }
     match &app.cask {
-        Some(_) => quarantine(&new),
+        Some(_) => bundles(&new).iter().for_each(|b| quarantine(b)),
         None => unquarantine(&new),
     }
     if dest.symlink_metadata().is_ok() && swap(&new, dest).is_ok() {
@@ -353,6 +368,12 @@ pub fn follow(root: &Path, path: &Path) -> Option<PathBuf> {
             continue;
         }
         let next = done.join(&c);
+        // /nix itself stays /nix, also where it's a link to nami's folder (mac_store): store
+        // paths are named as packages name them, whatever /nix leads to.
+        if next == Path::new("/nix") {
+            done = next;
+            continue;
+        }
         let meta = fs::symlink_metadata(on_disk(root, &next)).ok()?;
         if !meta.file_type().is_symlink() {
             done = next;
@@ -407,7 +428,9 @@ const LSREGISTER: &str = "/System/Library/Frameworks/CoreServices.framework/Fram
 fn register(app: &Path, user: bool) {
     #[cfg(target_os = "macos")]
     if user {
-        let _ = std::process::Command::new(LSREGISTER).arg("-f").arg(app).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+        for app in bundles(app) {
+            let _ = std::process::Command::new(LSREGISTER).arg("-f").arg(&app).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+        }
     }
     let _ = (app, user);
 }
@@ -415,7 +438,9 @@ fn register(app: &Path, user: bool) {
 fn unregister(app: &Path, user: bool) {
     #[cfg(target_os = "macos")]
     if user {
-        let _ = std::process::Command::new(LSREGISTER).arg("-u").arg(app).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+        for app in bundles(app) {
+            let _ = std::process::Command::new(LSREGISTER).arg("-u").arg(&app).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+        }
     }
     let _ = (app, user);
 }
@@ -459,6 +484,118 @@ fn quarantine(app: &Path) {
         }
     }
     let _ = app;
+}
+
+// ---------- A cask's fonts ----------
+//
+// macOS reads fonts from ~/Library/Fonts (a person's) and /Library/Fonts (everyone's), not
+// through links, so a cask's fonts are copied there, as Homebrew does. `list` says which of the
+// folder's fonts are nami's and where each came from; nothing else there is touched.
+
+pub fn fonts_folder(system: bool, root: &Path) -> Option<PathBuf> {
+    if system {
+        return Some(root.join("Library/Fonts"));
+    }
+    let home = std::env::var_os("HOME").filter(|h| !h.is_empty())?;
+    Some(Path::new(&home).join("Library/Fonts"))
+}
+
+/// Where the list of nami's fonts is kept: beside nami's other files on the Mac's volume.
+pub fn fonts_list(system: bool, root: &Path) -> Option<PathBuf> {
+    if system {
+        return Some(root.join("Library/Application Support/nami/fonts"));
+    }
+    let home = std::env::var_os("HOME").filter(|h| !h.is_empty())?;
+    Some(Path::new(&home).join("Library/Application Support/nami/fonts"))
+}
+
+fn font_name_ok(name: &str) -> bool {
+    !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\t', '\n', '\0'])
+}
+
+fn read_fonts(list: &Path) -> BTreeMap<String, String> {
+    fs::read_to_string(list).unwrap_or_default().lines().filter_map(|l| {
+        let (name, source) = l.split_once('\t')?;
+        font_name_ok(name).then(|| (name.to_string(), source.to_string()))
+    }).collect()
+}
+
+/// Make `folder` have `fonts` (a file name, and the file it's copied from), and none of the
+/// others nami put there.
+pub fn sync_fonts(folder: &Path, list: &Path, fonts: &[(String, PathBuf)]) -> Result<()> {
+    let had = read_fonts(list);
+    if fonts.is_empty() && had.is_empty() {
+        return Ok(());
+    }
+    let mut now = had.clone();
+    for (name, source) in fonts {
+        if !font_name_ok(name) {
+            continue;
+        }
+        let dest = folder.join(name);
+        let from = source.display().to_string();
+        let there = dest.symlink_metadata().is_ok();
+        match had.get(name) {
+            Some(s) if *s == from && there => continue,
+            None if there => {
+                crate::say!("warning: {} isn't nami's copy, so nami leaves it as it is", dest.display());
+                continue;
+            }
+            _ => {}
+        }
+        fs::create_dir_all(folder).with_context(|| format!("can't make {}", folder.display()))?;
+        // A font is a plain file: one that's a link or a folder isn't copied.
+        if !source.symlink_metadata().is_ok_and(|m| m.is_file()) && !fs::metadata(source).is_ok_and(|m| m.is_file()) {
+            crate::say!("warning: {} isn't a font file, so it isn't in {}", source.display(), folder.display());
+            continue;
+        }
+        let new = folder.join(format!(".{name}.nami-new"));
+        let _ = fs::remove_file(&new);
+        let copied = fs::copy(source, &new).and_then(|_| fs::set_permissions(&new, fs::Permissions::from_mode(0o644))).and_then(|_| fs::rename(&new, &dest));
+        match copied {
+            Ok(()) => {
+                crate::say!("Added the font {name} to {}.", folder.display());
+                now.insert(name.clone(), from);
+            }
+            Err(e) => {
+                let _ = fs::remove_file(&new);
+                crate::say!("warning: couldn't add the font {name} to {}: {e}", folder.display());
+            }
+        }
+    }
+    for name in had.keys() {
+        if fonts.iter().any(|(n, _)| n == name) {
+            continue;
+        }
+        let dest = folder.join(name);
+        match dest.symlink_metadata() {
+            Err(_) => {
+                now.remove(name);
+            }
+            Ok(m) if m.is_dir() => {
+                now.remove(name);
+            }
+            Ok(_) => match fs::remove_file(&dest) {
+                Ok(()) => {
+                    now.remove(name);
+                    crate::say!("Removed the font {name} from {}.", folder.display());
+                }
+                Err(e) => crate::say!("warning: couldn't remove the font {name} from {}: {e}", folder.display()),
+            },
+        }
+    }
+    if now != had {
+        if now.is_empty() {
+            let _ = fs::remove_file(list);
+        } else {
+            if let Some(dir) = list.parent() {
+                fs::create_dir_all(dir)?;
+            }
+            let text: String = now.iter().map(|(n, s)| format!("{n}\t{s}\n")).collect();
+            crate::store::write_atomic(list, text.as_bytes())?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(target_os = "macos")]
@@ -616,6 +753,30 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
     }
 
+    /// /nix a link to nami's folder (mac_store): the apps are found, named and copied as from
+    /// a volume, by their /nix/store paths, never the folder's.
+    #[test]
+    fn nix_as_a_link_to_a_folder() {
+        let root = scratch("folder");
+        fs::create_dir_all(root.join(crate::mac_store::LINK)).unwrap();
+        symlink(crate::mac_store::LINK, root.join("nix")).unwrap();
+        store(&root);
+        let app = "/nix/store/aaa-alacritty-0.17.0/Applications/Alacritty.app";
+        assert_eq!(follow(&root, Path::new(app)).as_deref(), Some(Path::new(app)));
+        assert_eq!(follow(&root, Path::new("/nix/store/ddd-firefox-150/Applications/Firefox.app")).as_deref(), Some(Path::new("/nix/store/ccc-firefox-unwrapped-150/Applications/Firefox.app")));
+        let apps = of(&root, &paths(&["aaa-alacritty-0.17.0", "ddd-firefox-150"]));
+        assert_eq!(apps.iter().map(|a| a.source.as_str()).collect::<Vec<_>>(), [app, "/nix/store/ddd-firefox-150/Applications/Firefox.app"]);
+        let folder = root.join("home/Applications").join(FOLDER);
+        sync(&folder, &apps, &root, true).unwrap();
+        let macos = folder.join("Alacritty.app/Contents/MacOS");
+        assert!(macos.symlink_metadata().unwrap().is_dir(), "copied, its links out of the bundle made real");
+        assert_eq!(fs::read_to_string(macos.join("alacritty")).unwrap(), "alacritty 0.17");
+        assert_eq!(fs::read_to_string(folder.join("Firefox.app/Contents/MacOS/firefox")).unwrap(), "firefox 150");
+        assert_eq!(read_list(&folder).get("Alacritty.app").map(|l| l.source.as_str()), Some(app));
+        make_owner_writable(&root);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
     #[test]
     fn an_app_of_its_own_is_left_alone() {
         let root = scratch("own");
@@ -647,6 +808,53 @@ mod tests {
         let ino = fs::metadata(folder.join("Itsycal.app/Contents/MacOS/Itsycal")).unwrap().ino();
         sync(&folder, &apps, &root, true).unwrap();
         assert_eq!(fs::metadata(folder.join("Itsycal.app/Contents/MacOS/Itsycal")).unwrap().ino(), ino);
+        make_owner_writable(&root);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_casks_fonts_are_copied_and_taken_away() {
+        let root = scratch("fonts");
+        let kept = root.join("kept");
+        write(&kept.join("Agy Mono.ttf"), "font 1", 0o444);
+        write(&kept.join("Agy Sans.otf"), "font 2", 0o444);
+        let folder = root.join("home/Library/Fonts");
+        let list = root.join("home/Library/Application Support/nami/fonts");
+        write(&folder.join("Mine.ttf"), "mine", 0o644);
+        write(&folder.join("Agy Sans.otf"), "someone else's", 0o644);
+        let both = [("Agy Mono.ttf".to_string(), kept.join("Agy Mono.ttf")), ("Agy Sans.otf".to_string(), kept.join("Agy Sans.otf"))];
+        sync_fonts(&folder, &list, &both).unwrap();
+        assert_eq!(fs::read_to_string(folder.join("Agy Mono.ttf")).unwrap(), "font 1");
+        assert!(!folder.join("Agy Mono.ttf").symlink_metadata().unwrap().file_type().is_symlink());
+        assert_eq!(fs::read_to_string(folder.join("Agy Sans.otf")).unwrap(), "someone else's");
+        assert_eq!(read_fonts(&list).keys().collect::<Vec<_>>(), ["Agy Mono.ttf"]);
+        // Again: as it is.
+        let ino = fs::metadata(folder.join("Agy Mono.ttf")).unwrap().ino();
+        sync_fonts(&folder, &list, &both).unwrap();
+        assert_eq!(fs::metadata(folder.join("Agy Mono.ttf")).unwrap().ino(), ino);
+        // Gone from the profile: removed, and only nami's.
+        sync_fonts(&folder, &list, &[]).unwrap();
+        assert!(!folder.join("Agy Mono.ttf").exists() && !list.exists());
+        assert!(folder.join("Mine.ttf").exists() && folder.join("Agy Sans.otf").exists());
+        make_owner_writable(&root);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_suite_is_a_folder_of_apps() {
+        let root = scratch("suite");
+        let s = |p: &str| root.join("nix/store").join(p);
+        write(&s("ggg-office/Applications/Office/Word.app/Contents/MacOS/word"), "word", 0o555);
+        write(&s("ggg-office/Applications/Office/Shared/x"), "x", 0o444);
+        write(&s("ggg-office/Applications/Docs/readme.txt"), "not a suite", 0o444);
+        let apps = of(&root, &paths(&["ggg-office"]));
+        assert_eq!(apps.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["Office"]);
+        let folder = root.join("home/Applications").join(FOLDER);
+        sync(&folder, &apps, &root, true).unwrap();
+        assert_eq!(fs::read_to_string(folder.join("Office/Word.app/Contents/MacOS/word")).unwrap(), "word");
+        assert_eq!(read_list(&folder).keys().collect::<Vec<_>>(), ["Office"]);
+        sync(&folder, &[], &root, true).unwrap();
+        assert!(!folder.exists());
         make_owner_writable(&root);
         fs::remove_dir_all(&root).unwrap();
     }

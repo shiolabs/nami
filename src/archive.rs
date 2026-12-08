@@ -16,6 +16,10 @@ use crate::deb::{each_entry, Entry, Kind};
 /// The most of one file `peek` keeps: lock files and manifests, not data.
 const KEEP_MAX: u64 = 16 << 20;
 
+/// The most one archive may unpack to: far past any source tarball or crate, short of filling
+/// the disk with an archive made to swell.
+const UNPACK_MAX: u64 = 16 << 30;
+
 /// Every path in an archive or folder, and the contents of the files asked for. Paths are
 /// relative to its one top folder when it has one, as stdenv unpacks it.
 #[derive(Debug, Default, Clone)]
@@ -149,7 +153,8 @@ pub fn unpack_bytes(data: &[u8], dest: &Path, strip: bool) -> Result<()> {
         Ok(())
     })?;
     let top = if strip { one_top(paths.iter().map(String::as_str)) } else { None };
-    let mut links: Vec<(PathBuf, String)> = Vec::new();
+    let mut links: Vec<(PathBuf, String, String)> = Vec::new();
+    let mut written: u64 = 0;
     each_file_in(data, &mut |e, r| {
         let rel = match &top {
             Some(t) => match e.path.strip_prefix(t.as_str()).and_then(|r| r.strip_prefix('/')) {
@@ -159,14 +164,13 @@ pub fn unpack_bytes(data: &[u8], dest: &Path, strip: bool) -> Result<()> {
             None => e.path.clone(),
         };
         let to = inside(dest, &rel)?;
-        if let Some(parent) = to.parent() {
-            fs::create_dir_all(parent)?;
-        }
+        real_folders(dest, &rel, matches!(e.kind, Kind::Dir))?;
         match &e.kind {
-            Kind::Dir => fs::create_dir_all(&to)?,
+            Kind::Dir => {}
             Kind::File { executable } => {
-                let mut f = fs::File::create(&to).with_context(|| format!("writing {}", to.display()))?;
-                std::io::copy(r, &mut f)?;
+                let mut f = new_file(&to)?;
+                written += std::io::copy(&mut r.take(UNPACK_MAX - written + 1), &mut f)?;
+                ensure!(written <= UNPACK_MAX, "it unpacks to more than {} GB", UNPACK_MAX >> 30);
                 fs::set_permissions(&to, fs::Permissions::from_mode(if *executable { 0o755 } else { 0o644 }))?;
             }
             Kind::Symlink(target) => {
@@ -175,18 +179,49 @@ pub fn unpack_bytes(data: &[u8], dest: &Path, strip: bool) -> Result<()> {
                 let _ = fs::remove_file(&to);
                 std::os::unix::fs::symlink(target, &to)?;
             }
-            Kind::Hardlink(other) => links.push((to, other.clone())),
+            Kind::Hardlink(other) => links.push((to, rel.clone(), other.clone())),
         }
         Ok(())
     })?;
-    for (to, other) in links {
+    for (to, rel, other) in links {
         let other = match &top {
             Some(t) => other.strip_prefix(t.as_str()).and_then(|r| r.strip_prefix('/')).unwrap_or(&other).to_string(),
             None => other,
         };
-        fs::copy(inside(dest, &other)?, &to)?;
+        real_folders(dest, &rel, false)?;
+        let from = inside(dest, &other)?;
+        let mut f = new_file(&to)?;
+        written += std::io::copy(&mut fs::File::open(&from)?.take(UNPACK_MAX - written + 1), &mut f)?;
+        ensure!(written <= UNPACK_MAX, "it unpacks to more than {} GB", UNPACK_MAX >> 30);
+        fs::set_permissions(&to, fs::metadata(&from)?.permissions())?;
     }
     Ok(())
+}
+
+/// The folders `rel` is in (and `rel` itself when `whole`), made as real folders: never
+/// through a link the archive made (`a -> .`, then `a/b -> ..`, then `a/b/x`).
+fn real_folders(dest: &Path, rel: &str, whole: bool) -> Result<()> {
+    let parts: Vec<&str> = rel.split('/').filter(|p| !p.is_empty()).collect();
+    let mut at = dest.to_path_buf();
+    for p in &parts[..if whole { parts.len() } else { parts.len().saturating_sub(1) }] {
+        at.push(p);
+        match at.symlink_metadata() {
+            Ok(m) if m.file_type().is_symlink() => bail!("{rel}: inside a link the archive made"),
+            Ok(m) if m.is_dir() => {}
+            Ok(_) => bail!("{rel}: inside a file the archive made"),
+            Err(_) => fs::create_dir(&at).with_context(|| format!("creating {}", at.display()))?,
+        }
+    }
+    Ok(())
+}
+
+/// A file made new, replacing one an earlier entry made, and never written through a link.
+fn new_file(to: &Path) -> Result<fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    if to.symlink_metadata().is_ok_and(|m| !m.is_dir()) {
+        fs::remove_file(to)?;
+    }
+    fs::OpenOptions::new().write(true).create_new(true).custom_flags(libc::O_NOFOLLOW).mode(0o600).open(to).with_context(|| format!("writing {}", to.display()))
 }
 
 fn inside(dest: &Path, rel: &str) -> Result<PathBuf> {
@@ -258,6 +293,7 @@ fn each_zip_entry(data: &[u8], f: &mut dyn FnMut(&Entry, &mut dyn Read) -> Resul
         ensure!(data.get(at..at + 4) == Some(b"PK\x01\x02"), "a broken zip central directory");
         let method = u16_at(at + 10)?;
         let size = u32_at(at + 20)?;
+        let unpacked = u32_at(at + 24)? as u64;
         let (name_len, extra_len, comment_len) = (u16_at(at + 28)?, u16_at(at + 30)?, u16_at(at + 32)?);
         let attrs = u32_at(at + 38)?;
         let local = u32_at(at + 42)?;
@@ -268,7 +304,8 @@ fn each_zip_entry(data: &[u8], f: &mut dyn FnMut(&Entry, &mut dyn Read) -> Resul
         let raw = data.get(body..body + size).ok_or_else(|| anyhow!("{name}: a zip cut short"))?;
         let mut contents: Box<dyn Read> = match method {
             0 => Box::new(raw),
-            8 => Box::new(flate2::read::DeflateDecoder::new(raw)),
+            // Never more than it says it holds: a zip made to swell stops there.
+            8 => Box::new(flate2::read::DeflateDecoder::new(raw).take(unpacked)),
             m => bail!("{name}: zip compression method {m} isn't one nami reads"),
         };
         let mode = (attrs >> 16) as u32;
@@ -374,6 +411,18 @@ pub(crate) mod tests {
         assert!(unpack_bytes(&evil, &dir.join("evil"), false).is_err());
         let link = gz(&tar(&[("a/l", b'2', b"../../../etc/passwd", 0o777)]));
         assert!(unpack_bytes(&link, &dir.join("link"), false).is_err());
+        // A chain of links each inside on paper, and a file through them, lands outside.
+        let chain = gz(&tar(&[("s", b'2', b".", 0o777), ("s/a", b'2', b"..", 0o777), ("s/a/escaped", b'0', b"no", 0o644)]));
+        fs::create_dir_all(dir.join("chain")).unwrap();
+        assert!(unpack_bytes(&chain, &dir.join("chain/out"), false).is_err());
+        assert!(!dir.join("chain/escaped").exists());
+        assert!(dir.join("chain/out/a").symlink_metadata().is_err());
+        // A file over a link an earlier entry made replaces the link, never writes through it.
+        fs::write(dir.join("victim"), "mine").unwrap();
+        let over = gz(&tar(&[("x", b'2', b"y", 0o777), ("y", b'0', b"", 0o644), ("x", b'0', b"new", 0o644)]));
+        unpack_bytes(&over, &dir.join("over"), false).unwrap();
+        assert_eq!(fs::read_to_string(dir.join("over/x")).unwrap(), "new");
+        assert_eq!(fs::read_to_string(dir.join("over/y")).unwrap(), "");
         fs::write(dir.join("p.zip"), zip(&[("pkg-1.0/pyproject.toml", b"[project]\nname='x'\n"), ("pkg-1.0/x/__init__.py", b"")])).unwrap();
         let tree = peek(&dir.join("p.zip"), &|p| p == "pyproject.toml").unwrap();
         assert_eq!(tree.text("pyproject.toml"), Some("[project]\nname='x'\n"));

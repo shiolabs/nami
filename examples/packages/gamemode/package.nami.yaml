@@ -5,7 +5,7 @@
 #
 # gamemoded starts by itself, for whoever asks (D-Bus starts it). It
 # changes the governor through polkit's pkexec, which lets the gamemode
-# group do it without a password: everyone is in it.
+# group do it without a password, for whoever's at the computer: everyone is in it.
 groups:
   gamemode: everyone
 files:
@@ -15,7 +15,7 @@ files:
            action.id == "com.feralinteractive.GameMode.gpu-helper" ||
            action.id == "com.feralinteractive.GameMode.cpu-helper" ||
            action.id == "com.feralinteractive.GameMode.procsys-helper") &&
-          subject.isInGroup("gamemode")) {
+          subject.isInGroup("gamemode") && subject.local && subject.active) {
         return polkit.Result.YES;
       }
     });

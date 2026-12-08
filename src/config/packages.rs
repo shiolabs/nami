@@ -36,6 +36,7 @@ pub fn package_map(v: &mut Value, name: &str) -> anyhow::Result<()> {
     service_list(m, name)?;
     service_files(m, name)?;
     anyhow::ensure!(!m.contains_key("login-shell"), "{name}: login-shell: goes under its package: `- zsh:`, with `login-shell: true` under it");
+    anyhow::ensure!(!m.contains_key(crate::package_settings::KEY), "{name}: {}: isn't a key: a program's settings go under its package: `- zed-editor:`, with `settings:` under it", crate::package_settings::KEY);
     anyhow::ensure!(!m.contains_key("replace-in"), "{name}: replace-in: isn't a key: what's replaced in one package goes under it: `replace:` under `- firefox:`, with `libpng: ./libpng-fix` under that");
     let items = match m.get("packages") {
         None => return Ok(()),
@@ -88,7 +89,17 @@ pub fn package_map(v: &mut Value, name: &str) -> anyhow::Result<()> {
                         p if p.starts_with("~/") || p.starts_with('/') => put(m, "files", key, val, &pkg)?,
                         // A relocatable schema comes with its path: `schema:/path/`.
                         s if s.contains('.') && (!s.contains('/') || s.contains(":/")) => put(m, "settings", key, val, &pkg)?,
-                        other => anyhow::bail!("{name}: packages: {pkg}: {other}: under a package go its files (~/... or /etc/...), its settings (by schema, like org.gnome.TextEditor), login-shell:, version:, replace:, or a Python's with:"),
+                        // The program's own settings, as its package file declares them (src/package_settings.rs).
+                        word if word.chars().next().is_some_and(|c| c.is_ascii_lowercase()) && word.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') => {
+                            let at = m.entry(crate::package_settings::KEY.into()).or_insert_with(|| Value::Mapping(Default::default()));
+                            let at = at.as_mapping_mut().ok_or_else(|| anyhow::anyhow!("{name}: packages: {pkg}: {word}: a program's settings go under its package"))?;
+                            let own = at.entry(Value::from(pkg.as_str())).or_insert_with(|| Value::Mapping(Default::default()));
+                            if let Some(own) = own.as_mapping_mut() {
+                                anyhow::ensure!(!own.contains_key(&key), "{name}: packages: {pkg}: {word}: given twice");
+                                own.insert(key, val);
+                            }
+                        }
+                        other => anyhow::bail!("{name}: packages: {pkg}: {other}: under a package go its files (~/... or /etc/...), its settings (by schema, like org.gnome.TextEditor), login-shell:, version:, replace:, a Python's with:, or the settings its package file declares"),
                     }
                 }
                 if let Some(with) = with {

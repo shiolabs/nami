@@ -1058,6 +1058,9 @@ pub fn follow(places: &Places, before: &[crate::profile::Entry], after: &[crate:
 pub fn install_source(places: &Places, source: &str, fingerprint: Option<&str>, record: bool) -> Result<Record> {
     let feed_url = update::feed_url(source);
     ensure!(feed_url.starts_with("https://") || feed_url.starts_with("http://"), "{source}: a bundle comes from github:<owner>/<repo> or an https:// folder");
+    // Over plain http anyone on the way could hand over another developer's bundle: only one
+    // whose key the person's file names is taken from there.
+    ensure!(feed_url.starts_with("https://") || fingerprint.is_some(), "{source} isn't on https: list it with its key's fingerprint (bundle:{source}@<fingerprint>), or use its https:// address");
     let agent = crate::net::AgentBuilder::new().timeout_connect(std::time::Duration::from_secs(15)).timeout_read(std::time::Duration::from_secs(120)).user_agent(concat!("nami/", env!("CARGO_PKG_VERSION"))).build();
     let get = |url: &str, most: u64| -> Result<Vec<u8>> {
         let mut data = Vec::new();
@@ -1306,6 +1309,15 @@ mod tests {
         fs::create_dir_all(&h).unwrap();
         let p = Places { data: h.join(".local/share"), config: h.join(".config"), bin: h.join(".local/bin") };
         (h, p)
+    }
+
+    /// Over plain http, only a bundle whose key the person names: nothing is fetched otherwise.
+    #[test]
+    fn a_feed_on_plain_http_needs_its_key_named() {
+        let (h, places) = home("http");
+        let err = install_source(&places, "http://127.0.0.1:9/app", None, false).unwrap_err();
+        assert!(format!("{err:#}").contains("isn't on https"), "{err:#}");
+        fs::remove_dir_all(&h).unwrap();
     }
 
     #[test]

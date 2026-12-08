@@ -7,6 +7,27 @@ thread_local! {
     static SAID: std::cell::RefCell<std::collections::BTreeSet<String>> = Default::default();
     /// While `nami check` reads a file, which says notices as warnings.
     static QUIET: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Each package folder's package.nami.yaml (as merge names it) -> the package whose
+    /// programs its `setuid:` may name. None there for nami's own packages, which may name
+    /// one of a package they list (other-linuxes-desktop's bin/fusermount, fuse's).
+    pub(super) static SETUID_OWNER: std::cell::RefCell<std::collections::BTreeMap<String, String>> = Default::default();
+}
+
+/// A setuid wrapper as `os.wrappers` has it: `4755 <path>`, or `4755 <package>:<path>`, a path
+/// in that package alone (one package never makes another's program setuid).
+pub fn setuid_wrapper(owner: Option<&str>, path: &str) -> String {
+    match owner {
+        Some(o) => format!("4755 {o}:{path}"),
+        None => format!("4755 {path}"),
+    }
+}
+
+/// A wrapper's path and the package it must be in, if it says one: `sudo:bin/sudo`.
+pub fn wrapper_owner(rel: &str) -> (Option<&str>, &str) {
+    match rel.split_once(':') {
+        Some((o, p)) if !o.is_empty() && !o.contains('/') => (Some(o), p),
+        _ => (None, rel),
+    }
 }
 
 pub fn deprecated(name: &str, what: &str) {
@@ -255,7 +276,8 @@ pub(super) fn read_keys(mut own: Value, name: &str, base: &Path, scope: Scope) -
     }
     if let Some(v) = m.remove("setuid") {
         let paths: Vec<String> = serde_yaml::from_value(v).map_err(|_| anyhow::anyhow!("{name}: setuid: a list of paths in the packages, like bin/sudo"))?;
-        put.insert("wrappers".into(), Value::Sequence(paths.iter().map(|p| Value::from(format!("4755 {p}"))).collect()));
+        let owner = SETUID_OWNER.with(|o| o.borrow().get(name).cloned());
+        put.insert("wrappers".into(), Value::Sequence(paths.iter().map(|p| Value::from(setuid_wrapper(owner.as_deref(), p))).collect()));
     }
     // Only nami doctor and nami check use it.
     if let Some(v) = m.remove("hardware") {

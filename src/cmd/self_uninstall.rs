@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
+use crate::mac_store::Layout;
 use crate::{migrate, nami_os, profile, style};
 
 pub(crate) const WORD: &str = "uninstall";
@@ -15,23 +16,26 @@ pub(crate) const COMMAND: &str = "sudo nami self-uninstall";
 
 pub(crate) const NOTHING: &str = "Nothing was removed.";
 
-/// What this computer's nami has: where it keeps its store, and whether Nix shares it.
+/// What this computer's nami has: where it keeps its store, and whether Nix shares it
+/// (`Layout::Nix`: nami's store paths are left to it).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Here {
     pub mac: bool,
-    /// Nix is installed too: nami's store paths are left to it.
-    pub nix: bool,
-    /// A Mac's /nix volume is nami's own (its LaunchDaemon mounts it).
-    pub own_volume: bool,
+    pub store: Layout,
 }
 
 impl Here {
     fn of(root: &Path) -> Here {
-        Here {
-            mac: crate::index::MAC,
-            nix: root.join("nix/var/nix/db/db.sqlite").exists(),
-            own_volume: root.join("Library/LaunchDaemons/dev.namios.store.plist").exists(),
-        }
+        Here { mac: crate::index::MAC, store: crate::mac_store::layout(root) }
+    }
+
+    fn nix(self) -> bool {
+        self.store == Layout::Nix
+    }
+
+    /// All of /nix goes with nami: a Mac's /nix that nami made, without Nix in it.
+    fn all_of_nix(self) -> bool {
+        self.mac && matches!(self.store, Layout::Volume | Layout::Folder)
     }
 }
 
@@ -49,15 +53,16 @@ pub(crate) fn confirmed(answer: &str) -> bool {
 
 pub(crate) fn warning(p: style::Paint, here: Here) -> String {
     let computer = if here.mac { "Mac" } else { "computer" };
-    let store = match (here.mac, here.nix, here.own_volume) {
-        (true, false, true) => "its store (the Nix Store volume, /nix)",
-        (_, true, _) => "its part of the store (Nix keeps /nix and its own)",
-        _ => "its store (/nix/store)",
+    let store = match (here.mac, here.store) {
+        (_, Layout::Nix) => "its part of the store (Nix keeps /nix and its own)".to_string(),
+        (true, Layout::Volume) => "its store (the Nix Store volume, /nix)".to_string(),
+        (true, Layout::Folder) => format!("its store (/nix, the folder {})", crate::mac_store::FOLDER),
+        _ => "its store (/nix/store)".to_string(),
     };
     let mut s = String::new();
     s += &format!("{} {}\n\n", p.warning("warning:"), p.bold(&format!("This uninstalls nami itself from this {computer}, not a package: nami, every app and tool installed with it, and {store}.")));
     s += "It removes:\n";
-    let apps = if here.nix {
+    let apps = if here.nix() {
         format!("  - every app and tool installed with nami, for everyone on this {computer} (Nix's nix-collect-garbage frees them)\n")
     } else {
         format!("  - every app and tool installed with nami, for everyone on this {computer}\n")
@@ -81,7 +86,7 @@ pub(crate) fn warning(p: style::Paint, here: Here) -> String {
         s += "  - your nami files: your user.nami.yaml, ~/.config/nami, and the system's in /etc/nami\n";
     }
     s += "  - your home folder and everything in it\n";
-    if !(here.mac && here.own_volume && !here.nix) {
+    if !here.all_of_nix() {
         s += "  - anything in /nix/store that isn't nami's\n";
     }
     s += &format!("\nTo remove one app instead, use {}.\n", p.accent("nami remove <name>"));
@@ -157,7 +162,7 @@ pub(crate) fn run(root: &Path, yes: bool, stray_args: Vec<String>) -> Result<()>
         }
     }
     println!("Uninstalling nami itself from this {}.", if crate::index::MAC { "Mac" } else { "computer" });
-    // exec: nothing of nami's runs while its files, and on a Mac their volume, go.
+    // exec: nothing of nami's runs while its files, and on a Mac their folder or volume, go.
     use std::os::unix::process::CommandExt;
     let err = match package {
         Some((prog, args)) => {
@@ -201,20 +206,28 @@ mod tests {
 
     #[test]
     fn it_says_its_nami_itself_and_what_stays() {
-        let linux = plain(Here { mac: false, nix: false, own_volume: false });
+        let linux = plain(Here { mac: false, store: Layout::Other });
         assert!(linux.starts_with("warning: This uninstalls nami itself from this computer, not a package: nami, every app and tool installed with it, and its store (/nix/store)."), "{linux}");
         assert!(linux.contains("your user.nami.yaml, ~/.config/nami, and the system's in /etc/nami"));
         assert!(linux.contains("your home folder and everything in it"));
         assert!(linux.contains("To remove one app instead, use nami remove <name>."));
         assert!(linux.contains("the services and /etc files nami set up"));
-        let mac = plain(Here { mac: true, nix: false, own_volume: true });
+        let mac = plain(Here { mac: true, store: Layout::Volume });
         assert!(mac.contains("from this Mac, not a package") && mac.contains("the Nix Store volume, /nix"), "{mac}");
         assert!(mac.contains("the nami app in Applications"));
         assert!(!mac.contains("/etc/nami") && !mac.contains("anything in /nix/store"));
+        // A new install's /nix: a link to nami's folder, which goes whole.
+        let folder = plain(Here { mac: true, store: Layout::Folder });
+        assert!(folder.contains("its store (/nix, the folder /System/Volumes/Data/nami/nix)") && !folder.contains("volume"), "{folder}");
+        assert!(!folder.contains("anything in /nix/store"));
         // Nix shares the store: only nami's part goes, and Nix's own stays.
-        let shared = plain(Here { mac: true, nix: true, own_volume: true });
+        let shared = plain(Here { mac: true, store: Layout::Nix });
         assert!(shared.contains("its part of the store (Nix keeps /nix and its own)") && shared.contains("nix-collect-garbage"), "{shared}");
-        for t in [&linux, &mac, &shared] {
+        assert!(shared.contains("anything in /nix/store that isn't nami's"));
+        // A /nix made by hand: nami's own paths go, the rest stays.
+        let other = plain(Here { mac: true, store: Layout::Other });
+        assert!(other.contains("its store (/nix/store)") && other.contains("anything in /nix/store that isn't nami's"), "{other}");
+        for t in [&linux, &mac, &folder, &shared, &other] {
             assert!(!t.to_lowercase().contains("tray"));
         }
         assert!(prompt(style::Paint(false)).contains("Type uninstall to uninstall nami"));

@@ -44,7 +44,8 @@ pub struct Os {
     pub start_per_person: Vec<String>,
     #[serde(default, deserialize_with = "crate::yaml_text::text_map")]
     pub environment: BTreeMap<String, String>,
-    /// "MODE path" programs that run as root, like `4755 bin/sudo`, copied to /run/wrappers/bin.
+    /// "MODE path" programs that run as root, like `4755 bin/sudo`, copied to /run/wrappers/bin;
+    /// `4755 <package>:<path>` when the path is in that package alone (a package's own `setuid:`).
     #[serde(default)]
     pub wrappers: Vec<String>,
     /// PAM lines for every way to log in, each after nami's own of that kind.

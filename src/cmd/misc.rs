@@ -192,6 +192,9 @@ pub(crate) fn doctor(store: &Store, profiles: &Profiles, json: bool) -> Result<(
             Some(nix) => say(&format!("✓ Store · shared with Nix ({}) · its GC roots in /nix/var/nix/gcroots/tray", nix.bin().display())),
             None => say("✓ Store · nami's own (no Nix on this computer)"),
         }
+        if crate::index::MAC {
+            say(&crate::mac_store::doctor_line(store.root()));
+        }
         let about: std::collections::BTreeMap<String, String> = runtime::describe(store.root()).into_iter().collect();
         let runtime = profiles.current()?.map(|m| m.runtime).unwrap_or_default();
         let count_of = |k: &str| about.get(k).filter(|v| *v != "none").map_or(0, |v| v.split_whitespace().count());

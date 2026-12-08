@@ -250,6 +250,10 @@ Wants=network-online.target
 [Service]
 ExecStart=$V/bin/nami daemon
 Restart=on-failure
+# A /tmp of its own; most of the memory, never all of it (builds run in here too).
+# No UMask: what it adds to the store must stay readable by everyone.
+PrivateTmp=true
+MemoryMax=80%
 [Install]
 WantedBy=multi-user.target
 EOF

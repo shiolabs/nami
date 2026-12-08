@@ -74,6 +74,10 @@ After=local-fs.target nix-daemon.socket
 Environment=PATH=/run/current-system/sw/bin
 ExecStart=$T daemon
 Restart=on-failure
+# A /tmp of its own; most of the memory, never all of it (builds run in here too).
+# No UMask: what it adds to the store must stay readable by everyone.
+PrivateTmp=true
+MemoryMax=80%
 [Install]
 WantedBy=multi-user.target
 UNIT
@@ -103,6 +107,22 @@ fi
 
 # The uninstaller, for sudo nami self-uninstall (and the web uninstaller): $V/uninstall.sh (a Mac's own, in /nix/var/nami)
 if [ "$(uname -s)" = Darwin ]; then install -m755 uninstall-mac.sh $V/uninstall.sh; else install -m755 uninstall.sh $V/uninstall.sh; fi
+
+# The key the web installer checked this release with (NAMI_RELEASE_KEY), for nami
+# self-update: $V/release-keys, root's alone, one key a line. nami's own release keys are
+# built in; this is where another's go (a server of your own). `nami update --trust`
+# never writes here: what it adds vouches for a catalog, never for nami itself.
+case ${NAMI_RELEASE_KEY:-} in
+  "") ;;
+  *[!A-Za-z0-9._+/=:-]*|:*|*:|*:*:*) echo "warning: NAMI_RELEASE_KEY isn't a key (name:base64); left out" ;;
+  *)
+    if ! grep -qxF "$NAMI_RELEASE_KEY" $V/release-keys 2>/dev/null; then
+      ( umask 022
+        { [ ! -f $V/release-keys ] || [ -L $V/release-keys ] || cat $V/release-keys; echo "$NAMI_RELEASE_KEY"; } > $V/release-keys.new &&
+        chown 0:0 $V/release-keys.new 2>/dev/null; chmod 644 $V/release-keys.new && mv -f $V/release-keys.new $V/release-keys )
+    fi
+    ;;
+esac
 
 if [ -d catalog ]; then
   # The offline installer (.run) carries the catalog.

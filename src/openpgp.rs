@@ -45,6 +45,10 @@ pub struct Signature {
     pub created: u64,
     key_expires: Option<u64>,
     reason: Option<(u8, String)>,
+    /// What a key bound by it may do (key flags; 0x02: sign), from the hashed part.
+    flags: Option<u8>,
+    /// A signature inside it: a signing subkey's back-signature (0x19).
+    embedded: Option<Vec<u8>>,
 }
 
 pub fn hex(b: &[u8]) -> String {
@@ -307,7 +311,7 @@ fn signature_of(body: &[u8]) -> Result<Signature> {
         }
     }
     let mut issuer = None;
-    let (mut created, mut key_expires, mut reason) = (0u64, None, None);
+    let (mut created, mut key_expires, mut reason, mut flags, mut embedded) = (0u64, None, None, None, None);
     for (n_area, area) in [&hashed[6..], unhashed].into_iter().enumerate() {
         let mut i = 0;
         while i < area.len() {
@@ -326,20 +330,22 @@ fn signature_of(body: &[u8]) -> Result<Signature> {
                 (Some(2), 0) => created = be32(&sub[1..]).unwrap_or(0),
                 (Some(9), 0) => key_expires = be32(&sub[1..]),
                 (Some(29), 0) if sub.len() > 1 => reason = Some((sub[1], String::from_utf8_lossy(&sub[2..]).trim().to_string())),
+                (Some(27), 0) if sub.len() > 1 => flags = Some(sub[1]),
+                (Some(32), _) if sub.len() > 1 && embedded.is_none() => embedded = Some(sub[1..].to_vec()),
                 _ => {}
             }
             i += n + len;
         }
     }
-    Ok(Signature { kind, algo, hash, hashed, left16, mpis, issuer, created, key_expires, reason })
+    Ok(Signature { kind, algo, hash, hashed, left16, mpis, issuer, created, key_expires, reason, flags, embedded })
 }
 
 /// The primary keys and subkeys in a keyring; subkeys only with a good binding signature. What
 /// each key signed about itself, in any block, counts. Several copies of one key are one key.
 pub fn keys(data: &[u8]) -> Result<Vec<Key>> {
     let mut out: Vec<Key> = Vec::new();
-    // A subkey's revocation can come before its binding.
-    let mut revoked_subs: Vec<(String, String)> = Vec::new();
+    // A subkey's revocation can come before its binding: (its primary, it, why).
+    let mut revoked_subs: Vec<(String, String, String)> = Vec::new();
     let one = |out: &mut Vec<Key>, k: &Key| match out.iter().position(|o| o.fingerprint == k.fingerprint) {
         Some(i) => i,
         None => {
@@ -395,8 +401,18 @@ pub fn keys(data: &[u8]) -> Result<Vec<Key>> {
                             if check(&sig, &data, &pk, true).is_err() {
                                 continue;
                             }
+                            // Only the subkey's own primary changes what's known of it: another
+                            // key may bind or revoke a copy of it, and that's not its maker's word.
+                            if out.iter().any(|o| o.fingerprint == s.fingerprint && o.primary.as_deref() != Some(pk.fingerprint.as_str())) {
+                                continue;
+                            }
                             if sig.kind == 0x28 {
-                                revoked_subs.push((s.fingerprint.clone(), reason));
+                                revoked_subs.push((pk.fingerprint.clone(), s.fingerprint.clone(), reason));
+                                continue;
+                            }
+                            // A subkey that signs signs back that it's this primary's: else
+                            // anyone could bind someone else's signing subkey to their own key.
+                            if sig.flags.is_none_or(|f| f & 0x02 != 0) && !backsigned(&sig, &data, s) {
                                 continue;
                             }
                             let i = one(&mut out, s);
@@ -412,12 +428,18 @@ pub fn keys(data: &[u8]) -> Result<Vec<Key>> {
             }
         }
     }
-    for (fp, why) in revoked_subs {
-        if let Some(k) = out.iter_mut().find(|k| k.fingerprint == fp && k.revoked.is_none()) {
+    for (primary, fp, why) in revoked_subs {
+        if let Some(k) = out.iter_mut().find(|k| k.fingerprint == fp && k.primary.as_deref() == Some(primary.as_str()) && k.revoked.is_none()) {
             k.revoked = Some(why);
         }
     }
     Ok(out)
+}
+
+/// Whether `sig`, binding subkey `s`, carries the subkey's own good signature (0x19) over the
+/// same primary and subkey.
+fn backsigned(sig: &Signature, data: &[u8], s: &Key) -> bool {
+    sig.embedded.as_deref().and_then(|b| signature_of(b).ok()).is_some_and(|back| back.kind == 0x19 && check(&back, data, s, true).is_ok())
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -781,6 +803,76 @@ mod tests {
         assert!(e.downcast_ref::<NotUsable>().is_some_and(|n| n.subkey && n.expired.is_some()), "{e}");
         assert!(keys(RSA).unwrap().iter().all(|k| k.expires.is_none() && k.revoked.is_none()));
         assert_eq!(date(0), "1970-01-01");
+    }
+
+    /// An Ed25519 key packet's body, made at `at`.
+    fn ed_key(k: &ed25519_dalek::SigningKey, at: u32) -> Vec<u8> {
+        let mut b = vec![4];
+        b.extend_from_slice(&at.to_be_bytes());
+        b.push(22);
+        b.push(ED25519_OID.len() as u8);
+        b.extend_from_slice(ED25519_OID);
+        b.extend_from_slice(&[0x01, 0x07, 0x40]);
+        b.extend_from_slice(k.verifying_key().as_bytes());
+        b
+    }
+
+    /// A signature of `kind` by `by` over `data`, with these hashed and unhashed subpackets.
+    fn ed_sig(by: &ed25519_dalek::SigningKey, kind: u8, data: &[u8], hashed_subs: &[(u8, Vec<u8>)], unhashed_subs: &[(u8, Vec<u8>)]) -> Vec<u8> {
+        use ed25519_dalek::Signer;
+        let subs = |s: &[(u8, Vec<u8>)]| -> Vec<u8> { s.iter().flat_map(|(t, d)| [vec![1 + d.len() as u8, *t], d.clone()].concat()).collect() };
+        let (hs, us) = (subs(hashed_subs), subs(unhashed_subs));
+        let mut hashed = vec![4, kind, 22, 8];
+        hashed.extend_from_slice(&(hs.len() as u16).to_be_bytes());
+        hashed.extend_from_slice(&hs);
+        let mut input = data.to_vec();
+        input.extend_from_slice(&hashed);
+        input.extend_from_slice(&[0x04, 0xff]);
+        input.extend_from_slice(&(hashed.len() as u32).to_be_bytes());
+        let digest = sha2::Sha256::digest(&input);
+        let s = by.sign(&digest).to_bytes();
+        let mut body = hashed;
+        body.extend_from_slice(&(us.len() as u16).to_be_bytes());
+        body.extend_from_slice(&us);
+        body.extend_from_slice(&digest[..2]);
+        for half in [&s[..32], &s[32..]] {
+            body.extend_from_slice(&[0x01, 0x00]);
+            body.extend_from_slice(half);
+        }
+        body
+    }
+
+    #[test]
+    fn only_a_subkeys_own_primary_binds_or_revokes_it() {
+        let (p, s, a) = [1u8, 2, 3].map(|n| ed25519_dalek::SigningKey::from_bytes(&[n; 32])).into();
+        let (pk, sk, ak) = (ed_key(&p, 1_600_000_000), ed_key(&s, 1_600_000_000), ed_key(&a, 1_600_000_000));
+        let created = 1_600_000_100u32.to_be_bytes().to_vec();
+        let bound = |by: &ed25519_dalek::SigningKey, primary: &[u8], flags: u8, back: bool, kind: u8, extra: &[(u8, Vec<u8>)]| {
+            let data = [framed(primary), framed(&sk)].concat();
+            let mut hashed = vec![(2u8, created.clone()), (27, vec![flags])];
+            hashed.extend_from_slice(extra);
+            let unhashed = if back { vec![(32u8, ed_sig(&s, 0x19, &data, &[(2, created.clone())], &[]))] } else { Vec::new() };
+            ed_sig(by, kind, &data, &hashed, &unhashed)
+        };
+        let theirs = enpacket(&[(6, pk.clone()), (14, sk.clone()), (2, bound(&p, &pk, 0x02, true, 0x18, &[]))]);
+        let ring = keys(&theirs).unwrap();
+        let sub = ring.iter().find(|k| k.primary.is_some()).expect("the signing subkey, signed back");
+        assert_eq!(sub.primary.as_deref(), Some(ring[0].fingerprint.as_str()));
+        // A signing subkey that doesn't sign back: anyone could have bound it.
+        let unbacked = keys(&enpacket(&[(6, pk.clone()), (14, sk.clone()), (2, bound(&p, &pk, 0x02, false, 0x18, &[]))])).unwrap();
+        assert_eq!(unbacked.len(), 1);
+        // One that only encrypts needs no back-signature.
+        assert_eq!(keys(&enpacket(&[(6, pk.clone()), (14, sk.clone()), (2, bound(&p, &pk, 0x0c, false, 0x18, &[]))])).unwrap().len(), 2);
+        // Another key binds the same subkey (expiring it) and revokes it: nothing changes.
+        let expiry = 100u32.to_be_bytes().to_vec();
+        let attack = enpacket(&[(6, ak.clone()), (14, sk.clone()), (2, bound(&a, &ak, 0x0c, false, 0x18, &[(9, expiry)])), (2, bound(&a, &ak, 0x0c, false, 0x28, &[]))]);
+        let after = keys(&[theirs.clone(), attack.clone()].concat()).unwrap();
+        assert_eq!(state(&after).into_iter().filter(|(f, ..)| *f == sub.fingerprint).collect::<Vec<_>>(), state(&ring).into_iter().filter(|(f, ..)| *f == sub.fingerprint).collect::<Vec<_>>());
+        let s_after = after.iter().find(|k| k.fingerprint == sub.fingerprint).unwrap();
+        assert!(s_after.revoked.is_none() && s_after.expires.is_none() && s_after.primary == sub.primary);
+        // Its own primary's revocation still counts.
+        let revoked = keys(&[theirs, enpacket(&[(6, pk.clone()), (14, sk.clone()), (2, bound(&p, &pk, 0x02, false, 0x28, &[]))])].concat()).unwrap();
+        assert!(revoked.iter().find(|k| k.fingerprint == sub.fingerprint).unwrap().revoked.is_some());
     }
 
     #[test]

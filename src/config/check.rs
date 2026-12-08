@@ -285,6 +285,21 @@ fn read_config(text: &str, name: &str, base: &Path) -> Result<Config, Diagnostic
     let mut value = value;
     versioned_packages(&mut value, "file").map_err(|e| diag(find_line(text, None, "packages"), Severity::Error, e.to_string().trim_start_matches("file: "), None))?;
     resolve_names(&mut value, base);
+    // A program's settings under its package: the kinds of values its package file says.
+    crate::package_settings::expand(&mut value, name, base).map_err(|e| {
+        let msg = e.to_string();
+        let msg = msg.strip_prefix(&format!("{name}: ")).unwrap_or(&msg).to_string();
+        // `packages: zed-editor: settings: ...`: the line of the setting under its package.
+        let mut parts = msg.split(": ").skip(1);
+        let line = match (parts.next(), parts.next()) {
+            (Some(pkg), Some(key)) => {
+                let at = find_line(text, Some("packages"), pkg);
+                text.lines().enumerate().skip(at).find(|(_, l)| l.trim_start().starts_with(&format!("{key}:"))).map_or(at, |(i, _)| i + 1)
+            }
+            _ => find_line(text, None, "packages"),
+        };
+        diag(line, Severity::Error, msg, None)
+    })?;
     let key_line = |e: anyhow::Error| {
         let msg = e.to_string();
         let msg = msg.strip_prefix(&format!("{name}: ")).unwrap_or(&msg).to_string();
@@ -368,6 +383,14 @@ pub fn check(text: &str, name: &str, base: &Path, index: Option<&Index>) -> Vec<
 }
 
 fn check_file(text: &str, name: &str, base: &Path, index: Option<&Index>) -> Vec<Diagnostic> {
+    if is_package_nami(name)
+        && let Err(e) = crate::package_settings::declared(text, "")
+    {
+        let msg = e.to_string();
+        let key = msg.split(": ").nth(1).filter(|_| msg.starts_with(crate::package_settings::DECLARE)).unwrap_or(msg.split(':').next().unwrap_or(""));
+        let section = msg.split(':').next().unwrap_or("");
+        return vec![diag(find_line(text, Some(section), key).max(find_line(text, None, section)), Severity::Error, msg, None)];
+    }
     if is_package_nami(name) {
         if let Ok((Some(recipe), setup)) = crate::build::split_package(text) {
             let mut out = Vec::new();
@@ -379,6 +402,12 @@ fn check_file(text: &str, name: &str, base: &Path, index: Option<&Index>) -> Vec
                 let hint = bad.map(|b| unknown_key_hint(closest(&b, &crate::schema::recipe_keys())));
                 let message = if msg.starts_with("unknown field") { format!("its build: unknown key `{key}`") } else { format!("its build: {key}: {}", plain_message(&msg)) };
                 out.push(diag(find_line(text, None, &key), Severity::Error, message, hint));
+            }
+            if let Ok(r) = serde_yaml::from_value::<crate::build::Recipe>(Value::Mapping(recipe.clone()))
+                && let Some(p) = crate::follow::problem(&r)
+            {
+                let key = p.split([':', ' ']).next().unwrap_or("source").to_string();
+                out.push(diag(find_line(text, None, &key), Severity::Error, format!("its build: {p}"), None));
             }
             if let Some(kind) = recipe.get("build-system").and_then(Value::as_str)
                 && let Err(e) = crate::build_kinds::Kind::parse(kind) {

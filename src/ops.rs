@@ -121,6 +121,7 @@ pub fn updates(profiles: &Profiles, index: &Index) -> Result<Vec<crate::query::U
 pub fn upgrade(store: &Store, profiles: &Profiles, index: &Index) -> Result<Option<u64>> {
     let mut builder = Builder::new(store, index);
     builder.allow_unfree = crate::config::unfree_allowed(profiles.managed_config()?.as_deref());
+    builder.upgrade = true;
     let wanted = profiles
         .current_packages()?
         .iter()

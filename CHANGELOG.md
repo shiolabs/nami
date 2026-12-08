@@ -5,7 +5,7 @@ full notes, the ones the nami app shows in Updates.
 
 ## [0.25.1](docs/releases/0.25.1.md) · 2026-12-07
 
-A package you list yourself brings the programs its services run, on any Linux.
+A security release: everything a full audit of nami and namiOS found is fixed. Programs' own settings, more Homebrew casks and newest upstream releases come with it.
 
 ## [0.25.0](docs/releases/0.25.0.md) · 2026-12-07
 

@@ -222,7 +222,7 @@ impl<'a> Profiles<'a> {
             bail!("bad user name {user:?}");
         }
         let p = Self::user(store, &user);
-        fs::create_dir_all(&p.dir).map_err(|e| anyhow!("can't create {}: {e} (was nami installed with install.sh?)", p.dir.display()))?;
+        own_folder(&p.dir, crate::sys::euid())?;
         Ok(p)
     }
 
@@ -250,11 +250,15 @@ impl<'a> Profiles<'a> {
 
     pub fn manifest(&self, generation: u64) -> Result<Manifest> {
         let path = self.dir.join(format!("{NAME}-{generation}.json"));
-        let data = fs::read(&path).map_err(|_| self.missing(generation))?;
+        let data = match read_plain(&path) {
+            Ok(d) => d,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(self.missing(generation)),
+            Err(e) => bail!("can't read {}: {e}", path.display()),
+        };
         let mut m: Manifest = serde_json::from_slice(&data)?;
         // Kept beside the manifest, readable only by admins or its owner: unreadable means absent.
         if m.config.is_none()
-            && let Ok(text) = fs::read(self.snapshot_file(generation)) {
+            && let Ok(text) = read_plain(&self.snapshot_file(generation)) {
                 m.config = serde_json::from_slice(&text).ok();
             }
         Ok(m)
@@ -607,6 +611,8 @@ impl<'a> Profiles<'a> {
         if let Err(e) = crate::mac_apps::sync(&folder, &apps, self.store.root(), !self.system) {
             crate::say!("warning: couldn't update the apps in {}: {e:#}", folder.display());
         }
+        // A cask's fonts, and what its installer package put in place.
+        crate::casks::follow(self.store, self.system, &manifest.packages);
     }
 
     pub fn services_target(&self) -> Option<crate::services::Target> {
@@ -755,7 +761,7 @@ impl<'a> Profiles<'a> {
     pub(crate) fn running_roots(&self) -> Vec<String> {
         let mut roots = Vec::new();
         for f in fs::read_dir(self.dir.join("running")).into_iter().flatten().flatten() {
-            let Ok(v) = fs::read(f.path()).map_err(anyhow::Error::from).and_then(|d| Ok(serde_json::from_slice::<serde_json::Value>(&d)?)) else { continue };
+            let Ok(v) = read_plain(&f.path()).map_err(anyhow::Error::from).and_then(|d| Ok(serde_json::from_slice::<serde_json::Value>(&d)?)) else { continue };
             let alive = v["pid"].as_u64().and_then(|p| u32::try_from(p).ok()).is_some_and(|p| process_start(p).is_some() && process_start(p).as_deref() == v["started"].as_str());
             if alive {
                 roots.extend(v["paths"].as_array().into_iter().flatten().filter_map(|p| p.as_str().map(String::from)));
@@ -769,7 +775,7 @@ impl<'a> Profiles<'a> {
     pub(crate) fn project_roots(&self) -> Vec<String> {
         let mut roots = Vec::new();
         for f in fs::read_dir(self.dir.join("projects")).into_iter().flatten().flatten() {
-            let Ok(v) = fs::read(f.path()).map_err(anyhow::Error::from).and_then(|d| Ok(serde_json::from_slice::<serde_json::Value>(&d)?)) else { continue };
+            let Ok(v) = read_plain(&f.path()).map_err(anyhow::Error::from).and_then(|d| Ok(serde_json::from_slice::<serde_json::Value>(&d)?)) else { continue };
             let dir = v["dir"].as_str().map(PathBuf::from).unwrap_or_default();
             if crate::project::file_in(&dir).is_some() {
                 roots.extend(v["paths"].as_array().into_iter().flatten().filter_map(|p| p.as_str().map(String::from)));
@@ -792,6 +798,19 @@ impl<'a> Profiles<'a> {
             roots.extend(step_roots(&self.manifest(g)?));
         }
         Ok(roots)
+    }
+
+    /// Every store path the steps use that can be read; each step that can't is told and skipped.
+    fn roots_readable(&self) -> Vec<String> {
+        let mut roots = self.project_roots();
+        roots.extend(self.running_roots());
+        for g in self.generations().unwrap_or_default() {
+            match self.manifest(g) {
+                Ok(m) => roots.extend(step_roots(&m)),
+                Err(e) => eprintln!("warning: skipped change {g} in {}: {e:#}", self.dir.display()),
+            }
+        }
+        roots
     }
 
     pub fn diff(&self, from: u64, to: u64) -> Result<Diff> {
@@ -945,11 +964,55 @@ pub fn all_roots_without(store: &Store, skip: &[(&Profiles, &[u64])], systems: &
     if let Ok(users) = fs::read_dir(store.var_dir().join("profiles/per-user")) {
         for u in users.flatten() {
             if let Some(name) = u.file_name().to_str() {
-                roots.extend(of(&Profiles::user(store, name))?);
+                let p = Profiles::user(store, name);
+                // A person's folder is theirs to break: what can't be read there is told, and
+                // keeps no one else's cleanup from running.
+                match skip.iter().find(|(who, _)| who.dir == p.dir) {
+                    Some(_) => roots.extend(of(&p)?),
+                    None => roots.extend(p.roots_readable()),
+                }
             }
         }
     }
     Ok(roots)
+}
+
+/// Reads `path` if it's a plain file, without following a link or waiting on a pipe.
+fn read_plain(path: &Path) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut f = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path)?;
+    if !f.metadata()?.is_file() {
+        return Err(std::io::Error::other("not a plain file"));
+    }
+    let mut data = Vec::new();
+    f.read_to_end(&mut data)?;
+    Ok(data)
+}
+
+/// Makes `dir`, a person's folder in the shared per-user folder (anyone may create a name
+/// there), or checks the one there is theirs: owned by `uid` and not writable by others.
+/// Someone else's folder under your name would hand them your programs and settings.
+fn own_folder(dir: &Path, uid: u32) -> Result<()> {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+    let hint = |e: std::io::Error| anyhow!("can't create {}: {e} (was nami installed with install.sh?)", dir.display());
+    if let Some(parent) = dir.parent() {
+        fs::create_dir_all(parent).map_err(hint)?;
+    }
+    match fs::DirBuilder::new().mode(0o755).create(dir) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(hint(e)),
+    }
+    let meta = fs::symlink_metadata(dir).map_err(hint)?;
+    if !meta.is_dir() || meta.uid() != uid || meta.mode() & 0o002 != 0 {
+        bail!("{} isn't yours: it belongs to someone else or anyone can change it. Ask an admin to remove it, then try again.", dir.display());
+    }
+    // Made with a umask that lets your group write: only you change your profile.
+    if meta.mode() & 0o020 != 0 {
+        fs::set_permissions(dir, fs::Permissions::from_mode(meta.mode() & 0o7755))?;
+    }
+    Ok(())
 }
 
 /// Your login name from /etc/passwd, for when USER and LOGNAME aren't set (`su -c`,
@@ -1023,18 +1086,28 @@ pub fn is_system_file(name: &str) -> bool {
     rest.is_some_and(|r| r.is_empty() || r.starts_with('.')) || name == "computer.flat.nami" || name == "computer.flat.tray"
 }
 
+/// Opens `p` to change its owner and mode, never through a link: a plain file or a folder
+/// only, so what changes is what was asked for, even in a folder others can write.
+pub(crate) fn open_unfollowed(p: &Path) -> Result<fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let f = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY)
+        .open(p).map_err(|e| anyhow!("can't open {}: {e}", p.display()))?;
+    let m = f.metadata()?;
+    if !m.is_file() && !m.is_dir() {
+        bail!("{} isn't a file or a folder", p.display());
+    }
+    Ok(f)
+}
+
 /// Make `p` readable by root and the admins alone; when not root, only its mode.
 pub fn for_admins(p: &Path) -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
+    let f = open_unfollowed(p)?;
     if is_root() {
         let gid = admin_group().unwrap_or(0);
-        let c = std::ffi::CString::new(p.as_os_str().as_encoded_bytes())?;
-        // SAFETY: a valid C path; root may chown.
-        if unsafe { libc::chown(c.as_ptr(), 0, gid) } != 0 {
-            bail!("can't give {} to the admins: {}", p.display(), std::io::Error::last_os_error());
-        }
+        std::os::unix::fs::fchown(&f, Some(0), Some(gid)).map_err(|e| anyhow!("can't give {} to the admins: {e}", p.display()))?;
     }
-    fs::set_permissions(p, fs::Permissions::from_mode(0o640))?;
+    f.set_permissions(fs::Permissions::from_mode(0o640))?;
     Ok(())
 }
 
@@ -1045,13 +1118,18 @@ pub fn for_person(p: &Path, uid: Option<u32>) -> Result<()> {
     if !is_root() {
         return Ok(());
     }
-    let meta = fs::symlink_metadata(p)?;
+    if !fs::symlink_metadata(p)?.is_file() {
+        return Ok(());
+    }
+    // Changed through what was opened, not the name: their folder is theirs to change meanwhile.
+    let f = open_unfollowed(p)?;
+    let meta = f.metadata()?;
     if !meta.is_file() {
         return Ok(());
     }
     let gid = admin_group().unwrap_or(0);
-    std::os::unix::fs::lchown(p, Some(uid.unwrap_or(0)), Some(gid)).map_err(|e| anyhow!("can't give {} to its person: {e}", p.display()))?;
-    fs::set_permissions(p, fs::Permissions::from_mode(0o660 | (meta.mode() & 0o110)))?;
+    std::os::unix::fs::fchown(&f, Some(uid.unwrap_or(0)), Some(gid)).map_err(|e| anyhow!("can't give {} to its person: {e}", p.display()))?;
+    f.set_permissions(fs::Permissions::from_mode(0o660 | (meta.mode() & 0o110)))?;
     Ok(())
 }
 
@@ -1336,6 +1414,60 @@ mod tests {
         for no in ["user.nami.yaml", "nami.lock", "package.nami.yaml", "system.namis", "computer.namis", ".nami-recipients"] {
             assert!(!is_system_file(no), "{no}");
         }
+    }
+
+    #[test]
+    fn a_persons_folder_must_be_their_own() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("nami-profile-own-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let me = crate::sys::euid();
+        let dir = root.join("per-user/ada");
+        own_folder(&dir, me).unwrap();
+        assert_eq!(fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o755);
+        // Someone else's (here: owned by another uid than the one asking).
+        assert!(own_folder(&dir, me + 1).unwrap_err().to_string().contains("isn't yours"));
+        // Anyone may write in it.
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(own_folder(&dir, me).is_err());
+        // Group-writable from a loose umask: made yours alone.
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o775)).unwrap();
+        own_folder(&dir, me).unwrap();
+        assert_eq!(fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o755);
+        // A link to a folder elsewhere.
+        fs::create_dir_all(root.join("elsewhere")).unwrap();
+        std::os::unix::fs::symlink(root.join("elsewhere"), root.join("per-user/bob")).unwrap();
+        assert!(own_folder(&root.join("per-user/bob"), me).is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn cleanup_skips_what_a_person_broke_in_their_own_folder() {
+        let root = std::env::temp_dir().join(format!("nami-profile-broken-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let store = Store::open_direct_readonly(&root).unwrap();
+        let theirs = Profiles::user(&store, "mallory");
+        fs::create_dir_all(theirs.dir()).unwrap();
+        // A pipe would keep everyone's cleanup waiting; a link reads someone else's file.
+        let pipe = std::ffi::CString::new(theirs.dir().join(format!("{NAME}-1.json")).into_os_string().into_encoded_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(pipe.as_ptr(), 0o644) }, 0);
+        std::os::unix::fs::symlink("/etc/hostname", theirs.dir().join(format!("{NAME}-2.json"))).unwrap();
+        assert!(theirs.manifest(1).is_err() && theirs.manifest(2).is_err());
+        all_roots(&store).unwrap();
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn owner_and_mode_never_change_through_a_link() {
+        let root = std::env::temp_dir().join(format!("nami-profile-unfollowed-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("target"), "x").unwrap();
+        std::os::unix::fs::symlink(root.join("target"), root.join("link")).unwrap();
+        assert!(open_unfollowed(&root.join("link")).is_err());
+        assert!(for_admins(&root.join("link")).is_err());
+        assert!(open_unfollowed(&root.join("target")).is_ok());
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

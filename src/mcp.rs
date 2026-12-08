@@ -375,7 +375,8 @@ fn run_tool(session: &Session, name: &str, args: &Value) -> Result<Value, String
         }
         "install" => {
             let names = strings(args, "packages")?;
-            let computers: Vec<&String> = names.iter().filter(|p| !crate::flathub::is_flathub(p) && crate::new::sets_up_system(p)).collect();
+            // What `nami install` would put in system.nami.yaml (install_split): proposed instead.
+            let (computers, _) = crate::cmd::packages::install_split(names.clone(), false);
             if let Some(p) = computers.first() {
                 return Err(format!("{p} sets up the computer (a service, files in /etc), so it's installed for everyone, in system.nami.yaml, which an administrator approves. Use propose with {{\"add\": {{\"path\": [\"packages\"], \"value\": \"{p}\"}}}}."));
             }
@@ -387,9 +388,12 @@ fn run_tool(session: &Session, name: &str, args: &Value) -> Result<Value, String
             let names = strings(args, "packages")?;
             // An admin's removal of what isn't in their own file goes to the system's apps.
             if crate::profile::is_admin() && !crate::profile::is_root() {
-                let file = crate::config::user_file();
+                // The file `nami remove` edits: the applied one, as remove_split reads it.
+                let root = PathBuf::from(std::env::var_os("NAMI_ROOT").unwrap_or_else(|| "/".into()));
+                let applied = crate::store::Store::open_direct_readonly(&root).ok().and_then(|s| crate::profile::Profiles::personal(&s).ok()?.managed_config().ok().flatten());
+                let file = applied.unwrap_or_else(crate::config::user_file);
                 let text = std::fs::read_to_string(&file).unwrap_or_default();
-                let dir = file.parent().map(PathBuf::from).unwrap_or_default();
+                let dir = crate::cmd::files::base_of(&file);
                 if let Some(p) = names.iter().find(|p| !crate::flathub::is_flathub(p) && crate::config::remove_package_in(&text, &crate::cmd::packages::config_name(p, &dir), &dir).is_empty()) {
                     return Err(format!("{p} isn't in your user.nami.yaml: it's one of the system's apps, for everyone. Use propose with {{\"remove\": {{\"path\": [\"packages\"], \"value\": \"{p}\"}}}}."));
                 }
@@ -514,5 +518,10 @@ mod tests {
         // Docker sets up the computer: proposed, not installed.
         let e = run_tool(&s, "install", &json!({"packages": ["docker"]})).unwrap_err();
         assert!(e.contains("propose"), "{e}");
+        // nami's own apps go in system.nami.yaml too (install_split): proposed, not installed.
+        for own in ["nami-gui"].into_iter().filter(|a| crate::new::is_own_app(a)) {
+            let e = run_tool(&s, "install", &json!({"packages": [own]})).unwrap_err();
+            assert!(e.contains("propose"), "{e}");
+        }
     }
 }

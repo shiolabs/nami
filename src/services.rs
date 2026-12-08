@@ -514,7 +514,8 @@ pub fn install_dirs(unit_file: &str, name: &str, user_units: bool) -> Vec<String
             (true, "RequiredBy") => "requires",
             _ => continue,
         };
-        out.extend(v.split_whitespace().map(|t| format!("{t}.{suffix}")));
+        // A unit's name only: one with a / or .. would put its link outside the unit folder.
+        out.extend(v.split_whitespace().filter(|t| !t.contains('/') && !t.contains("..") && *t != ".").map(|t| format!("{t}.{suffix}")));
     }
     if out.is_empty() {
         let target = match name.rsplit('.').next() {
@@ -1260,6 +1261,9 @@ mod tests {
         let unit = "[Unit]\nDescription=x\n[Service]\nExecStart=/nix/store/abc-x/bin/x\n[Install]\nWantedBy=multi-user.target graphical.target\nRequiredBy=foo.target\n";
         assert_eq!(install_dirs(unit, "x.service", false), vec!["foo.target.requires", "graphical.target.wants", "multi-user.target.wants"]);
         assert_eq!(install_dirs("[Service]\nExecStart=/bin/x\n", "x.timer", false), vec!["timers.target.wants"]);
+        // Names that would leave the unit folder are no targets.
+        let away = "[Install]\nWantedBy=../../../etc/cron.d multi-user.target a/b ..\nRequiredBy=..foo.target\n";
+        assert_eq!(install_dirs(away, "x.service", false), vec!["multi-user.target.wants"]);
         assert!(check_package_unit("x", "x.service", "[Service]\nExecStart=@out@/bin/x\n").is_err());
         assert!(check_package_unit("x", "x.service", "[Service]\nExecStart=/nix/store/a-x/bin/x -u %i@host\n").is_ok());
     }

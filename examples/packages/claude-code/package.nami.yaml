@@ -1,0 +1,54 @@
+# Claude Code, with its settings written by nami.
+#
+#   packages:
+#     - claude-code:
+#         settings:                        # ~/.claude/settings.json
+#           includeCoAuthoredBy: false
+#         memory: |                        # ~/.claude/CLAUDE.md
+#           Answer in British English.
+#         rules:                           # ~/.claude/rules/<name>.md
+#           go: |
+#             ---
+#             paths: ["**/*.go"]
+#             ---
+#             - Use gofumpt for formatting.
+#
+# Claude Code saves to settings.json itself (/config, permissions you allow),
+# so that file stays writable. agents: and commands: work as rules: do, one
+# file each in ~/.claude/agents and ~/.claude/commands.
+extends: claude-code
+settings-files:
+  settings:
+    path: ~/.claude/settings.json
+    format: json
+    mutable: true
+    keys:
+      permissions: map
+      env: map
+      hooks: map
+  memory:
+    path: ~/.claude/CLAUDE.md
+    format: lines
+  rules:
+    path: ~/.claude/rules/*.md
+    format: lines
+  agents:
+    path: ~/.claude/agents/*.md
+    format: lines
+  commands:
+    path: ~/.claude/commands/*.md
+    format: lines
+# Home Manager's programs.claude-code, for `nami import`.
+import:
+  home-manager: programs.claude-code
+  options:
+    settings: settings
+    memory.text: memory
+    memory.source: memory
+    rules: rules
+    agents: agents
+    commands: commands
+  not-converted:
+    lspServers: "Claude Code reads language servers from a plugin, and nami doesn't make plugins yet: add one with /plugin in Claude Code"
+    plugins: "nami doesn't install Claude Code plugins yet: add it with /plugin in Claude Code"
+    mcpServers: "Home Manager passes them to the claude command it wraps: add them with `claude mcp add --scope user`"

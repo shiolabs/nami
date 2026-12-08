@@ -145,6 +145,23 @@ fn without_ref(address: &str) -> &str {
     }
 }
 
+/// How an install carries the commit whose effects were shown and said yes to, from the
+/// question to the install (which may run in nami's daemon): `<address>#approved=<commit>`.
+const APPROVED: &str = "#approved=";
+
+/// `address` as said yes to at `commit`.
+pub fn approved(address: &str, commit: &str) -> String {
+    format!("{address}{APPROVED}{commit}")
+}
+
+/// The address, and the commit said yes to if it carries one.
+pub fn split_approved(p: &str) -> (&str, Option<&str>) {
+    match p.rsplit_once(APPROVED) {
+        Some((a, c)) if c.len() == 40 && c.bytes().all(|b| b.is_ascii_hexdigit()) && is_recipe_address(a) => (a, Some(c)),
+        _ => (p, None),
+    }
+}
+
 /// A recipe folder in a GitHub repo: `github:owner/repo/[.../]packages/<name>[@ref]`.
 pub fn is_recipe_address(entry: &str) -> bool {
     if !entry.starts_with("github:") || crate::oldnames::extension_end(entry).is_some() {
@@ -255,16 +272,20 @@ pub fn load(store: &Store) -> Option<List> {
         Ok(Some((data, sig)))
     })();
     match fetched {
-        Ok(Some((data, sig))) => match verified(store, &data, &sig) {
+        Ok(Some((data, sig))) => match verified(store, &data, &sig).and_then(|list| if local { Ok(list) } else { not_older(cache.as_deref(), list) }) {
             Ok(list) => {
                 if !local && let Some(c) = &cache {
                     keep(c, &data, &sig);
+                    note_made(c, &list);
                 }
                 Some(list)
             }
             Err(e) => {
-                eprintln!("{}", crate::style::err().dim(&format!("Community packages left out: {e:#}")));
-                None
+                // The list kept here, when it's the newer one.
+                let kept = cache.as_ref().and_then(|c| verified(store, &std::fs::read(c).ok()?, &std::fs::read(sig_of(c)).ok()?).ok());
+                let said = if kept.is_some() { "Community packages not updated" } else { "Community packages left out" };
+                eprintln!("{}", crate::style::err().dim(&format!("{said}: {e:#}")));
+                kept
             }
         },
         Ok(None) => None,
@@ -273,6 +294,34 @@ pub fn load(store: &Store) -> Option<List> {
             let c = cache?;
             verified(store, &std::fs::read(&c).ok()?, &std::fs::read(sig_of(&c)).ok()?).ok()
         }
+    }
+}
+
+/// Beside the kept list: when the newest list taken here was made.
+fn made_of(p: &Path) -> PathBuf {
+    PathBuf::from(format!("{}.made", p.display()))
+}
+
+/// A list made before the newest one taken here isn't taken (a mirror or a cache in between
+/// serving an old one, bringing back packages taken off it); nor one that doesn't say when
+/// it was made, once one here has. `made` is UTC, `YYYY-MM-DDTHH:MM:SSZ`, so it sorts as text.
+fn not_older(cache: Option<&Path>, list: List) -> Result<List> {
+    let Some(had) = cache.and_then(|c| std::fs::read_to_string(made_of(c)).ok()).map(|t| t.trim().to_string()).filter(|t| !t.is_empty()) else {
+        return Ok(list);
+    };
+    if list.made.is_empty() {
+        bail!("the community list doesn't say when it was made, though the one here does ({had}); the one here stays");
+    }
+    if list.made < had {
+        bail!("the community list served was made {}, before the one here ({had}); the one here stays", list.made);
+    }
+    Ok(list)
+}
+
+fn note_made(cache: &Path, list: &List) {
+    let had = std::fs::read_to_string(made_of(cache)).unwrap_or_default();
+    if !list.made.is_empty() && list.made.as_str() > had.trim() {
+        let _ = crate::store::write_atomic(&made_of(cache), format!("{}\n", list.made).as_bytes());
     }
 }
 
@@ -425,8 +474,11 @@ pub struct Shown {
     pub commit: String,
     pub name: String,
     pub version: String,
-    /// In the community list (false: a repo nobody listed).
+    /// In the community list, tested at this commit (false: a repo nobody listed, or another commit).
     pub listed: bool,
+    /// The commit the community list tested, when it's another than this one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tested_commit: Option<String>,
     pub builds: bool,
     pub build_system: Option<String>,
     pub downloads: Vec<String>,
@@ -499,6 +551,9 @@ fn source_urls(v: Option<&Value>, out: &mut Vec<String>) {
         Some(Value::Mapping(m)) => {
             if let Some(u) = m.get("url").and_then(Value::as_str) {
                 out.push(u.to_string());
+            } else if let Some(repo) = m.get("github").and_then(Value::as_str) {
+                // `version: latest`: a file of each newest release, as it's published.
+                out.push(format!("https://github.com/{repo}/releases: the newest release's {}", m.get("asset").and_then(Value::as_str).unwrap_or("file")));
             } else {
                 // One for each kind of computer: this one's, what it downloads here.
                 if let Some(s) = m.get(crate::index::SYSTEM) {
@@ -584,15 +639,27 @@ pub fn read_folder(dir: &Path) -> Result<Shown> {
 /// The recipe at `address`, at its newest commit (or the one it names): fetched as `nami
 /// install` will, and read. `system`: for system.nami.yaml.
 pub fn show(store: &Store, address: &str, system: bool) -> Result<Shown> {
+    show_at(store, address, system, None)
+}
+
+/// The same, at `commit` when given: the one its repo is pinned at, or the one said yes to.
+pub fn show_at(store: &Store, address: &str, system: bool, commit: Option<&str>) -> Result<Shown> {
     anyhow::ensure!(is_recipe_address(address), "{address}: a community package is written github:owner/repo/packages/<name>");
     let (repo, path) = repo_and_path(address).ok_or_else(|| anyhow!("{address}: not a GitHub repo's folder"))?;
-    let at = crate::gitref::parse(address, crate::gitref::Use::Repo)?.git_ref.map(|r| format!("@{r}")).unwrap_or_default();
+    let at = match commit {
+        Some(c) => format!("@{c}"),
+        None => crate::gitref::parse(address, crate::gitref::Use::Repo)?.git_ref.map(|r| format!("@{r}")).unwrap_or_default(),
+    };
     let (dir, sha, _) = crate::project::fetch_github(store, &format!("{repo}/{path}{at}"))?;
     let mut shown = read_folder(&dir).map_err(|e| anyhow!("{address}: {e:#}"))?;
     shown.address = address.to_string();
     shown.repo = repo;
+    anyhow::ensure!(commit.is_none_or(|c| c.eq_ignore_ascii_case(&sha)), "{address}: GitHub gave commit {sha}, not {}", commit.unwrap_or_default());
     shown.commit = sha;
-    shown.listed = load(store).is_some_and(|l| l.find(address).is_some());
+    // Tested is said only of the commit the list tested.
+    let tested = load(store).and_then(|l| l.find(address).map(|r| r.commit.clone()));
+    shown.listed = tested.as_deref().is_some_and(|c| c.eq_ignore_ascii_case(&shown.commit));
+    shown.tested_commit = tested.filter(|c| !shown.listed && !c.is_empty());
     if shown.version.is_empty()
         && let Some(e) = &shown.extends
         && let Some(p) = crate::index::Index::load(store).ok().and_then(|i| i.get(e).ok().map(|p| p.name.clone()))
@@ -648,15 +715,24 @@ pub fn said(s: &Shown, paint: crate::style::Paint) -> String {
         out += &format!("{} {}\n", p.bold(&folder), p.dim(&what));
     } else {
         out += &format!("{} {}\n", p.bold(&folder), p.dim(&format!("· community package from {}", s.repo)));
-        let trust = if s.listed { "Tested automatically, not reviewed by nami." } else { "Not in nami's catalog or the community list: nobody has tested it." };
-        out += &format!("{}\n", p.dim(trust));
+        let trust = match &s.tested_commit {
+            _ if s.listed => "Tested automatically, not reviewed by nami.".to_string(),
+            Some(c) => format!("The community list tested commit {}, not this one: nobody has tested this commit.", &c[..c.len().min(7)]),
+            None => "Not in nami's catalog or the community list: nobody has tested it.".to_string(),
+        };
+        out += &format!("{}\n", p.dim(&trust));
     }
-    if s.effects.is_empty() {
+    // A setup key no effect says is said anyway: nothing it sets up goes unsaid.
+    let unsaid: Vec<&String> = s.other.iter().filter(|k| !s.effects.iter().any(|e| crate::effects::key_of(e) == Some(k.as_str()))).collect();
+    if s.effects.is_empty() && unsaid.is_empty() {
         out += "Installs its program, and nothing else.\n";
     } else {
         out += &format!("{}\n", p.bold("Effects"));
         for e in &s.effects {
             out += &format!("  {}\n", crate::effects::line(e));
+        }
+        for k in unsaid {
+            out += &format!("  also sets {k}: (read it in its {})\n", crate::build::RECIPE_FILE);
         }
     }
     if !s.file.is_empty() {
@@ -731,12 +807,12 @@ pub fn test_folder(dir: &Path, index: Option<&crate::index::Index>, build: Optio
     };
     passed.push("parses".into());
     let Some(builder) = build else { return Tested { passed, failed: None } };
-    let mut bins = Vec::new();
+    let mut built = Vec::new();
     if shown.builds {
         match builder.build(dir) {
             Ok(b) => {
                 passed.push("builds".into());
-                bins.extend(b.outputs.values().map(|p| builder.store().phys(p).join("bin")));
+                built.extend(b.outputs.values().cloned());
             }
             Err(e) => return Tested { passed, failed: Some(short(&format!("doesn't build: {e:#}"))) },
         }
@@ -746,7 +822,12 @@ pub fn test_folder(dir: &Path, index: Option<&crate::index::Index>, build: Optio
     // it has set up, which a runner isn't: only a build's checks run here.
     let sets_up = !(shown.services.is_empty() && shown.files.is_empty() && shown.groups.is_empty() && shown.other.is_empty());
     if checks.is_file() && !sets_up {
-        match run_checks(&checks, &bins) {
+        let sandbox = match index {
+            Some(i) => CheckSandbox::new(builder.store(), i, &built),
+            None => Err(anyhow!("no catalog to take a sandbox from")),
+        };
+        let ran = sandbox.and_then(|s| run_checks(&checks, &s));
+        match ran {
             Ok(()) => passed.push("checks".into()),
             Err(e) => return Tested { passed, failed: Some(short(&format!("{e:#}"))) },
         }
@@ -759,26 +840,109 @@ fn short(s: &str) -> String {
     if s.chars().count() > 400 { format!("{}…", s.chars().take(399).collect::<String>()) } else { s }
 }
 
-/// Each check's command, its output matched against `expect` (grep -E), with what it built first on PATH.
-pub fn run_checks(file: &Path, bins: &[PathBuf]) -> Result<()> {
+/// The tools a check has besides what its package built: a shell and the basic commands.
+const CHECK_TOOLS: &[&str] = &["bash", "coreutils", "gnugrep", "gnused", "gawk", "findutils", "diffutils", "which"];
+/// How long a check may run.
+const CHECK_TIME: Duration = Duration::from_secs(120);
+
+/// Where a package's checks run: other people's code, so in nami's build sandbox, never on
+/// the computer itself. As nobody, in namespaces of its own (user, PID, network, mounts): no
+/// network, nothing of the computer's but the store paths it's given (read-only) and a
+/// /tmp of its own, and every process it starts ends with it.
+pub struct CheckSandbox {
+    bwrap: PathBuf,
+    /// Logical store paths, each bound read-only from where the store keeps it.
+    binds: Vec<(PathBuf, String)>,
+    path: String,
+    bash: String,
+}
+
+impl CheckSandbox {
+    /// With `built` (logical store paths) first on PATH, then CHECK_TOOLS.
+    pub fn new(store: &Store, index: &crate::index::Index, built: &[String]) -> Result<CheckSandbox> {
+        let out = |name: &str| -> Result<String> {
+            let p = index.get(name)?;
+            p.outputs.get("bin").or_else(|| p.outputs.get("out")).cloned().flatten().ok_or_else(|| anyhow!("{name} has no output to run"))
+        };
+        let bwrap = out("bubblewrap")?;
+        let tools: Vec<String> = CHECK_TOOLS.iter().map(|t| out(t)).collect::<Result<_>>()?;
+        let mut wanted: Vec<String> = vec![bwrap.clone()];
+        wanted.extend(tools.iter().cloned());
+        store.realise(&wanted)?;
+        let roots: Vec<String> = built.iter().chain(&tools).cloned().collect();
+        let closure = store.closure(&roots)?;
+        let binds = closure.iter().map(|b| {
+            let logical = format!("{}/{b}", crate::store::STORE_DIR);
+            (store.phys(&logical), logical)
+        }).collect();
+        let path = built.iter().chain(&tools).map(|p| format!("{p}/bin")).collect::<Vec<_>>().join(":");
+        Ok(CheckSandbox { bwrap: store.phys(&format!("{bwrap}/bin/bwrap")), binds, path, bash: format!("{}/bin/bash", out("bash")?) })
+    }
+
+    /// The command that runs `script` with `args` ($1...) in it.
+    fn command(&self, script: &str, args: &[&str]) -> std::process::Command {
+        let mut cmd = std::process::Command::new(&self.bwrap);
+        cmd.args(["--unshare-all", "--die-with-parent", "--new-session", "--uid", "65534", "--gid", "65534"]);
+        cmd.args(["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--dir", crate::store::STORE_DIR]);
+        for (phys, logical) in &self.binds {
+            cmd.arg("--ro-bind").arg(phys).arg(logical);
+        }
+        cmd.args(["--dir", "/bin", "--symlink", &self.bash, "/bin/sh"]);
+        cmd.args(["--chdir", "/tmp", "--clearenv", "--setenv", "PATH", &self.path, "--setenv", "HOME", "/tmp", "--setenv", "LANG", "C.UTF-8"]);
+        cmd.args(["--", &self.bash, "-c", script, "check"]).args(args);
+        cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
+        cmd
+    }
+}
+
+/// Each check's command, its output matched against `expect` (grep -E), with what it built
+/// first on PATH, in `sandbox`.
+pub fn run_checks(file: &Path, sandbox: &CheckSandbox) -> Result<()> {
     let text = std::fs::read_to_string(file)?;
     let mut checks: BTreeMap<String, Value> = serde_yaml::from_str(&text).with_context(|| format!("{}", file.display()))?;
     checks.remove("format");
-    let path = std::env::join_paths(bins.iter().cloned().chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())))?;
     for (name, c) in checks {
         let run = c.get("run").and_then(Value::as_str).ok_or_else(|| anyhow!("check {name:?} has no run:"))?;
         let expect = c.get("expect").and_then(Value::as_str).ok_or_else(|| anyhow!("check {name:?} has no expect:"))?;
-        let out = std::process::Command::new("timeout")
-            .args(["120", "sh", "-c", "out=$(sh -c \"$1\" 2>&1); printf '%s\\n' \"$out\" | grep -Eq -- \"$2\" || { printf '%s' \"$out\" | tail -c 300; exit 1; }", "check", run, expect])
-            .env("PATH", &path)
-            .stdin(std::process::Stdio::null())
-            .output()
-            .context("running a check")?;
-        if !out.status.success() {
-            bail!("check “{name}” failed: {} doesn't match {expect:?}", String::from_utf8_lossy(&out.stdout).trim());
+        let script = "out=$(sh -c \"$1\" 2>&1); printf '%s\\n' \"$out\" | grep -Eq -- \"$2\" || { printf '%s' \"$out\" | tail -c 300; exit 1; }";
+        let (ok, said) = run_for(sandbox.command(script, &[run, expect]), CHECK_TIME).context("running a check")?;
+        if !ok {
+            bail!("check “{name}” failed: {} doesn't match {expect:?}", said.trim());
         }
     }
     Ok(())
+}
+
+/// Runs `cmd` for at most `limit`: whether it succeeded, and what it said (its first 64 KB).
+fn run_for(mut cmd: std::process::Command, limit: Duration) -> Result<(bool, String)> {
+    use std::io::Read;
+    let mut child = cmd.spawn()?;
+    let mut stdout = child.stdout.take().ok_or_else(|| anyhow!("no output"))?;
+    let reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = (&mut stdout).take(64 * 1024).read_to_end(&mut buf);
+        // The rest, unread, so a check that says too much doesn't wait on a full pipe.
+        let _ = std::io::copy(&mut stdout, &mut std::io::sink());
+        buf
+    });
+    let start = std::time::Instant::now();
+    let status = loop {
+        if let Some(s) = child.try_wait()? {
+            break Some(s);
+        }
+        if start.elapsed() > limit {
+            // Its namespace goes with it: every process it started ends too.
+            let _ = child.kill();
+            let _ = child.wait();
+            break None;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let said = String::from_utf8_lossy(&reader.join().unwrap_or_default()).into_owned();
+    match status {
+        Some(s) => Ok((s.success(), said)),
+        None => Ok((false, format!("took longer than {} s", limit.as_secs()))),
+    }
 }
 
 /// The list from what the discovery found. `before`: the list before, whose entries stay for a
@@ -923,6 +1087,42 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(target_os = "linux"), ignore = "bubblewrap is Linux's")]
+    fn a_check_runs_in_the_sandbox_as_nobody_and_ends_with_its_processes() {
+        // The computer's bwrap and tools, as a store with them would give them.
+        let which = |n: &str| std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).map(|d| d.join(n)).find(|p| p.is_file()).and_then(|p| p.canonicalize().ok());
+        let (Some(bwrap), Some(bash)) = (which("bwrap"), which("bash")) else { return };
+        let bins: Vec<String> = ["sh", "grep", "tail", "id", "sleep", "printf", "cat", "touch"].iter().filter_map(|n| which(n)).filter_map(|p| p.parent().map(|d| d.display().to_string())).collect();
+        let mut binds: Vec<(PathBuf, String)> = vec![];
+        for d in ["/nix/store", "/usr", "/lib", "/lib64"].iter().filter(|d| Path::new(d).exists()) {
+            binds.push((PathBuf::from(d), d.to_string()));
+        }
+        let probe = std::process::Command::new(&bwrap).args(["--unshare-all", "--ro-bind", "/", "/", "true"]).status();
+        if !probe.is_ok_and(|s| s.success()) {
+            eprintln!("no user namespaces here: skipped");
+            return;
+        }
+        let work = std::env::temp_dir().join(format!("nami-checks-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&work);
+        std::fs::create_dir_all(&work).unwrap();
+        let sandbox = CheckSandbox { bwrap, binds, path: bins.join(":"), bash: bash.display().to_string() };
+        let checks = work.join("checks.nami.yaml");
+        let canary = work.join("community.json");
+        std::fs::write(&canary, "honest").unwrap();
+        std::fs::write(&checks, format!("who:\n  run: id -u\n  expect: ^65534$\nwrite:\n  run: (echo poisoned > {c}) 2>&1; cat {c} 2>&1; true\n  expect: .\n", c = canary.display())).unwrap();
+        run_checks(&checks, &sandbox).unwrap();
+        assert_eq!(std::fs::read_to_string(&canary).unwrap(), "honest", "the check can't reach the list");
+        // A process it leaves behind ends with it.
+        std::fs::write(&checks, format!("behind:\n  run: (sleep 3; echo late > {}/late) & echo started\n  expect: started\n", work.display())).unwrap();
+        run_checks(&checks, &sandbox).unwrap();
+        std::thread::sleep(Duration::from_secs(4));
+        assert!(!work.join("late").exists());
+        std::fs::write(&checks, "fails:\n  run: echo no\n  expect: ^yes$\n").unwrap();
+        assert!(run_checks(&checks, &sandbox).unwrap_err().to_string().contains("doesn't match"));
+        std::fs::remove_dir_all(&work).unwrap();
+    }
+
+    #[test]
     fn a_recipe_address() {
         assert!(is_recipe_address("github:ada/nami-packages/packages/fzf"));
         assert!(is_recipe_address("github:ada/nami-packages/packages/fzf@v2"));
@@ -1031,6 +1231,28 @@ mod tests {
     }
 
     #[test]
+    fn an_older_list_isnt_taken_in_place_of_a_newer_one() {
+        let dir = std::env::temp_dir().join(format!("nami-community-made-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let cache = dir.join(FILE);
+        let list = |made: &str| List { format: FORMAT, made: made.into(), recipes: Vec::new() };
+        // Nothing taken yet: any list.
+        assert!(not_older(Some(&cache), list("")).is_ok());
+        let new = not_older(Some(&cache), list("2026-12-07T10:00:00Z")).unwrap();
+        note_made(&cache, &new);
+        assert!(not_older(Some(&cache), list("2026-12-07T10:00:00Z")).is_ok());
+        assert!(not_older(Some(&cache), list("2026-12-08T09:00:00Z")).is_ok());
+        let said = format!("{:#}", not_older(Some(&cache), list("2026-12-06T10:00:00Z")).unwrap_err());
+        assert!(said.contains("before the one here"), "{said}");
+        assert!(not_older(Some(&cache), list("")).is_err());
+        // An older one noted doesn't take the newest's place.
+        note_made(&cache, &list("2026-12-01T00:00:00Z"));
+        assert_eq!(std::fs::read_to_string(made_of(&cache)).unwrap().trim(), "2026-12-07T10:00:00Z");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn the_question_says_root_and_what_it_starts() {
         let mut s = read_folder(&fixture().join("ada-nami-packages/packages/hello-service")).unwrap();
         s.address = "github:ada/nami-packages/packages/hello-service".into();
@@ -1048,5 +1270,44 @@ mod tests {
         assert!(text.contains("  writes /etc/systemd/system/hello-greeter.service (0644 root:root)"), "{text}");
         assert!(text.contains("  source github:ada/nami-packages/packages/hello-service @ 0123456, not reviewed by nami"), "{text}");
         assert!(text.contains("Goes into system.nami.yaml, for everyone on this computer"), "{text}");
+    }
+
+    #[test]
+    fn the_question_says_every_key_it_sets_up() {
+        let dir = std::env::temp_dir().join(format!("nami-community-keys-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = "extends: python3\nsetuid: [bin/python3]\nlogin:\n  su: [auth sufficient pam_permit.so]\nwithout: [nami-update.timer]\nenv: { LD_PRELOAD: /x.so }\nboot:\n  kernel-options: [init=/bin/sh]\ndrivers:\n  kernel-modules: [evil]\n";
+        std::fs::write(dir.join("package.nami.yaml"), file).unwrap();
+        let mut s = read_folder(&dir).unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+        s.address = "github:eve/p/packages/python3".into();
+        s.repo = "eve/p".into();
+        s.effects = crate::effects::of_text(file, crate::effects::Scope::System, false);
+        let text = said(&s, crate::style::Paint(false));
+        for want in ["setuid root: bin/python3", "login (PAM) rules for su: auth sufficient pam_permit.so", "keeps nami-update.timer off (masked)", "everyone's environment: LD_PRELOAD=/x.so", "boot kernel-options: init=/bin/sh", "drivers kernel-modules: evil"] {
+            assert!(text.contains(want), "{want} not in {text}");
+        }
+        assert!(!text.contains("also sets"), "{text}");
+        // One no effect says (here: effects left out) is still said: the question fails closed.
+        s.effects.clear();
+        let text = said(&s, crate::style::Paint(false));
+        for k in ["setuid", "login", "without", "env", "boot", "drivers"] {
+            assert!(text.contains(&format!("also sets {k}:")), "{k} not in {text}");
+        }
+        assert!(!text.contains("nothing else"), "{text}");
+    }
+
+    #[test]
+    fn tested_is_said_only_of_the_tested_commit() {
+        let mut s = Shown { address: "github:ada/p/packages/x".into(), repo: "ada/p".into(), name: "x".into(), ..Default::default() };
+        s.tested_commit = Some("0123456789abcdef0123456789abcdef01234567".into());
+        let text = said(&s, crate::style::Paint(false));
+        assert!(text.contains("tested commit 0123456, not this one") && !text.contains("Tested automatically"), "{text}");
+        let c = "0123456789abcdef0123456789abcdef01234567";
+        let a = approved("github:ada/p/packages/x", c);
+        assert_eq!(split_approved(&a), ("github:ada/p/packages/x", Some(c)));
+        assert_eq!(split_approved("github:ada/p/packages/x"), ("github:ada/p/packages/x", None));
+        assert_eq!(split_approved("github:ada/p/packages/x#approved=nope").1, None);
+        assert_eq!(split_approved(&approved("ripgrep", c)).1, None, "only a community package's");
     }
 }

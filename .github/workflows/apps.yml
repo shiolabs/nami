@@ -22,16 +22,19 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
       - name: Which apps
         id: apps
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          if [ "${{ github.event_name }}" = pull_request ]; then
-            changed=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD" -- packaging/apps | cut -d/ -f3 | sort -u)
+          if [ "$EVENT" = pull_request ]; then
+            changed=$(git diff --name-only "origin/$BASE_REF...HEAD" -- packaging/apps | cut -d/ -f3 | sort -u)
             # Changes to the checker itself: check every app.
-            git diff --quiet "origin/${{ github.base_ref }}...HEAD" -- packaging/check-app.sh packaging/extra-apps.py \
+            git diff --quiet "origin/$BASE_REF...HEAD" -- packaging/check-app.sh packaging/extra-apps.py \
               || changed=$(ls packaging/apps)
           else
             changed=$(ls packaging/apps)
@@ -51,9 +54,13 @@ jobs:
           sudo apt-get install -y -qq python3-pil python3-yaml >/dev/null
       - name: Build and check
         if: steps.apps.outputs.dirs != ''
+        # (Through the environment, never into the script: a folder's name is the pull request's.)
+        env:
+          DIRS: ${{ steps.apps.outputs.dirs }}
         run: |
           set +e
-          CHECK_ROOT=$RUNNER_TEMP/apps-root packaging/check-app.sh ${{ steps.apps.outputs.dirs }} > report.md
+          # shellcheck disable=SC2086
+          CHECK_ROOT=$RUNNER_TEMP/apps-root packaging/check-app.sh $DIRS > report.md
           status=$?
           set -e
           cat report.md >> "$GITHUB_STEP_SUMMARY"

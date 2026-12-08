@@ -3,12 +3,17 @@ name: Community packages
 # The community packages' list (menu/community.json): public repos with the topic
 # nami-packages, each package read, built in nami's sandbox and checked, then signed with the
 # catalog key and published next to the catalog (packaging/community-update.sh says how).
-#   test     no secrets: finds the repos with this workflow's own token (read-only, public
-#            repos), builds and checks what's new or changed, and keeps community.json as an
-#            artifact. Packages are other people's code: nothing here can publish.
-#   publish  in the `catalog` environment, from main only: signs the list, checks it as a nami
-#            that trusts only its own keys would, uploads it, then the site's package search.
-#            A dry run signs and checks, and uploads nothing.
+#   discover no secrets, nobody's code: finds the repos with this workflow's own token
+#            (read-only, public repos) and keeps them, and their repos.json, as artifacts.
+#   test     no secrets, no token: builds and checks what's new or changed, and keeps
+#            community.json as an artifact. Packages are other people's code: nami runs as
+#            root of a user namespace (never as root, no sudo), its store mounted at /nix in a
+#            mount namespace of its own; builds and checks run in its sandbox, as nobody.
+#            Nothing here can publish.
+#   publish  in the `catalog` environment, from main only: checks each entry against the
+#            discovery's repos.json, signs the list, checks it as a nami that trusts only its
+#            own keys would, uploads it, then the site's package search. A dry run signs and
+#            checks, and uploads nothing.
 # The `catalog` environment and its secrets are catalog.yml's.
 on:
   schedule:
@@ -33,28 +38,60 @@ env:
   CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
 
 jobs:
+  discover:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Find the packages
+        env:
+          WORK: ${{ runner.temp }}/community
+          GITHUB_TOKEN: ${{ github.token }}
+        run: STEP=discover sh packaging/community-update.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: repos
+          path: ${{ runner.temp }}/community
+          if-no-files-found: error
+          retention-days: 3
+      # What publish checks the list against: no one's code runs in this job.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: discovered
+          path: ${{ runner.temp }}/community/repos/repos.json
+          if-no-files-found: error
+          retention-days: 3
+
   test:
+    needs: discover
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b # v31.11.3
-        with:
-          extra_nix_config: |
-            experimental-features = nix-command flakes
+      # nami from rustup's cargo, not from /nix: in its mount namespace, /nix is its own store.
       - name: nami
         run: |
-          nix develop -c cargo build --release -q
-          # nami builds packages as root of a user namespace: Ubuntu's AppArmor allows it only when told.
+          rustup toolchain install stable --profile minimal --no-self-update
+          cargo +stable build --release -q --bin nami
+      # Before anyone's code: user namespaces (Ubuntu's AppArmor allows them only when told),
+      # and an empty /nix, where nami's own store is mounted for it alone.
+      - name: Namespaces
+        run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - name: Find, build and check the packages
+          sudo install -d -m 755 /nix
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: repos
+          path: ${{ runner.temp }}/community
+      - name: Build and check the packages
         env:
           WORK: ${{ runner.temp }}/community
-          GITHUB_TOKEN: ${{ github.token }}
-          # nami's store at /nix/store, as root: this runner is thrown away after the job.
-          STORE_ROOT: /
+          STORE_ROOT: ${{ runner.temp }}/community-store
+          MOUNT_STORE: "1"
         run: STEP=test sh packaging/community-update.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -64,7 +101,7 @@ jobs:
           retention-days: 3
 
   publish:
-    needs: test
+    needs: [discover, test]
     if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -85,6 +122,10 @@ jobs:
         with:
           name: community
           path: ${{ runner.temp }}/community
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: discovered
+          path: ${{ runner.temp }}/discovered
       - name: Sign, check and upload
         env:
           DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
@@ -99,5 +140,5 @@ jobs:
           (umask 077 && printf '%s\n' "$NAMI_CATALOG_KEY" > "$secrets/catalog.key" &&
             printf "CLOUDFLARE_API_TOKEN='%s'\nCLOUDFLARE_ACCOUNT_ID='%s'\n" "$CLOUDFLARE_API_TOKEN" "$CLOUDFLARE_ACCOUNT_ID" > "$secrets/cloudflare.env")
           unset NAMI_CATALOG_KEY CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
-          WORK=$RUNNER_TEMP/community STEP=publish KEY_FILE="$secrets/catalog.key" ENV_FILE="$secrets/cloudflare.env" \
+          WORK=$RUNNER_TEMP/community DISCOVERED=$RUNNER_TEMP/discovered/repos.json STEP=publish KEY_FILE="$secrets/catalog.key" ENV_FILE="$secrets/cloudflare.env" \
             nix develop -c sh packaging/community-update.sh

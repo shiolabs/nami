@@ -256,8 +256,10 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
     let builder_for = |index| {
         let mut b = Builder::new(&store, index);
         b.allow_unfree = config.allow_unfree();
+        b.upgrade = upgrade;
         b
     };
+    let mut followed_now = std::collections::BTreeMap::new();
     let from_flathub: Vec<String> = config.packages.iter().filter_map(|p| flathub::id(p)).map(String::from).collect();
     anyhow::ensure!(
         from_flathub.is_empty() || !profiles.is_system(),
@@ -274,19 +276,26 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
             let b = builder_for(index);
             // (A recipe folder follows its repo's pin: `nami layers --update` moves it too.)
             let pinned = old_lock.packages.get(name).filter(|_| !upgrade).filter(|l| crate::community::fetched(name).is_none_or(|(_, at)| l.rev.as_deref() == Some(at.as_str())));
-            let (entry, rev) = match pinned {
-                Some(l) if l.paths.iter().all(|p| store.is_valid(store::base_name(p))) => (Entry { attr: name.clone(), name: l.name.clone(), paths: l.paths.clone() }, l.rev.clone()),
+            // One that follows its releases builds the release this file's lock has it at.
+            let followed = old_lock.followed.get(name);
+            let (entry, rev, built) = match pinned {
+                Some(l) if l.paths.iter().all(|p| store.is_valid(store::base_name(p))) => (Entry { attr: name.clone(), name: l.name.clone(), paths: l.paths.clone() }, l.rev.clone(), false),
                 Some(l) => {
+                    crate::follow::seed(name, followed);
                     let (e, sha) = ops::resolve_remote(&b, &store, name, l.rev.as_deref())?;
                     anyhow::ensure!(!locked || e.paths == l.paths, "{name} builds something different from what the lock says");
-                    (e, Some(sha))
+                    (e, Some(sha), true)
                 }
                 None => {
                     anyhow::ensure!(!locked, "{name} isn't in the lock; run without --locked to add it");
+                    crate::follow::seed(name, followed);
                     let (e, sha) = ops::resolve_remote(&b, &store, name, None)?;
-                    (e, Some(sha))
+                    (e, Some(sha), true)
                 }
             };
+            if let Some(f) = if built { crate::follow::taken(name) } else { followed.cloned() } {
+                followed_now.insert(name.clone(), f);
+            }
             locked_now.insert(name.clone(), lock::Locked { name: entry.name.clone(), paths: entry.paths.clone(), rev, inputs: Vec::new() });
             wanted.push(entry);
             continue;
@@ -424,6 +433,8 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
         runtime: profiles.current()?.map(|m| m.runtime).unwrap_or_default(),
         layers: now.layers,
         sources: now.sources,
+        latest: now.latest,
+        followed: followed_now,
     };
     if locked {
         anyhow::ensure!(new_lock.packages == old_lock.packages, "nami.lock would change; apply without --locked");

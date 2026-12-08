@@ -17,8 +17,9 @@ pub fn recipe_keys() -> Vec<&'static str> {
 const RECIPE: &[(&str, &str)] = &[
     ("extends", "Rebuild this nixpkgs package with the changes here instead of starting from scratch: lists (patches, deps, flags) are added to its own."),
     ("name", "The package's name, for a build of its own."),
-    ("version", "Its version."),
-    ("source", "Where it's built from: `url:` and `sha256:`, or `path:` (in the package's folder), several Debian packages unpacked together, or one of those for each kind of computer (`x86_64-linux:`, `aarch64-linux:`)."),
+    ("version", "Its version, or `latest` to follow its GitHub releases (with `source: { github: owner/repo, asset: ... }`): the newest is pinned in nami.lock, and `nami upgrade` moves it."),
+    ("prerelease", "With `version: latest`: a prerelease counts as the newest release too."),
+    ("source", "Where it's built from: `url:` and `sha256:`, or `path:` (in the package's folder), several Debian packages unpacked together, a GitHub repo's newest release (`github: owner/repo` and `asset:`, the release's file, with `*` for any text, with `version: latest`), or one of those for each kind of computer (`x86_64-linux:`, `aarch64-linux:`)."),
     ("bundle", "Debian packages whose libraries go in its lib, for libraries nixpkgs has no fitting version of."),
     ("build-system", "How it's built, when its files shouldn't decide: cargo, go, python, node, meson, cmake, autotools or make. Without it, nami works it out from the source."),
     ("deps", "Libraries and what it needs when it runs (nixpkgs' buildInputs)."),
@@ -37,6 +38,8 @@ const RECIPE: &[(&str, &str)] = &[
     ("check", "Shell commands that test the build."),
     ("install", "Shell commands that put the result in $out."),
     ("build-env", "Environment variables for the build."),
+    ("settings-files", "The config files its program reads, by the name a person writes its settings under in their nami file: each with `path:` (~/... or /etc/..., or `linux:` and `mac:`), `format:` (json, toml, yaml, ini, gitconfig, env or lines), and optionally `defaults:`, `at:` (where the person's settings go inside it), `mutable:`, `type:` and `keys:` (the kinds of values it takes)."),
+    ("import", "How `nami import` reads a Home Manager module into those settings: `home-manager: programs.<name>`, `options:` (each option -> the setting it goes to, or `{ to:, at:, each: }`) and `not-converted:` (option -> why)."),
     ("forked-from", "Where this package was copied from (`nami package fork` writes it): the repo's folder and commit, or the catalog's package and version. `nami package diff` shows what changed there since."),
 ];
 
@@ -272,7 +275,7 @@ fn value_type(kind: &str, k: &str) -> Map<String, Value> {
         ] } }),
         (_, "files" | "namios" | "settings" | "replace" | "aliases" | "login" | "groups" | "provides" | "build-env" | "bundle") => json!({ "type": "object" }),
         (_, "env") => json!({ "type": "object", "additionalProperties": scalar_or_secret() }),
-        (_, "unfree" | "develop") => json!({ "type": "boolean" }),
+        (_, "unfree" | "develop") | ("package", "prerelease") => json!({ "type": "boolean" }),
         (_, "history") => json!({ "type": "integer", "minimum": 0 }),
         (_, "cleanup") => {
             let age = json!({ "type": "string", "pattern": "^(off|never|[0-9]+ *[smhdw]?)$" });

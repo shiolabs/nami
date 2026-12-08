@@ -2,6 +2,29 @@ use super::*;
 use crate::services::{parse_for, script_exec};
 use std::path::PathBuf;
 
+#[test]
+fn a_jobs_folders_are_made_and_given_away_never_through_a_link() {
+    let top = std::env::temp_dir().join(format!("nami-launchd-links-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&top);
+    fs::create_dir_all(top.join("lib/app")).unwrap();
+    fs::create_dir_all(top.join("elsewhere")).unwrap();
+    let top = fs::canonicalize(&top).unwrap();
+    // Made where missing, part by part.
+    assert!(open_dir_unfollowed(&top.join("lib/app/state/deep")).unwrap().metadata().unwrap().is_dir());
+    assert!(top.join("lib/app/state/deep").is_dir());
+    // The service's user put a link in its own folder: neither followed nor made through.
+    std::os::unix::fs::symlink(top.join("elsewhere"), top.join("lib/app/cache")).unwrap();
+    assert!(open_dir_unfollowed(&top.join("lib/app/cache")).unwrap_err().to_string().contains("is a link"));
+    assert!(open_dir_unfollowed(&top.join("lib/app/cache/x")).is_err());
+    assert!(!top.join("elsewhere/x").exists());
+    // A log that is a link.
+    std::os::unix::fs::symlink(top.join("elsewhere/target"), top.join("lib/app/x.log")).unwrap();
+    assert!(open_log_unfollowed(&top.join("lib/app/x.log")).is_err());
+    assert!(!top.join("elsewhere/target").exists());
+    assert!(open_log_unfollowed(&top.join("lib/app/y.log")).unwrap().metadata().unwrap().is_file());
+    let _ = fs::remove_dir_all(&top);
+}
+
 fn y(s: &str) -> serde_yaml::Value {
     serde_yaml::from_str(s).unwrap()
 }
@@ -69,7 +92,7 @@ fn your_own_services_as_jobs() {
     let s = mac("myapp", "run: x\nuser: myapp\nrestart: always\ndir: /srv/myapp\nsystemd: { Service: { Nice: 5, UMask: '0027', StateDirectory: myapp, RuntimeDirectory: myapp, AmbientCapabilities: CAP_NET_BIND_SERVICE } }");
     let job = custom_job(&s, "/opt/myapp/bin/server", SYS, &ctx(false)).unwrap();
     assert_eq!((job.user.as_deref(), job.becomes.clone(), job.keep_alive.clone(), job.dir.as_deref(), job.nice, job.umask), (None, Some(("myapp".into(), "300".into())), KeepAlive::Always, Some("/srv/myapp"), Some(5), Some(0o027)));
-    assert_eq!(job.args[2], "/bin/wait4path /nix/store && /bin/mkdir -p /var/lib/myapp /var/run/myapp && /usr/sbin/chown myapp:300 /var/lib/myapp /var/run/myapp && exec /usr/sbin/chroot -u myapp -g 300 / \"$@\"");
+    assert_eq!(job.args[2], "/bin/wait4path /nix/store && /bin/mkdir -p /var/lib/myapp /var/run/myapp && /usr/sbin/chown -h myapp:300 /var/lib/myapp /var/run/myapp && exec /usr/sbin/chroot -u myapp -g 300 / \"$@\"");
     assert_eq!((job.prepare().user.as_deref(), job.prepare().group.as_deref()), (Some("myapp"), Some("300")));
     assert_eq!((job.env["HOME"].as_str(), job.env["USER"].as_str()), ("/var/myapp", "myapp"));
     assert!(!job.as_root && job.left_out.is_empty(), "capabilities are left out without a word: {:?}", job.left_out);

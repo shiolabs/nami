@@ -110,6 +110,12 @@ only takes one signed by a key the computer trusts.
 - Trusted keys are in `/nami/catalog-keys.json`. The installer adds
   the publisher's; `nami update --trust <name:base64>` adds one.
   `packaging/keys` lists the keys releases (and older catalogs) are signed with.
+  Changing where the catalog comes from or its keys through the daemon takes
+  an admin's password.
+- A release (`nami self-update`, the daily update) is taken only when signed by
+  one of `packaging/keys` or a key in `/nami/release-keys` (`ReleaseKeys`): root's
+  file, 0644, one key a line, written only by the installer (setup.sh's
+  `NAMI_RELEASE_KEY`). A key `--trust` added vouches for catalogs alone.
 - nami's own catalog key (`packaging/catalog-keys`, which GitHub's runners sign
   catalogs with) is built in, for catalogs alone: `CatalogKeys` has it,
   `ReleaseKeys` (`nami self-update`) never does, even where

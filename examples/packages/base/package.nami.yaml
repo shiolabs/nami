@@ -155,6 +155,8 @@ files:
     [Service]
     Type=oneshot
     ExecStart=/nix/var/nami/bin/nami os-update
+    # Its own /tmp: nothing another account put there is in its way.
+    PrivateTmp=true
     Nice=19
     IOSchedulingClass=idle
     TimeoutStartSec=3h

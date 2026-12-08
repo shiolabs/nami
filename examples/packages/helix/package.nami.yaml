@@ -1,0 +1,30 @@
+# Helix, the editor, with its settings written by nami.
+#
+#   packages:
+#     - helix:
+#         settings:                        # ~/.config/helix/config.toml
+#           theme: onedark
+#           editor: { line-number: relative }
+#         languages:                       # ~/.config/helix/languages.toml
+#           language-server: { gopls: { config: { gofumpt: true } } }
+extends: helix
+settings-files:
+  settings:
+    path: ~/.config/helix/config.toml
+    format: toml
+    keys:
+      theme: text
+      editor: map
+      keys: map
+  languages:
+    path: ~/.config/helix/languages.toml
+    format: toml
+    keys:
+      language: list
+      language-server: map
+# Home Manager's programs.helix, for `nami import`.
+import:
+  home-manager: programs.helix
+  options:
+    settings: settings
+    languages: languages

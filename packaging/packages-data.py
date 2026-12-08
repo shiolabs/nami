@@ -22,8 +22,12 @@ again for a new catalog), a line per package in the same order, best first
                          catalog's version rather than its build's
   search/<v>/community-<hash>.json  the community packages (below), when
                          there are any
+  search/<v>/homebrew-<hash>.json  Homebrew's casks (below), when there are any
+  search/<v>/flathub-<hash>.json   Flathub's apps (below), when there are any
   search/live            {"v": <v>, "platforms": "x86_64-linux ...", "count": N
-                         [, "community": "community-<hash>.json"]}:
+                         [, "community": "community-<hash>.json"]
+                         [, "homebrew": "homebrew-<hash>.json"]
+                         [, "flathub": "flathub-<hash>.json"]}:
                          what the page loads, written last
 
 <v> is the catalogs' revisions (and so a new catalog's search is a new
@@ -72,6 +76,25 @@ Its file is named by its contents, so a new index is a new file (and the
 same catalogs' folder gets it). Without menu/community.json, or with none
 listed, there's no such file and search/live has no "community".
 
+Homebrew's casks (the apps nami installs on a Mac: cask:<token>) are
+Homebrew's list of them (HOMEBREW_CASKS, else formulae.brew.sh/api/cask.json),
+the most installed first (HOMEBREW_INSTALLS, else the last year's installs
+from formulae.brew.sh; without them, by token), a JSON list of
+  [token, name, description, version, homepage, icon, deprecated]
+with the disabled ones left out: icon is the sha256 of the cask's icon a
+Mac's catalog names (its nami:cask-icons entry, packaging/publish-cask-icons.py;
+the page shows /menu/objects/<sha256>), else ""; deprecated 1 or 0.
+Flathub's apps (flathub:<id>, on Linux) are Flathub's apps, not runtimes
+(FLATHUB_API, else flathub.org/api/v2: its search, every page, and any app it
+leaves out from /appstream and /appstream/<id>), the most installed first, a
+JSON list of
+  [id, name, summary, homepage]
+Every field is checked: a token or id as nami takes one, text without markup
+or control characters and at most so long, a homepage only an http(s) address
+(else ""). Each file is named by its contents. When one can't be fetched, the
+live search's file of it is kept; when there's none, there's no such file and
+search/live doesn't name one.
+
 The names come first and are all the search needs; the rest follows.
 The apps' pages, titles and icons are the site's (/packages/apps.json,
 packaging/apps-data.py writes it with the app pages).
@@ -80,10 +103,14 @@ usage: python3 -I packaging/packages-data.py <published site dir or https://...>
   (the site's address: the catalogs it serves now, and its apps.json, unless given)
 """
 import hashlib
+import html
 import json
 import lzma
 import os
+import re
 import sys
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from catalog_versions import get, histories, older, version_of  # noqa: E402
@@ -196,6 +223,149 @@ def community():
     return sorted(out, key=lambda e: (-e["stars"], e["name"].lower(), e["address"]))
 
 
+# Homebrew's casks and Flathub's apps (above).
+TOKEN = re.compile(r"^[a-z0-9][a-z0-9+._@-]{0,127}$")
+FLATHUB_ID = re.compile(r"^[A-Za-z_-][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+){2,}$")
+SHA = re.compile(r"^[0-9a-f]{64}$")
+CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]")
+found = {"homebrew": 0, "flathub": 0}
+
+
+def plain(v, most):
+    """Text to show: a string without markup or control characters, on one line, at most `most` characters."""
+    if not isinstance(v, str):
+        return ""
+    v = html.unescape(re.sub(r"<[^>]*>", " ", v))
+    v = " ".join(CONTROL.sub(" ", v).split())
+    return v if len(v) <= most else v[:most - 1].rstrip() + "…"
+
+
+def web(v):
+    """An http(s) address, else ""."""
+    v = v.strip() if isinstance(v, str) else ""
+    return v if len(v) <= 500 and re.match(r"^https?://[^\s<>\"'`]+$", v, re.I) else ""
+
+
+def fetch(where, body=None):
+    """JSON from an address (POSTed `body`, if any) or a file."""
+    if where.startswith(("https://", "http://")):
+        data = json.dumps(body).encode() if body is not None else None
+        req = urllib.request.Request(where, data=data, headers={"user-agent": "nami-site", **({"content-type": "application/json"} if data else {})})
+        with urllib.request.urlopen(req, timeout=300) as r:
+            return json.loads(r.read(256 << 20))
+    with open(where, "rb") as f:
+        return json.load(f)
+
+
+def previous(kind):
+    """The live search's file of `kind`, as it is: kept when a new one can't be made."""
+    try:
+        old = json.loads(get(f"{source}/search/live"))
+        name = old.get(kind)
+        if not (isinstance(name, str) and re.fullmatch(rf"{kind}-[0-9a-f]{{12}}\.json", name)):
+            return []
+        rows = json.loads(get(f"{source}/search/{old['v']}/{name}"))
+        return rows if isinstance(rows, list) else []
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return []
+
+
+def cask_icons():
+    """{token: sha256} of the casks' icons a Mac's catalog names."""
+    named = {}
+    for system, _, _, index in catalogs:
+        if not system.endswith("-darwin"):
+            continue
+        entry_ = index.get("nami:cask-icons")
+        for k in ("cask_icons_later", "cask_icons"):
+            got = entry_.get(k) if isinstance(entry_, dict) else None
+            for t, sha in (got if isinstance(got, dict) else {}).items():
+                if isinstance(t, str) and TOKEN.match(t) and isinstance(sha, str) and SHA.match(sha):
+                    named[t] = sha
+    return named
+
+
+def casks():
+    """Homebrew's casks, as the search has them (above)."""
+    listed = fetch(os.environ.get("HOMEBREW_CASKS", "https://formulae.brew.sh/api/cask.json"))
+    if not isinstance(listed, list):
+        raise ValueError("Homebrew's casks aren't a list")
+    try:
+        counts = fetch(os.environ.get("HOMEBREW_INSTALLS", "https://formulae.brew.sh/api/analytics/cask-install/365d.json"))
+        installs = {}
+        for item in counts.get("items") or [] if isinstance(counts, dict) else []:
+            if isinstance(item, dict) and isinstance(item.get("cask"), str):
+                try:
+                    installs[item["cask"]] = int(str(item.get("count", "0")).replace(",", ""))
+                except ValueError:
+                    pass
+    except (OSError, ValueError) as e:
+        print(f"package search: no Homebrew install counts ({e}); casks by name")
+        installs = {}
+    icons = cask_icons()
+    rows = {}
+    for c in listed:
+        if not isinstance(c, dict) or c.get("disabled") is True:
+            continue
+        token = c.get("token")
+        if not (isinstance(token, str) and TOKEN.match(token)) or token in rows:
+            continue
+        names = c.get("name")
+        name = plain(names[0] if isinstance(names, list) and names else names, 100) or token
+        rows[token] = [token, name, plain(c.get("desc"), 300), plain(c.get("version"), 64), web(c.get("homepage")), icons.get(token, ""), 1 if c.get("deprecated") is True else 0]
+    return sorted(rows.values(), key=lambda r: (-installs.get(r[0], 0), r[0]))
+
+
+def flathub():
+    """Flathub's apps, as the search has them (above)."""
+    api = os.environ.get("FLATHUB_API", "https://flathub.org/api/v2").rstrip("/")
+    online = api.startswith(("https://", "http://"))
+    apps, order_ = {}, {}
+
+    def take(h, app_id=None):
+        if not isinstance(h, dict):
+            return
+        i = app_id or h.get("app_id") or h.get("id")
+        kind = h.get("type")
+        if not (isinstance(i, str) and len(i) <= 255 and FLATHUB_ID.match(i)) or i in apps:
+            return
+        if kind not in (None, "desktop-application", "desktop") or h.get("isEol") is True or h.get("is_eol") is True:
+            return
+        urls = h.get("urls") if isinstance(h.get("urls"), dict) else {}
+        apps[i] = [i, plain(h.get("name"), 100) or i, plain(h.get("summary"), 300), web(urls.get("homepage") or h.get("homepage"))]
+        n = h.get("installs_last_month")
+        order_[i] = n if isinstance(n, int) and not isinstance(n, bool) else 0
+
+    # Its search, every page (an empty query is every app).
+    page, pages = 1, 1
+    while page <= min(pages, 100):
+        got = fetch(f"{api}/search", {"query": "", "hits_per_page": 250, "page": page}) if online else fetch(f"{api}/search-{page}.json")
+        if not isinstance(got, dict) or not isinstance(got.get("hits"), list) or not got["hits"]:
+            break
+        for h in got["hits"]:
+            take(h)
+        total = got.get("totalPages")
+        pages = total if isinstance(total, int) else page + 1
+        page += 1
+    # The apps the search left out (it stops at so many), one by one.
+    try:
+        ids = fetch(f"{api}/appstream?filter=apps" if online else f"{api}/appstream.json")
+    except (OSError, ValueError) as e:
+        print(f"package search: Flathub's list of apps can't be fetched ({e}); its search's alone")
+        ids = []
+    missing = [i for i in ids if isinstance(i, str) and len(i) <= 255 and FLATHUB_ID.match(i) and i not in apps][:5000] if isinstance(ids, list) else []
+
+    def one(i):
+        try:
+            return i, fetch(f"{api}/appstream/{i}" if online else f"{api}/appstream/{i}.json")
+        except (OSError, ValueError):
+            return i, None
+    with ThreadPoolExecutor(8) as pool:
+        for i, h in pool.map(one, missing):
+            take(h, i)
+    return sorted(apps.values(), key=lambda r: (-order_.get(r[0], 0), r[1].lower(), r[0]))
+
+
 def order(a):
     p = entry[a]
     app = bool(p.get("apps"))
@@ -249,6 +419,17 @@ if shared:
     write(os.path.join(folder, live["community"]), text)
     for name, t in texts.items():
         write(os.path.join(folder, name), t)
+for kind, made in (("homebrew", casks), ("flathub", flathub)):
+    try:
+        rows = made()
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        print(f"package search: {kind} can't be fetched ({e}); keeping the live search's")
+        rows = previous(kind)
+    if rows:
+        text = json.dumps(rows, separators=(",", ":"), ensure_ascii=False)
+        live[kind] = f"{kind}-{hashlib.sha256(text.encode()).hexdigest()[:12]}.json"
+        write(os.path.join(folder, live[kind]), text)
+    found[kind] = len(rows)
 write(os.path.join(out, "live"), json.dumps(live))
 counts = ", ".join(f"{sum(1 for a in attrs if where[a] & bit):,} on {system}" for system, bit, _, _ in catalogs)
-print(f"package search {v}: {len(names):,} packages ({counts}), {len(pages)} with an app page, {len(shared)} community packages")
+print(f"package search {v}: {len(names):,} packages ({counts}), {len(pages)} with an app page, {len(shared)} community packages, {found['homebrew']:,} casks, {found['flathub']:,} Flathub apps")

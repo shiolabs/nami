@@ -469,12 +469,18 @@ pub fn run_once(root: &Path, package: Option<&str>, cmd: &str, args: &[String]) 
 }
 
 /// Held from `nami gc` while it runs.
+/// Whether `p` is a path right in the store: /nix/store/<name>, the name nothing but a name.
+fn in_store(p: &str) -> bool {
+    p.strip_prefix(crate::store::STORE_DIR).and_then(|r| r.strip_prefix('/')).is_some_and(|n| !n.is_empty() && !n.contains('/') && !n.starts_with('.'))
+}
+
 fn run(root: &Path, c: &Candidate, cmd: &str, args: &[String]) -> Result<i32> {
     let catalog = fs::read_to_string(crate::migrate::var_dir(root).join("index-resolved")).unwrap_or_default();
     let had: Option<Fetched> = fs::read(fetched_file(c)).ok().and_then(|d| serde_json::from_slice(&d).ok());
     let (paths, held) = {
         let store = Store::open(root)?;
-        let paths = match had.filter(|f| f.catalog == catalog && !f.paths.is_empty() && f.paths.iter().all(|p| store.is_valid(base_name(p)))) {
+        // What's remembered is only taken as store paths: anything else there isn't nami's.
+        let paths = match had.filter(|f| f.catalog == catalog && !f.paths.is_empty() && f.paths.iter().all(|p| in_store(p) && store.is_valid(base_name(p)))) {
             Some(f) => f.paths,
             None => {
                 let index = Index::load(&store)?;
@@ -698,6 +704,14 @@ mod tests {
         assert_eq!(parse_choice("4", 3), None);
         assert_eq!(parse_choice("0", 3), None);
         assert_eq!(parse_choice("", 0), None);
+    }
+
+    #[test]
+    fn remembered_paths_are_store_paths() {
+        assert!(in_store("/nix/store/00000000000000000000000000000000-hello-2.12"));
+        for no in ["/tmp/evil", "/nix/store", "/nix/store/", "/nix/store/../../tmp/x", "/nix/store/abc-x/bin", "/nix/storex/abc", "nix/store/abc", "/nix/store/.."] {
+            assert!(!in_store(no), "{no}");
+        }
     }
 
     #[test]

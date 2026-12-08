@@ -23,7 +23,7 @@ pub(crate) fn system_dir(name: &str) -> Result<PathBuf> {
     for d in [&cfg, &own] {
         if !d.is_dir() {
             std::fs::create_dir_all(d)?;
-            share_with_admins(d, if *d == own { 0o2755 } else { 0o2775 })?;
+            share_with_admins(d, 0o2755)?;
         }
     }
     if dir.is_dir() {
@@ -48,23 +48,29 @@ pub(crate) fn is_config_folder(name: &std::ffi::OsStr) -> bool {
 pub(crate) fn share_with_admins(p: &std::path::Path, mode: u32) -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
     if let Some(gid) = profile::admin_group() {
-        let c = std::ffi::CString::new(p.as_os_str().as_encoded_bytes())?;
-        // SAFETY: a valid C path; root may chown.
-        unsafe { libc::chown(c.as_ptr(), 0, gid) };
-        std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode))?;
+        // Through what was opened, never a link: root changes only what it was asked to.
+        let f = profile::open_unfollowed(p)?;
+        let _ = std::os::unix::fs::fchown(&f, Some(0), Some(gid));
+        f.set_permissions(std::fs::Permissions::from_mode(mode))?;
     }
     Ok(())
 }
 
-/// The computer's config, the admins' to edit. system.nami.yaml holds people's passwords and
-/// secrets: root writes it, admins read it, nobody else; its folder is root's to write so
-/// nobody else can put the file back. Each person's folder is theirs and the admins'.
+/// The computer's config, the admins' to read and to change through nami (with their
+/// password). system.nami.yaml holds people's passwords and secrets: root writes it, admins
+/// read it, nobody else. It and the packages it lists become the system as root, at the
+/// daily update too, so every folder outside the people's is root's alone to write, like
+/// the computer's. Each person's folder is theirs and the admins'.
 /// What came before is fixed at the next update or start.
 pub(crate) fn share_config_with_admins() -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
     // `person`: in someone's folder, their uid if they're here.
     fn walk(dir: &std::path::Path, computer: &std::path::Path, person: Option<Option<u32>>) -> Result<()> {
-        share_with_admins(dir, if dir == computer { 0o2755 } else { 0o2775 })?;
+        if person.is_none() || dir == computer {
+            share_with_admins(dir, 0o2755)?;
+        } else {
+            share_with_admins(dir, 0o2775)?;
+        }
         for e in std::fs::read_dir(dir)?.flatten() {
             let (path, kind) = (e.path(), e.file_type()?);
             if kind.is_dir() {
@@ -79,7 +85,9 @@ pub(crate) fn share_config_with_admins() -> Result<()> {
                 } else if profile::is_system_file(&e.file_name().to_string_lossy()) {
                     profile::for_admins(&path)?;
                 } else if mode & 0o040 != 0 {
-                    share_with_admins(&path, 0o664 | (mode & 0o111))?;
+                    share_with_admins(&path, 0o644 | (mode & 0o111))?;
+                } else {
+                    share_with_admins(&path, mode & 0o755)?;
                 }
             }
         }
@@ -107,7 +115,7 @@ pub(crate) fn system_use(from: &std::path::Path) -> Result<PathBuf> {
         for a in below.into_iter().rev() {
             if !a.is_dir() {
                 std::fs::create_dir_all(a)?;
-                share_with_admins(a, 0o2775)?;
+                share_with_admins(a, 0o2755)?;
             }
         }
         Ok(())
@@ -143,9 +151,10 @@ pub(crate) fn system_use(from: &std::path::Path) -> Result<PathBuf> {
                 continue;
             }
             if kind.is_dir() {
+                let theirs = private || config::person_of(&src).is_some();
                 std::fs::create_dir_all(&dst)?;
-                share_with_admins(&dst, 0o2775)?;
-                copy(&src, &dst, private || config::person_of(&src).is_some())?;
+                share_with_admins(&dst, if theirs { 0o2775 } else { 0o2755 })?;
+                copy(&src, &dst, theirs)?;
             } else if kind.is_file() {
                 let exec = std::fs::metadata(&src)?.permissions().mode() & 0o111;
                 let _ = std::fs::remove_file(&dst);
@@ -156,7 +165,7 @@ pub(crate) fn system_use(from: &std::path::Path) -> Result<PathBuf> {
                     std::fs::set_permissions(&dst, std::fs::Permissions::from_mode(0o600 | (exec & 0o100)))?;
                 } else {
                     std::fs::copy(&src, &dst)?;
-                    share_with_admins(&dst, 0o664 | exec)?;
+                    share_with_admins(&dst, 0o644 | exec)?;
                 }
             }
         }
@@ -176,7 +185,7 @@ pub(crate) fn system_use(from: &std::path::Path) -> Result<PathBuf> {
     if let Ok(src) = std::fs::canonicalize(from) {
         let note = dir.join(REPO_NOTE);
         std::fs::write(&note, format!("{}\n{}\n", src.display(), sha256_hex(theirs.as_bytes())))?;
-        share_with_admins(&note, 0o664)?;
+        share_with_admins(&note, 0o644)?;
     }
     share_config_with_admins()?;
     Ok(file)
@@ -198,7 +207,7 @@ pub(crate) fn repo_note_set_seen(text: &str) -> Result<()> {
     let from = note.lines().next().unwrap_or_default().to_string();
     std::fs::write(&path, format!("{from}\n{}\n", sha256_hex(text.as_bytes())))?;
     if profile::is_root() {
-        share_with_admins(&path, 0o664)?;
+        share_with_admins(&path, 0o644)?;
     }
     Ok(())
 }

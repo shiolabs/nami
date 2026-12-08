@@ -17,7 +17,7 @@ pub const GROUPS: &[(&str, &[&str])] = &[
     ("Get started", &["install", "remove", "search", "info", "versions", "list", "upgrade", "update"]),
     ("Your setup", &["apply", "check", "config", "show", "options", "secret", "home", "layers", "import"]),
     ("Changes and backups", &["undo", "history", "diff", "backup", "sync"]),
-    ("Projects", &["new", "shell", "run", "try", "up", "down", "logs", "project"]),
+    ("Projects", &["new", "shell", "run", "try", "allow", "up", "down", "logs", "project"]),
     ("Ship your apps", &["bundle", "build", "package", "push"]),
     ("Apps from other distributions", &["start", "libraries", "add-to-launcher", "package-info", "file-apps"]),
     ("namiOS", &["desktop"]),
@@ -106,6 +106,10 @@ pub const EXAMPLES: &[(&str, &[(&str, &str)])] = &[
         ("Run any command with the project's tools", "nami run -- npm test"),
     ]),
     ("try", &[("Run cowsay without installing it", "nami try cowsay hi")]),
+    ("allow", &[
+        ("Let the cd hook load the project here", "nami allow"),
+        ("Take the permission back", "nami allow --remove"),
+    ]),
     ("up", &[
         ("Start every service, in the foreground", "nami up"),
         ("Start postgres in the background", "nami up -d postgres"),

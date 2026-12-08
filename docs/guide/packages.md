@@ -139,6 +139,41 @@ source:
     sha256: …
 ```
 
+## Follow the newest release
+
+A program its makers publish on GitHub can follow their releases, with no version or hash to change by hand. Write `version: latest`, and in `source:` the repo and which file of each release to take. `*` stands for any text, so the pattern still matches when the version in the file name changes.
+
+```yaml file="packages/bat-bin/package.nami.yaml"
+name: bat-bin
+version: latest
+source:
+  github: sharkdp/bat
+  asset: "bat-*-x86_64-unknown-linux-gnu.tar.gz"
+build-deps:
+  - autoPatchelfHook
+deps:
+  - libgcc.lib
+install: |
+  install -Dm755 bat $out/bin/bat
+```
+
+The first build looks up the newest release, takes the one file the pattern matches, and pins its version, address and SHA-256 in `nami.lock` next to the package file. From then on, `nami apply` builds that release every time, on any computer with the lock, without asking GitHub.
+
+`nami upgrade` (or `nami apply --upgrade`) looks again. When there's a newer release, it moves the pin, and the change shows like any other upgrade, in its output and in `nami history`:
+
+```text
+bat-bin: 0.24.0 → 0.25.0 (release v0.25.0 of github.com/sharkdp/bat)
+```
+
+Without a network connection, or when GitHub's limit on lookups is reached, the pin stays where it is, and nami says so. `--locked` never looks anything up.
+
+- Drafts are never taken, and prereleases only with `prerelease: true`.
+- The file must be one of the repo's own release downloads, and GitHub must give its SHA-256. The download is checked against it; one that doesn't match isn't used.
+- The pattern must match exactly one file of the release. When it matches none or several, the build lists the release's files.
+- For x86_64 and ARM computers both, give each kind of computer its own `github:` and `asset:` under `source:`, as with the downloads above. A computer with no pin of its own takes the release the lock already has for the others.
+
+A community package can follow its releases too. Its question before installing says where its downloads come from, and the release it's at is pinned in your own `nami.lock`.
+
 ## Package a .deb
 
 For an app that's only in Ubuntu's archive or on its maker's site as a `.deb`, `nami package from-deb` writes the package file for you.
@@ -273,7 +308,9 @@ Install syncthing from ada/nami-packages? [y/N]
 +   - github:ada/nami-packages/packages/syncthing
 ```
 
-nami pins the repo's commit in `nami.lock`, as it does for a [set from a repo](config-repos.md#build-on-someone-elses-set), and `nami layers --update` moves it. `nami package show <name or address>` and `nami info` list the same effects without installing anything; `--yes` skips the question in scripts. A plain package, one that only installs its program, installs without a question. `nami remove` lists what goes with a package: its units stopped and removed, its files and groups removed.
+The effects list every key the package sets up: programs made setuid root (`setuid:`), login (PAM) rules word for word, units it keeps off, environment variables, boot and kernel options, drivers, other packages it installs, and the file each `source:` copies from. A key nami has no line for is still named. A package from a repo takes its files' `source:` from its own folder, never from elsewhere on the computer.
+
+nami installs the commit you were shown and pins it in `nami.lock`, as it does for a [set from a repo](config-repos.md#build-on-someone-elses-set). "Tested automatically" is said only of the commit the community list tested. `nami layers --update` moves the pin; when the new commit sets up something else, it lists what changes and asks first (outside a terminal, the pin stays). `nami package show <name or address>` and `nami info` list the same effects without installing anything; `--yes` skips the question in scripts. `nami package fork --system` asks the same question before copying a package into the computer's own folder. A plain package, one that only installs its program, installs without a question. `nami remove` lists what goes with a package: its units stopped and removed, its files and groups removed.
 
 ## Make a copy to change
 
@@ -306,6 +343,6 @@ Then add the topic `nami-packages` to the repo (on GitHub, the gear next to **Ab
 
 - it reads its package.nami.yaml as `nami check` does;
 - it builds what the package builds, in nami's sandbox;
-- it runs the commands in its checks.nami.yaml, with what it built on the `PATH`. A package that sets something up (services, files, shell lines) is checked on a computer it has set up instead, so its checks aren't run here.
+- it runs the commands in its checks.nami.yaml in nami's sandbox, as nobody and without the network, with what it built on the `PATH` and a shell's basic commands besides: bash, coreutils, grep, sed, awk, find, diff and which. A package that sets something up (services, files, shell lines) is checked on a computer it has set up instead, so its checks aren't run here.
 
 A package that passes shows up in `nami search`, on [namios.dev/packages](https://namios.dev/packages) and in the nami app as a community package, with your repo's name, stars and licence, and what it does. One that fails is left out until a new commit fixes it. The first comment lines of package.nami.yaml are its description. A copy made with `nami package fork` says which package it came from, and the original shows how many copies it has.

@@ -47,7 +47,7 @@ const BUILDER_VERSION: u32 = 1;
 pub const RECIPE_FILE: &str = "package.nami.yaml";
 
 pub const RECIPE_KEYS: &[&str] = &[
-    "extends", "name", "version", "source", "bundle", "build-system", "deps", "build-deps", "runtime-deps", "patches",
+    "extends", "name", "version", "prerelease", "source", "bundle", "build-system", "deps", "build-deps", "runtime-deps", "patches",
     "configure-flags", "cmake-flags", "meson-flags", "make-flags", "cargo-flags", "go-flags", "unpack", "configure", "build", "check",
     "install", "build-env",
 ];
@@ -64,7 +64,7 @@ pub fn split_package(text: &str) -> Result<(Option<serde_yaml::Mapping>, serde_y
     let mut recipe = serde_yaml::Mapping::new();
     let mut setup = serde_yaml::Mapping::new();
     for (k, v) in value.as_mapping().cloned().unwrap_or_default() {
-        if k.as_str() == Some(FORKED_FROM) {
+        if matches!(k.as_str(), Some(FORKED_FROM | crate::package_settings::DECLARE | crate::package_settings::IMPORT)) {
             continue;
         }
         if k.as_str().is_some_and(|k| RECIPE_KEYS.contains(&k)) {
@@ -132,6 +132,9 @@ pub struct Recipe {
     pub name: String,
     #[serde(default)]
     pub version: String,
+    /// With `version: latest`: a prerelease counts as the newest too (crate::follow).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub prerelease: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<Sources>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -172,9 +175,18 @@ pub struct Recipe {
     pub build_env: BTreeMap<String, String>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Source {
+    /// `owner/repo`, whose newest release's `asset` it is (`version: latest`, crate::follow).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github: Option<String>,
+    /// The release's file to take: its name, or a pattern with `*`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset: Option<String>,
+    /// The release a followed source is pinned at, for what's said when its file isn't it.
+    #[serde(skip)]
+    pub followed: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
     /// Hex, or SRI. Without it, the first build records it in the recipe's nami.lock.
@@ -292,6 +304,15 @@ impl Job {
             .collect()
     }
 
+    /// Each input is a store path itself (`/nix/store/<hash>-<name>`), nothing
+    /// in one or beside the store: they're mounted into the sandbox as they are.
+    pub fn check_inputs(&self) -> Result<()> {
+        for p in &self.inputs {
+            ensure!(p.strip_prefix(STORE_DIR).and_then(|r| r.strip_prefix('/')).is_some_and(|b| !b.contains('/') && valid_base(b)), "bad input {p:?}: not a store path");
+        }
+        Ok(())
+    }
+
     fn materialize(&self, outputs: &BTreeMap<String, String>) -> Job {
         let rewrites: Vec<(String, String)> = outputs.iter().map(|(o, p)| (placeholder(o), p.clone())).collect();
         let fix = |s: &str| rewrites.iter().fold(s.to_string(), |acc, (from, to)| acc.replace(from.as_str(), to));
@@ -311,12 +332,14 @@ pub struct Builder<'a> {
     index: &'a Index,
     pub keep_failed: bool,
     pub allow_unfree: bool,
+    /// `nami upgrade`, `--upgrade`: a package that follows its releases moves to the newest.
+    pub upgrade: bool,
     stack: Mutex<Vec<PathBuf>>,
 }
 
 impl<'a> Builder<'a> {
     pub fn new(store: &'a Store, index: &'a Index) -> Self {
-        Builder { store, index, keep_failed: false, allow_unfree: true, stack: Mutex::new(Vec::new()) }
+        Builder { store, index, keep_failed: false, allow_unfree: true, upgrade: false, stack: Mutex::new(Vec::new()) }
     }
 
     pub fn store(&self) -> &'a Store {
@@ -347,7 +370,9 @@ impl<'a> Builder<'a> {
         let text = fs::read_to_string(file)?;
         let (build, _) = split_package(&text).with_context(|| format!("in {}", file.display()))?;
         let build = build.ok_or_else(|| anyhow!("{}: nothing to build (no source:, extends: or install:): it's the catalog's package of its name, set up", file.display()))?;
-        let recipe: Recipe = serde_yaml::from_value(serde_yaml::Value::Mapping(build)).with_context(|| format!("in {}", file.display()))?;
+        let mut recipe: Recipe = serde_yaml::from_value(serde_yaml::Value::Mapping(build)).with_context(|| format!("in {}", file.display()))?;
+        // `version: latest`: the release pinned in its nami.lock, its file and sha256 the source.
+        crate::follow::resolve(&mut recipe, dir, crate::follow::mode(self.upgrade), &crate::follow::github).with_context(|| format!("in {}", file.display()))?;
         for s in [&recipe.name, &recipe.version] {
             ensure!(s.is_empty() || valid_name(s), "name/version may only use [A-Za-z0-9+-._?=]: {s:?}");
         }
@@ -643,6 +668,7 @@ impl<'a> Builder<'a> {
     }
 
     pub fn run(&self, job: Job) -> Result<Built> {
+        job.check_inputs()?;
         let outputs = job.output_paths()?;
         let built = Built { name: job.name.clone(), outputs: outputs.clone() };
         if outputs.values().all(|p| self.store.is_valid(base_name(p))) {
@@ -751,10 +777,7 @@ impl<'a> Builder<'a> {
             cmd.args(["--dir", "/bin", "--symlink"]).arg(format!("{STORE_DIR}/{shell}/bin/bash")).arg("/bin/sh");
         }
         cmd.args(["--chdir", "/build", "--clearenv"]);
-        for (k, v) in &job.env {
-            cmd.arg("--setenv").arg(k).arg(v);
-        }
-        cmd.args(&job.command);
+        job_command(&mut cmd, job);
 
         let log_path = self.store.var_dir().join("logs").join(format!("{}.log", base_name(&first)));
         fs::create_dir_all(log_path.parent().unwrap())?;
@@ -1227,6 +1250,9 @@ impl<'a> Builder<'a> {
                     }
                     Fetched::Mismatch { got } => {
                         let want = hex(&want.unwrap_or_default());
+                        if let Some(release) = &s.followed {
+                            bail!("{url} isn't the file of {release} that GitHub gave the checksum of: its sha256 is {}, and GitHub said {want}. It was published again or changed on the way, so it wasn't used", hex(&got));
+                        }
                         match pins {
                             Some(p) => bail!("{}", crate::build_errors::changed_upstream(url, &want, &hex(&got), p.path())),
                             None => bail!("{}", crate::build_errors::wrong_hash_in_recipe(url, &want, &hex(&got), dir)),
@@ -1396,6 +1422,15 @@ fn drv_job(drv: &serde_json::Value, outputs: &BTreeMap<String, String>) -> Resul
         files,
         inputs: Vec::new(),
     })
+}
+
+/// The job's environment and command, last on bwrap's command line: after
+/// `--`, so a command starting with `--bind / /host` is a command, never bwrap's.
+fn job_command(cmd: &mut Command, job: &Job) {
+    for (k, v) in &job.env {
+        cmd.arg("--setenv").arg(k).arg(v);
+    }
+    cmd.arg("--").args(&job.command);
 }
 
 fn valid_base(b: &str) -> bool {
@@ -1675,20 +1710,30 @@ fn stdenv_shell(store: &Store, stdenv: &str) -> Result<String> {
         .ok_or_else(|| anyhow!("can't find the shell in {stdenv}/setup"))
 }
 
+/// A store path's files as the store keeps them: read-only, at time 1. Only
+/// files, folders and links can be in one: a FIFO, socket or device a build
+/// left is refused (opening a FIFO would wait for a writer forever).
 pub(crate) fn canonicalize(path: &Path) -> Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
     let meta = path.symlink_metadata()?;
-    if meta.file_type().is_symlink() {
+    let kind = meta.file_type();
+    if kind.is_symlink() {
         return Ok(());
     }
-    if meta.is_dir() {
+    ensure!(kind.is_file() || kind.is_dir(), "{} is neither a file, a folder nor a link, which a package can't hold", path.display());
+    if kind.is_dir() {
         for e in fs::read_dir(path)? {
             canonicalize(&e?.path())?;
         }
     }
-    let exec = meta.is_dir() || meta.permissions().mode() & 0o111 != 0;
-    fs::set_permissions(path, fs::Permissions::from_mode(if exec { 0o555 } else { 0o444 }))?;
+    let exec = kind.is_dir() || meta.permissions().mode() & 0o111 != 0;
+    // Opened first, without following a link or waiting: what's changed is what was looked at.
+    let f = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path)?;
+    let now = f.metadata()?.file_type();
+    ensure!(now.is_file() == kind.is_file() && now.is_dir() == kind.is_dir(), "{} changed while it was being finished", path.display());
+    f.set_permissions(fs::Permissions::from_mode(if exec { 0o555 } else { 0o444 }))?;
     let t = UNIX_EPOCH + Duration::from_secs(1);
-    File::open(path)?.set_times(FileTimes::new().set_modified(t).set_accessed(t))?;
+    f.set_times(FileTimes::new().set_modified(t).set_accessed(t))?;
     Ok(())
 }
 
@@ -1782,6 +1827,61 @@ mod tests {
     }
 
     use super::*;
+
+    // A job's command came straight after bwrap's options: one starting with
+    // `--bind / /host` was taken as bwrap's, and the root daemon bound the host.
+    #[test]
+    fn a_jobs_command_is_never_bwraps_options() {
+        let job = Job {
+            name: "x".into(),
+            outputs: vec!["out".into()],
+            command: vec!["--bind".into(), "/".into(), "/host".into(), "sh".into()],
+            env: BTreeMap::from([("--bind".to_string(), "v".to_string())]),
+            files: Vec::new(),
+            inputs: Vec::new(),
+        };
+        let mut cmd = Command::new("bwrap");
+        job_command(&mut cmd, &job);
+        let args: Vec<&str> = cmd.get_args().map(|a| a.to_str().unwrap()).collect();
+        assert_eq!(args, ["--setenv", "--bind", "v", "--", "--bind", "/", "/host", "sh"]);
+    }
+
+    #[test]
+    fn a_jobs_inputs_are_store_paths() {
+        let job = |inputs: &[&str]| Job { name: "x".into(), outputs: vec!["out".into()], command: Vec::new(), env: BTreeMap::new(), files: Vec::new(), inputs: inputs.iter().map(|s| s.to_string()).collect() };
+        let good = format!("{STORE_DIR}/{}-bash-5.2", "a".repeat(32));
+        assert!(job(&[&good]).check_inputs().is_ok());
+        for bad in ["/", "/etc", &format!("{STORE_DIR}/../../etc"), &format!("{good}/bin"), &format!("{STORE_DIR}/{}", "a".repeat(32)), &format!("{STORE_DIR}/{}-x/../../../etc", "a".repeat(32)), &format!("/nami{good}")] {
+            assert!(job(&[&good, bad]).check_inputs().is_err(), "{bad}");
+        }
+    }
+
+    // A FIFO in a build's output made the root daemon wait forever (for
+    // everyone) on opening it; now it's refused, and nothing waits.
+    #[test]
+    fn a_fifo_in_an_output_is_refused_without_waiting() {
+        let dir = std::env::temp_dir().join(format!("nami-canonicalize-fifo-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("bin")).unwrap();
+        fs::write(dir.join("bin/tool"), "x").unwrap();
+        fs::set_permissions(dir.join("bin/tool"), fs::Permissions::from_mode(0o755)).unwrap();
+        std::os::unix::fs::symlink("tool", dir.join("bin/link")).unwrap();
+        canonicalize(&dir).unwrap();
+        assert_eq!(fs::metadata(dir.join("bin/tool")).unwrap().permissions().mode() & 0o777, 0o555);
+        fs::set_permissions(dir.join("bin"), fs::Permissions::from_mode(0o755)).unwrap();
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+        let fifo = std::ffi::CString::new(dir.join("zz").to_str().unwrap()).unwrap();
+        // SAFETY: a path we made, as a C string.
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o644) }, 0);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let d = dir.clone();
+        std::thread::spawn(move || tx.send(canonicalize(&d).map_err(|e| e.to_string())).unwrap());
+        let got = rx.recv_timeout(Duration::from_secs(10)).expect("canonicalize waited on the FIFO");
+        assert!(got.unwrap_err().contains("neither a file, a folder nor a link"));
+        let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o755));
+        let _ = fs::set_permissions(dir.join("bin"), fs::Permissions::from_mode(0o755));
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn a_changed_source_outside_the_recipe_is_another_build() {

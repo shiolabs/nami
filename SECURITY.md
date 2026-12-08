@@ -18,7 +18,8 @@ Only the newest release gets fixes. `nami self-update` gets it.
 - **The catalog** decides what `nami install firefox` means, so nami only
   takes a catalog signed (ed25519) by a key the computer trusts. The trusted
   keys are in `/nami/catalog-keys.json`; the installer adds the
-  publisher's key, and `nami update --trust <key>` adds one. nami's own
+  publisher's key, and `sudo nami update --trust <key>` adds one (an admin
+  without sudo gives their password). nami's own
   catalogs are made and signed on GitHub's runners, with a key nami trusts
   for catalogs alone (`packaging/catalog-keys`, built in). The catalog
   carries the sha256 of every build definition and icon, so its one signature
@@ -30,9 +31,11 @@ Only the newest release gets fixes. `nami self-update` gets it.
   apps that aren't in nixpkgs; that adds no trust beyond the catalog's signer.
 - **nami itself:** the installer, fetched over HTTPS, checks the release
   against its `SHA256SUMS` and the signature on it. `nami self-update` and the
-  daily update take a release only if its `SHA256SUMS` is signed by a key the
-  computer already trusts, and never by nami's catalog key, so whoever has
-  that one can't make a nami that computers install. The release keys
+  daily update take a release only if its `SHA256SUMS` is signed by one of
+  nami's release keys (built in) or a key in root's `/nami/release-keys`, which
+  only nami's installer writes. Never by a catalog key: not nami's, so whoever
+  has that one can't make a nami that computers install, and not one
+  `nami update --trust` added. The release keys
   (`packaging/keys`) stay off GitHub.
 - **Root's changes.** `sudo nami` changes the computer's file,
   `/etc/nami/system.nami.yaml`, as root. Without `sudo`, everything that needs

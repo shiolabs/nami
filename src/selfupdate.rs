@@ -7,7 +7,7 @@
 
 use std::fs;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{anyhow, bail, ensure, Context, Result};
@@ -117,17 +117,41 @@ pub fn run(store: &Store) -> Result<()> {
     let tarball = get(store, &crate::site::counted(store, &format!("{rel}/{file}?via=update")))?;
     ensure!(catalog::sha256_hex(&tarball) == want, "{file} doesn't match its checksum; nothing was installed");
 
-    let tmp = std::env::temp_dir().join(format!("nami-self-update-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&tmp);
-    fs::create_dir_all(&tmp)?;
+    let tmp = staging(store)?;
     let result = install(store, &tmp, &file, &tarball, &c);
     let _ = fs::remove_dir_all(&tmp);
     result
 }
 
+/// Where a release is unpacked and its setup.sh run: a new folder, of root's
+/// alone, in nami's own. Never a name in /tmp, where anyone could have put a
+/// link to a folder of theirs first and changed what root runs.
+fn staging(store: &Store) -> Result<PathBuf> {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+    let parent = store.var_dir().join("self-update");
+    match fs::DirBuilder::new().mode(0o700).create(&parent) {
+        Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(e).with_context(|| format!("making {}", parent.display())),
+        _ => {}
+    }
+    let meta = parent.symlink_metadata()?;
+    // SAFETY: geteuid can't fail.
+    let me = unsafe { libc::geteuid() };
+    ensure!(meta.is_dir() && meta.uid() == me && meta.mode() & 0o077 == 0, "{} isn't a folder of root's alone, so nami can't be updated safely; remove it and try again", parent.display());
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let dir = parent.join(format!("{}-{nanos}", std::process::id()));
+    // New, or it fails: never one that was there.
+    fs::DirBuilder::new().mode(0o700).create(&dir).with_context(|| format!("making {}", dir.display()))?;
+    Ok(dir)
+}
+
+/// The computer's own program, not one a PATH names.
+fn program(name: &str) -> PathBuf {
+    crate::daemon::system_program(name).unwrap_or_else(|| PathBuf::from(name))
+}
+
 fn install(store: &Store, tmp: &Path, file: &str, tarball: &[u8], c: &Check) -> Result<()> {
     fs::write(tmp.join(file), tarball)?;
-    let ok = Command::new("tar").arg("-xzf").arg(tmp.join(file)).arg("-C").arg(tmp).status().context("running tar")?.success();
+    let ok = Command::new(program("tar")).arg("-xzf").arg(tmp.join(file)).arg("-C").arg(tmp).status().context("running tar")?.success();
     ensure!(ok, "unpacking {file} failed");
     let dir = tmp.join(format!("nami-{}", c.latest));
     // A computer nami made has nothing around nami to set up: the new nami takes its place.
@@ -142,7 +166,7 @@ fn install(store: &Store, tmp: &Path, file: &str, tarball: &[u8], c: &Check) -> 
     }
     let source = fs::read_to_string(store.var_dir().join("index-source"))?;
     crate::say!("installing nami {}", c.latest);
-    let ok = Command::new("sh")
+    let ok = Command::new(program("sh"))
         .arg("setup.sh")
         .current_dir(&dir)
         .env("NAMI_CHANNEL", source.trim())
@@ -157,6 +181,33 @@ fn install(store: &Store, tmp: &Path, file: &str, tarball: &[u8], c: &Check) -> 
 #[cfg(test)]
 mod tests {
     use super::{checked_notes, newer, NOTES_FILE};
+
+    // A release was unpacked and run as root in /tmp/nami-self-update-<pid>,
+    // where anyone could put a link to a folder of theirs in its place first.
+    #[test]
+    fn a_release_is_unpacked_in_a_folder_of_its_own() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("nami-self-update-staging-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let store = crate::store::Store::open_direct(&root, false).unwrap();
+        let (one, two) = (super::staging(&store).unwrap(), super::staging(&store).unwrap());
+        assert_ne!(one, two);
+        assert!(one.starts_with(store.var_dir().join("self-update")) && !one.starts_with(std::env::temp_dir().join("nami-self-update")));
+        assert_eq!(std::fs::metadata(&one).unwrap().permissions().mode() & 0o777, 0o700);
+        assert_eq!(std::fs::metadata(one.parent().unwrap()).unwrap().permissions().mode() & 0o777, 0o700);
+        // A link in its place, or a folder others may write in, is refused.
+        std::fs::remove_dir_all(store.var_dir().join("self-update")).unwrap();
+        let theirs = root.join("theirs");
+        std::fs::create_dir_all(&theirs).unwrap();
+        std::os::unix::fs::symlink(&theirs, store.var_dir().join("self-update")).unwrap();
+        assert!(super::staging(&store).is_err());
+        assert_eq!(std::fs::read_dir(&theirs).unwrap().count(), 0);
+        std::fs::remove_file(store.var_dir().join("self-update")).unwrap();
+        std::fs::create_dir(store.var_dir().join("self-update")).unwrap();
+        std::fs::set_permissions(store.var_dir().join("self-update"), std::fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(super::staging(&store).is_err());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     fn compares_versions_by_number() {

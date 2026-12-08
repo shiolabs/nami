@@ -26,10 +26,41 @@ pub enum Uninstall {
     Previewed,
 }
 
-pub fn asking_words(mac: bool, own_volume: bool) -> (&'static str, String, &'static str) {
-    let (computer, store) = match (mac, own_volume) {
-        (true, true) => ("Mac", "and the Nix Store volume it keeps them on"),
-        (true, false) => ("Mac", "and its part of /nix"),
+/// Where a Mac's nami keeps its store (nami's mac_store, install-mac.sh).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MacStore {
+    /// /nix links to nami's folder (new installs): it goes whole.
+    Folder,
+    /// The Nix Store volume nami made (earlier installs): it goes whole.
+    Volume,
+    /// Nix's own /nix, or one made by hand: only nami's part goes.
+    Shared,
+}
+
+impl MacStore {
+    pub fn here() -> MacStore {
+        use std::path::Path;
+        if Path::new("/nix/var/nix/db/db.sqlite").exists() {
+            MacStore::Shared
+        } else if std::fs::read_link("/nix").is_ok_and(|t| {
+            // (However the link's written: from /, absolute, or by the Data volume's path.)
+            let t = t.strip_prefix("/").unwrap_or(&t);
+            t.strip_prefix("System/Volumes/Data").unwrap_or(t) == Path::new("nami/nix")
+        }) {
+            MacStore::Folder
+        } else if Path::new("/Library/LaunchDaemons/dev.namios.store.plist").exists() {
+            MacStore::Volume
+        } else {
+            MacStore::Shared
+        }
+    }
+}
+
+pub fn asking_words(mac: bool, store: MacStore) -> (&'static str, String, &'static str) {
+    let (computer, store) = match (mac, store) {
+        (true, MacStore::Volume) => ("Mac", "and the Nix Store volume it keeps them on"),
+        (true, MacStore::Folder) => ("Mac", "and /nix, the folder it keeps them in"),
+        (true, MacStore::Shared) => ("Mac", "and its part of /nix"),
         _ => ("computer", "and its store in /nix"),
     };
     let goes = format!("This uninstalls nami itself from this {computer}, not one app: nami, this app, every app and tool installed with nami, {store}.");
@@ -41,15 +72,24 @@ pub fn asking_words(mac: bool, own_volume: bool) -> (&'static str, String, &'sta
     ("Uninstall nami?", goes, stays)
 }
 
+/// A word for the shell, whatever's in it: in single quotes.
+pub(crate) fn shell_word(word: &str) -> String {
+    format!("'{}'", word.replace('\'', "'\\''"))
+}
+
+/// A Mac's `do shell script` of `run` with administrator privileges, asking with `prompt`: the
+/// escaping is for AppleScript's own quotes.
+pub(crate) fn as_mac_administrator(run: &str, prompt: &str) -> (String, Vec<String>) {
+    let script = format!("do shell script \"{}\" with prompt \"{prompt}\" with administrator privileges", run.replace('\\', "\\\\").replace('"', "\\\""));
+    ("/usr/bin/osascript".into(), vec!["-e".into(), script])
+}
+
 /// (program, arguments) that run it with an administrator's password. `nami`: nami's path.
 pub fn command(mac: bool, nami: &str) -> (String, Vec<String>) {
-    let run = format!("{nami} self-uninstall --yes");
     if mac {
-        // The escaping is for AppleScript's own quotes; nami's paths have none.
-        let script = format!("do shell script \"{}\" with prompt \"nami wants to uninstall nami from this Mac.\" with administrator privileges", run.replace('\\', "\\\\").replace('"', "\\\""));
-        ("/usr/bin/osascript".into(), vec!["-e".into(), script])
+        as_mac_administrator(&format!("{} self-uninstall --yes", shell_word(nami)), "nami wants to uninstall nami from this Mac.")
     } else {
-        ("pkexec".into(), vec![nami.into(), "self-uninstall".into(), "--yes".into()])
+        (crate::nami::pkexec().into(), vec![nami.into(), "self-uninstall".into(), "--yes".into()])
     }
 }
 
@@ -59,10 +99,10 @@ pub fn cancelled(mac: bool, code: Option<i32>, said: &str) -> bool {
     if mac { said.contains("(-128)") || said.contains("User canceled") } else { matches!(code, Some(126 | 127)) }
 }
 
-/// nami's own folder's binary, as root runs it.
+/// nami's own folder's binary, as root runs it: the system's, never what NAMI names.
 pub(crate) fn nami_path(mac: bool) -> String {
-    let places: &[&str] = if mac { &["/nix/var/nami/bin/nami"] } else { &["/nami/bin/nami", "/nix/var/nami/bin/nami"] };
-    places.iter().find(|p| std::path::Path::new(p).is_file()).map(|p| p.to_string()).unwrap_or_else(|| crate::nami::program().to_string_lossy().into_owned())
+    let places: &[&str] = if mac { &["/nix/var/nami/bin/nami"] } else { &crate::nami::NAMI_AS_ROOT };
+    places.iter().find(|p| std::path::Path::new(p).is_file()).unwrap_or(&places[0]).to_string()
 }
 
 /// Whether this is namiOS itself (not its preview of another distribution).
@@ -149,8 +189,7 @@ pub fn overlay(g: &Shell, cx: &mut Context<Shell>) -> Option<gpui::AnyElement> {
     let card = match &g.uninstall {
         Uninstall::Idle => return None,
         Uninstall::Asking => {
-            let own_volume = std::path::Path::new("/Library/LaunchDaemons/dev.namios.store.plist").exists() && !std::path::Path::new("/nix/var/nix/db/db.sqlite").exists();
-            let (t, goes, stays) = asking_words(mac, own_volume);
+            let (t, goes, stays) = asking_words(mac, MacStore::here());
             div()
                 .child(title(t))
                 .child(body(goes))
@@ -229,16 +268,18 @@ mod tests {
 
     #[test]
     fn it_says_its_nami_itself_and_what_stays() {
-        let (title, goes, stays) = asking_words(false, false);
+        let (title, goes, stays) = asking_words(false, MacStore::Shared);
         assert_eq!(title, "Uninstall nami?");
         assert!(goes.contains("nami itself") && goes.contains("not one app") && goes.contains("every app and tool installed with nami"), "{goes}");
         assert!(stays.contains("user.nami.yaml") && stays.contains("system.nami.yaml") && stays.contains("home folder"), "{stays}");
-        let (_, goes, stays) = asking_words(true, true);
+        let (_, goes, stays) = asking_words(true, MacStore::Volume);
         assert!(goes.contains("from this Mac") && goes.contains("Nix Store volume"), "{goes}");
         assert!(!stays.contains("system.nami.yaml"));
-        let (_, goes, _) = asking_words(true, false);
+        let (_, goes, _) = asking_words(true, MacStore::Folder);
+        assert!(goes.contains("/nix, the folder it keeps them in") && !goes.contains("volume"), "{goes}");
+        let (_, goes, _) = asking_words(true, MacStore::Shared);
         assert!(!goes.contains("volume"), "Nix's volume stays: {goes}");
-        for (a, b, c) in [asking_words(false, false), asking_words(true, true), asking_words(true, false)] {
+        for (a, b, c) in [asking_words(false, MacStore::Shared), asking_words(true, MacStore::Volume), asking_words(true, MacStore::Folder), asking_words(true, MacStore::Shared)] {
             assert!(!format!("{a}{b}{c}").to_lowercase().contains("tray"));
         }
     }
@@ -246,11 +287,18 @@ mod tests {
     #[test]
     fn the_systems_own_prompt_runs_nami_self_uninstall() {
         let (p, args) = command(false, "/nami/bin/nami");
-        assert_eq!((p.as_str(), args), ("pkexec", vec!["/nami/bin/nami".to_string(), "self-uninstall".into(), "--yes".into()]));
+        assert!(p.starts_with('/') && p.ends_with("/pkexec"), "{p}");
+        assert_eq!(args, vec!["/nami/bin/nami".to_string(), "self-uninstall".into(), "--yes".into()]);
         let (p, args) = command(true, "/nix/var/nami/bin/nami");
         assert_eq!(p, "/usr/bin/osascript");
         assert_eq!(args[0], "-e");
-        assert_eq!(args[1], "do shell script \"/nix/var/nami/bin/nami self-uninstall --yes\" with prompt \"nami wants to uninstall nami from this Mac.\" with administrator privileges");
+        assert_eq!(args[1], "do shell script \"'/nix/var/nami/bin/nami' self-uninstall --yes\" with prompt \"nami wants to uninstall nami from this Mac.\" with administrator privileges");
+        // A path with a space or a quote is still one word to the shell.
+        let (_, args) = command(true, "/x y/it's \"n\"");
+        assert_eq!(args[1], "do shell script \"'/x y/it'\\\\''s \\\"n\\\"' self-uninstall --yes\" with prompt \"nami wants to uninstall nami from this Mac.\" with administrator privileges");
+        // And NAMI never picks what runs as root: it's one of the system's own places.
+        assert!(crate::nami::NAMI_AS_ROOT.contains(&nami_path(false).as_str()));
+        assert_eq!(nami_path(true), "/nix/var/nami/bin/nami");
     }
 
     #[test]

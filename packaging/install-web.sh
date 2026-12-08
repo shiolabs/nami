@@ -32,6 +32,9 @@ case ${NAMI_NO_APP:-} in ""|0|no|false) app=1 ;; *) app="" ;; esac
 # from then on, installing again too.
 [ ! -e /nix/var/nami/test-computer ] || NAMI_TEST=1
 case ${NAMI_TEST:-} in ""|0|no|false) test="" via=install ;; *) test="?via=test" via=test ;; esac
+# NAMI_MAC_STORE=volume: on a Mac, /nix as an APFS volume of its own, as earlier installs
+# made it, instead of a link to a folder (install-mac.sh).
+case ${NAMI_MAC_STORE:-} in volume) mac_store=volume ;; *) mac_store="" ;; esac
 while [ $# -gt 0 ]; do
   case $1 in
     -y|--yes) ;;   # nothing to ask any more
@@ -104,6 +107,11 @@ if [ -n "$SUDO" ] && [ "${system#*-}" = darwin ] && ! id -Gn | tr ' ' '\n' | gre
 fi
 
 version=$(fetch "$BASE/releases/latest$test") || fail "Couldn't reach $BASE. Check your connection and try again."
+# A version is a number like 0.25.1: anything else names no release (and goes into paths below).
+case $version in
+  ""|-*|.*|*..*|*[!0-9A-Za-z.-]*) fail "$BASE doesn't name a version of nami it has; nothing was installed." ;;
+esac
+[ ${#version} -le 40 ] || fail "$BASE doesn't name a version of nami it has; nothing was installed."
 file="nami-$version-$system.tar.gz"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 # ?via=install: the site counts it as a new install, not an update (namios.dev/privacy).
@@ -116,25 +124,74 @@ fetch "$BASE/releases/$version/SHA256SUMS.sig" > "$tmp/SHA256SUMS.sig" || fail "
 # key_of <name>: the key of that name, from KEYS.
 key_of() { for k in $KEYS; do [ "${k%%:*}" = "$1" ] && { echo "$k"; return 0; }; done; return 1; }
 signer() { cut -d: -f1 "$1" | head -1 | tr -d ' \r\n'; }
-# The checksums are signed with a key above (as for nami self-update):
-# checked with openssl (3.0 or newer), where there is one.
-rel_signer=$(signer "$tmp/SHA256SUMS.sig")
+# The checksums are signed with a key above (as for nami self-update), and
+# nothing is installed unless that signature checks: with OpenSSL 3 where
+# there is one, else with Perl (a Mac's openssl is LibreSSL, which can't).
+# The .sig has a line per key while a new one comes in: the first by a key
+# above is the one checked.
+tr -d '\r' < "$tmp/SHA256SUMS.sig" > "$tmp/sig.txt"
+rel_line=$(while IFS= read -r l || [ -n "$l" ]; do key_of "${l%%:*}" >/dev/null && { echo "$l"; break; }; done < "$tmp/sig.txt") || true
+rel_signer=${rel_line%%:*}
+[ -n "$rel_signer" ] || rel_signer=$(signer "$tmp/sig.txt")
 rel_key=$(key_of "$rel_signer") || rel_key=""
-verify() {
-  [ -n "$rel_key" ] || return 1
+[ -n "$rel_key" ] || fail "The download is signed by ${rel_signer:-nobody}, a key this installer doesn't know; nothing was installed."
+# (The context stays tray's, as nami signs and checks it: src/catalog.rs.)
+printf 'tray-catalog-v1:%s' "$(sha256 "$tmp/SHA256SUMS" | cut -d' ' -f1)" > "$tmp/msg"
+openssl3=""
+for o in openssl /opt/homebrew/opt/openssl@3/bin/openssl /usr/local/opt/openssl@3/bin/openssl; do
+  command -v "$o" >/dev/null 2>&1 && "$o" pkeyutl -help 2>&1 | grep -q rawin && { openssl3=$o; break; }
+done
+# Ed25519 (RFC 8032), checked with Perl's own modules alone: key, signature
+# (base64) and the message's file; exit 0 if it checks.
+cat > "$tmp/ed25519.pl" <<'PERL'
+use strict; use Math::BigInt; use Digest::SHA qw(sha512); use MIME::Base64;
+my ($pk, $sig, $file) = @ARGV;
+my $p = Math::BigInt->new(2)->bpow(255)->bsub(19);
+my $L = Math::BigInt->new(2)->bpow(252)->badd("27742317777372353535851937790883648493");
+sub m_ { $_[0]->bmod($p) }
+sub inv { $_[0]->copy->bmodpow($p - 2, $p) }
+sub num { Math::BigInt->from_hex(unpack("H*", scalar reverse $_[0])) }
+my $d = m_(Math::BigInt->new(-121665) * inv(Math::BigInt->new(121666)));
+my $d2 = m_($d * 2);
+my $I = Math::BigInt->new(2)->bmodpow(($p - 1) / 4, $p);
+sub add { my ($x1, $y1, $z1, $t1) = @{$_[0]}; my ($x2, $y2, $z2, $t2) = @{$_[1]};
+  my $a = m_(($y1 - $x1) * ($y2 - $x2)); my $b = m_(($y1 + $x1) * ($y2 + $x2));
+  my $c = m_($t1 * $d2 * $t2); my $e = m_($z1 * 2 * $z2);
+  my ($E, $F, $G, $H) = ($b - $a, $e - $c, $e + $c, $b + $a);
+  [m_($E * $F), m_($G * $H), m_($F * $G), m_($E * $H)] }
+sub mul { my ($s, $P) = @_; my $Q = [map { Math::BigInt->new($_) } 0, 1, 1, 0];
+  for my $bit (split //, substr($s->as_bin, 2)) { $Q = add($Q, $Q); $Q = add($Q, $P) if $bit } $Q }
+sub point { my $b = shift; return unless length($b) == 32; my $sign = vec($b, 255, 1); vec($b, 255, 1) = 0;
+  my $y = num($b); return if $y >= $p;
+  my $x2 = m_(($y * $y - 1) * inv(m_($d * $y * $y + 1)));
+  my $x = $x2->copy->bmodpow(($p + 3) / 8, $p);
+  $x = m_($x * $I) if m_($x * $x - $x2) != 0;
+  return if m_($x * $x - $x2) != 0 || ($x == 0 && $sign);
+  $x = $p - $x if ($x->is_odd ? 1 : 0) != $sign;
+  [$x, $y, Math::BigInt->new(1), m_($x * $y)] }
+sub bytes { my ($x, $y, $z) = @{$_[0]}; my $zi = inv($z); $x = m_($x * $zi); $y = m_($y * $zi);
+  my $h = substr(("0" x 64) . substr($y->as_hex, 2), -64); my $b = reverse pack("H64", $h);
+  vec($b, 255, 1) = 1 if $x->is_odd; $b }
+$pk = decode_base64($pk); $sig = decode_base64($sig);
+open my $f, '<:raw', $file or exit 1; my $msg = do { local $/; <$f> };
+exit 1 unless length($sig) == 64;
+my $A = point($pk) or exit 1; my $R = point(substr($sig, 0, 32)) or exit 1;
+my $S = num(substr($sig, 32)); exit 1 if $S >= $L;
+my $h = num(sha512(substr($sig, 0, 32) . $pk . $msg))->bmod($L);
+my $B = point(pack("H64", "58" . ("66" x 31)));
+exit(bytes(mul($S, $B)) eq bytes(add($R, mul($h, $A))) ? 0 : 1);
+PERL
+if [ -n "$openssl3" ]; then
   { printf '\060\052\060\005\006\003\053\145\160\003\041\000'; printf '%s' "${rel_key#*:}" | base64 -d; } > "$tmp/key.der"
-  cut -d: -f2- "$tmp/SHA256SUMS.sig" | tr -d '\n' | base64 -d > "$tmp/sig"
-  # (The context stays tray's, as nami signs and checks it: src/catalog.rs.)
-  printf 'tray-catalog-v1:%s' "$(sha256 "$tmp/SHA256SUMS" | cut -d' ' -f1)" > "$tmp/msg"
-  openssl pkeyutl -verify -pubin -keyform DER -inkey "$tmp/key.der" -rawin -in "$tmp/msg" -sigfile "$tmp/sig" >/dev/null 2>&1
-}
-if command -v openssl >/dev/null 2>&1 && openssl pkeyutl -help 2>&1 | grep -q rawin; then
-  [ -n "$rel_key" ] || fail "The download is signed by ${rel_signer:-nobody}, a key this installer doesn't know; nothing was installed."
-  verify || fail "The download isn't signed by $rel_signer; nothing was installed."
-  ok "Verified ${D}(signed by namios.dev)${N}"
+  printf '%s' "${rel_line#*:}" | base64 -d > "$tmp/sig"
+  verify() { "$openssl3" pkeyutl -verify -pubin -keyform DER -inkey "$tmp/key.der" -rawin -in "$tmp/msg" -sigfile "$tmp/sig" >/dev/null 2>&1; }
+elif command -v perl >/dev/null 2>&1 && perl -MMath::BigInt -MDigest::SHA -MMIME::Base64 -e 1 >/dev/null 2>&1; then
+  verify() { perl "$tmp/ed25519.pl" "${rel_key#*:}" "${rel_line#*:}" "$tmp/msg"; }
 else
-  ok "Checksum matches"
+  fail "This computer can't check nami's signature: that takes OpenSSL 3 or Perl. Install either one, then run the installer again; nothing was installed."
 fi
+verify || fail "The download isn't signed by $rel_signer; nothing was installed."
+ok "Verified ${D}(signed by namios.dev)${N}"
 # The key the catalog is signed with, for setup.sh to trust (nami checks
 # the catalog's signature itself), when it's one of KEYS: a catalog from before
 # nami's catalog keys (packaging/catalog-keys). Those nami trusts by itself, for
@@ -155,7 +212,7 @@ if [ -n "$mac_admin" ]; then
     echo 'set -u'
     # (Yours again after, whatever happens: the installer cleans up as you.)
     echo "trap $(q "chown -R $(id -u) $(q "$tmp")") EXIT"
-    echo "env NAMI_CHANNEL=$(q "$BASE/menu/$CHANNEL") NAMI_KEY=$(q "$cat_key") NAMI_TEST=$(q "${test:+1}") NAMI_APP=$(q "${app:+1}") sh $(q "$tmp/nami-$version/setup.sh") || exit 1"
+    echo "env NAMI_CHANNEL=$(q "$BASE/menu/$CHANNEL") NAMI_KEY=$(q "$cat_key") NAMI_RELEASE_KEY=$(q "$rel_key") NAMI_TEST=$(q "${test:+1}") NAMI_APP=$(q "${app:+1}") NAMI_MAC_STORE=$(q "$mac_store") sh $(q "$tmp/nami-$version/setup.sh") || exit 1"
     echo 'V=$(cd /nix/var/nami && pwd -P) || exit 1'
     [ -z "$test" ] || echo "echo $(q "$test_note") > \"\$V/test-computer\""
     [ -z "$rel_key" ] || [ "$rel_key" = "$cat_key" ] ||
@@ -192,7 +249,7 @@ echo
 # setup.sh's own progress, indented under ours.
 # (NAMI_APP: a Mac's app, nami.app, comes in the release, and install-mac.sh puts it in
 # /Applications unless you said --no-app.)
-( $SUDO env NAMI_CHANNEL="$BASE/menu/$CHANNEL" NAMI_KEY="$cat_key" NAMI_TEST="${test:+1}" NAMI_APP="${app:+1}" \
+( $SUDO env NAMI_CHANNEL="$BASE/menu/$CHANNEL" NAMI_KEY="$cat_key" NAMI_RELEASE_KEY="$rel_key" NAMI_TEST="${test:+1}" NAMI_APP="${app:+1}" NAMI_MAC_STORE="$mac_store" \
     sh "$tmp/nami-$version/setup.sh" 2>&1 && echo 0 > "$tmp/status" || echo $? > "$tmp/status" ) | sed "s/^/    ${D}│${N} /"
 # 3: / is read-only until a restart makes /nix (Fedora Atomic: install.sh).
 [ "$(cat "$tmp/status")" != 3 ] || fail "Not installed yet: restart the computer, then run the installer again."

@@ -913,7 +913,7 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
         (None, Ok(label)) => {
             let a = attr.clone();
             let version = g.explore.pick.clone();
-            install = install.child(full(main_button("app-add", label, true)).on_click(cx.listener(move |this, _, _, cx| {
+            install = install.child(full(main_button("app-add", label, true)).relative().child(crate::look::placed("app-add")).on_click(cx.listener(move |this, _, _, cx| {
                 let for_system = install_for(this, &this.explore.app.as_ref().and_then(|v| v.info.clone().and_then(Result::ok).or(v.first.clone())).unwrap_or_else(|| serde_json::from_value(json!({ "attr": a })).expect("a Found needs only its attr"))).0;
                 let value = match &version {
                     Some(v) => json!({ a.clone(): v }),
@@ -1061,7 +1061,8 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     if !f.cask() {
         facts.push(fact("Licence", text_el(f.license.clone().unwrap_or_else(|| licence.to_string()))));
     }
-    if let Some(url) = f.homepage.clone() {
+    // (A web page only: an address of another kind isn't opened.)
+    if let Some(url) = f.homepage.clone().filter(|u| web_address(u)) {
         let shown = url.trim_start_matches("https://").trim_start_matches("http://").trim_start_matches("www.").trim_end_matches('/').to_string();
         facts.push(fact("Website", crate::ui::link("app-site", shown).on_click(move |_, _, cx| cx.open_url(&url)).into_any_element()));
     }
@@ -1124,6 +1125,25 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
         page = page.child(div().flex().flex_col().gap(px(12.)).child(div().text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).child("More Like This")).child(crate::fit::grid(crate::fit::APP_TILE, 12., 4).children(tiles)));
     }
     page
+}
+
+/// An address that opens in the browser: http or https, nothing else (file:, a program's own).
+pub fn web_address(url: &str) -> bool {
+    let lower = url.trim().to_ascii_lowercase();
+    (lower.starts_with("https://") || lower.starts_with("http://")) && lower.len() > "https://".len()
+}
+
+#[cfg(test)]
+mod web_tests {
+    #[test]
+    fn a_website_is_a_web_address() {
+        assert!(super::web_address("https://www.gimp.org/"));
+        assert!(super::web_address("http://example.com"));
+        assert!(!super::web_address("file:///etc/passwd"));
+        assert!(!super::web_address("javascript:alert(1)"));
+        assert!(!super::web_address("steam://run/1"));
+        assert!(!super::web_address("https://"));
+    }
 }
 
 #[cfg(test)]

@@ -9,6 +9,7 @@
 #   files:
 #     /etc/nami-backup.conf:
 #       to: disk:Backups          # a USB disk, by its label: backs up when it's plugged in
+#       # disk-uuid: 1c0e...        # that disk's file system (blkid); without it, the first one backed up to
 #       # to: sftp:ada@nas:/backups/laptop    another computer (root's SSH key)
 #       # to: b2:my-bucket:laptop              a bucket (restic's names: s3:, b2:, rest:, rclone:...)
 #       when: daily               # or hourly, weekly
@@ -64,6 +65,8 @@ files:
     [Service]
     Type=oneshot
     ExecStart=/run/current-system/sw/bin/nami-backup run
+    # (The disk it opens is seen by this alone.)
+    PrivateMounts=yes
     Nice=19
     IOSchedulingClass=idle
   /etc/systemd/system/nami-backup-now.service: |
@@ -74,6 +77,7 @@ files:
     [Service]
     Type=oneshot
     ExecStart=/run/current-system/sw/bin/nami-backup run --now
+    PrivateMounts=yes
   /etc/systemd/system/nami-backup.timer: |
     [Unit]
     Description=Backs up this computer when a backup is due (it looks every hour)

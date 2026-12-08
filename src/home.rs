@@ -573,6 +573,10 @@ fn activate_with(home_dir: &Path, link_base: &Path, state: Option<&HomeState>, k
     let no_modes = BTreeMap::new();
     let modes = state.map(|h| &h.modes).unwrap_or(&no_modes);
     let secret_files: Vec<&SecretFile> = state.map(|h| h.secret_files.iter().collect()).unwrap_or_default();
+    // Each a place in your home: a recorded path that climbs out of it is refused.
+    for rel in files.iter().chain(mutable).chain(modes.keys()).chain(secret_files.iter().map(|s| &s.rel)) {
+        check_rel(rel)?;
+    }
     let state_file = home_dir.join(".local/state/nami/home-files.json");
     // (tray's list, in a home nami hasn't moved yet.)
     let read = fs::read(&state_file).or_else(|_| fs::read(home_dir.join(".local/state/tray/home-files.json")));
@@ -584,7 +588,7 @@ fn activate_with(home_dir: &Path, link_base: &Path, state: Option<&HomeState>, k
     };
     // Keyed by place in ~: tray's ~/.config/tray/... is ~/.config/nami/... now through a link,
     // and one file under two names must never be removed as "the old one".
-    let previous: BTreeMap<String, (String, Managed)> = previous.into_iter().map(|(rel, m)| (place(home_dir, &rel), (rel, m))).collect();
+    let previous: BTreeMap<String, (String, Managed)> = previous.into_iter().filter(|(rel, _)| check_rel(rel).is_ok()).map(|(rel, m)| (place(home_dir, &rel), (rel, m))).collect();
     let managed: std::collections::BTreeSet<String> = files.iter().chain(secret_files.iter().map(|s| &s.rel)).map(|r| place(home_dir, r)).collect();
     let was_at = |rel: &str| previous.get(&place(home_dir, rel)).map(|(_, m)| m);
     let mut now: BTreeMap<String, Managed> = BTreeMap::new();
@@ -1071,6 +1075,25 @@ servers:
             assert_eq!(String::from_utf8_lossy(&out.stdout), format!("{}\nmissing\n", share.join("x.zsh").display()), "{sh}");
         }
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn recorded_files_stay_in_your_home() {
+        let tmp = std::env::temp_dir().join(format!("nami-home-climb-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let home = tmp.join("home");
+        fs::create_dir_all(&home).unwrap();
+        let keys = crate::secrets::Keys::of(age::x25519::Identity::generate());
+        for bad in ["../outside", ".config/../../outside", "/etc/x"] {
+            let mut state = HomeState { path: tmp.display().to_string(), files: Vec::new(), mutable: Vec::new(), modes: Default::default(), secret_files: Vec::new(), secret_env: Vec::new(), settings: Default::default() };
+            state.files.push(bad.into());
+            assert!(activate_with(&home, &tmp, Some(&state), &keys).is_err(), "{bad}");
+            state.files.clear();
+            state.modes.insert(bad.into(), 0o600);
+            assert!(activate_with(&home, &tmp, Some(&state), &keys).is_err(), "{bad}");
+        }
+        assert!(!tmp.join("outside").exists());
+        let _ = fs::remove_dir_all(&tmp);
     }
 
     #[test]

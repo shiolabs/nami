@@ -395,7 +395,7 @@ fn elevated(args: &[String], is_file: bool) -> Result<std::process::Child, Strin
     let mut c = if is_file || unsafe { libc::geteuid() } == 0 {
         std::process::Command::new(&me)
     } else {
-        let mut c = std::process::Command::new("pkexec");
+        let mut c = std::process::Command::new(crate::nami::pkexec());
         c.arg(&me);
         c
     };

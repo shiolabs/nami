@@ -15,7 +15,7 @@ use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
 use std::io::{self, IsTerminal, Read, Seek, SeekFrom, Write};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 
@@ -639,6 +639,13 @@ fn uid() -> u32 {
     unsafe { libc::getuid() }
 }
 
+/// 32 random bytes as hex.
+fn random_hex() -> io::Result<String> {
+    let mut b = [0u8; 32];
+    File::open("/dev/urandom")?.read_exact(&mut b)?;
+    Ok(b.iter().map(|x| format!("{x:02x}")).collect())
+}
+
 impl Cache {
     fn open(hash: Option<&str>) -> Result<Cache> {
         let uid = uid();
@@ -685,11 +692,14 @@ impl Cache {
 
     /// The person's prefix in /tmp: the one used before, or the next free one if someone
     /// else took it after a restart, which means starting the store again (its files name it).
+    /// The names come from a secret only this person's cache has, so nobody else can take
+    /// them all ahead of time, and past those, from fresh random ones.
     fn prefix(&self) -> Result<Store> {
         let dir = self.root.join("store");
         let recorded = fs::read_to_string(self.root.join("prefix")).ok().map(|p| p.trim().to_string()).filter(|p| p.len() == STORE.len() && p.starts_with("/tmp/"));
-        let seed = format!("{}:{}", self.uid, self.root.display());
-        let candidates = recorded.iter().cloned().chain((0..64).map(|n| bundle_format::prefix_candidate(&seed, n)));
+        let seed = format!("{}:{}:{}", self.uid, self.root.display(), self.secret()?);
+        let random = (0..64).map(|n| bundle_format::prefix_candidate(&format!("{seed}:{}", random_hex().unwrap_or_default()), n));
+        let candidates = recorded.iter().cloned().chain((0..64).map(|n| bundle_format::prefix_candidate(&seed, n))).chain(random);
         for prefix in candidates {
             match fs::symlink_metadata(&prefix) {
                 Ok(m) if m.file_type().is_symlink() && m.uid() == self.uid => {
@@ -723,6 +733,25 @@ impl Cache {
             return Ok(Store { prefix, dir });
         }
         bail!("no free name in /tmp for this person's bundles")
+    }
+
+    /// This cache's own secret, made the first time (the cache folder is the person's, 0700).
+    fn secret(&self) -> Result<String> {
+        let file = self.root.join("prefix-secret");
+        if let Ok(s) = fs::read_to_string(&file) {
+            let s = s.trim();
+            if s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Ok(s.to_string());
+            }
+        }
+        let s = random_hex().context("making the bundle cache's secret")?;
+        let tmp = self.root.join(format!("prefix-secret.{}", std::process::id()));
+        let _ = fs::remove_file(&tmp);
+        let mut f = fs::OpenOptions::new().write(true).create_new(true).custom_flags(libc::O_NOFOLLOW).mode(0o600).open(&tmp).with_context(|| format!("creating {}", tmp.display()))?;
+        f.write_all(s.as_bytes())?;
+        drop(f);
+        fs::rename(&tmp, &file)?;
+        Ok(s)
     }
 
     /// Every part of the bundle in the shared store: reused if there with the same NAR hash,
@@ -1707,6 +1736,38 @@ mod tests {
         for d in [data, with_old] {
             assert_eq!(ld_so_cache(&d), vec![("libz.so.1".to_string(), PathBuf::from("/lib/libz.so.1"))]);
         }
+    }
+
+    /// Someone else who takes every name they can work out doesn't stop a bundle starting.
+    #[test]
+    fn a_prefix_is_found_when_others_take_the_names() {
+        let root = std::env::temp_dir().join(format!("nami-bundle-prefix-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let cache = Cache { root: root.clone(), uid: uid(), _lock: File::create(root.join(".lock")).unwrap() };
+        let secret = cache.secret().unwrap();
+        assert_eq!(secret.len(), 64);
+        assert_eq!(cache.secret().unwrap(), secret);
+        assert_eq!(fs::metadata(root.join("prefix-secret")).unwrap().permissions().mode() & 0o777, 0o600);
+        // What another person can compute without the secret isn't what's used.
+        let guessable: Vec<String> = (0..64).map(|n| bundle_format::prefix_candidate(&format!("{}:{}", uid(), root.display()), n)).collect();
+        let seeded: Vec<String> = (0..64).map(|n| bundle_format::prefix_candidate(&format!("{}:{}:{secret}", uid(), root.display()), n)).collect();
+        assert!(seeded.iter().all(|s| !guessable.contains(s)));
+        // Even all 64 of those taken (here by plain files), a random one is used.
+        let mut taken = Vec::new();
+        for p in &seeded {
+            if fs::symlink_metadata(p).is_err() && fs::write(p, "").is_ok() {
+                taken.push(p.clone());
+            }
+        }
+        let store = cache.prefix().unwrap();
+        assert!(!seeded.contains(&store.prefix));
+        assert_eq!(fs::read_link(&store.prefix).unwrap(), root.join("store"));
+        fs::remove_file(&store.prefix).unwrap();
+        for p in taken {
+            let _ = fs::remove_file(p);
+        }
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

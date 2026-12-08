@@ -140,8 +140,9 @@ pub fn edited(text: &str, edits: &[Value]) -> Result<String> {
     Ok(out)
 }
 
+/// What the person approving saw: the file, its base, the edits, and who asked and why.
 pub fn fingerprint(p: &Proposal) -> String {
-    digest(&format!("{}\n{}\n{}", p.file, p.base, serde_json::to_string(&p.edits).unwrap_or_default()))
+    digest(&format!("{}\n{}\n{}\n{}\n{}", p.file, p.base, serde_json::to_string(&p.edits).unwrap_or_default(), serde_json::to_string(&p.by).unwrap_or_default(), serde_json::to_string(&p.reason).unwrap_or_default()))
 }
 
 #[derive(Debug, Serialize)]
@@ -447,6 +448,13 @@ mod tests {
         let dir = temp("stale");
         let r = create(&dir, Path::new("/etc/nami/system.nami.yaml"), FILE, add("docker"), "Docker, please.", "Claude", fine).unwrap();
         let p = r.proposal;
+        // Who asked and why are part of what was shown.
+        let mut other = p.clone();
+        other.reason = "Something else.".into();
+        assert_ne!(fingerprint(&other), fingerprint(&p));
+        other = p.clone();
+        other.by = "Someone else".into();
+        assert_ne!(fingerprint(&other), fingerprint(&p));
         assert_eq!(ready(&dir, &p, Some(&fingerprint(&p)), FILE, fine).unwrap(), "# the office laptop\npackages:\n  - firefox\n  - docker\n");
         assert!(ready(&dir, &p, Some("0000"), FILE, fine).unwrap_err().to_string().contains("changed since it was shown"));
         let now = format!("{FILE}  - vlc\n");

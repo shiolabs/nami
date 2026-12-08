@@ -1,0 +1,33 @@
+# Zed, the code editor, with its settings written by nami.
+#
+#   packages:
+#     - zed-editor:
+#         settings:                        # ~/.config/zed/settings.json
+#           vim_mode: true
+#           auto_install_extensions: { golangci-lint: true }
+#
+# Zed saves to settings.json itself when you change a setting in the app, so
+# the file stays writable: nami's settings go over the ones you changed there.
+extends: zed-editor
+settings-files:
+  settings:
+    path: ~/.config/zed/settings.json
+    format: json
+    mutable: true
+    keys:
+      vim_mode: true/false
+      auto_install_extensions: map
+      languages: map
+      lsp: map
+  keymap:
+    path: ~/.config/zed/keymap.json
+    format: json
+    mutable: true
+# Home Manager's programs.zed-editor, for `nami import`. Its extensions are
+# what Zed installs by itself: Home Manager puts them in settings.json as
+# auto_install_extensions, each set to true.
+import:
+  home-manager: programs.zed-editor
+  options:
+    userSettings: settings
+    extensions: { to: settings, at: auto_install_extensions, each: true }

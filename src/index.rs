@@ -338,6 +338,87 @@ fn icons_tar() -> String {
 /// A pinned catalog its server no longer has isn't asked for again for this long.
 const GONE_FOR: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
 
+/// What this computer has taken of the catalog, so an older one served again (by a mirror, a
+/// cache in between, or a server that lost it) isn't taken in its place: holding back updates,
+/// or bringing back a cache a newer catalog dropped. In the var folder, as catalog-seen.json.
+#[derive(Debug, Default, serde::Serialize, Deserialize)]
+struct Seen {
+    /// The newest time a trusted key vouched a catalog here was made (unix seconds).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    made: Option<u64>,
+    /// Each signed catalog's sha256 as it was taken, newest last.
+    #[serde(default)]
+    took: Vec<String>,
+}
+
+const SEEN_FILE: &str = "catalog-seen.json";
+/// How many catalogs taken are remembered: years of daily ones.
+const SEEN_KEEP: usize = 2000;
+
+/// What a catalog's `.sig` signs to say when the catalog was made: a line
+/// `made <unix seconds> <key name>:<base64>`, the key's catalog signature of this text's
+/// sha256. A nami from before reads it as a key it doesn't know and goes on to the next line.
+pub fn freshness_statement(json_sha256: &str, made: u64) -> String {
+    format!("nami-catalog-made-v1:{json_sha256}:{made}")
+}
+
+/// The `.sig` line saying the catalog with this sha256 was `made`, signed by catalog key
+/// `key` named `name`: for whoever signs catalogs (`nami catalog sign`).
+pub fn made_line(name: &str, key: &ed25519_dalek::SigningKey, json_sha256: &str, made: u64) -> String {
+    use base64::Engine;
+    use ed25519_dalek::Signer;
+    let said = crate::catalog::sha256_hex(freshness_statement(json_sha256, made).as_bytes());
+    let sig = key.sign(format!("tray-catalog-v1:{said}").as_bytes());
+    format!("made {made} {name}:{}", base64::engine::general_purpose::STANDARD.encode(sig.to_bytes()))
+}
+
+/// When a trusted key says the catalog with this sha256 was made: the newest such line.
+fn signed_made(keys: &crate::catalog::CatalogKeys, json_sha256: &str, sig_text: &str) -> Option<u64> {
+    sig_text.lines().filter_map(|l| {
+        let (t, sig) = l.trim().strip_prefix("made ")?.split_once(' ')?;
+        let t: u64 = t.parse().ok()?;
+        let said = crate::catalog::sha256_hex(freshness_statement(json_sha256, t).as_bytes());
+        keys.verify_sha256(&said, sig.trim()).ok().map(|_| t)
+    }).max()
+}
+
+fn read_seen(store: &Store) -> Seen {
+    fs::read(store.var_dir().join(SEEN_FILE)).ok().and_then(|d| serde_json::from_slice(&d).ok()).unwrap_or_default()
+}
+
+/// A signed catalog is taken only if it's not older than the one here: made no earlier, by
+/// the time its signature vouches for; with no such time, not one taken before and since
+/// replaced. Once catalogs here have said when they were made, one that doesn't isn't taken.
+fn check_fresh(store: &Store, from: &str, sha: &str, made: Option<u64>) -> Result<()> {
+    let seen = read_seen(store);
+    let held = "the catalog wasn't updated";
+    match (made, seen.made) {
+        (Some(m), Some(had)) if m < had => bail!(
+            "{held}: {from} serves one made {}, older than the one this computer has ({}). The one here stays; nami tries again at the next update.",
+            crate::openpgp::date(m),
+            crate::openpgp::date(had)
+        ),
+        (Some(_), _) => return Ok(()),
+        (None, Some(had)) => bail!("{held}: {from} doesn't say when it was made, though the one here does ({}). The one here stays.", crate::openpgp::date(had)),
+        (None, None) => {}
+    }
+    if seen.took.last().map(String::as_str) != Some(sha) && seen.took.iter().any(|t| t == sha) {
+        bail!("{held}: {from} serves an older catalog, one this computer had before the one it has now. The one here stays; nami tries again at the next update.");
+    }
+    Ok(())
+}
+
+fn note_taken(store: &Store, sha: &str, made: Option<u64>) -> Result<()> {
+    let mut seen = read_seen(store);
+    if seen.took.last().map(String::as_str) != Some(sha) {
+        seen.took.push(sha.to_string());
+    }
+    let extra = seen.took.len().saturating_sub(SEEN_KEEP);
+    seen.took.drain(..extra);
+    seen.made = seen.made.max(made);
+    write_atomic(&store.var_dir().join(SEEN_FILE), &serde_json::to_vec_pretty(&seen)?)
+}
+
 impl Index {
     fn signed_words(signer: &str, keys: &crate::catalog::CatalogKeys, more: &str) -> String {
         match keys.signer_words(signer).as_str() {
@@ -462,24 +543,25 @@ impl Index {
         let signed = match Self::read_source(store, &format!("{from}.sig"))? {
             Some(sig) => {
                 let keys = crate::catalog::CatalogKeys::of(store);
-                let signer = match keys.verify(&raw, &String::from_utf8_lossy(&sig)) {
+                let sig = String::from_utf8_lossy(&sig).into_owned();
+                let signer = match keys.verify(&raw, &sig) {
                     Ok(signer) => signer,
                     Err(e) if e.downcast_ref::<crate::catalog::Untrusted>().is_some() => return Err(Self::untrusted(store, from, e)),
                     Err(e) => return Err(e.context(format!("{from}: signature check failed"))),
                 };
                 crate::say!("{}", Self::signed_words(&signer, &keys, ""));
-                true
+                Some(sig)
             }
             None if unsigned => {
                 crate::say!("warning: {from} isn't signed; accepted because of --unsigned");
-                false
+                None
             }
             None => anyhow::bail!("{from} isn't signed ({from}.sig is missing); use a signed catalog, or pass --unsigned for one you built yourself"),
         };
         let mut reader: Box<dyn Read> = if from.ends_with(".xz") { Box::new(liblzma::read::XzDecoder::new(&raw[..])) } else { Box::new(&raw[..]) };
         let mut data = Vec::new();
         reader.read_to_end(&mut data)?;
-        Self::install(store, from, &data, signed)
+        Self::install(store, from, &data, signed.as_deref())
     }
 
     /// When the server signed the new catalog's JSON: nothing to download if
@@ -516,7 +598,7 @@ impl Index {
         drop(have);
         let signer = keys.verify(&data, &sig).context("the patched catalog isn't the one signed")?;
         crate::say!("{}", Self::signed_words(&signer, &keys, &format!("; {} KB of changes", patch.len().div_ceil(1024))));
-        Self::install(store, from, &data, true).map(Some)
+        Self::install(store, from, &data, Some(&sig)).map(Some)
     }
 
     /// A catalog signed by a key this computer doesn't trust: the one here
@@ -531,10 +613,20 @@ impl Index {
         )
     }
 
-    fn install(store: &Store, from: &str, data: &[u8], signed: bool) -> Result<usize> {
+    /// `sig`: the signature it came with, checked already; None when taken unsigned.
+    fn install(store: &Store, from: &str, data: &[u8], sig: Option<&str>) -> Result<usize> {
+        let signed = sig.is_some();
+        let sha = crate::catalog::sha256_hex(data);
+        let stamp = sig.and_then(|s| signed_made(&crate::catalog::CatalogKeys::of(store), &sha, s));
+        if signed {
+            check_fresh(store, from, &sha, stamp)?;
+        }
         let made = crate::index_file::make(data)?;
         let path = store.var_dir().join("index.json");
         write_atomic(&path, data)?;
+        if signed {
+            note_taken(store, &sha, stamp)?;
+        }
         // If it can't be kept, the next reader makes it again.
         let _ = crate::index_file::keep(&path, &made.idx);
         Self::trust_caches(store, made.caches.clone(), made.any_cache, signed)?;
@@ -1173,13 +1265,14 @@ mod tests {
         let mut xz = liblzma::write::XzEncoder::new(Vec::new(), 6);
         std::io::Write::write_all(&mut xz, &json).unwrap();
         fs::write(&xz_file, xz.finish().unwrap()).unwrap();
-        crate::catalog::sign(store, &xz_file, Some("tray-1")).unwrap();
+        // Without saying when it was made, as catalogs were signed before: tests stamp their own.
+        crate::catalog::sign_made(store, &xz_file, Some("tray-1"), None).unwrap();
         let named: Vec<(String, &[u8])> = icons.iter().map(|(a, b)| (format!("{a}.png"), *b)).collect();
         fs::write(dir.join(icons_tar()), tar(&named.iter().map(|(n, b)| (n.as_str(), *b)).collect::<Vec<_>>())).unwrap();
         if new_server {
             let json_file = dir.join(&format!("index-{}.json", crate::index::SYSTEM));
             fs::write(&json_file, &json).unwrap();
-            crate::catalog::sign(store, &json_file, Some("tray-1")).unwrap();
+            crate::catalog::sign_made(store, &json_file, Some("tray-1"), None).unwrap();
             fs::remove_file(&json_file).unwrap();
             fs::create_dir_all(site.join("menu/objects")).unwrap();
             for (_, body) in icons {
@@ -1265,7 +1358,7 @@ mod tests {
         fs::create_dir_all(dir.join("patches")).unwrap();
         fs::write(dir.join(format!("patches/{}.zst", crate::catalog::sha256_hex(&three))), make_patch(&three, four.to_string().as_bytes()).unwrap()).unwrap();
         fs::rename(dir.join(&format!("index-{}.json", crate::index::SYSTEM)), dir.join(&format!("index-{}.json.xz", crate::index::SYSTEM))).unwrap();
-        crate::catalog::sign(&store, &dir.join(&format!("index-{}.json.xz", crate::index::SYSTEM)), Some("stranger-1")).unwrap();
+        crate::catalog::sign_made(&store, &dir.join(&format!("index-{}.json.xz", crate::index::SYSTEM)), Some("stranger-1"), None).unwrap();
         fs::write(&site.join("menu/chan"), "r4").unwrap();
         // Said as what it is, and what to do; the whole catalog isn't downloaded for nothing.
         let said = format!("{:#}", Index::update(&store, chan, false).unwrap_err());
@@ -1274,6 +1367,102 @@ mod tests {
         let said = format!("{:#}", Index::update(&store, chan, false).unwrap_err());
         assert!(said.contains("doesn't trust"), "{said}");
         assert_eq!(installed(), three);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn an_older_catalog_served_again_isnt_taken() {
+        let root = std::env::temp_dir().join(format!("nami-catalog-rollback-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let store = Store::open_direct(&root, false).unwrap();
+        let key = crate::push::keygen(&store, "tray-1").unwrap();
+        crate::catalog::trust(&store, &key).unwrap();
+        let site = root.join("site");
+        let chan = site.join("menu/chan");
+        let chan = chan.to_str().unwrap();
+        let installed = || fs::read(store.var_dir().join("index.json")).unwrap();
+
+        // Catalogs as they're signed today, without a time: one taken before and since
+        // replaced isn't taken again.
+        let one = publish(&store, &site, "r1", &packages("2.12", &[]), &[], false);
+        Index::update(&store, chan, false).unwrap();
+        let two = publish(&store, &site, "r2", &packages("2.13", &[]), &[], false);
+        Index::update(&store, chan, false).unwrap();
+        assert_eq!(installed(), two);
+        Index::update(&store, chan, false).unwrap();
+        fs::write(site.join("menu/chan"), "r1").unwrap();
+        let said = format!("{:#}", Index::update(&store, chan, false).unwrap_err());
+        assert!(said.contains("older catalog"), "{said}");
+        assert_eq!(installed(), two);
+        let _ = one;
+
+        // Signed with when they were made: never one made before the one here.
+        let (name, secret) = crate::push::load_key(&store, Some("tray-1")).unwrap();
+        let stamp = |rev: &str, json: &[u8], made: u64| {
+            let sig = site.join(format!("menu/{rev}/index-{}.json.xz.sig", crate::index::SYSTEM));
+            let mut text = fs::read_to_string(&sig).unwrap();
+            text.push_str(&made_line(&name, &secret, &crate::catalog::sha256_hex(json), made));
+            text.push('\n');
+            fs::write(&sig, text).unwrap();
+        };
+        let three = publish(&store, &site, "r3", &packages("2.14", &[]), &[], false);
+        stamp("r3", &three, 1_800_000_000);
+        Index::update(&store, chan, false).unwrap();
+        assert_eq!(installed(), three);
+        let old = publish(&store, &site, "r0", &packages("2.11", &[]), &[], false);
+        stamp("r0", &old, 1_700_000_000);
+        let said = format!("{:#}", Index::update(&store, chan, false).unwrap_err());
+        assert!(said.contains("older than the one this computer has"), "{said}");
+        // Its time taken off: not taken either, once catalogs here have said theirs.
+        publish(&store, &site, "r0", &packages("2.11", &[]), &[], false);
+        assert!(Index::update(&store, chan, false).is_err());
+        // A time signed by a key this computer doesn't trust doesn't count.
+        crate::push::keygen(&store, "stranger-1").unwrap();
+        let (sname, ssecret) = crate::push::load_key(&store, Some("stranger-1")).unwrap();
+        let sig = site.join(format!("menu/r0/index-{}.json.xz.sig", crate::index::SYSTEM));
+        let text = format!("{}{}\n", fs::read_to_string(&sig).unwrap(), made_line(&sname, &ssecret, &crate::catalog::sha256_hex(&old), 1_900_000_000));
+        fs::write(&sig, text).unwrap();
+        assert!(Index::update(&store, chan, false).is_err());
+        assert_eq!(installed(), three);
+        // A newer one, made later: taken.
+        let four = publish(&store, &site, "r4", &packages("2.15", &[]), &[], false);
+        stamp("r4", &four, 1_800_086_400);
+        Index::update(&store, chan, false).unwrap();
+        assert_eq!(installed(), four);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    // `nami catalog sign` says when an index was made, in a line every nami reads past.
+    #[test]
+    fn a_signed_index_says_when_it_was_made() {
+        let root = std::env::temp_dir().join(format!("nami-catalog-made-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let store = Store::open_direct(&root, false).unwrap();
+        let key = crate::push::keygen(&store, "tray-1").unwrap();
+        crate::catalog::trust(&store, &key).unwrap();
+        let json = packages("2.12", &[]).to_string().into_bytes();
+        let xz_file = root.join(format!("index-{}.json.xz", crate::index::SYSTEM));
+        let mut xz = liblzma::write::XzEncoder::new(Vec::new(), 6);
+        std::io::Write::write_all(&mut xz, &json).unwrap();
+        let packed = xz.finish().unwrap();
+        fs::write(&xz_file, &packed).unwrap();
+        let before = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        crate::catalog::sign(&store, &xz_file, Some("tray-1")).unwrap();
+        let sig = fs::read_to_string(format!("{}.sig", xz_file.display())).unwrap();
+        let keys = crate::catalog::CatalogKeys::of(&store);
+        let made = signed_made(&keys, &crate::catalog::sha256_hex(&json), &sig).expect("a made line");
+        assert!(made >= before && made < before + 60, "{made}");
+        // Read as before: the signature still checks, the new line passed over as a key it
+        // doesn't know, both by today's reader and by one that reads the first line alone.
+        assert_eq!(keys.verify(&packed, &sig).unwrap(), "tray-1");
+        assert_eq!(keys.verify(&packed, sig.lines().next().unwrap()).unwrap(), "tray-1");
+        assert!(sig.lines().nth(1).unwrap().starts_with("made "));
+        // A history isn't a catalog: nothing said of it.
+        let versions = root.join(crate::index::beside("versions"));
+        fs::create_dir_all(&versions).unwrap();
+        fs::write(versions.join("ab.json"), "{}").unwrap();
+        crate::catalog::sign(&store, &versions, Some("tray-1")).unwrap();
+        assert_eq!(fs::read_to_string(versions.join("ab.json.sig")).unwrap().lines().count(), 1);
         fs::remove_dir_all(&root).unwrap();
     }
 

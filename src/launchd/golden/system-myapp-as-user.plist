@@ -10,7 +10,7 @@
   <array>
     <string>/bin/sh</string>
     <string>-c</string>
-    <string>/bin/wait4path /nix/store &amp;&amp; /bin/mkdir -p /var/lib/myapp /var/run/myapp &amp;&amp; /usr/sbin/chown myapp:300 /var/lib/myapp /var/run/myapp &amp;&amp; exec /usr/sbin/chroot -u myapp -g 300 / "$@"</string>
+    <string>/bin/wait4path /nix/store &amp;&amp; /bin/mkdir -p /var/lib/myapp /var/run/myapp &amp;&amp; /usr/sbin/chown -h myapp:300 /var/lib/myapp /var/run/myapp &amp;&amp; exec /usr/sbin/chroot -u myapp -g 300 / "$@"</string>
     <string>sh</string>
     <string>/opt/myapp/bin/server</string>
   </array>

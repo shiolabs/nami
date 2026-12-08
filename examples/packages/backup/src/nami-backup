@@ -14,6 +14,7 @@ jq=@jq@
 PATH=/run/current-system/sw/bin:$PATH
 conf=${NAMI_BACKUP_CONF:-/etc/nami-backup.conf}
 state=${NAMI_BACKUP_STATE:-/var/lib/nami-backup}
+run=${NAMI_BACKUP_RUN:-/run/nami-backup}
 export RESTIC_PASSWORD_FILE=${NAMI_BACKUP_PASSWORD:-/run/nami/secrets/backup-password}
 export RESTIC_CACHE_DIR=${NAMI_BACKUP_CACHE:-/var/cache/nami-backup}
 # What's backed up, and where a restore goes (nami doctor's check: a folder of its own).
@@ -41,16 +42,34 @@ note() {
 }
 
 # Where the backups are (RESTIC_REPOSITORY), or why it can't be reached now.
-# A disk is opened at /run/nami-backup/disk while it's used.
+# A disk is opened at /run/nami-backup/disk while it's used: root's alone, and
+# nothing on it runs (no programs, no devices, no setuid).
+# The disk is the one set up for it, by its file system's UUID: disk-uuid in
+# the settings, or the one it first backed up to (noted in $state/disk-uuid),
+# never just any disk with its name.
 mnt=
+first=
 reach() {
   case $to in
     disk:*)
       label=${to#disk:}
-      dev=$(blkid -L "$label" 2>/dev/null) || { why="the disk $label isn't plugged in"; return 1; }
-      mnt=/run/nami-backup/disk
+      uuid=$(get disk-uuid | head -n 1)
+      [ -n "$uuid" ] || uuid=$(cat "$state/disk-uuid" 2>/dev/null || true)
+      if [ -n "$uuid" ]; then
+        dev=$(blkid -U "$uuid" 2>/dev/null) || {
+          if blkid -L "$label" >/dev/null 2>&1; then why="the disk named $label that's plugged in isn't the one the backups are on"
+          else why="the disk $label isn't plugged in"; fi
+          return 1
+        }
+      else
+        dev=$(blkid -L "$label" 2>/dev/null) || { why="the disk $label isn't plugged in"; return 1; }
+        first=$(blkid -s UUID -o value "$dev" 2>/dev/null || true)
+      fi
+      mkdir -p -m 0700 "$run"
+      chmod 0700 "$run"
+      mnt=$run/disk
       mkdir -p "$mnt"
-      mountpoint -q "$mnt" || mount "$dev" "$mnt" || { why="the disk $label couldn't be opened"; mnt=; return 1; }
+      mountpoint -q "$mnt" || mount -o nosuid,nodev,noexec "$dev" "$mnt" || { why="the disk $label couldn't be opened"; mnt=; return 1; }
       export RESTIC_REPOSITORY="$mnt/nami-backup/$host"
       # (A disk an older nami backed up to: its folder, as it is.)
       [ -e "$RESTIC_REPOSITORY" ] || [ ! -d "$mnt/tray-backup/$host" ] || RESTIC_REPOSITORY="$mnt/tray-backup/$host"
@@ -83,6 +102,8 @@ run)
     echo "starting the backups at $to"
     $restic init >/dev/null || { note failed "the backups couldn't be started at $to"; exit 1; }
   fi
+  # The disk it backs up to from now on: this one.
+  [ -z "$first" ] || echo "$first" > "$state/disk-uuid"
   # This computer's first backup: the newest from before it (the same
   # computer, made again), to offer bringing back.
   if [ ! -e "$state/before" ]; then

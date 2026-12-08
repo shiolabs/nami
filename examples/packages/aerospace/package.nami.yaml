@@ -1,0 +1,23 @@
+# AeroSpace, the tiling window manager for macOS, with its settings written
+# by nami.
+#
+#   packages:
+#     - aerospace:
+#         settings:                        # ~/.config/aerospace/aerospace.toml
+#           gaps: { inner: { horizontal: 8, vertical: 8 } }
+#           mode: { main: { binding: { alt-h: focus left } } }
+extends: aerospace
+settings-files:
+  settings:
+    path: ~/.config/aerospace/aerospace.toml
+    format: toml
+    keys:
+      gaps: map
+      mode: map
+# Home Manager's programs.aerospace (userSettings in its earlier releases),
+# for `nami import`.
+import:
+  home-manager: programs.aerospace
+  options:
+    settings: settings
+    userSettings: settings

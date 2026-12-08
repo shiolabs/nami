@@ -301,9 +301,8 @@ fn go(g: &mut Shell, cx: &mut Context<Shell>) {
 
 /// A Mac's root step: `nami gc --now` as root, macOS asking for an administrator's password.
 pub fn as_administrator(nami: &str) -> (String, Vec<String>) {
-    let run = format!("{nami} gc --now");
-    let script = format!("do shell script \"{}\" with prompt \"nami wants to free up space on this Mac.\" with administrator privileges", run.replace('\\', "\\\\").replace('"', "\\\""));
-    ("/usr/bin/osascript".into(), vec!["-e".into(), script])
+    use crate::pages::uninstall_nami::{as_mac_administrator, shell_word};
+    as_mac_administrator(&format!("{} gc --now", shell_word(nami)), "nami wants to free up space on this Mac.")
 }
 
 fn bytes_of(s: &Seen, part: &str) -> u64 {
@@ -555,7 +554,7 @@ mod tests {
         assert_eq!(steps(&freeing(&[1], &[], 10, false), false), vec![Step::Yours]);
         let (p, args) = as_administrator("/nix/var/nami/bin/nami");
         assert_eq!(p, "/usr/bin/osascript");
-        assert_eq!(args[1], "do shell script \"/nix/var/nami/bin/nami gc --now\" with prompt \"nami wants to free up space on this Mac.\" with administrator privileges");
+        assert_eq!(args[1], "do shell script \"'/nix/var/nami/bin/nami' gc --now\" with prompt \"nami wants to free up space on this Mac.\" with administrator privileges");
     }
 
     #[test]

@@ -154,7 +154,9 @@ pub fn words(s: Option<&Sandbox>, here: bool) -> String {
 
 pub fn app_id(meta: &crate::bundle_format::Meta) -> String {
     let id = meta.desktop.as_ref().map(|d| d.id.trim_end_matches(".desktop").to_string()).unwrap_or_else(|| meta.name.clone());
-    id.chars().map(|c| if c.is_ascii_alphanumeric() || "-_.".contains(c) { c } else { '_' }).collect()
+    let id: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || "-_.".contains(c) { c } else { '_' }).collect();
+    // It names folders and files: never `.`, `..`, hidden or empty.
+    if id.is_empty() || id.starts_with('.') { format!("_{id}") } else { id }
 }
 
 /// A D-Bus-style app id for the portals, three parts or more: the desktop file's, else made from its name.
@@ -526,5 +528,13 @@ mod tests {
         m.desktop = Some(crate::bundle_format::Desktop { id: "org.gnome.TextEditor.desktop".into(), file: String::new(), icon: None });
         assert_eq!(portal_id(&m), "org.gnome.TextEditor");
         assert!(flatpak_info("org.x.App", &Sandbox::default()).contains("name=org.x.App"));
+        // It names folders: never one that climbs out or hides.
+        for (name, id) in [("..", "_.."), (".", "_."), (".hidden", "_.hidden"), ("", "_"), ("ok", "ok")] {
+            m.desktop = None;
+            m.name = name.into();
+            assert_eq!(app_id(&m), id);
+        }
+        m.desktop = Some(crate::bundle_format::Desktop { id: "...desktop".into(), file: String::new(), icon: None });
+        assert_eq!(app_id(&m), "_..");
     }
 }

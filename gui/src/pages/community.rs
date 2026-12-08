@@ -423,7 +423,7 @@ fn removing_overlay(g: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
             g.explore.removing = None;
             cx.notify();
         })))
-        .child(destructive_button("remove-go", "Remove").on_click(cx.listener(|g, _, _, cx| {
+        .child(destructive_button("remove-go", "Remove").relative().child(crate::look::placed("remove-go")).on_click(cx.listener(|g, _, _, cx| {
             if let Some(r) = g.explore.removing.take() {
                 explore::take_off(g, r.target, &r.attr, cx);
             }

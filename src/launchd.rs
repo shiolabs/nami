@@ -344,7 +344,8 @@ fn program(pre: &[Exec], main: &Exec, dirs: &[String], becomes: Option<&(String,
     if let Some((u, g)) = becomes {
         let (u, g) = (sh_quote(u), sh_quote(g));
         if !dirs.is_empty() {
-            script += &format!(" && /usr/sbin/chown {u}:{g} {folders}");
+            // -h: a link among them is changed itself, never what it points to.
+            script += &format!(" && /usr/sbin/chown -h {u}:{g} {folders}");
         }
         as_them = format!("/usr/sbin/chroot -u {u} -g {g} / ");
     }
@@ -992,29 +993,104 @@ fn ids(user: Option<&str>, group: Option<&str>) -> (Option<u32>, Option<u32>) {
     (account.map(|a| a.uid), gid)
 }
 
+/// The folder at `path`, made where missing (0755), opened one part at a time without
+/// following a link: a folder a service's user owns is theirs to fill with links, and root
+/// must not make or give away something else through one. Only a link root made, in a folder
+/// only root can change (/var is /private/var on a Mac), is followed.
+fn open_dir_unfollowed(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::ffi::CString;
+    use std::os::fd::{AsRawFd, FromRawFd};
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::MetadataExt;
+    let bad = |what: String| std::io::Error::other(what);
+    if !path.is_absolute() {
+        return Err(bad(format!("{} isn't a full path", path.display())));
+    }
+    let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+    let mut dir = fs::File::open("/")?;
+    let mut at = std::path::PathBuf::from("/");
+    for c in path.components().skip(1) {
+        let std::path::Component::Normal(name) = c else { return Err(bad(format!("{}: not a folder's name", path.display()))) };
+        let cname = CString::new(name.as_bytes()).map_err(|_| bad(format!("{}: not a folder's name", path.display())))?;
+        let next = at.join(name);
+        // SAFETY: a valid descriptor and C string; the stat buffer is ours.
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        if unsafe { libc::fstatat(dir.as_raw_fd(), cname.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } != 0 {
+            let e = std::io::Error::last_os_error();
+            if e.kind() != std::io::ErrorKind::NotFound {
+                return Err(e);
+            }
+            // SAFETY: as above.
+            if unsafe { libc::mkdirat(dir.as_raw_fd(), cname.as_ptr(), 0o755) } != 0 {
+                let e = std::io::Error::last_os_error();
+                if e.kind() != std::io::ErrorKind::AlreadyExists {
+                    return Err(e);
+                }
+            }
+        } else if st.st_mode & libc::S_IFMT == libc::S_IFLNK {
+            let parent = dir.metadata()?;
+            if st.st_uid != 0 || parent.uid() != 0 || parent.mode() & 0o022 != 0 {
+                return Err(bad(format!("{} is a link: leaving it as it is", next.display())));
+            }
+            let real = fs::canonicalize(&next)?;
+            dir = {
+                use std::os::unix::fs::OpenOptionsExt;
+                fs::OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_CLOEXEC).open(&real)?
+            };
+            at = real;
+            continue;
+        }
+        // SAFETY: as above; the new descriptor is ours to own.
+        let fd = unsafe { libc::openat(dir.as_raw_fd(), cname.as_ptr(), flags) };
+        if fd < 0 {
+            let e = std::io::Error::last_os_error();
+            return Err(if e.raw_os_error() == Some(libc::ELOOP) { bad(format!("{} is a link: leaving it as it is", next.display())) } else { e });
+        }
+        dir = unsafe { fs::File::from_raw_fd(fd) };
+        at = next;
+    }
+    Ok(dir)
+}
+
+/// The log file at `path`, made if missing, never through a link.
+fn open_log_unfollowed(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::ffi::CString;
+    use std::os::fd::{AsRawFd, FromRawFd};
+    use std::os::unix::ffi::OsStrExt;
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else { return Err(std::io::Error::other(format!("{}: not a file's name", path.display()))) };
+    let dir = open_dir_unfollowed(parent)?;
+    let cname = CString::new(name.as_bytes()).map_err(|_| std::io::Error::other("not a file's name"))?;
+    // SAFETY: a valid descriptor and C string; the new descriptor is ours to own.
+    let fd = unsafe { libc::openat(dir.as_raw_fd(), cname.as_ptr(), libc::O_WRONLY | libc::O_CREAT | libc::O_APPEND | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY | libc::O_CLOEXEC, 0o644 as libc::c_uint) };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let f = unsafe { fs::File::from_raw_fd(fd) };
+    if !f.metadata()?.is_file() {
+        return Err(std::io::Error::other(format!("{} isn't a plain file", path.display())));
+    }
+    Ok(f)
+}
+
 /// The folders and log a job needs, there and its user's.
 fn prepare(p: &Prepare) -> Result<(), String> {
     let (uid, gid) = ids(p.user.as_deref(), p.group.as_deref());
-    let own = |path: &Path| {
+    let own = |f: &fs::File, path: &Path| -> Result<(), String> {
         if uid.is_some() || gid.is_some() {
-            let _ = std::os::unix::fs::chown(path, uid, gid);
+            std::os::unix::fs::fchown(f, uid, gid).map_err(|e| format!("giving {} to its user: {e}", path.display()))?;
         }
+        Ok(())
     };
     for d in &p.dirs {
         let made = !Path::new(d).exists();
-        fs::create_dir_all(d).map_err(|e| format!("making {d}: {e}"))?;
+        let f = open_dir_unfollowed(Path::new(d)).map_err(|e| format!("making {d}: {e}"))?;
         if made || uid.is_some() {
-            own(Path::new(d));
+            own(&f, Path::new(d))?;
         }
     }
     let log = Path::new(&p.log);
-    if let Some(parent) = log.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("making {}: {e}", parent.display()))?;
-    }
-    if !log.exists() {
-        fs::write(log, "").map_err(|e| format!("making {}: {e}", log.display()))?;
-    }
-    own(log);
+    let f = open_log_unfollowed(log).map_err(|e| format!("making {}: {e}", log.display()))?;
+    own(&f, log)?;
     Ok(())
 }
 

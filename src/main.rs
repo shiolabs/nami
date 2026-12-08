@@ -37,6 +37,7 @@ mod casks;
 mod flathub;
 mod gitref;
 mod foreign;
+mod follow;
 mod desktop;
 mod desktop_ctl;
 mod drift;
@@ -57,8 +58,10 @@ mod lock;
 mod log;
 mod machine;
 mod mac_apps;
+mod mac_store;
 mod new;
 mod oldnames;
+mod package_settings;
 mod ops;
 mod query;
 mod recipe;
@@ -249,8 +252,27 @@ fn run(cli: Parsed) -> Result<()> {
     if let Command::Recipe { command: RecipeCommand::Show { address, system, json } } = &cli.command {
         return cmd::catalog::recipe_show(&root, address, *system || profile::is_root(), *json);
     }
-    if let Command::Recipe { command: RecipeCommand::Fork { what, system, json } } = &cli.command {
-        return cmd::catalog::recipe_fork(&root, what, *system || profile::is_root(), *json);
+    if let Command::Recipe { command: RecipeCommand::Fork { what, system, json, yes } } = &cli.command {
+        let system = *system || profile::is_root();
+        let mut copy = what.clone();
+        // A copy in the computer's packages/ folder is set up for everyone: what it does, and a
+        // yes, first, as an install asks. The commit shown is the one copied.
+        if system && !*yes {
+            let asked = cmd::packages::confirm_packages(&root, std::slice::from_ref(what), true, *json)?;
+            if let Some((a, Some(c))) = asked.first().map(|p| community::split_approved(p))
+                && gitref::parse(a, gitref::Use::Repo).is_ok_and(|r| r.git_ref.is_none())
+            {
+                copy = format!("{a}@{c}");
+            }
+            // Someone who isn't root: nami's daemon copies it, already asked.
+            if !profile::is_root() {
+                let mut args: Vec<String> = std::env::args().skip(1).map(|a| if a == *what { copy.clone() } else { a }).collect();
+                args.push("--yes".into());
+                let code = daemon::client::run(&store::daemon_socket(&root), &args, &std::env::current_dir()?)?;
+                std::process::exit(code);
+            }
+        }
+        return cmd::catalog::recipe_fork(&root, &copy, system, *json);
     }
     if let Command::Recipe { command: RecipeCommand::Diff { name, system, json } } = &cli.command {
         return cmd::catalog::recipe_diff(&root, name, *system || profile::is_root(), *json);
@@ -277,6 +299,10 @@ fn run(cli: Parsed) -> Result<()> {
     }
     if says_user(&cli.command) && profile::is_root() {
         anyhow::bail!("--user is your own user.nami.yaml: run it without sudo");
+    }
+    // `nami install --yes`, as typed: a cask's installer package runs as root without asking.
+    if matches!(cli.command, Command::Install { yes: true, .. }) {
+        casks::pkg::assume_yes();
     }
     let cli = match cli.command {
         // Arms that return here run without the daemon or the store's lock.
@@ -325,6 +351,7 @@ fn run(cli: Parsed) -> Result<()> {
             return Ok(());
         }
         Command::HookEnv { fish } => return cmd::project::hook_env(&root, fish),
+        Command::Allow { dir, remove } => return cmd::project::allow(dir, remove),
         Command::New { folder, from, force, json } => return cmd::project::new(&root, folder, from, force, json),
         Command::Project { command: ProjectCommand::List { json } } => return cmd::project::list_projects(&root, json),
         Command::Project { command: ProjectCommand::Tasks { json } } => return cmd::project::tasks(json),
@@ -391,7 +418,7 @@ fn run(cli: Parsed) -> Result<()> {
         // A recipe from someone's repo: what it does, and a yes, before anything changes.
         // A package that does more than install its program: what it does, and a yes, first.
         Command::Install { packages, system, json, yes: false } if packages.iter().any(|p| cmd::packages::asks_first(p)) => {
-            cmd::packages::confirm_packages(&root, &packages, system || profile::is_root(), json)?;
+            let packages = cmd::packages::confirm_packages(&root, &packages, system || profile::is_root(), json)?;
             Cli { color: style::Choice::Auto, command: Command::Install { packages, system, json, yes: true } }
         }
         other => Cli { color: style::Choice::Auto, command: other },
@@ -468,7 +495,7 @@ fn run(cli: Parsed) -> Result<()> {
         Command::SystemInit { from } => cmd::setup::system_init(&store, &profiles, from)?,
         Command::Doctor { json, .. } => cmd::misc::doctor(&store, &profiles, json)?,
         Command::Gc { old, keep, older_than, now, .. } => cmd::generations::gc(&store, &profiles, old, keep, older_than, now)?,
-        Command::AttachBundleRuntime { .. } | Command::Completions { .. } | Command::Backup { .. } | Command::Sync { .. } | Command::Desktop(_) | Command::Mcp | Command::Proposals { .. } | Command::Propose { .. } | Command::Daemon | Command::Secret { .. } | Command::Config { .. } | Command::Check { .. } | Command::Options { .. } | Command::Show { .. } | Command::Import { .. } | Command::Libraries { .. } | Command::Start { .. } | Command::AddToLauncher { .. } | Command::PackageInfo { .. } | Command::OpenPackage { .. } | Command::FileApps { .. } | Command::Search { .. } | Command::Info { .. } | Command::Versions { .. } | Command::Project { .. } | Command::Hook { .. } | Command::Try { .. } | Command::HookEnv { .. } | Command::Up { .. } | Command::Down { .. } | Command::Logs { .. } | Command::Storage { .. } => unreachable!(),
+        Command::AttachBundleRuntime { .. } | Command::Completions { .. } | Command::Backup { .. } | Command::Sync { .. } | Command::Desktop(_) | Command::Mcp | Command::Proposals { .. } | Command::Propose { .. } | Command::Daemon | Command::Secret { .. } | Command::Config { .. } | Command::Check { .. } | Command::Options { .. } | Command::Show { .. } | Command::Import { .. } | Command::Libraries { .. } | Command::Start { .. } | Command::AddToLauncher { .. } | Command::PackageInfo { .. } | Command::OpenPackage { .. } | Command::FileApps { .. } | Command::Search { .. } | Command::Info { .. } | Command::Versions { .. } | Command::Project { .. } | Command::Hook { .. } | Command::Try { .. } | Command::HookEnv { .. } | Command::Allow { .. } | Command::Up { .. } | Command::Down { .. } | Command::Logs { .. } | Command::Storage { .. } => unreachable!(),
     }
     Ok(())
 }

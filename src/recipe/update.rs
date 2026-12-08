@@ -19,6 +19,9 @@ pub fn update(store: &Store, dir: &Path, version: Option<&str>, refetch: bool) -
     let text = std::fs::read_to_string(&file).with_context(|| format!("no recipe at {}", file.display()))?;
     let (build, _) = crate::build::split_package(&text).with_context(|| format!("in {}", file.display()))?;
     let recipe: Recipe = serde_yaml::from_value(serde_yaml::Value::Mapping(build.ok_or_else(|| anyhow!("{}: nothing to build, so nothing to update", file.display()))?)).with_context(|| format!("in {}", file.display()))?;
+    if recipe.version == crate::follow::LATEST {
+        bail!("{}: it follows its newest release (version: latest): `nami upgrade` moves it", file.display());
+    }
     let source = match &recipe.source {
         Some(Sources::One(s)) if s.url.is_some() && !s.is_deb() => s,
         Some(Sources::One(s)) if s.is_deb() => bail!("{}: a Debian package's package file: write it again with `nami package from-deb`", file.display()),
