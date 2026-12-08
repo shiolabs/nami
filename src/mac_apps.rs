@@ -79,7 +79,10 @@ fn usable(name: &str) -> bool {
 
 /// The apps a copy has: itself, or a suite's apps at its top.
 fn bundles(p: &Path) -> Vec<PathBuf> {
-    if p.extension().is_some_and(|e| e == "app") {
+    // (Also an app under the names it has while being swapped: .X.app.nami-new, .X.app.nami-old.)
+    let name = p.file_name().unwrap_or_default().to_string_lossy();
+    let name = name.strip_suffix(".nami-new").or_else(|| name.strip_suffix(".nami-old")).unwrap_or(&name);
+    if name.ends_with(".app") {
         return vec![p.to_path_buf()];
     }
     let mut out: Vec<PathBuf> = fs::read_dir(p).into_iter().flatten().flatten().map(|e| e.path()).filter(|a| a.extension().is_some_and(|e| e == "app") && a.symlink_metadata().is_ok_and(|m| m.is_dir())).collect();
@@ -620,6 +623,17 @@ pub(crate) fn is_open(_app: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_app_being_swapped_is_still_an_app() {
+        let d = scratch("swapped");
+        for n in [".Rectangle.app.nami-new", ".Rectangle.app.nami-old", "Rectangle.app"] {
+            let p = d.join(n);
+            std::fs::create_dir_all(p.join("Contents")).unwrap();
+            assert_eq!(bundles(&p), vec![p.clone()], "{n}");
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
+
     use super::*;
     use std::os::unix::fs::MetadataExt;
 
