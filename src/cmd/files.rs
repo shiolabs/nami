@@ -57,7 +57,8 @@ pub(crate) fn ensure_system_config(profiles: &Profiles) -> Result<PathBuf> {
         None => "packages:\n".into(),
     };
     std::fs::write(&file, format!("# The system's apps, for everyone who uses this computer. Admins can change this file;\n# `sudo nami apply` makes the computer match. Each person's own settings are in their user.nami.yaml.\n{}", text.lines().filter(|l| !l.starts_with("# Generated")).collect::<Vec<_>>().join("\n") + "\n"))?;
-    share_with_admins(dir, 0o2755)?;
+    // /etc/nami is nami's own link to its folder in nami-config (root's): that folder is shared.
+    share_with_admins(&dir.canonicalize().with_context(|| format!("reading {}", dir.display()))?, 0o2755)?;
     profile::for_admins(&file)?;
     println!("wrote {}", file.display());
     Ok(file)
