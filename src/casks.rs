@@ -428,7 +428,7 @@ pub fn plan(c: &Cask, here: &Platform) -> std::result::Result<Plan, String> {
     if url.starts_with("http://") && !here_only {
         return Err(format!("{name}'s download isn't on https, so nami doesn't download it"));
     }
-    if !url.starts_with("https://") {
+    if !url.starts_with("https://") && !here_only {
         return Err(format!("{name}'s download isn't a web address nami downloads ({})", url.split(':').next().unwrap_or_default()));
     }
     let sha256 = match c.sha256.as_deref().map(str::trim) {
