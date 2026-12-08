@@ -141,7 +141,7 @@ source:
 
 ## Follow the newest release
 
-A program its makers publish on GitHub can follow their releases, with no version or hash to change by hand. Write `version: latest`, and in `source:` the repo and which file of each release to take. `*` stands for any text, so the pattern still matches when the version in the file name changes.
+A program its makers publish on GitHub can follow their releases, with no version or hash to change by hand. (On Linux for now: a Mac doesn't build packages from source yet.) Write `version: latest`, and in `source:` the repo and which file of each release to take. `*` stands for any text, so the pattern still matches when the version in the file name changes.
 
 ```yaml file="packages/bat-bin/package.nami.yaml"
 name: bat-bin

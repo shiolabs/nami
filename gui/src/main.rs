@@ -107,9 +107,12 @@ fn own_file() -> Value {
     text.and_then(|t| crate::nami::yaml(&t).ok()).and_then(|v| serde_json::to_value(v).ok()).unwrap_or(Value::Null)
 }
 
+/// This window's Frosted glass: an app's, so solid unless Frosted glass in apps is on
+/// (`glass-in-apps`), as the desktop's settings.rs has it.
 fn glass_of(user: &Value) -> crate::look::Glass {
     let look = &user["namios"]["appearance"];
-    crate::look::Glass::read(look["glass"].as_str(), look["blur"].as_str(), look["reduce-transparency"].as_bool() == Some(true), look["theme"].as_str() == Some(themes::HIGH_CONTRAST))
+    let glass = crate::look::Glass::read(look["glass"].as_str(), look["blur"].as_str(), look["reduce-transparency"].as_bool() == Some(true), look["theme"].as_str() == Some(themes::HIGH_CONTRAST));
+    glass.in_apps(look["glass-in-apps"].as_bool())
 }
 
 fn follow_look(user: &Value, cx: &mut App) {

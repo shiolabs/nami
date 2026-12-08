@@ -668,37 +668,6 @@ otool -L hi
 nami env | grep -q '^export stdenv=' || fail "nami env has no stdenv"
 cd "$work"
 
-step "a package that follows its GitHub releases (version: latest): fd's newest, for this Mac"
-# GitHub's live API: the newest release, its file for this Mac picked by the pattern, checked
-# against the SHA-256 GitHub gives, and pinned in nami.lock for this kind of computer.
-fol=$work/follow/fd-latest
-mkdir -p "$fol"
-cat > "$fol/package.nami.yaml" <<'EOF'
-name: fd-latest
-version: latest
-source:
-  aarch64-darwin: { github: sharkdp/fd, asset: "fd-*-aarch64-apple-darwin.tar.gz" }
-  x86_64-darwin: { github: sharkdp/fd, asset: "fd-*-x86_64-apple-darwin.tar.gz" }
-install: |
-  mkdir -p $out/bin
-  cp fd $out/bin/fd-latest
-EOF
-cd "$work/follow"
-nami build ./fd-latest > built.txt 2> said.txt || { cat said.txt; fail "nami build of a version: latest package failed"; }
-cat said.txt
-out=$(tail -1 built.txt)
-"$out/bin/fd-latest" --version || fail "the release's fd doesn't run"
-grep -q "\"$system\"" fd-latest/nami.lock && grep -q '"latest"' fd-latest/nami.lock || { cat fd-latest/nami.lock; fail "no release pinned for $system"; }
-grep -q '"url": "https://github.com/sharkdp/fd/releases/download/' fd-latest/nami.lock || fail "the pin isn't fd's own release download"
-grep -q 'pinned in nami.lock' said.txt || fail "the first build didn't say what it pinned"
-# Built again: the pin, the same build, and nothing looked up or said.
-cp fd-latest/nami.lock lock-before
-nami build ./fd-latest > built2.txt 2> said2.txt || { cat said2.txt; fail "building the pinned release again failed"; }
-cmp -s lock-before fd-latest/nami.lock || fail "a second build moved the pin"
-[ "$(tail -1 built2.txt)" = "$out" ] || fail "the pinned release built something else"
-! grep -q 'pinned in nami.lock' said2.txt || fail "a second build looked the release up again"
-cd "$work"
-
 step "what a copy costs: a copy, a clone into Applications (with /nix as a folder: the same volume), a clone within /nix"
 # (go's store path, a few hundred MB: as a big app would be. Said, not checked.)
 big=$(ls -d /nix/store/*-go-1.* 2>/dev/null | grep -v '\.drv$' | head -1)

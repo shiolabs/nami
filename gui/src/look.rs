@@ -922,6 +922,11 @@ impl Glass {
         Glass::ALL.into_iter().find(|g| g.word() == word)
     }
 
+    /// Apps' windows (`glass-in-apps`): solid unless it's on, then this step.
+    pub fn in_apps(self, glass_in_apps: Option<bool>) -> Glass {
+        if glass_in_apps == Some(true) { self } else { Glass::Off }
+    }
+
     pub fn word(self) -> &'static str {
         match self {
             Glass::Off => "off",

@@ -699,6 +699,8 @@ impl<'a> Builder<'a> {
     /// sandbox's /nix/store is a writable staging directory with the inputs
     /// mounted read-only inside it.
     fn sandbox(&self, job: &Job, outputs: &BTreeMap<String, String>, fixed: Option<(&str, &str)>, nix_outputs: bool) -> Result<()> {
+        // (Building in a sandbox is Linux's for now: a Mac takes what's built from the cache.)
+        anyhow::ensure!(!crate::index::MAC, "{}: building packages from source isn't on Macs yet; nami installs what's already built for a Mac (nixpkgs' cache, Homebrew's casks)", job.name);
         let bwrap = self.output(self.index.get("bubblewrap")?, "out")?;
         self.store.realise(std::slice::from_ref(&bwrap))?;
         let closure = self.store.closure(&job.inputs)?;
