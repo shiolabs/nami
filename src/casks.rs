@@ -423,7 +423,9 @@ pub fn plan(c: &Cask, here: &Platform) -> std::result::Result<Plan, String> {
     }
     let version = c.version.clone().filter(|v| !v.trim().is_empty()).ok_or_else(|| format!("{name}: Homebrew's cask has no version of it for this Mac"))?;
     let url = c.url.clone().filter(|u| !u.trim().is_empty()).ok_or_else(|| format!("{name}: Homebrew's cask has no download of it for this Mac"))?;
-    if url.starts_with("http://") {
+    // (Plain http only from this computer itself: it never crosses a network, as a test site's.)
+    let here_only = ["http://127.0.0.1:", "http://127.0.0.1/", "http://localhost:", "http://localhost/", "http://[::1]:", "http://[::1]/"].iter().any(|p| url.starts_with(p));
+    if url.starts_with("http://") && !here_only {
         return Err(format!("{name}'s download isn't on https, so nami doesn't download it"));
     }
     if !url.starts_with("https://") {
@@ -2540,6 +2542,10 @@ mod tests {
             let mut v = fixture(cask);
             v["url"] = Value::String("http://dl.google.com/chrome.dmg".into());
             assert!(plan(&Cask::read(&v, &ARM_SEQUOIA).unwrap(), &ARM_SEQUOIA).unwrap_err().contains("isn't on https"), "{cask}");
+            for far in ["http://127.0.0.1.example.org/x.dmg", "http://localhost.example.org/x.dmg", "http://localhostx/x.dmg"] {
+                v["url"] = Value::String(far.into());
+                assert!(plan(&Cask::read(&v, &ARM_SEQUOIA).unwrap(), &ARM_SEQUOIA).unwrap_err().contains("isn't on https"), "{far}");
+            }
         }
         let mut v = fixture("rectangle");
         v["artifacts"] = serde_json::json!([{ "app": ["../../Evil.app"] }]);
