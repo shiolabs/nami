@@ -296,6 +296,9 @@ fn double_quoted(chars: &[char], mut i: usize) -> Result<(Vec<Part>, usize)> {
                     j += 1;
                 }
                 let inner: String = chars[i + 2..j.min(chars.len())].iter().collect();
+                if inner.contains('`') {
+                    bail!(cant("a command in backticks"));
+                }
                 if chars.get(j) != Some(&'}') || inner.trim() != "version" {
                     let shown: String = inner.chars().take(40).collect();
                     bail!(cant(format_args!("`#{{{shown}}}` in a string, where nami reads only `#{{version}}`")));
@@ -677,9 +680,10 @@ end
     fn logic_and_anything_else_is_refused_by_name() {
         let cases: &[(&str, &str)] = &[
             ("  app `id`", "a command in backticks"),
+            ("  url \"https://example.org/#{`id`}\"", "a command in backticks"),
             ("  system \"touch /tmp/x\"", "Ruby's `system`"),
             ("  system(\"touch /tmp/x\")", "a call in parentheses"),
-            ("  app \"#{`id`}.app\"", "`#{`id`}` in a string"),
+            ("  app \"#{`id`}.app\"", "a command in backticks"),
             ("  app \"#{system('id')}.app\"", "`#{system('id')}` in a string"),
             ("  app \"#{ENV[\"HOME\"]}\"", "in a string"),
             ("  app \"#{version.major}.app\"", "`#{version.major}` in a string"),
