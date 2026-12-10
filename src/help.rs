@@ -16,7 +16,7 @@ pub const DOCS: &str = "https://namios.dev/docs";
 pub const GROUPS: &[(&str, &[&str])] = &[
     ("Get started", &["install", "remove", "search", "info", "versions", "list", "upgrade", "update"]),
     ("Your setup", &["apply", "check", "config", "show", "options", "secret", "home", "layers", "import"]),
-    ("Changes and backups", &["undo", "history", "diff", "backup", "sync"]),
+    ("Changes and backups", &["undo", "history", "diff", "backup", "sync", "keep"]),
     ("Projects", &["new", "shell", "run", "try", "allow", "up", "down", "logs", "project"]),
     ("Ship your apps", &["bundle", "build", "package", "push"]),
     ("Apps from other distributions", &["start", "libraries", "add-to-launcher", "package-info", "file-apps"]),

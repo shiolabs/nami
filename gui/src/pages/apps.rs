@@ -346,9 +346,12 @@ pub fn render(g: &mut Shell, system: bool, cx: &mut Context<Shell>) -> Div {
                     cx.stop_propagation();
                     let Some(file) = this.file(true) else { return };
                     if added {
-                        this.uninstall(file, attr, json!(attr), cx);
+                        let listed = packages(&this.system);
+                        let entry = listed.into_iter().find(|e| entry_name(e) == attr).unwrap_or_else(|| json!(attr));
+                        this.uninstall(file, attr, entry, cx);
                     } else {
-                        this.install(file, attr, json!(attr), None, cx);
+                        let value = this.written(&json!(attr));
+                        this.install(file, attr, value, None, cx);
                     }
                 }))
             }).collect();

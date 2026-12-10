@@ -1,0 +1,501 @@
+{
+"counts": {
+"arch": 2,
+"failed": 5,
+"nixpkgs": 148,
+"total": 155
+},
+"date": "2026-12-10",
+"packages": {
+"1password": {
+"ok": true
+},
+"airwindows-consolidated-bin": {
+"ok": true
+},
+"android-apktool-bin": {
+"ok": true
+},
+"android-sdk-build-tools": {
+"arch": {
+"date": "2026-12-09",
+"mb": 187,
+"packages": 22
+},
+"class": "built-on-arch",
+"ok": true,
+"reason": "aur:android-sdk-build-tools needs libdl.so (needed by opt/android-sdk/build-tools/37.0.0/renderscript/lib/intermediates/x86_64/libc.so), which neither nixpkgs nor Arch's packages have"
+},
+"android-sdk-platform-tools": {
+"ok": true
+},
+"antigravity": {
+"ok": true
+},
+"antigravity-cli": {
+"ok": true
+},
+"antigravity-ide": {
+"ok": true
+},
+"apachedirectorystudio": {
+"ok": true
+},
+"arch-update": {
+"ok": true
+},
+"arch-update-bin": {
+"ok": true
+},
+"arduino-ide-bin": {
+"arch": {
+"date": "2026-12-09",
+"mb": 741,
+"packages": 104
+},
+"class": "built-on-arch",
+"ok": true,
+"reason": "aur:arduino-ide-bin needs libnode.so.72, which nixpkgs doesn't have: making Arch's python run here, for aur:arduino-ide-bin: build failed (exit status: 1)"
+},
+"ashell": {
+"class": "fails-on-arch",
+"ok": false,
+"reason": "pacman, fetching Arch's packages failed: error: failed to commit transaction (unexpected error)"
+},
+"aur-auto-vote-git": {
+"ok": true
+},
+"aur-scanner": {
+"ok": true
+},
+"aur-sync-vote": {
+"ok": true
+},
+"baidunetdisk-bin": {
+"class": "timeout",
+"ok": false,
+"reason": "didn't finish within the time limit"
+},
+"bedrock-on-linux-bin": {
+"ok": true
+},
+"betterbird-bin": {
+"ok": true
+},
+"bibata-cursor-theme": {
+"ok": true
+},
+"bottles": {
+"ok": true
+},
+"brave-bin": {
+"ok": true
+},
+"brave-origin-bin": {
+"ok": true
+},
+"bridge-utils": {
+"ok": true
+},
+"bruno-bin": {
+"ok": true
+},
+"caja-open-any-terminal": {
+"ok": true
+},
+"cbonsai": {
+"ok": true
+},
+"chirp-next": {
+"ok": true
+},
+"clash-verge-rev-bin": {
+"ok": true
+},
+"claude-code": {
+"ok": true
+},
+"claude-desktop": {
+"ok": true
+},
+"claude-desktop-extra": {
+"ok": true
+},
+"clice-bin": {
+"ok": true
+},
+"clion-jre": {
+"ok": true
+},
+"concat-bin": {
+"ok": true
+},
+"deckcraft-bin": {
+"ok": true
+},
+"devin-desktop": {
+"ok": true
+},
+"downgrade": {
+"ok": true
+},
+"dux-calendar-bin": {
+"ok": true
+},
+"dux-files-bin": {
+"ok": true
+},
+"dux-search-bin": {
+"ok": true
+},
+"eddiscovery-proton": {
+"ok": true
+},
+"electron45-bin": {
+"ok": true
+},
+"elio-bin": {
+"ok": true
+},
+"epic-games-launcher-bin": {
+"ok": true
+},
+"faugus-launcher": {
+"ok": true
+},
+"filee-bin": {
+"ok": true
+},
+"foldingathome": {
+"ok": true
+},
+"freetube-bin": {
+"ok": true
+},
+"git-credential-manager-bin": {
+"ok": true
+},
+"github-copilot-app-bin": {
+"ok": true
+},
+"gitpane-bin": {
+"ok": true
+},
+"google-chrome": {
+"ok": true
+},
+"gpu-unlock-dkms": {
+"ok": true
+},
+"gpu-unlock-firmware": {
+"ok": true
+},
+"gridcraft-bin": {
+"ok": true
+},
+"grok-bot-bin": {
+"ok": true
+},
+"helium-browser-bin": {
+"ok": true
+},
+"herdr-app-bin": {
+"ok": true
+},
+"herdr-bin": {
+"ok": true
+},
+"heroic-games-launcher-bin": {
+"ok": true
+},
+"hypr-kdeconnect-fix-git": {
+"ok": true
+},
+"jailbox-git": {
+"ok": true
+},
+"jetbrains-toolbox": {
+"ok": true
+},
+"kiri-bin": {
+"ok": true
+},
+"kiri-desktop-bin": {
+"ok": true
+},
+"kiri-lite-bin": {
+"ok": true
+},
+"leaf-markdown-viewer-bin": {
+"ok": true
+},
+"lib32-audit": {
+"class": "not-x86_64",
+"ok": false,
+"reason": "one of Arch's 32-bit (multilib) packages"
+},
+"lib32-nvidia-580xx-utils": {
+"class": "not-x86_64",
+"ok": false,
+"reason": "one of Arch's 32-bit (multilib) packages"
+},
+"lib32-opencl-nvidia-580xx": {
+"ok": true
+},
+"lib32-sdl2-compat": {
+"class": "not-x86_64",
+"ok": false,
+"reason": "one of Arch's 32-bit (multilib) packages"
+},
+"lightcraft-bin": {
+"ok": true
+},
+"limusic-bin": {
+"ok": true
+},
+"litehtml0.9": {
+"ok": true
+},
+"lmstudio-bin": {
+"ok": true
+},
+"logseq-appimage": {
+"ok": true
+},
+"losslesscut-bin": {
+"ok": true
+},
+"luciole-git": {
+"ok": true
+},
+"lumo-bin": {
+"ok": true
+},
+"mailcraft-bin": {
+"ok": true
+},
+"microsoft-edge-stable-bin": {
+"ok": true
+},
+"minecraft-launcher": {
+"ok": true
+},
+"mintsysadm": {
+"ok": true
+},
+"mistral-vibe-bin": {
+"ok": true
+},
+"mitos-editor-bin": {
+"ok": true
+},
+"mullvad-browser-bin": {
+"ok": true
+},
+"nautilus-open-any-terminal": {
+"ok": true
+},
+"neofetch": {
+"ok": true
+},
+"netbird": {
+"ok": true
+},
+"netbird-server": {
+"ok": true
+},
+"nordvpn-bin": {
+"ok": true
+},
+"oh-my-pi-bin": {
+"ok": true
+},
+"opencl-nvidia-580xx": {
+"ok": true
+},
+"opencode-beta": {
+"ok": true
+},
+"opencode-bin": {
+"ok": true
+},
+"openmouse-bridge-bin": {
+"ok": true
+},
+"openmouse-desktop-bin": {
+"ok": true
+},
+"openssl-1.1": {
+"ok": true
+},
+"orca-slicer-bin": {
+"ok": true
+},
+"osu-lazer-bin": {
+"ok": true
+},
+"paseo-bin": {
+"ok": true
+},
+"pdfcraft-bin": {
+"ok": true
+},
+"penguin-mail-bin": {
+"ok": true
+},
+"photocraft-bin": {
+"ok": true
+},
+"pi": {
+"ok": true
+},
+"pi-coding-agent-bin": {
+"ok": true
+},
+"pixl-bin": {
+"ok": true
+},
+"proton-pass-bin": {
+"ok": true
+},
+"python-djlint": {
+"ok": true
+},
+"python311": {
+"ok": true
+},
+"qdirstat": {
+"ok": true
+},
+"quickemu": {
+"ok": true
+},
+"rustdesk-bin": {
+"ok": true
+},
+"shellcheck-bin": {
+"ok": true
+},
+"slack-desktop": {
+"ok": true
+},
+"solidcraft-bin": {
+"ok": true
+},
+"spotifast-bin": {
+"ok": true
+},
+"strata-bin": {
+"ok": true
+},
+"strata-terminal-bin": {
+"ok": true
+},
+"subtitleedit": {
+"ok": true
+},
+"sysd-manager": {
+"ok": true
+},
+"tasks-bin": {
+"ok": true
+},
+"tidemail-bin": {
+"ok": true
+},
+"tmog-bin": {
+"ok": true
+},
+"topgrade": {
+"ok": true
+},
+"topgrade-bin": {
+"ok": true
+},
+"traur-bin": {
+"ok": true
+},
+"trustsight": {
+"ok": true
+},
+"ttf-apple-emoji": {
+"ok": true
+},
+"ttf-ms-fonts": {
+"ok": true
+},
+"tuimessenger-bin": {
+"ok": true
+},
+"tuxedo-bin": {
+"ok": true
+},
+"tuxtalk-appimage": {
+"ok": true
+},
+"ungoogled-chromium-bin": {
+"ok": true
+},
+"univpn": {
+"ok": true
+},
+"unsloth-desktop-bin": {
+"ok": true
+},
+"vectorcraft-bin": {
+"ok": true
+},
+"ventoy-bin": {
+"ok": true
+},
+"vesktop-bin": {
+"ok": true
+},
+"visual-studio-code-bin": {
+"ok": true
+},
+"vscodium-bin": {
+"ok": true
+},
+"wechat-bin": {
+"ok": true
+},
+"winbox": {
+"ok": true
+},
+"windscribe-v2-bin": {
+"ok": true
+},
+"wordcraft-bin": {
+"ok": true
+},
+"xfwm4-themes": {
+"ok": true
+},
+"yay": {
+"ok": true
+},
+"yay-bin": {
+"ok": true
+},
+"zapfast-bin": {
+"ok": true
+},
+"zapret-rust-bin": {
+"ok": true
+},
+"zapret-rust-git": {
+"ok": true
+},
+"zen-browser-bin": {
+"ok": true
+},
+"zotero-bin": {
+"ok": true
+},
+"zsh-theme-powerlevel10k": {
+"ok": true
+}
+},
+"version": "0.26.1"
+}

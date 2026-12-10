@@ -662,6 +662,26 @@ pub(crate) enum Command {
         #[arg(long)]
         key: Option<String>,
     },
+    /// Keep a copy of what's from outside nixpkgs
+    ///
+    /// Copies everything nami.lock has from outside nixpkgs into the folder `keep:`
+    /// names, each file by its sha256: Flathub apps and runtimes at their commits,
+    /// GitHub release files, source downloads, casks' downloads, and the .deb, .rpm
+    /// and AppImage files you installed. `nami apply --locked` takes them from there
+    /// before their websites.
+    Keep {
+        /// The nami file (default: your user.nami.yaml; system.nami.yaml as root)
+        file: Option<PathBuf>,
+        /// Only list what isn't kept yet (exits 1 if anything isn't)
+        #[arg(long)]
+        check: bool,
+        /// Into this folder, not the one keep: names (one to put on a server yourself)
+        #[arg(long)]
+        to: Option<PathBuf>,
+        /// Print JSON
+        #[arg(long)]
+        json: bool,
+    },
     /// Install apps
     ///
     /// They go into your user.nami.yaml, for you alone: apps from nami's catalog by
@@ -755,8 +775,8 @@ pub(crate) enum Command {
         flathub: bool,        /// Only community packages (people's, from GitHub): those that match, or every one
         #[arg(long, hide = true)]
         community: bool,
-        /// Only from one source: nixpkgs, homebrew, flathub or community
-        #[arg(long, value_parser = ["nixpkgs", "homebrew", "flathub", "community"])]
+        /// Only from one source: nixpkgs, homebrew, flathub, community, aur (the Arch User Repository's, built here), or a language's registry: pypi, npm, crates, go, gem
+        #[arg(long, value_parser = ["nixpkgs", "homebrew", "flathub", "community", "aur", "pypi", "npm", "crates", "go", "gem"])]
         source: Option<String>,
     },
     /// Show details about packages

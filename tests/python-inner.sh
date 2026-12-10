@@ -38,7 +38,7 @@ env_paths=$(python3 -I -c 'import json,sys; print(" ".join(json.load(open(sys.ar
 check "the lock names its two paths" "[ \$(echo $env_paths | wc -w) = 2 ]"
 check "nami gc keeps them while the project is there" "nami gc >/dev/null 2>&1 && for p in $env_paths; do test -e \$p || exit 1; done"
 # A computer without them (as after a clone): made again, the same, from the lock.
-for p in $env_paths; do chmod -R u+w "$p" 2>/dev/null; rm -rf "$p" "/nix/var/nami/db/$(basename "$p").json"; done
+for p in $env_paths; do chmod -R u+w "$p" 2>/dev/null; rm -rf "$p" "/nix/var/nami/state/db/$(basename "$p").json" "/nix/var/nami/db/$(basename "$p").json"; done
 check "where they're gone, --locked makes the same two again from what the lock says" "in_app \"nami run --locked -- python3 -c 'import numpy'\" && for p in $env_paths; do test -e \$p || exit 1; done"
 
 echo "== a package its Python's set doesn't have"

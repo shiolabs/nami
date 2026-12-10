@@ -21,7 +21,7 @@ pub struct Job {
     pub progress: std::path::PathBuf,
     /// What's done once the download is written and checked, before the drive is let go: given
     /// the path to open and the first chunk written (its partition table). Move to namiOS adds
-    /// your files to the ISO's NAMIOS drive (seed.rs's `add`); the Installer, nothing.
+    /// your files to the ISO's NAMIOS drive (seed.rs's `add`); the USB Writer, nothing.
     pub then: Option<Box<dyn Fn(&str, &[u8], &Path) -> Result<(), String> + Send>>,
 }
 

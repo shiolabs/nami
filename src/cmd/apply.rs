@@ -91,6 +91,62 @@ pub(crate) fn layers_command(file: Option<PathBuf>, update: bool, json: bool) ->
     Ok(())
 }
 
+/// What `name` was made from outside nixpkgs, for nami.lock: what it fetched now, else (made
+/// before, the same) what the lock had.
+fn record_downloads(now: &mut std::collections::BTreeMap<String, Vec<lock::Download>>, name: &str, paths: &[String], old: &lock::Lock) {
+    let fetched = crate::keep::take_fetched();
+    let files = if !fetched.is_empty() {
+        fetched
+    } else if old.packages.get(name).is_some_and(|l| l.paths == paths) {
+        old.downloads.get(name).cloned().unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    if !files.is_empty() {
+        now.insert(name.to_string(), files);
+    }
+}
+
+/// Whether a source with this sha256 is in the store already (build.rs' fetch_url's record).
+fn source_here(store: &Store, sha256: &str) -> bool {
+    std::fs::read_dir(store.cache_dir().join("sources")).into_iter().flatten().flatten().any(|e| {
+        e.file_name().to_string_lossy().strip_prefix(sha256).is_some_and(|rest| rest.starts_with('-'))
+            && std::fs::read_to_string(e.path()).is_ok_and(|p| store.is_valid(store::base_name(p.trim())))
+    })
+}
+
+/// `nami apply --locked`, before it changes anything: everything the file lists from outside
+/// nixpkgs can be had, here, from the keep or from where it came from. Else it says which.
+fn check_can_be_had(store: &Store, lock: &lock::Lock, listed: &[String], file: &std::path::Path, mine: bool) -> Result<()> {
+    use crate::keep::Need;
+    let mut out: Vec<String> = listed.iter().filter_map(|p| flathub::id(p)).filter(|i| !lock.flathub.contains_key(*i)).map(|i| format!("{}{i}: isn't in nami.lock (apply without --locked to add it)", flathub::PREFIX)).collect();
+    let mut needs = crate::keep::needs(lock, Some(listed));
+    // The downloads you installed: your own file's lock has them.
+    let places = foreign::Places::here();
+    let opened: Vec<(String, lock::Download)> = if mine { crate::keep::opened_needs(lock) } else { Vec::new() };
+    let installed = |sha: &str| foreign::records(&places).iter().any(|r| r.sha256 == sha);
+    needs.extend(opened.iter().filter(|(_, d)| !installed(&d.sha256)).map(|(n, d)| (n.clone(), Need::File(d.clone()))));
+    let built = |name: &str| {
+        lock.packages.get(name).is_some_and(|l| !l.paths.is_empty() && l.paths.iter().all(|p| store.is_valid(store::base_name(p)) || store.in_a_cache(store::base_name(p)).unwrap_or(false)))
+    };
+    let here = |name: &str, need: &Need| match need {
+        Need::File(d) => built(name) || source_here(store, &d.sha256),
+        Need::Flatpak { reference, commit, .. } => flathub::is_at(reference, commit),
+    };
+    out.extend(crate::keep::missing(&needs, &here, &flathub::remote_has));
+    if out.is_empty() {
+        return Ok(());
+    }
+    for l in &out {
+        eprintln!("  {l}");
+    }
+    Err(errors::coded_hint(
+        errors::Code::NotFound,
+        format!("{} can't be set up exactly as nami.lock has it: {} can't be had, so nothing was changed", file.display(), tell::count(out.len(), "thing", "things")),
+        "`nami keep --check` lists what your keep lacks; on a computer that has them, `nami keep` adds them.".to_string(),
+    ))
+}
+
 pub(crate) fn apply_config(store: &Store, profiles: &Profiles, file: &std::path::Path, locked: bool, upgrade: bool) -> Result<()> {
     apply_config_with(store, profiles, file, locked, upgrade, false)
 }
@@ -114,6 +170,8 @@ pub(crate) fn apply_config_with(store: &Store, profiles: &Profiles, file: &std::
 }
 
 fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, locked: bool, upgrade: bool, cask_upgrade: casks::Upgrade, dry_run: bool) -> Result<()> {
+    // One apply of a profile at a time, the file read once it's this one's turn.
+    let _turn = if dry_run { None } else { profiles.apply_turn() };
     let text = std::fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
     anyhow::ensure!(
         !project::has_project_keys(&text) && file.file_name().is_none_or(|n| !crate::oldnames::is_named(n, project::FILE)),
@@ -137,6 +195,8 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
     let tier = if profiles.is_system() { config::Tier::System } else { config::Tier::User };
     let lock_path = lock::path_for(file);
     let old_lock = lock::load(&lock_path)?;
+    // Your own file: its lock has the downloads you installed too.
+    let mine = !profiles.is_system() && !profile::is_root() && same_file(file, &personal_config());
     // A name the catalog no longer has is left out, loudly, so a setup from a years-old repo
     // still comes up. What nami.lock pins is installed as pinned.
     let mut left_out: Vec<(String, String)> = Vec::new();
@@ -165,6 +225,11 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
         return Err(errors::coded_hint(errors::Code::InvalidFile, format!("{} has {} problem(s); nothing was changed", file.display(), problems.len()), format!("`nami check {} --json` lists them, by line.", file.display())));
     }
     let config: Config = config::load_text(&text, &file.display().to_string(), &base)?;
+    // keep: copies of what's from outside nixpkgs, taken before the websites and added to.
+    crate::keep::set_current(config.keep.as_deref().map(|k| crate::keep::Keep::open(k, &base)).transpose().with_context(|| format!("{}: keep:", file.display()))?);
+    if locked && !dry_run {
+        check_can_be_had(store, &old_lock, &config.packages, file, mine)?;
+    }
     // Off namiOS, the recipes the file lists itself set up their files and services here too.
     if !crate::nami_os::here() && tier == config::Tier::System {
         for said in config::own_setup() {
@@ -260,6 +325,7 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
         b
     };
     let mut followed_now = std::collections::BTreeMap::new();
+    let mut downloads_now: std::collections::BTreeMap<String, Vec<lock::Download>> = std::collections::BTreeMap::new();
     let from_flathub: Vec<String> = config.packages.iter().filter_map(|p| flathub::id(p)).map(String::from).collect();
     anyhow::ensure!(
         from_flathub.is_empty() || !profiles.is_system(),
@@ -271,6 +337,79 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
     let mut names: Vec<String> = config.packages.iter().filter(|p| !left_out.iter().any(|(l, _)| l == *p) && !flathub::is_flathub(p) && !bundle_app::is_entry(p)).cloned().collect();
     names.extend(services::packages(&service_list).into_iter().filter(|p| !config.packages.contains(p)));
     for name in &names {
+        crate::keep::take_fetched();
+        if crate::aur::is_aur(name) {
+            // Pinned to its AUR commit; built again (from nami.lock's files) only where it isn't here.
+            let pinned = old_lock.packages.get(name).filter(|_| !upgrade);
+            let (entry, rev) = match pinned {
+                Some(l) if !l.paths.is_empty() && l.paths.iter().all(|p| store.is_valid(store::base_name(p))) => (Entry { attr: name.clone(), name: l.name.clone(), paths: l.paths.clone() }, l.rev.clone()),
+                Some(l) => {
+                    let index = need_index()?;
+                    let pins = old_lock.downloads.get(name).cloned().unwrap_or_default();
+                    let (e, commit) = crate::aur::resolve(&builder_for(index), index, name, l.rev.as_deref(), &pins)?;
+                    if locked && e.paths != l.paths {
+                        // Built again from the very files nami.lock has: a PKGBUILD's build needn't
+                        // be the same to the bit (a date in a man page), so its path can differ.
+                        // The lock stays as it is; anything else fetched is refused.
+                        let used = crate::keep::take_fetched();
+                        let other: Vec<&lock::Download> = used.iter().filter(|d| !pins.contains(d)).collect();
+                        anyhow::ensure!(other.is_empty(), "{name} needed {} that nami.lock doesn't have; apply without --locked to update the lock", other.iter().map(|d| d.url.as_str()).collect::<Vec<_>>().join(", "));
+                        used.iter().for_each(|d| crate::keep::note_fetched(&d.url, &d.sha256));
+                        locked_now.insert(name.clone(), l.clone());
+                        record_downloads(&mut downloads_now, name, &l.paths, &old_lock);
+                        wanted.push(e);
+                        continue;
+                    }
+                    (e, Some(commit))
+                }
+                None => {
+                    anyhow::ensure!(!locked, "{name} isn't in nami.lock; apply without --locked to add it");
+                    let index = need_index()?;
+                    let (e, commit) = crate::aur::resolve(&builder_for(index), index, name, None, &[])?;
+                    (e, Some(commit))
+                }
+            };
+            locked_now.insert(name.clone(), lock::Locked { name: entry.name.clone(), paths: entry.paths.clone(), rev, inputs: Vec::new() });
+            record_downloads(&mut downloads_now, name, &entry.paths, &old_lock);
+            wanted.push(entry);
+            continue;
+        }
+        if crate::langs::is_lang(name) {
+            // Pinned to its version and files; built again (from nami.lock's files) only where it isn't here.
+            let pinned = old_lock.packages.get(name).filter(|_| !upgrade);
+            let (entry, rev) = match pinned {
+                Some(l) if !l.paths.is_empty() && l.paths.iter().all(|p| store.is_valid(store::base_name(p))) => (Entry { attr: name.clone(), name: l.name.clone(), paths: l.paths.clone() }, l.rev.clone()),
+                Some(l) => {
+                    let index = need_index()?;
+                    let pins = old_lock.downloads.get(name).cloned().unwrap_or_default();
+                    anyhow::ensure!(!locked || (!pins.is_empty() && l.rev.is_some()), "{name}: nami.lock has no files for it; apply without --locked to add them");
+                    let (e, version) = crate::langs::resolve(&builder_for(index), index, name, l.rev.as_deref(), &pins)?;
+                    if locked && e.paths != l.paths {
+                        // Built again from the very files nami.lock has: a build needn't be the
+                        // same to the bit (a time stamp), so its path can differ. The lock stays.
+                        let used = crate::keep::take_fetched();
+                        let other: Vec<&lock::Download> = used.iter().filter(|d| !pins.contains(d)).collect();
+                        anyhow::ensure!(other.is_empty(), "{name} needed {} that nami.lock doesn't have; apply without --locked to update the lock", other.iter().map(|d| d.url.as_str()).collect::<Vec<_>>().join(", "));
+                        used.iter().for_each(|d| crate::keep::note_fetched(&d.url, &d.sha256));
+                        locked_now.insert(name.clone(), l.clone());
+                        record_downloads(&mut downloads_now, name, &l.paths, &old_lock);
+                        wanted.push(e);
+                        continue;
+                    }
+                    (e, Some(version))
+                }
+                None => {
+                    anyhow::ensure!(!locked, "{name} isn't in nami.lock; apply without --locked to add it");
+                    let index = need_index()?;
+                    let (e, version) = crate::langs::resolve(&builder_for(index), index, name, None, &[])?;
+                    (e, Some(version))
+                }
+            };
+            locked_now.insert(name.clone(), lock::Locked { name: entry.name.clone(), paths: entry.paths.clone(), rev, inputs: Vec::new() });
+            record_downloads(&mut downloads_now, name, &entry.paths, &old_lock);
+            wanted.push(entry);
+            continue;
+        }
         if ops::is_remote(name) {
             let index = need_index()?;
             let b = builder_for(index);
@@ -297,6 +436,7 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
                 followed_now.insert(name.clone(), f);
             }
             locked_now.insert(name.clone(), lock::Locked { name: entry.name.clone(), paths: entry.paths.clone(), rev, inputs: Vec::new() });
+            record_downloads(&mut downloads_now, name, &entry.paths, &old_lock);
             wanted.push(entry);
             continue;
         }
@@ -321,6 +461,7 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
         };
         let inputs = python_env::inputs(&store, &entry);
         locked_now.insert(name.clone(), lock::Locked { name: entry.name.clone(), paths: entry.paths.clone(), rev: None, inputs });
+        record_downloads(&mut downloads_now, name, &entry.paths, &old_lock);
         wanted.push(entry);
     }
     // What can be neither downloaded nor built here is left out too, not the whole setup.
@@ -330,7 +471,7 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
         // out would hide that.
         let mut keep = Vec::with_capacity(wanted.len());
         for e in &wanted {
-            let from_catalog = !Builder::is_recipe(&e.attr) && !ops::is_remote(&e.attr);
+            let from_catalog = !Builder::is_recipe(&e.attr) && !ops::is_remote(&e.attr) && !crate::aur::is_aur(&e.attr) && !crate::langs::is_lang(&e.attr);
             let buildable = index.get(&e.attr).is_ok_and(|p| p.closure.is_some());
             let mut ok = !from_catalog || buildable;
             if !ok {
@@ -394,13 +535,19 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
         wanted.extend(casks::entries(&cask_wanted, &old_lock));
         return dry_run_report(store, profiles, file, &wanted, units.as_ref(), etc_files.as_ref());
     }
-    let (from_flathub, flathub_left) = flathub::install(&from_flathub);
+    let (from_flathub, flathub_left, flathub_now) = flathub::install_pinned(&from_flathub, &old_lock.flathub, upgrade);
     wanted.extend(from_flathub);
     for (p, why) in &flathub_left {
         eprintln!("{}: leaving out {p}: {why}", file.display());
     }
     let (from_casks, casks_left) = if cask_wanted.is_empty() { (Vec::new(), Vec::new()) } else { casks::install(store, &cask_wanted, &old_lock, cask_upgrade, locked, profiles.is_system()) };
     for c in from_casks {
+        let carried = old_lock.packages.get(&c.entry.attr).is_some_and(|l| l.paths == c.lock.paths);
+        match (c.downloads.is_empty(), carried) {
+            (false, _) => drop(downloads_now.insert(c.entry.attr.clone(), c.downloads)),
+            (true, true) => drop(old_lock.downloads.get(&c.entry.attr).map(|d| downloads_now.insert(c.entry.attr.clone(), d.clone()))),
+            (true, false) => {}
+        }
         locked_now.insert(c.entry.attr.clone(), c.lock);
         wanted.push(c.entry);
     }
@@ -424,8 +571,14 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
     let extras = profile::Extras { services: units, etc: etc_files };
     let after = profiles.commit_with(index.as_ref(), wanted, Some(config.caches), Some(home), Some(extras), runtime_lock)?;
     report(profiles, before, after)?;
+    // The downloads you installed, as nami.lock has them: back from the keep (checked above).
+    let opened_left = if mine && locked { crate::keep::reinstall_opened(store.root(), &old_lock.opened) } else { Vec::new() };
+    for (p, why) in &opened_left {
+        eprintln!("{}: leaving out {p}: {why}", file.display());
+    }
 
     let now = lock::load(&lock_path)?;
+    let opened_now = if mine { crate::keep::opened_now(&now.opened, &foreign::records(&foreign::Places::here())) } else { old_lock.opened.clone() };
     let new_lock = lock::Lock {
         version: 1,
         catalog: if upgrade || old_lock.catalog.is_none() { lock::catalog(&store.var_dir()) } else { old_lock.catalog.clone() },
@@ -435,6 +588,9 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
         sources: now.sources,
         latest: now.latest,
         followed: followed_now,
+        flathub: flathub_now,
+        downloads: downloads_now,
+        opened: opened_now,
     };
     if locked {
         anyhow::ensure!(new_lock.packages == old_lock.packages, "nami.lock would change; apply without --locked");
@@ -849,7 +1005,7 @@ pub(crate) fn apply(store: &Store, profiles: &Profiles, file: Option<PathBuf>, l
 }
 
 pub(crate) fn status(store: &Store, profiles: &Profiles, json: bool) -> Result<()> {
-    let index_file = store.var_dir().join("index.json");
+    let index_file = crate::layout::catalog(&store.var_dir()).join("index.json");
     // A catalog that came with the system has the image's 1970 date: nothing to show.
     let catalog_time = std::fs::metadata(&index_file).and_then(|m| m.modified()).ok()
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).filter(|d| d.as_secs() > 86400 * 365).map(|d| profile::format_time(d.as_secs()));

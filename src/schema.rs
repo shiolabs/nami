@@ -287,7 +287,7 @@ fn value_type(kind: &str, k: &str) -> Map<String, Value> {
         (_, "updates") => json!({ "enum": crate::config::UPDATES }),
         (_, "format") => json!({ "type": "integer", "minimum": 1, "maximum": crate::config::FORMAT }),
         (_, "caches") => json!({ "type": "array" }),
-        (_, "hostname" | "timezone" | "language" | "keyboard" | "login-screen" | "name") => json!({ "type": "string" }),
+        (_, "hostname" | "timezone" | "language" | "keyboard" | "login-screen" | "name" | "keep") => json!({ "type": "string" }),
         (_, "version") => json!({ "type": ["string", "number"] }),
         (_, "desktop") => json!({ "anyOf": [{ "type": "string" }, strings()] }),
         (_, "without" | "setuid" | "name-lookup" | "libraries" | "deps" | "build-deps" | "runtime-deps" | "patches" | "configure-flags" | "cmake-flags" | "meson-flags" | "make-flags" | "cargo-flags" | "go-flags") => strings(),

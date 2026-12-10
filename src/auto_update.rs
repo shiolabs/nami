@@ -261,7 +261,7 @@ pub fn set_up_as_file_says(root: &Path) -> Result<()> {
 }
 
 fn stamp(store: &Store) -> PathBuf {
-    store.var_dir().join("updated")
+    crate::layout::updated(&store.var_dir())
 }
 
 /// The daily update went well: noted, and whoever's at a desktop is told what changed. Not

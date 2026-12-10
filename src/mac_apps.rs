@@ -503,10 +503,15 @@ pub fn fonts_folder(system: bool, root: &Path) -> Option<PathBuf> {
     Some(Path::new(&home).join("Library/Fonts"))
 }
 
-/// Where the list of nami's fonts is kept: beside nami's other files on the Mac's volume.
+/// Where the list of nami's fonts is kept: the computer's in nami's folder (layout.rs; beside
+/// the casks' apps before, a link now), a person's in their Library.
 pub fn fonts_list(system: bool, root: &Path) -> Option<PathBuf> {
     if system {
-        return Some(root.join("Library/Application Support/nami/fonts"));
+        let var = crate::migrate::var_dir(root);
+        if !crate::layout::moved(&var) {
+            return Some(root.join("Library/Application Support/nami/fonts"));
+        }
+        return Some(crate::layout::state(&var).join("fonts"));
     }
     let home = std::env::var_os("HOME").filter(|h| !h.is_empty())?;
     Some(Path::new(&home).join("Library/Application Support/nami/fonts"))

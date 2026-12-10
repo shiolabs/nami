@@ -81,7 +81,7 @@ step "nami update: the catalog, and the icons it names"
 start=$(date +%s)
 n update --from "$base/menu/nixos-unstable" --trust "$pub" 2>&1 | tee "$work/update.log"
 echo "($(($(date +%s) - start)) s)"
-var=$root/nami; [ -d "$var/icons" ] || var=$root/nix/var/nami
+var=$root/nix/var/nami/cache; [ -d "$var/icons" ] || var=$root/nix/var/nami   # (cache/icons in nami's layout, src/layout.rs)
 [ -d "$var/icons" ] || fail "no icons folder in $root"
 have=$(ls "$var/icons" | grep -c '^cask:.*\.png$' || true)
 want=$(py "import json, sys; print(len(json.load(open(sys.argv[1]))['nami:cask-icons']['cask_icons']))" "$work/catalog.json")

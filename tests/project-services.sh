@@ -61,7 +61,7 @@ ok() { echo "  ok   $1"; }
 bad() { echo "  FAIL $1"; fails=$((fails + 1)); }
 check() { if sh -c "$2" >"$W/out" 2>&1; then ok "$1"; else bad "$1"; sed 's/^/       /' "$W/out" | tail -15; fi; }
 
-[ -f "$R/nix/var/nami/index.json" ] || nami update --from "$CHANNEL" --trust "$KEY" >/dev/null
+[ -f "$R/nix/var/nami/state/catalog/index.json" ] || [ -f "$R/nix/var/nami/index.json" ] || nami update --from "$CHANNEL" --trust "$KEY" >/dev/null
 rm -f "$R/nix/var/nami/daemon.sock"
 NAMI_ROOT=$R "$W/lib/ld-linux-x86-64.so.2" --library-path "$W/lib" "$T" daemon >"$W/daemon.log" 2>&1 &
 daemon=$!

@@ -32,7 +32,7 @@ pub const FRESH: Duration = Duration::from_secs(7 * 24 * 3600);
 const SHOWN: usize = 4;
 
 pub fn system_table(store_var: &Path) -> PathBuf {
-    store_var.join("programs.tsv")
+    crate::layout::cache(store_var).join("programs.tsv")
 }
 
 pub fn own_table() -> PathBuf {
@@ -251,7 +251,7 @@ pub fn update_table(store: &Store, index: &Index, to: &Path) -> Result<usize> {
         data
     };
     let found = decode_nix_index(&data)?;
-    let tag = fs::read_to_string(store.var_dir().join("index-resolved")).unwrap_or_default();
+    let tag = fs::read_to_string(crate::layout::catalog(&store.var_dir()).join("index-resolved")).unwrap_or_default();
     // Not Index::get: for a name it hasn't, it looks for similar ones.
     let known = |attr: &str| {
         index.find(attr).map(|p| {
@@ -475,7 +475,7 @@ fn in_store(p: &str) -> bool {
 }
 
 fn run(root: &Path, c: &Candidate, cmd: &str, args: &[String]) -> Result<i32> {
-    let catalog = fs::read_to_string(crate::migrate::var_dir(root).join("index-resolved")).unwrap_or_default();
+    let catalog = fs::read_to_string(crate::layout::catalog(&crate::migrate::var_dir(root)).join("index-resolved")).unwrap_or_default();
     let had: Option<Fetched> = fs::read(fetched_file(c)).ok().and_then(|d| serde_json::from_slice(&d).ok());
     let (paths, held) = {
         let store = Store::open(root)?;

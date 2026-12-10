@@ -15,7 +15,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 futures = "0.3"
 unicode-segmentation = "1"
-# namios-installer's and Move to namiOS's: the release (signed checksums) and the download.
+# namios-installer's (the namiOS USB Writer's) and Move to namiOS's: the release (signed checksums) and the download.
 # (HTTP as nami has it: nami's src/net.rs.)
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 sha2 = "0.11"
@@ -37,6 +37,12 @@ zbus = { version = "5", default-features = false, features = ["blocking-api", "a
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 # A wallpaper drawn from its SVG, at the size of the screen.
 resvg = { version = "0.46", default-features = false }
+# namiOS's desktop's (the `namios` feature): receiving and sending files nearby (LocalSend's
+# protocol), and the phone (KDE Connect's protocol): HTTPS/TLS with a certificate of the
+# computer's own, made once.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"], optional = true }
+rcgen = { version = "0.13", default-features = false, features = ["crypto", "ring"], optional = true }
+ring = { version = "0.17", optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # gpui's Linux part itself, as namiOS has it (vendor/gpui-pre-linux): Alt+Tab keeping niri's
@@ -52,9 +58,28 @@ plist = "1"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSResponder"] }
 
+[features]
+# namiOS's part (its gui folder, in the namios folder beside nami/: shiolabs/namios checked
+# out beside shiolabs/nami): Settings' own pages and windows in nami-gui, nami-desktop, and the
+# namiOS USB Writer. Off in nami's public repo alone, which hasn't it: nami's window alone.
+namios = ["dep:rustls", "dep:rcgen", "dep:ring"]
+
 [[bin]]
 name = "nami-gui"
 path = "src/main.rs"
+
+# namiOS's desktop: the bar, and what's around windows.
+[[bin]]
+name = "nami-desktop"
+path = "../../namios/gui/desktop/main.rs"
+required-features = ["namios"]
+
+# The namiOS USB Writer: writes namiOS's ISO to a USB drive. It runs on Windows, macOS and
+# Linux, to make the drive from the computer someone has now; namiOS itself is for 64-bit PCs.
+[[bin]]
+name = "namios-installer"
+path = "../../namios/gui/installer/main.rs"
+required-features = ["namios"]
 
 [profile.release]
 strip = true

@@ -15,10 +15,11 @@
         nami = pkgs.pkgsStatic.rustPlatform.buildRustPackage {
           pname = "nami";
           inherit version;
+          # (nami alone: namiOS's part, ../namios beside this repo, is outside the
+          # flake's source. ./build.sh, or cargo, builds it in: build.rs.)
           src = lib.fileset.toSource {
             root = ./.;
-            # (namios/: namiOS's part, built in when it's here: build.rs.)
-            fileset = lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./build.rs ./src (lib.fileset.maybeMissing ./namios/src) ./examples/packages ./examples/projects ./examples/services ];
+            fileset = lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./build.rs ./src ./examples/packages ./examples/projects ./examples/services ];
           };
           cargoLock.lockFile = ./Cargo.lock;
           doCheck = false; # some tests run bash and read glibc's libc: `cargo test --release`

@@ -31,6 +31,9 @@ pub struct Updates {
     /// nami's version as the computer started, and the one that made what's waiting.
     pub started: Option<String>,
     pub ready: Option<String>,
+    /// A newer version that couldn't start, and the one running instead (each's number and the
+    /// namiOS that made it).
+    pub didnt_start: Option<((u64, Option<String>), (u64, Option<String>))>,
     /// Getting the newest catalog, before looking.
     pub checking: bool,
     pub all_apps: bool,
@@ -82,13 +85,14 @@ pub fn look_first(g: &mut Shell, cx: &mut Context<Shell>) {
 pub fn found() -> Updates {
     let (running, waiting) = nami::os_versions();
     let (started, ready) = nami::os_nami_versions();
+    let didnt_start = nami::os_didnt_start();
     let (apps, nami, catalog) = std::thread::scope(|s| {
         let apps = s.spawn(|| crate::page_times::took("updates: nami upgrade --dry-run", nami::updates));
         let nami = s.spawn(|| crate::page_times::took("updates: nami self-update --check", nami::nami_version));
         let catalog = crate::page_times::took("updates: nami status", nami::catalog_date);
         (apps.join().unwrap_or_else(|_| Err("nami didn't answer.".into())), nami.join().unwrap_or_else(|_| Err("nami didn't answer.".into())), catalog)
     });
-    Updates { apps: Some(apps), nami: Some(nami), catalog, running, waiting, started, ready, ..Default::default() }
+    Updates { apps: Some(apps), nami: Some(nami), catalog, running, waiting, started, ready, didnt_start, ..Default::default() }
 }
 
 fn keep(g: &mut Shell, found: Updates, cx: &mut Context<Shell>) {
@@ -253,6 +257,8 @@ fn status(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     let changed = !g.before.is_empty();
     let product = product(g);
     let current = g.updates.nami.as_ref().and_then(|n| n.as_ref().ok()).map_or_else(String::new, |n| n.current.clone());
+    // A newer namiOS that couldn't start: the computer is the one before, whatever nami is now.
+    let current = g.updates.didnt_start.as_ref().and_then(|(_, (_, v))| v.clone()).unwrap_or(current);
     let mark = |turning: bool| {
         div().size(px(44.)).flex_none().rounded(px(12.)).bg(crate::ui::ink(0x10)).flex().items_center().justify_center().child(if turning {
             crate::motion::spinner("updates-spin", 22., color::muted(), true)
@@ -489,6 +495,45 @@ fn whats_new(g: &mut Shell, cx: &mut Context<Shell>) -> Vec<Div> {
     out
 }
 
+/// What Updates says of a newer version that couldn't start: by the namiOS that made each when
+/// both say and they differ (as the boot splash says it going back), else by their numbers.
+fn didnt_start_words(failed: (u64, Option<&str>), running: (u64, Option<&str>)) -> String {
+    match (failed.1, running.1) {
+        (Some(f), Some(r)) if f != r => format!("namiOS {f} couldn't start, so this computer uses {r}."),
+        _ => format!("namiOS version {} couldn't start, so this computer uses version {}.", failed.0, running.0),
+    }
+}
+
+/// A newer version that couldn't start (nobody could log in to it, so the one before started
+/// by itself): said under the status until an update brings another to try. Not while one is
+/// waiting for a restart (that's the next try).
+fn didnt_start_card(g: &Shell) -> Option<Div> {
+    let ((f, fv), (r, rv)) = g.updates.didnt_start.clone()?;
+    if g.updates.waiting.is_some() {
+        return None;
+    }
+    let said = didnt_start_words((f, fv.as_deref()), (r, rv.as_deref()));
+    Some(
+        crate::look::group().px(px(crate::look::shape::MODULE_INSET + 4.)).py(px(12.)).child(
+            div()
+                .flex()
+                .items_start()
+                .gap(px(10.))
+                .child(div().pt(px(1.)).child(crate::icons::glyph("info", 16., color::muted())))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .child(div().text_size(px(text::BODY)).child(said))
+                        .child(div().text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).child("namiOS tries again with the next update.")),
+                ),
+        ),
+    )
+}
+
 fn automatic_card(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     use crate::ui::{said_switch, setting_card as card, setting_row as row, switch};
     let may = g.may_change();
@@ -507,6 +552,7 @@ fn automatic_card(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
 pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     let top = status(g, cx);
     let mut page = div().flex().flex_col().gap(px(18.)).child(crate::look::group().px(px(crate::look::shape::MODULE_INSET + 4.)).py(px(16.)).child(top));
+    page = page.children(didnt_start_card(g));
     // While updating or failed, what's coming stays listed under it.
     page = page.children(whats_new(g, cx));
     page = page.child(automatic_card(g, cx));
@@ -538,6 +584,19 @@ mod tests {
         assert_eq!(utc_secs("2026-11-18 08:03"), Some(1_794_988_980));
         assert_eq!(utc_secs("2024-02-29 23:59 UTC"), Some(1_709_251_140));
         assert_eq!(utc_secs("yesterday"), None);
+    }
+
+    #[test]
+    fn a_version_that_couldnt_start_is_said_by_its_namios() {
+        assert_eq!(didnt_start_words((6, Some("0.26.1")), (5, Some("0.26.0"))), "namiOS 0.26.1 couldn't start, so this computer uses 0.26.0.");
+        // The same namiOS (a change of the computer's own), or one that doesn't say: by number.
+        assert_eq!(didnt_start_words((6, Some("0.26.1")), (5, Some("0.26.1"))), "namiOS version 6 couldn't start, so this computer uses version 5.");
+        assert_eq!(didnt_start_words((6, Some("0.26.1")), (5, None)), "namiOS version 6 couldn't start, so this computer uses version 5.");
+        assert_eq!(nami::didnt_start_of("6 5\n"), Some((6, 5)));
+        assert_eq!(nami::didnt_start_of(""), None);
+        assert_eq!(nami::didnt_start_of("6"), None);
+        assert_eq!(nami::didnt_start_of("6 five"), None);
+        assert_eq!(nami::didnt_start_of("6 5 4"), None);
     }
 
     #[test]

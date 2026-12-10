@@ -227,6 +227,27 @@ impl<'a> Profiles<'a> {
     }
 
 
+    /// Held for an apply, from reading the file to the profile switched: two at once (someone's
+    /// first login applying their file while Settings installs an app) take turns, so the one
+    /// that finishes last read the file last, and nothing installed meanwhile is lost. Waited
+    /// for ten minutes at most; then it goes on without it, said.
+    pub fn apply_turn(&self) -> Option<fs::File> {
+        let file = fs::OpenOptions::new().create(true).append(true).open(self.dir.join(".apply.lock")).ok()?;
+        if file.try_lock().is_ok() {
+            return Some(file);
+        }
+        crate::say!("waiting for another nami apply of this profile to finish");
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(600);
+        while std::time::Instant::now() < end {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            if file.try_lock().is_ok() {
+                return Some(file);
+            }
+        }
+        crate::say!("warning: the other apply is still going after ten minutes; going on beside it");
+        None
+    }
+
     pub fn is_system(&self) -> bool {
         self.system
     }
@@ -548,6 +569,17 @@ impl<'a> Profiles<'a> {
     }
 
     pub fn switch(&self, generation: u64) -> Result<()> {
+        self.switch_to(generation, false)
+    }
+
+    /// Back to an earlier change (`nami undo`, `nami rollback`): as `switch`, and its Flathub
+    /// apps go back to the commits its nami.lock has (a change being made has its own pins,
+    /// put in place before it switches).
+    pub fn switch_back(&self, generation: u64) -> Result<()> {
+        self.switch_to(generation, true)
+    }
+
+    fn switch_to(&self, generation: u64, back: bool) -> Result<()> {
         if !self.dir.join(format!("{NAME}-{generation}")).is_dir() {
             return Err(self.missing(generation));
         }
@@ -587,7 +619,8 @@ impl<'a> Profiles<'a> {
             home::activate(Path::new(&home_dir), &self.dir.join(NAME).join(".home"), manifest.home.as_ref())?;
         }
         if !self.system {
-            crate::flathub::follow(&was, &manifest.packages);
+            let pins = if back { manifest.config.as_ref().map(crate::keep::restoring) } else { None };
+            crate::flathub::follow(&was, &manifest.packages, pins.as_ref());
             if !is_root() {
                 crate::bundle_app::follow(&crate::foreign::Places::here(), &was, &manifest.packages);
             }
@@ -1234,6 +1267,30 @@ pub fn parse_duration(s: &str) -> Result<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Two applies of one profile take turns: the second waits while the first has it.
+    #[test]
+    fn applies_of_a_profile_take_turns() {
+        let root = std::env::temp_dir().join(format!("nami-apply-turn-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let store = Store::open_direct(&root, false).unwrap();
+        let system = Profiles::system(&store);
+        fs::create_dir_all(&system.dir).unwrap();
+        let first = system.apply_turn().expect("the first has its turn");
+        let other = fs::OpenOptions::new().append(true).open(system.dir.join(".apply.lock")).unwrap();
+        assert!(other.try_lock().is_err(), "the other waits");
+        drop(first);
+        let mut free = false;
+        for _ in 0..100 {
+            if other.try_lock().is_ok() {
+                free = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(free, "and has it once the first is done");
+        fs::remove_dir_all(&root).unwrap();
+    }
 
     /// A computer with namiOS's systems: the store's cleanup keeps what they use, or, with
     /// a nami built without namiOS's part (that can't tell what they use), doesn't clean.

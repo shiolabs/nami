@@ -259,7 +259,7 @@ nami prints the last lines of the build's output and where the whole log is.
 
 ```text
   | main.c:12:10: fatal error: zlib.h: No such file or directory
-build failed (exit status: 2); full log: /nami/logs/...-zcat-lite-0.1.0.log
+build failed (exit status: 2); full log: /nami/cache/logs/...-zcat-lite-0.1.0.log
 ```
 
 Here zlib is missing from `deps`. `nami build -K` keeps the build folder so you can look inside, and `NAMI_BUILD_DEBUG=1` logs every command. Builds have no network and see only what they depend on; inside Docker they need `--privileged`.

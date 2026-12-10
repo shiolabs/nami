@@ -209,7 +209,7 @@ pub fn url(store: &Store) -> Option<String> {
     if let Ok(u) = std::env::var("NAMI_COMMUNITY_INDEX") {
         return Some(u).filter(|u| !u.is_empty());
     }
-    let source = std::fs::read_to_string(store.var_dir().join("index-source")).ok()?;
+    let source = std::fs::read_to_string(crate::layout::catalog(&store.var_dir()).join("index-source")).ok()?;
     let source = source.trim();
     let name = source.rsplit('/').next()?;
     // A catalog given as a file of its own has no channel folder beside it.
@@ -436,6 +436,7 @@ pub fn item(r: &Recipe, installed: bool, index: Option<&crate::index::Index>) ->
         }),
         effects: r.effects.clone(),
         effect_tags: r.effect_tags.clone(),
+        also: Vec::new(),
     }
 }
 

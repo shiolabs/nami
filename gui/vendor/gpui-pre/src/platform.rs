@@ -1337,6 +1337,8 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     #[cfg(all(target_os = "linux", feature = "wayland"))]
     fn set_keyboard_interactivity(&self, _keys: layer_shell::KeyboardInteractivity) {}
     fn set_input_region(&self, _region: Option<&[Bounds<Pixels>]>) {}
+    /// namiOS: see `Window::hold_shortcuts`.
+    fn hold_shortcuts(&self, _hold: bool) {}
     fn window_decorations(&self) -> Decorations {
         Decorations::Server
     }

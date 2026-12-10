@@ -26,7 +26,10 @@
 #                                           font-fira-code), removed again; a cask from a tap
 #                                           (served here), asked about, pinned in nami.lock; one
 #                                           Gatekeeper doesn't accept said; --system; user.nami
-#                                           with cask:maccy and a plain `rectangle`
+#                                           with cask:maccy and a plain `rectangle`; with keep:,
+#                                           a cask kept as it's installed, then gone (store,
+#                                           cache, website) and back from the keep by
+#                                           apply --locked
 #   a project: nami shell -c 'node --version', nami run <task>, nami env
 #   nami undo, user.nami: apply / history / diff / undo
 #   services: in user.nami and system.nami  launchd jobs, running, restarted, undone (services.sh)
@@ -139,7 +142,7 @@ step "curl -fsSL $base/install | sh"
 curl -fsSL "$base/install" | sh
 nix_made "installed ($layout)"
 sudo launchctl print system/dev.namios.daemon | grep -E 'state|pid' | head -3 || fail "the daemon isn't loaded"
-[ -S /nix/var/nami/daemon.sock ] || fail "no daemon socket"
+[ -S /var/run/nami/daemon.sock ] || fail "no daemon socket"
 grep -q '>>> nami' /etc/zshrc || fail "no nami block in /etc/zshrc"
 [ -f /usr/local/share/zsh/site-functions/_nami ] || fail "no zsh completion"
 # The daily update: launchd's job, root's, a plist launchd can read, and loaded.
@@ -755,7 +758,7 @@ step "nami storage: the disk (the APFS container), what nami takes, what cleanin
 nami storage
 t0=$(python3 -c 'import time; print(time.time())')
 nami storage --json > "$work/storage.json"
-echo "nami storage --json took $(python3 -c "import time; print(round(time.time() - $t0, 2))") s ($(ls /nix/var/nami/db | wc -l | tr -d ' ') store paths)"
+echo "nami storage --json took $(python3 -c "import time; print(round(time.time() - $t0, 2))") s ($(ls /nix/var/nami/state/db | wc -l | tr -d ' ') store paths)"
 python3 - "$work/storage.json" <<'EOF' || fail "nami storage --json isn't as it should be"
 import json, sys
 r = json.load(open(sys.argv[1]))
@@ -790,6 +793,43 @@ sudo /nix/var/nami/bin/nami gc 2>&1 | tail -6
 cask_whole Rectangle "$apps" rectangle
 rm -f "$uf"
 
+step "keep: a cask kept as it's installed; gone from the Mac and its website, apply --locked puts it back from the keep"
+# (The program and font cask served here, kept in a folder of its own as it's installed.)
+keepdir=$work/keep lock=$HOME/.config/nami/nami.lock
+mkdir -p "$keepdir"
+rm -f "$lock"
+printf 'keep: %s\npackages:\n  - cask:nami-cli-test\n' "$keepdir" > "$uf"
+cli apply 2>&1 | tee "$work/keep.log" || fail "an apply with keep: didn't install the cask"
+ours nami-cli
+cat "$keepdir/index.json"
+grep -q '"kind": "cask"' "$keepdir/index.json" || fail "the keep hasn't the cask's download"
+grep -q '"kind": "cask-json"' "$keepdir/index.json" || fail "the keep hasn't the cask's definition"
+cli keep --check || fail "nami keep --check: the cask isn't all kept"
+cp "$lock" "$work/keep.lock"
+# Gone: from the person's changes, the store, nami's casks folder, the cache, and the website
+# (its download, and Homebrew's API).
+printf 'history: 1\npackages: []\n' > "$uf"
+cli apply 2>&1 | tail -3
+gone nami-cli "after it was taken out of user.nami.yaml"
+sudo /nix/var/nami/bin/nami gc 2>&1 | tail -3
+sudo rm -rf "$casks/nami-cli-test-"*
+! ls /nix/store | grep -q -- '-cask-nami-cli-test-' || fail "the cask is still in the store after gc: $(ls /nix/store | grep -- '-cask-nami-cli-test-')"
+rm -rf "$work/fakecache2"
+mv "$site/nami-cli-test.tar.gz" "$site/api2" "$work/"
+printf 'keep: %s\npackages:\n  - cask:nami-cli-test\n' "$keepdir" > "$uf"
+cp "$work/keep.lock" "$lock"
+cli apply --locked 2>&1 | tee "$work/keep.log" || fail "apply --locked didn't put the cask back from the keep"
+grep -q "nami CLI Test 1.0, from your keep" "$work/keep.log" || fail "the cask's download didn't come from the keep"
+! grep -q "Downloading" "$work/keep.log" || fail "apply --locked downloaded the cask"
+ours nami-cli
+[ -f "$HOME/Library/Fonts/NamiTest Mono.ttf" ] || fail "apply --locked didn't put the cask's font back"
+cmp "$lock" "$work/keep.lock" || fail "apply --locked changed nami.lock"
+mv "$work/nami-cli-test.tar.gz" "$work/api2" "$site/"
+printf 'packages: []\n' > "$uf"
+cli apply 2>&1 | tail -3
+gone nami-cli "after the keep's check"
+rm -f "$uf" "$lock"
+
 step "Clean Up, as nami's app does it: nami gc --now --user, then as root nami gc --now"
 nami install fd
 nami remove fd
@@ -820,7 +860,7 @@ cat "$work/os-update.log"
 [ "$rc" = 0 ] || fail "sudo nami os-update ended with $rc"
 grep -q "is the newest version" "$work/os-update.log" || fail "os-update didn't look for a newer nami"
 grep -q "^catalog: " "$work/os-update.log" || fail "os-update didn't refresh the catalog"
-[ -f /nix/var/nami/updated ] || fail "os-update went well, and didn't note it (/nix/var/nami/updated)"
+[ -f /nix/var/nami/state/updated ] || fail "os-update went well, and didn't note it (/nix/var/nami/state/updated)"
 
 step "the daily update: launchd's job itself, kickstarted"
 sudo rm -f /var/log/nami-update.log

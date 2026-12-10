@@ -71,7 +71,7 @@ EOF
 chmod +x "$W/nami"
 R=$W/nami
 G() { HOME="$W/home" GIT_CONFIG_NOSYSTEM=1 git "$@"; }
-LAYERS=$W/root/nix/var/nami/layers   # root's fetched layers
+LAYERS=$W/root/nix/var/nami/cache/layers   # root's fetched layers
 fails=0
 ok() { echo "  ok   $1"; }
 bad() { echo "  FAIL $1"; fails=$((fails + 1)); }

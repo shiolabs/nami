@@ -559,6 +559,11 @@ impl Shell {
                 self.page = Page::History;
                 None
             }
+            // The power menu's Restart to an Earlier Version….
+            Some("start-earlier") => {
+                self.go_asked("start-earlier", cx);
+                None
+            }
             Some("move-to-namios") => {
                 self.go_asked("move-to-namios", cx);
                 None
@@ -708,6 +713,14 @@ impl Shell {
             // Only brings the window up.
             "show" => {}
             "undo" => self.undo_last(cx),
+            // The power menu's Restart to an Earlier Version…: History, its Start an Earlier
+            // Version… sheet open (where it's offered; else History alone).
+            "start-earlier" => {
+                self.page = Page::History;
+                if pages::history::earlier_offered(self) {
+                    self.history_view.pick = Some(pages::history::Pick::Choosing(None));
+                }
+            }
             "move-to-namios" if pages::move_to::offered(self) => {
                 self.page = Page::MoveToNamios;
                 pages::move_to::look(self, cx);
@@ -856,6 +869,13 @@ impl Shell {
     }
 
     /// Docker, Steam: a service, files in /etc, so they're only for everyone on the computer.
+    /// An app's line as written into a nami file, its source first (`nixpkgs:gimp`); nami's
+    /// own packages by their bare names.
+    pub fn written(&self, value: &serde_json::Value) -> serde_json::Value {
+        let name = crate::pages::entry_name(value);
+        crate::pages::written_value(value, self.examples.as_ref().is_ok_and(|e| e.has(&name)))
+    }
+
     pub fn sets_up_system(&self, attr: &str) -> bool {
         // A Mac's nami doesn't set up the computer yet: installs are each person's.
         !look::MAC && self.examples.as_ref().is_ok_and(|e| e.sets_up_system(attr))

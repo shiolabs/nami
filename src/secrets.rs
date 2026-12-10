@@ -71,10 +71,11 @@ fn ssh_key_paths() -> Vec<PathBuf> {
     ["id_ed25519", "id_rsa"].iter().map(|k| home().join(".ssh").join(k)).collect()
 }
 
-pub const COMPUTER_KEY: &str = "secrets/age.key";
+/// In nami's folder (layout.rs; secrets/age.key before).
+pub const COMPUTER_KEY: &str = "keys/age.key";
 
 pub fn computer_key_at(root: &Path) -> PathBuf {
-    crate::migrate::var_dir(root).join(COMPUTER_KEY)
+    crate::layout::computer_key(&crate::migrate::var_dir(root))
 }
 
 pub fn computer_key_path() -> PathBuf {

@@ -38,7 +38,7 @@ fn message(data: &[u8]) -> Vec<u8> {
 }
 
 fn keys_file(store: &Store) -> PathBuf {
-    store.var_dir().join("catalog-keys.json")
+    crate::layout::catalog_keys(&store.var_dir())
 }
 
 /// The keys this computer's catalog-keys.json lists: the installer's and
@@ -55,7 +55,7 @@ pub const RELEASE_KEYS_FILE: &str = "release-keys";
 /// others may write in counts for nothing.
 fn release_file_keys(store: &Store) -> Vec<String> {
     use std::os::unix::fs::MetadataExt;
-    let path = store.var_dir().join(RELEASE_KEYS_FILE);
+    let path = crate::layout::release_keys(&store.var_dir());
     // SAFETY: geteuid can't fail.
     let me = unsafe { libc::geteuid() };
     match path.symlink_metadata() {
@@ -459,7 +459,7 @@ mod tests {
 
         // The installer's file: its key counts, while the file is root's alone.
         let (rel, rel_public) = pair(10, "fork-1");
-        let file = store.var_dir().join(RELEASE_KEYS_FILE);
+        let file = crate::layout::release_keys(&store.var_dir());
         fs::write(&file, format!("# a fork's\n{rel_public}\n")).unwrap();
         fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
         assert_eq!(ReleaseKeys::of(&store).verify(sums, &signed(&rel, "fork-1", sums)).unwrap(), "fork-1");

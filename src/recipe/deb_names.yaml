@@ -104,6 +104,13 @@ sonames:
   libxcb-dri3.so.0: libxcb
   libxcb-present.so.0: libxcb
   libxcb-glx.so.0: libxcb
+  libxcb-icccm.so.4: libxcb-wm
+  libxcb-ewmh.so.2: libxcb-wm
+  libxcb-image.so.0: libxcb-image
+  libxcb-keysyms.so.1: libxcb-keysyms
+  libxcb-render-util.so.0: libxcb-render-util
+  libxcb-cursor.so.0: libxcb-cursor
+  libxcb-util.so.1: libxcb-util
   libXau.so.6: libxau
   libXdmcp.so.6: libxdmcp
   libXext.so.6: libxext

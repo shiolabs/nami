@@ -15,7 +15,10 @@ use crate::{casks, community, config, config_edit, errors, flathub, foreign, ind
 /// Splits an install into (for everyone, for you). Yours unless it sets up the computer
 /// (a service, files in /etc) or is nami-gui, which only everyone's can, or you asked for everyone.
 pub(crate) fn install_split(packages: Vec<String>, system: bool) -> (Vec<String>, Vec<String>) {
-    packages.into_iter().partition(|p| !flathub::is_flathub(p) && (system || new::sets_up_system(p) || new::is_own_app(p)))
+    packages.into_iter().partition(|p| {
+        let p = index::strip_nixpkgs(p);
+        !flathub::is_flathub(p) && (system || new::sets_up_system(p) || new::is_own_app(p))
+    })
 }
 
 /// `nami install --user` and `nami remove --user`, as an agent runs them: only the person's own
@@ -92,6 +95,21 @@ pub(crate) fn upgrade_flathub(store: &Store) -> Result<()> {
     }
     flathub::Flatpak::find()?.update()?;
     flathub::link_services();
+    // The commits they're at now, in nami.lock, so an apply keeps them there (and into the keep).
+    if let Some(file) = profiles.managed_config()? {
+        crate::keep::set_current(crate::keep::of_file(&file).and_then(Result::ok));
+        let lock_path = crate::lock::path_for(&file);
+        if let Ok(mut l) = crate::lock::load(&lock_path) {
+            let pins = flathub::pins_now(&ids);
+            let mut moved = l.flathub.clone();
+            moved.extend(pins);
+            moved.retain(|i, _| ids.contains(i));
+            if moved != l.flathub {
+                l.flathub = moved;
+                crate::lock::save(&lock_path, &l)?;
+            }
+        }
+    }
     let fresh = flathub::entries(&ids);
     let packages: Vec<Entry> = m.packages.iter().map(|e| fresh.iter().find(|f| f.attr == e.attr).cloned().unwrap_or_else(|| e.clone())).collect();
     let before = profiles.current_generation();
@@ -281,6 +299,33 @@ pub(crate) fn info(root: &std::path::Path, packages: Vec<String>, json: bool, sc
     let bin = query::profile_bin(&profiles);
     let mut items: Vec<query::Item> = Vec::new();
     for a in &packages {
+        // An AUR package: the AUR's word on it, and in words what its PKGBUILD at its newest commit does.
+        if let Some(n) = crate::aur::name_of(a) {
+            let shown = if json {
+                crate::aur::info(&store, &[n]).map(|v| items.extend(v.iter().map(|i| crate::aur::item(i, installed.iter().any(|e| e.attr == *a)))))
+            } else {
+                crate::aur::question(&store, a, None, "", style::out()).map(|(text, _)| print!("{text}"))
+            };
+            if let Err(e) = shown {
+                eprintln!("{e:#}");
+            }
+            continue;
+        }
+        // A tool from a language's registry: the registry's word on it, and how nami builds it.
+        if crate::langs::is_lang(a) {
+            match crate::langs::info(&store, a) {
+                Ok(mut i) => {
+                    i.installed = installed.iter().any(|e| e.attr == *a);
+                    if json {
+                        items.push(i);
+                    } else {
+                        print!("{}", crate::langs::shown(&i, style::out()));
+                    }
+                }
+                Err(e) => eprintln!("{e:#}"),
+            }
+            continue;
+        }
         if let Some(id) = flathub::id(a) {
             items.extend(flathub::info(id));
             continue;
@@ -323,6 +368,13 @@ pub(crate) fn info(root: &std::path::Path, packages: Vec<String>, json: bool, sc
     }
     crate::effects::add_to(&mut items);
     if json {
+        // An app's page offers its other sources: Flathub's same app, a Mac's cask of its name.
+        for i in items.iter_mut().filter(|i| i.app && i.source.is_none()) {
+            flathub::add_also(i);
+            if index::MAC && casks::find(&i.attr).is_some() {
+                i.also.push(format!("{}{}", casks::PREFIX, i.attr));
+            }
+        }
         println!("{}", serde_json::to_string(&items)?);
     } else {
         let t = show::Term::out();
@@ -392,12 +444,23 @@ pub(crate) fn search(root: &std::path::Path, term: String, all: bool, category: 
         let listed = listed_in_files(&profiles);
         community::add_to_search(&store, Some(&index), &mut items, &term, 10, &listed);
     }
+    // The AUR's, built here: asked for, or after the others in what's said on a terminal.
+    let aur_asked = source.as_deref() == Some(crate::aur::SOURCE);
+    if category.is_none() && (aur_asked || (!json && source.is_none())) && crate::aur::here().is_ok() {
+        crate::aur::add_to_search(&store, &mut items, &term, if aur_asked { 40 } else { 5 }, &listed_in_files(&profiles), aur_asked);
+    }
+    // Languages' registries (PyPI, npm, crates.io, Go, RubyGems): asked for, or on a terminal
+    // each one's package of exactly that name.
+    let lang_asked = source.as_deref().and_then(crate::langs::Lang::by_source).is_some();
+    if category.is_none() && (lang_asked || (!json && source.is_none())) {
+        crate::langs::add_to_search(&store, &mut items, &term, source.as_deref().filter(|_| lang_asked), &listed_in_files(&profiles), lang_asked);
+    }
     crate::effects::add_to(&mut items);
     if let Some(src) = source.as_deref() {
         items.retain(|i| match src {
             "nixpkgs" => matches!(show::source_tag(i), "nixpkgs" | "nami"),
             "homebrew" => show::source_tag(i) == "cask",
-            other => show::source_tag(i) == other,
+            other => i.source.as_deref() == Some(other) || show::source_tag(i) == other,
         });
     }
     if json {
@@ -422,11 +485,25 @@ pub(crate) fn search(root: &std::path::Path, term: String, all: bool, category: 
 pub(crate) fn install(store: &Store, profiles: &Profiles, packages: Vec<String>) -> Result<()> {
     // A community package said yes to at a commit: listed by its address, pinned at that commit.
     let mut approved = Vec::new();
+    let mut aur_approved: Vec<(String, String)> = Vec::new();
+    let mut lang_approved: Vec<(String, String)> = Vec::new();
     let packages: Vec<String> = packages
         .into_iter()
         .map(|p| match community::split_approved(&p) {
             (a, Some(c)) => {
                 approved.push((a.to_string(), c.to_string()));
+                a.to_string()
+            }
+            // An AUR package said yes to at a commit: nami.lock gets that commit before the apply.
+            _ if crate::aur::split_approved(&p).1.is_some() => {
+                let (a, c) = crate::aur::split_approved(&p);
+                aur_approved.push((a.to_string(), c.unwrap_or_default().to_string()));
+                a.to_string()
+            }
+            // A language's package said yes to at a version: nami.lock gets that version before the apply.
+            _ if crate::langs::split_approved(&p).1.is_some() => {
+                let (a, v) = crate::langs::split_approved(&p);
+                lang_approved.push((a.to_string(), v.unwrap_or_default().to_string()));
                 a.to_string()
             }
             // A tap's cask said yes to at a commit: set up at that commit, which nami.lock keeps.
@@ -439,6 +516,9 @@ pub(crate) fn install(store: &Store, profiles: &Profiles, packages: Vec<String>)
             },
         })
         .collect();
+    // As written into the file (`nixpkgs:ripgrep` stays so), and as nami goes on with it.
+    let written = packages;
+    let packages: Vec<String> = written.iter().map(|p| index::strip_nixpkgs(p).to_string()).collect();
     let managed = match profiles.managed_config()? {
         None if profiles.is_system() && profile::is_root() => Some(ensure_system_config(&profiles)?),
         None if !profiles.is_system() => Some(ensure_user_config(&profiles)?),
@@ -472,7 +552,7 @@ pub(crate) fn install(store: &Store, profiles: &Profiles, packages: Vec<String>)
         let text = std::fs::read_to_string(&file).unwrap_or_default();
         let listed = config::listed_packages(&text);
         let mut ops = Vec::new();
-        for p in &packages {
+        for p in &written {
             let name = config_name(p, &dir);
             if !listed.iter().any(|(have, _)| config::same_package(have, &name, &dir)) {
                 ops.extend(config::add_package(&text, &name)?);
@@ -498,6 +578,12 @@ pub(crate) fn install(store: &Store, profiles: &Profiles, packages: Vec<String>)
         let lock = crate::lock::path_for(&file);
         for (address, commit) in &approved {
             crate::layers::pin_approved(&lock, address, commit)?;
+        }
+        for (entry, commit) in &aur_approved {
+            crate::aur::pin_approved(&lock, entry, commit)?;
+        }
+        for (entry, version) in &lang_approved {
+            crate::langs::pin_approved(&lock, entry, version)?;
         }
         tell::set_intent(tell::Intent::Install { names: packages.clone(), file: said_file(&file, &profiles) });
         return edit_and_apply(&store, &profiles, &file, &ops, false);
@@ -665,8 +751,85 @@ pub(crate) fn asks_first(p: &str) -> bool {
     if index::MAC && casks::is_tap_entry(p) {
         return true;
     }
-    let p = community::split_approved(p).0;
+    if crate::aur::is_aur(p) {
+        return true;
+    }
+    // Where the registry's code may run as it's built: a crate's build scripts, a gem's
+    // extension (asked about only when the resolution has one).
+    if matches!(crate::langs::lang_of(p), Some(crate::langs::Lang::Crates | crate::langs::Lang::Gem)) {
+        return true;
+    }
+    let p = index::strip_nixpkgs(community::split_approved(p).0);
     community::is_recipe_address(p) || (config::is_plain_entry(p) && !crate::effects::of_catalog(p).is_empty())
+}
+
+/// An AUR package, asked about before it's installed: what its PKGBUILD runs and fetches, what's
+/// left out, at the commit that will be built; No by default. Listed already, nothing's asked.
+/// Returns the entry to install, carrying the commit said yes to.
+fn confirm_aur(store: &Store, given: &str, listed: &[String], lock: &std::path::Path, file: &std::path::Path, system: bool, terminal: bool) -> Result<String> {
+    use std::io::Write;
+    let (p, carried) = crate::aur::split_approved(given);
+    if listed.iter().any(|l| l == p) {
+        return Ok(given.to_string());
+    }
+    let pinned = carried.map(String::from).or_else(|| crate::lock::load(lock).ok().and_then(|l| l.packages.get(p).and_then(|e| e.rev.clone())));
+    let shown_file = if system { config::SYSTEM_FILE.to_string() } else { file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| config::USER_FILE.into()) };
+    let (text, commit) = crate::aur::question(store, p, pinned.as_deref(), &shown_file, style::err())?;
+    eprint!("{text}");
+    let approved = crate::aur::approved(p, &commit);
+    if !terminal {
+        return Err(errors::coded_hint(
+            errors::Code::NeedsInput,
+            format!("{p} is from the AUR, built here from someone's PKGBUILD; nothing was changed"),
+            format!("Read what it does above, then: nami install --yes {approved}"),
+        ));
+    }
+    eprint!("Build and install {} from the AUR? [y/N] ", crate::aur::name_of(p).unwrap_or(p));
+    std::io::stderr().flush()?;
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer)?;
+    if !matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
+        anyhow::bail!("not installed; nothing was changed");
+    }
+    Ok(approved)
+}
+
+/// A language's package whose build runs the registry's code (a crate's build scripts, a gem's
+/// native extension), asked about before it's installed: what runs, at the version that will
+/// be built; No by default. One that runs nothing, or is listed already, isn't asked about.
+/// Returns the entry to install, carrying the version said yes to.
+fn confirm_lang(root: &std::path::Path, given: &str, listed: &[String], lock: &std::path::Path, file: &std::path::Path, system: bool, terminal: bool) -> Result<String> {
+    use std::io::Write;
+    let (p, carried) = crate::langs::split_approved(given);
+    if listed.iter().any(|l| l == p) || carried.is_some() {
+        return Ok(given.to_string());
+    }
+    let pinned = crate::lock::load(lock).ok().and_then(|l| l.packages.get(p).and_then(|e| e.rev.clone()));
+    let shown_file = if system { config::SYSTEM_FILE.to_string() } else { file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| config::USER_FILE.into()) };
+    // Resolving it runs the registry's tool from nixpkgs: a store that can get it (through the daemon).
+    let store = Store::open(root)?;
+    let index = Index::load(&store)?;
+    let builder = crate::build::Builder::new(&store, &index);
+    let Some((text, version)) = crate::langs::question(&builder, &index, p, pinned.as_deref(), &shown_file, style::err())? else {
+        return Ok(given.to_string());
+    };
+    eprint!("{text}");
+    let approved = crate::langs::approved(p, &version);
+    if !terminal {
+        return Err(errors::coded_hint(
+            errors::Code::NeedsInput,
+            format!("{p} is built here from its registry's source, which runs as it's built; nothing was changed"),
+            format!("Read what it does above, then: nami install --yes {approved}"),
+        ));
+    }
+    eprint!("Build and install {}? [y/N] ", crate::langs::parse(p).map(|s| s.name).unwrap_or_else(|| p.to_string()));
+    std::io::stderr().flush()?;
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer)?;
+    if !matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
+        anyhow::bail!("not installed; nothing was changed");
+    }
+    Ok(approved)
 }
 
 /// A tap's cask, asked about before it's installed: what it is and does, read at the tap's
@@ -723,7 +886,16 @@ pub(crate) fn confirm_packages(root: &std::path::Path, packages: &[String], syst
             }
             continue;
         }
+        if crate::aur::is_aur(given) {
+            out.push(confirm_aur(&store, given, &listed, &lock, &file, system, terminal)?);
+            continue;
+        }
+        if crate::langs::is_lang(given) {
+            out.push(confirm_lang(root, given, &listed, &lock, &file, system, terminal)?);
+            continue;
+        }
         let (p, carried) = community::split_approved(given);
+        let p = index::strip_nixpkgs(p);
         if !asks_first(p) || listed.iter().any(|l| index::split_version(l).0 == index::split_version(p).0) {
             out.push(given.clone());
             continue;

@@ -123,7 +123,7 @@ pub struct Editor {
     /// Prose, not a nami file: no line numbers, colours or Vim.
     pub plain: bool,
     pub(crate) vi: crate::vim::State,
-    /// `user`, `package`...; None for files nami doesn't know (the Installer's, a report).
+    /// `user`, `package`...; None for files nami doesn't know (the USB Writer's, a report).
     pub kind: Option<String>,
     pub problems: Vec<Mark>,
     undo: Vec<(String, usize)>,

@@ -16,3 +16,4 @@ pub(crate) mod catalog;
 pub(crate) mod desktop;
 pub(crate) mod misc;
 pub(crate) mod self_uninstall;
+pub(crate) mod keep;

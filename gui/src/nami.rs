@@ -30,8 +30,9 @@ pub fn catalog_count() -> Option<u32> {
     *COUNT.get_or_init(|| {
         use std::io::Read;
         let root = std::env::var_os("NAMI_ROOT").map(PathBuf::from).unwrap_or_else(|| "/".into());
-        // /nami, or the older folders (also on a computer whose `/` can't hold it).
-        ["nami/index.idx", "nix/var/nami/index.idx", "nix/var/tray/index.idx"].iter().find_map(|p| {
+        // /nami (its catalog in state/catalog in nami's layout, src/layout.rs), or the older folders
+        // (also on a computer whose `/` can't hold it).
+        ["nami/state/catalog/index.idx", "nix/var/nami/state/catalog/index.idx", "nami/index.idx", "nix/var/nami/index.idx", "nix/var/tray/index.idx"].iter().find_map(|p| {
             let mut head = [0u8; 88];
             std::fs::File::open(root.join(p)).ok()?.read_exact(&mut head).ok()?;
             (&head[..8] == b"NAMIIDX1").then_some(())?;
@@ -260,6 +261,10 @@ pub struct Found {
     pub effects: Vec<Effect>,
     #[serde(default)]
     pub effect_tags: Vec<String>,
+    /// The same app from another source: `flathub:org.gimp.GIMP`, `cask:gimp`, or on one of
+    /// those, the catalog's name. Its page offers each.
+    #[serde(default)]
+    pub also: Vec<String>,
 }
 
 /// What the community index says of a package (`nami search`'s `community`).
@@ -1515,6 +1520,31 @@ pub fn os_versions() -> (Option<u64>, Option<u64>) {
 pub fn os_nami_versions() -> (Option<String>, Option<String>) {
     let read = |f: &str| std::fs::read_to_string(format!("/run/nami-update/{f}")).ok().map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
     (read("started"), read("version"))
+}
+
+/// A newer version of the computer that couldn't start, so the one running started instead
+/// (update-notify's state script writes "<that one> <the running one>" in
+/// /run/nami-update/didnt-start, from the boot menu's entries out of starts): the two, each
+/// with the namiOS that made it (its `nami-version`) when it says.
+pub fn os_didnt_start() -> Option<((u64, Option<String>), (u64, Option<String>))> {
+    let current = std::fs::read_link("/run/current-system").ok()?;
+    let running: u64 = current.to_str()?.rsplit("system-").next()?.parse().ok()?;
+    let text = std::fs::read_to_string("/run/nami-update/didnt-start").ok()?;
+    let (failed, said_running) = didnt_start_of(&text)?;
+    // (Said of a start before this one: not this computer's now.)
+    if said_running != running || failed <= running {
+        return None;
+    }
+    let os = current.parent()?;
+    let made_by = |g: u64| std::fs::read_to_string(os.join(format!("system-{g}/nami-version"))).ok().map(|t| t.trim().to_string()).filter(|v| !v.is_empty() && v.len() <= 32 && v.starts_with(|c: char| c.is_ascii_digit()));
+    Some(((failed, made_by(failed)), (running, made_by(running))))
+}
+
+/// /run/nami-update/didnt-start's text: "6 5" (the one that couldn't start, the one running).
+pub fn didnt_start_of(text: &str) -> Option<(u64, u64)> {
+    let mut w = text.split_whitespace().map(|n| n.parse().ok());
+    let (failed, running) = (w.next()??, w.next()??);
+    w.next().is_none().then_some((failed, running))
 }
 
 pub fn from_stick() -> bool {

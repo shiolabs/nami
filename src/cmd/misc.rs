@@ -69,8 +69,10 @@ pub(crate) fn secret_command(command: SecretCommand) -> Result<()> {
 
 pub(crate) fn run_once(root: &std::path::Path, package: Option<String>, not_found: bool, command: Vec<String>) -> Result<()> {
     // A package alone runs its main program.
-    let command = match (command.is_empty(), &package) {
-        (true, Some(p)) => vec![run_once::main_program(&root, p)?],
+    let command = match (command.first(), &package) {
+        (None, Some(p)) => vec![run_once::main_program(&root, p)?],
+        // `nami try nixpkgs:ripgrep -i x`: the package by its name, its main program run.
+        (Some(first), Some(p)) if first == p => [vec![run_once::main_program(&root, p)?], command[1..].to_vec()].concat(),
         _ => command,
     };
     let Some((cmd, args)) = command.split_first() else { anyhow::bail!("what to run: `nami try cowsay hi`") };

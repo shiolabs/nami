@@ -54,7 +54,7 @@ R=$W/root
 mount --bind "$R/nix/store" /nix/store
 T=$PWD/target/debug/nami
 nami() { NAMI_ROOT=$R "$W/lib/ld-linux-x86-64.so.2" --library-path "$W/lib" "$T" "$@"; }
-[ -f "$R/nix/var/nami/index.json" ] || nami update --from "$CHANNEL" --trust "$KEY" >/dev/null
+[ -f "$R/nix/var/nami/state/catalog/index.json" ] || [ -f "$R/nix/var/nami/index.json" ] || nami update --from "$CHANNEL" --trust "$KEY" >/dev/null
 # The tools from here on: the scratch store's (the computer's may be in the /nix/store it hides).
 printf 'packages: [coreutils, gnugrep, gnused, findutils, diffutils, gnutar, gzip]\n' > "$W/tools/project.nami"
 eval "$(nami env --project "$W/tools" 2>"$W/tools.log")" || { cat "$W/tools.log"; exit 1; }
@@ -140,10 +140,11 @@ fi
 
 # What this run built goes; what it downloaded from the binary cache stays,
 # for the next run.
-for e in "$R"/nix/var/nami/db/*.json; do
+for e in "$R"/nix/var/nami/state/db/*.json "$R"/nix/var/nami/db/*.json; do
+  [ -e "$e" ] || continue
   if grep -q '"built":true' "$e"; then rm -rf "$R/nix/store/$(basename "$e" .json)" "$e"; fi
 done
-rm -rf "$R/nix/var/nami/built"
+rm -rf "$R/nix/var/nami/state/built"/*
 
 echo
 [ "$fails" -eq 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

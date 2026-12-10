@@ -4,6 +4,7 @@
 mod cli;
 mod cmd;
 mod arch;
+mod aur;
 mod archive;
 mod auto_update;
 mod backup;
@@ -54,6 +55,7 @@ mod index;
 mod index_file;
 mod launchd;
 mod layers;
+mod keep;
 mod lock;
 mod log;
 mod machine;
@@ -71,6 +73,8 @@ mod schema;
 mod report;
 mod nar;
 mod migrate;
+mod langs;
+mod layout;
 mod narinfo;
 mod net;
 mod nix;
@@ -80,12 +84,13 @@ mod profile;
 mod proposals;
 mod skill;
 mod nami_os;
-// Built in when its folder is here; see build.rs.
+// Built in when its folder is beside nami/ (../namios); see build.rs.
 #[cfg(namios)]
-#[path = "../namios/src/mod.rs"]
+#[path = "../../namios/src/mod.rs"]
 mod namios;
 mod project;
 mod push;
+mod prefetch;
 mod python_env;
 mod secrets;
 mod settings;
@@ -252,10 +257,11 @@ fn run(cli: Parsed) -> Result<()> {
     // Flakes are read with Nix, taken from the catalog when the computer has none.
     nix_from_catalog(&root, "to read a flake");
     // namiOS's commands: each run where nami's own would be.
-    let cli = match cli {
+    let mut cli = match cli {
         Parsed::NamiOs(m) => return nami_os::require()?.run(&root, &m),
         Parsed::Nami(cli) => cli,
     };
+    without_nixpkgs(&mut cli.command);
     // Needs no store, so it runs on a GitHub runner.
     if let Command::Catalog { command: CatalogCommand::CaskIcons { casks, installs, top, also } } = &cli.command {
         return cmd::catalog::cask_icons(casks.clone(), installs.clone(), *top, also.clone());
@@ -386,6 +392,8 @@ fn run(cli: Parsed) -> Result<()> {
         Command::Check { file, base, json } => return cmd::apply::check(&root, file, base, json),
         Command::Show { file, json, .. } => return cmd::apply::show(&root, file, json),
         Command::Options { json, schema } => return cmd::apply::options(json, schema),
+        // Only copies files into the keep: no store lock, no daemon.
+        Command::Keep { file, check, to, json } => return cmd::keep::keep(&root, file, check, to, json),
         // A config repo: cloned as you, then applied by nami itself.
         Command::Apply { file: Some(f), locked, upgrade, dry_run, .. } if f.to_str().is_some_and(machine::is_repo) => {
             return machine::run(&root, f.to_str().unwrap(), machine::Flags { locked, upgrade, dry_run });
@@ -510,13 +518,33 @@ fn run(cli: Parsed) -> Result<()> {
         Command::SystemInit { from } => cmd::setup::system_init(&store, &profiles, from)?,
         Command::Doctor { json, .. } => cmd::misc::doctor(&store, &profiles, json)?,
         Command::Gc { old, keep, older_than, now, .. } => cmd::generations::gc(&store, &profiles, old, keep, older_than, now)?,
-        Command::AttachBundleRuntime { .. } | Command::Completions { .. } | Command::Backup { .. } | Command::Sync { .. } | Command::Desktop(_) | Command::Skill { .. } | Command::Mcp | Command::Proposals { .. } | Command::Propose { .. } | Command::Daemon | Command::Secret { .. } | Command::Config { .. } | Command::Check { .. } | Command::Options { .. } | Command::Show { .. } | Command::Import { .. } | Command::Libraries { .. } | Command::Start { .. } | Command::AddToLauncher { .. } | Command::PackageInfo { .. } | Command::OpenPackage { .. } | Command::FileApps { .. } | Command::Search { .. } | Command::Info { .. } | Command::Versions { .. } | Command::Project { .. } | Command::Hook { .. } | Command::Try { .. } | Command::HookEnv { .. } | Command::Allow { .. } | Command::Up { .. } | Command::Down { .. } | Command::Logs { .. } | Command::Storage { .. } => unreachable!(),
+        Command::AttachBundleRuntime { .. } | Command::Completions { .. } | Command::Backup { .. } | Command::Sync { .. } | Command::Desktop(_) | Command::Skill { .. } | Command::Mcp | Command::Proposals { .. } | Command::Propose { .. } | Command::Daemon | Command::Secret { .. } | Command::Config { .. } | Command::Check { .. } | Command::Options { .. } | Command::Show { .. } | Command::Import { .. } | Command::Libraries { .. } | Command::Start { .. } | Command::AddToLauncher { .. } | Command::PackageInfo { .. } | Command::OpenPackage { .. } | Command::FileApps { .. } | Command::Search { .. } | Command::Info { .. } | Command::Versions { .. } | Command::Project { .. } | Command::Hook { .. } | Command::Try { .. } | Command::HookEnv { .. } | Command::Allow { .. } | Command::Up { .. } | Command::Down { .. } | Command::Logs { .. } | Command::Storage { .. } | Command::Keep { .. } => unreachable!(),
     }
     Ok(())
 }
 
 
 /// --user: your own user.nami.yaml (the default without sudo).
+/// `nixpkgs:ripgrep` is `ripgrep` from the start: nothing after this sees the prefix. An install
+/// keeps it, to write the name into the file as given; `nami try nixpkgs:cowsay` runs cowsay's
+/// own program.
+fn without_nixpkgs(command: &mut Command) {
+    let strip = |names: &mut Vec<String>| names.iter_mut().for_each(|n| *n = index::strip_nixpkgs(n).to_string());
+    match command {
+        Command::Remove { packages, .. } | Command::Info { packages, .. } | Command::Versions { packages, .. } => strip(packages),
+        Command::Try { package, command, .. } => {
+            if let Some(p) = package {
+                *p = index::strip_nixpkgs(p).to_string();
+            } else if let Some(first) = command.first().filter(|c| index::strip_nixpkgs(c) != c.as_str()) {
+                let name = index::strip_nixpkgs(first).to_string();
+                *package = Some(name.clone());
+                command[0] = name;
+            }
+        }
+        _ => {}
+    }
+}
+
 fn says_user(command: &Command) -> bool {
     matches!(command, Command::Apply { user: true, .. } | Command::Config { user: true, .. } | Command::Diff { user: true, .. } | Command::Install { user: true, .. } | Command::Remove { user: true, .. }
         | Command::Upgrade { mine: true, .. } | Command::Generations { mine: true, .. } | Command::Rollback { mine: true, .. } | Command::Gc { mine: true, .. })

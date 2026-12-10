@@ -1,7 +1,7 @@
 <p align="center"><b>波 nami</b> &nbsp;<i>noun</i> &nbsp;A wave: the water rising, moving on, and coming back.</p>
 
 <p align="center">
-  <img src="docs/readme/hero.png" width="100%" alt="nami: the declarative package manager for Linux and macOS. One plain file lists your apps; nami installs them on the distro you have or on your Mac, and every change can be undone.">
+  <img src="docs/readme/hero.png" width="100%" alt="nami: the declarative package manager for Linux and macOS. Every app, from any source, in one file. Undo any change. The file lists nixpkgs:ripgrep, flathub:org.gimp.GIMP and cask:rectangle.">
 </p>
 
 <p align="center">
@@ -19,6 +19,8 @@
 **nami is a declarative package manager for Linux and macOS.** You list the apps you want in one plain file, your user.nami.yaml, and nami makes your computer match it. It's YAML, so there's no new language to learn. It works on the distribution you already have (Ubuntu, Fedora, Debian, Mint, Arch and the others), next to apt or dnf, and on a Mac, and you can undo every change.
 
 **Built on Nix:** the packages are [nixpkgs](https://github.com/NixOS/nixpkgs)': over 140,000, in the version you ask for, ready-built and signed. You don't install or learn Nix, and your setup is YAML, not the Nix language ([how nami relates to Nix](#how-does-nami-relate-to-nix)). On a Mac, nami also installs Mac apps from Homebrew's casks, like `cask:rectangle`, into your Applications folder, without Homebrew.
+
+<img src="docs/readme/sources.png" width="100%" alt="Every source, one file. A user.nami.yaml lists nixpkgs:ripgrep, nixpkgs:nodejs: 22, flathub:com.spotify.Client, cask:visual-studio-code, github:ada/nami-packages/syncthing, aur:google-chrome and ./packages/zed. Threads join each line to nami, and nami to its sources: nixpkgs (147,780 packages), Flathub (3,388 apps), Homebrew on a Mac (7,053 Mac apps), community packages (tested on every change), the AUR on Linux (experimental, built for you), GitHub releases on Linux (always the newest) and downloads (.deb, .rpm, AppImage).">
 
 <p align="center">
   <img src="docs/readme/try.gif" width="100%" alt="A terminal on Ubuntu 24.04. nami search firefox lists firefox 160.0 and similar apps instantly. nami install firefox ripgrep downloads them and prints: Installed firefox 160.0 and ripgrep 15.2.0, in your user.nami. cat ~/user.nami shows the two lines nami wrote.">

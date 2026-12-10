@@ -1,5 +1,5 @@
 //! Move to namiOS, off namiOS: what it is, and a namiOS USB drive the ISO is written to by the
-//! Installer's writer (`nami-gui namios-write`), with their apps and settings on its NAMIOS drive
+//! USB Writer's writer (`nami-gui namios-write`), with their apps and settings on its NAMIOS drive
 //! for Install namiOS (gui/src/stick/seed.rs). Their files
 //! come over afterwards: Backups, or Transfer Your Files on namiOS.
 //! On namiOS, NAMI_GUI_AS=other-linux previews it; making a USB drive then only says what it would do.
@@ -404,7 +404,7 @@ fn elevated(args: &[String], is_file: bool) -> Result<std::process::Child, Strin
 }
 
 /// `nami-gui namios-write --url .. --sha256 .. --disk .. --progress .. [--seed <folder>]`: the
-/// namiOS Installer's writer (as root). Whether it was this; it exits.
+/// namiOS USB Writer's writer (as root). Whether it was this; it exits.
 pub fn command(args: &[String]) -> bool {
     if args.first().map(String::as_str) != Some("namios-write") {
         return false;

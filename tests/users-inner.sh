@@ -30,11 +30,11 @@ caches:
 packages: [hello, jq]
 EOF
 nami apply /tmp/sys.yaml >/dev/null 2>&1
-check "caches.json has the cache" "grep -q emptycache /nix/var/nami/caches.json"
+check "caches.json has the cache" "grep -q emptycache /nix/var/nami/keys/caches.json"
 check "generations show the cache" "nami generations | tail -1 | grep '1 caches'"
 check "diff shows + cache" "nami diff | grep '+ cache file:///tmp/emptycache'"
 nami rollback >/dev/null 2>&1
-check "rollback restores the old cache list" "! grep -q emptycache /nix/var/nami/caches.json"
+check "rollback restores the old cache list" "! grep -q emptycache /nix/var/nami/keys/caches.json"
 nami rollback 5 >/dev/null 2>&1
 
 echo "== root: pruning"

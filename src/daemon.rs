@@ -67,10 +67,20 @@ pub const ADMIN_COMMANDS: &[&str] = &["install", "remove", "apply", "layers", "u
 
 pub fn serve(root: &Path) -> Result<()> {
     let store = Store::open_direct(root, false)?;
-    let socket = crate::store::daemon_socket(root);
+    // In /run/nami (layout.rs), and at its old place in nami's folder a link to it, for
+    // older programs (an older namiOS generation's).
+    let socket = crate::layout::daemon_socket_at(root);
+    let run = crate::layout::run_dir(root);
+    if !run.is_dir() {
+        fs::create_dir_all(&run).with_context(|| format!("making {}", run.display()))?;
+        fs::set_permissions(&run, fs::Permissions::from_mode(0o755))?;
+    }
     let _ = fs::remove_file(&socket);
     let listener = UnixListener::bind(&socket).with_context(|| format!("listening on {}", socket.display()))?;
     fs::set_permissions(&socket, fs::Permissions::from_mode(0o666))?;
+    if let Err(e) = crate::layout::link_old_socket(root) {
+        eprintln!("nami daemon: no link to {} at its old place: {e}", socket.display());
+    }
     eprintln!("nami daemon: listening on {}", socket.display());
     // A thread per connection: a client that never asks holds up nobody, nor
     // does an admin's command, which locks the store itself.

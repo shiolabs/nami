@@ -9,11 +9,16 @@
 #
 # How it knows: a version is waiting when the newest in /nix/var/nami/os
 # is newer than the one running and hasn't run out of tries to start (its
-# boot entry, nami-N+0-3.conf, then). Root works that out (`state`) as the
+# boot entry, nami-N+0-1.conf, then). Root works that out (`state`) as the
 # computer starts and after each update, into /run/nami-update/pending,
 # with the nami that made it in /run/nami-update/version (and the one the
 # computer started with in /run/nami-update/started, for What's New); each
 # person's desktop watches that file.
+#
+# A newer version that couldn't start (nobody could log in to it, so the
+# one before started instead: namios-greeter's nami-login-check) is said
+# too, once to each person after they log in: its number and the running
+# one's in /run/nami-update/didnt-start.
 services:
   - nami-update-state.service
   # Each person's, in their desktop session (graphical-session.target).
@@ -48,6 +53,20 @@ files:
       # nami's version (`nami 0.18.6`): as the computer started, and as it is now.
       v=$(/nix/var/nami/bin/nami --version 2>/dev/null); v=${v##* }
       [ -e /run/nami-update/started ] || [ "${1:-}" = --check ] || echo "$v" > /run/nami-update/started
+      # A newer one out of tries: it couldn't start, and this one started instead.
+      failed=0
+      for e in /boot/loader/entries/nami-*+0-*.conf; do
+        n=${e##*/nami-}; n=${n%%+*}
+        case $n in ''|*[!0-9]*) continue ;; esac
+        [ "$n" -gt "$cur" ] && [ "$n" -gt "$failed" ] && failed=$n
+      done
+      d=/run/nami-update/didnt-start
+      if [ "$failed" -gt 0 ]; then
+        echo "version $failed couldn't start (running version $cur)"
+        [ "${1:-}" = --check ] || [ "$(cat "$d" 2>/dev/null)" = "$failed $cur" ] || { echo "$failed $cur" > "$d.new" && mv "$d.new" "$d"; }
+      elif [ "${1:-}" != --check ]; then
+        rm -f "$d"
+      fi
       # (Out of tries: it couldn't start, and the one before started instead.)
       if [ "$new" -gt "$cur" ] && ! ls /boot/loader/entries/nami-"$new"+0-*.conf >/dev/null 2>&1; then
         echo "version $new is waiting for the next start (running version $cur)"
@@ -66,20 +85,34 @@ files:
       #!/bin/sh
       # In each person's desktop session: at login, and when an update
       # makes a new version, a notification if one is waiting, with
-      # Restart and Later; a click on it opens Updates.
-      new=$(cat /run/nami-update/pending 2>/dev/null)
+      # Restart and Later; a click on it opens Updates. And once, after
+      # login, a newer version that couldn't start.
       cur=$(readlink /run/current-system); cur=${cur##*system-}
-      case $new in ''|*[!0-9]*) exit 0 ;; esac
       case $cur in ''|*[!0-9]*) cur=0 ;; esac
+      # The desktop shows notifications once it's up (at login, next to this).
+      shown() {
+        i=0
+        until busctl --user status org.freedesktop.Notifications >/dev/null 2>&1; do
+          i=$((i + 1))
+          [ $i -lt 120 ] || { echo "no notifications on this desktop"; return 1; }
+          sleep 1
+        done
+      }
+      read -r failed running 2>/dev/null < /run/nami-update/didnt-start || failed=
+      told=${XDG_STATE_HOME:-$HOME/.local/state}/nami/didnt-start
+      case $failed in ''|*[!0-9]*) ;; *)
+        if [ "$running" = "$cur" ] && [ "$(cat "$told" 2>/dev/null)" != "$failed" ] && shown; then
+          echo "version $failed couldn't start: telling $(id -un)"
+          notify-send --app-name="Software Updates" --icon=system-software-update --hint=string:desktop-entry:nami-software-updates \
+            "Update Couldn't Start" "namiOS couldn't start version $failed, so your computer is using version $cur."
+          mkdir -p "${told%/*}" && echo "$failed" > "$told"
+        fi ;;
+      esac
+      new=$(cat /run/nami-update/pending 2>/dev/null)
+      case $new in ''|*[!0-9]*) exit 0 ;; esac
       # (Running it already: `nami apply` switched to it.)
       [ "$new" -gt "$cur" ] || exit 0
-      # The desktop shows notifications once it's up (at login, next to this).
-      i=0
-      until busctl --user status org.freedesktop.Notifications >/dev/null 2>&1; do
-        i=$((i + 1))
-        [ $i -lt 120 ] || { echo "no notifications on this desktop"; exit 0; }
-        sleep 1
-      done
+      shown || exit 0
       v=$(cat /run/nami-update/version 2>/dev/null)
       if [ -n "$v" ]; then said="namiOS $v is ready."; else said="An update for namiOS is ready."; fi
       echo "version $new is ready: telling $(id -un)"

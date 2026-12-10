@@ -903,7 +903,7 @@ impl Target {
         Target {
             dir: root.join(logical.trim_start_matches('/')),
             logical: logical.into(),
-            state_file: var_dir.join("units.json"),
+            state_file: crate::layout::units(var_dir),
             user: false,
             live: backend(root) == Backend::Live,
             root: root.to_path_buf(),
@@ -932,7 +932,7 @@ impl Target {
         Target {
             dir: root.join(logical.trim_start_matches('/')),
             logical: logical.into(),
-            state_file: var_dir.join("units.json"),
+            state_file: crate::layout::units(var_dir),
             user: false,
             live: root == Path::new("/") && crate::index::MAC,
             root: root.to_path_buf(),

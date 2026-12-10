@@ -52,6 +52,10 @@ pub struct Item {
     pub effects: Vec<crate::effects::Effect>,
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
     pub effect_tags: Vec<String>,
+    /// The same app from another source, as installed: `flathub:org.gimp.GIMP`, `cask:gimp`,
+    /// or the catalog's name on a cask's.
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub also: Vec<String>,
 }
 
 /// The kinds of app people browse: key, name, and the freedesktop categories each takes in.
@@ -150,7 +154,7 @@ pub fn item(attr: &str, pkg: Option<&Package>, name: &str, installed: &[Entry], 
         unavailable: None,
         community: None,
         effects: Vec::new(),
-        effect_tags: Vec::new(),
+        effect_tags: Vec::new(), also: Vec::new(),
     }
 }
 

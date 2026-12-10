@@ -48,7 +48,7 @@ check "the computer's catalog has no cowsay now" "! nami info cowsay --json 2>/d
 as_alice 'cd ~/pin && printf "packages:\n  - hello\n  - cowsay\n" > project.nami'
 check "a tool added later comes from the project's own catalog" "as_alice 'cd ~/pin && nami run -- cowsay moo' | grep -q moo"
 check "--upgrade moves the project to today's catalog (no cowsay there)" "as_alice 'cd ~/pin && nami run -- true && nami shell --upgrade </dev/null' 2>&1 | grep -q 'cowsay isn.t in the catalog'"
-rm -f /nix/var/nami/menus/*; rm -rf /home/alice/.cache/nami/menus
+rm -f /nix/var/nami/cache/menus/*; rm -rf /home/alice/.cache/nami/menus
 as_alice 'cd ~/pin && git checkout nami.lock 2>/dev/null; true'
 check "an old catalog that's gone is only fetched again if it's trusted" "as_alice 'cd ~/pin && printf \"packages:\\n  - hello\\n  - jq\\n\" > project.nami && nami run -- jq --version' 2>&1 | grep -q \"isn't available here\""
 

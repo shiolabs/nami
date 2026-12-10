@@ -14,7 +14,7 @@
 //! generation as `.etc`. Activation copies them into place, owned by root: /etc is read at
 //! boot, maybe before /nix is mounted, and sudo and sshd want real root-owned files. A file
 //! in the way is moved to `<file>.nami-backup` and restored when nami lets go of the path; a
-//! managed file changed by hand is never silently lost. What nami wrote is in /nami/etc-files.json.
+//! managed file changed by hand is never silently lost. What nami wrote is in /nami/state/etc-files.json.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -308,7 +308,7 @@ fn load(state_file: &Path) -> BTreeMap<String, String> {
 }
 
 pub fn state_file(var_dir: &Path) -> PathBuf {
-    var_dir.join("etc-files.json")
+    crate::layout::etc_files(var_dir)
 }
 
 pub fn describe(root: &Path, var_dir: &Path, new: Option<&EtcState>) -> Vec<String> {
@@ -435,7 +435,7 @@ pub fn activate(root: &Path, var_dir: &Path, link_base: &Path, new: Option<&EtcS
         }
         now.insert(path, f.hash.clone());
     }
-    fs::create_dir_all(var_dir)?;
+    fs::create_dir_all(sf.parent().unwrap_or(var_dir))?;
     write_atomic(&sf, &serde_json::to_vec_pretty(&now)?)?;
     Ok(said)
 }

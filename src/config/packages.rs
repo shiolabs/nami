@@ -13,9 +13,13 @@ pub(crate) fn versioned_list(list: Option<&mut Value>, name: &str) -> anyhow::Re
     let Some(items) = list.and_then(Value::as_sequence_mut) else { return Ok(()) };
     let bad = || anyhow::anyhow!("{name}: packages: an entry is a name, or `name: version`");
     for item in items.iter_mut() {
+        if let Value::String(s) = item {
+            *s = crate::index::strip_nixpkgs(s).to_string();
+            continue;
+        }
         let Some(m) = item.as_mapping() else { continue };
         let (k, v) = m.iter().next().filter(|_| m.len() == 1).ok_or_else(bad)?;
-        let pkg = k.as_str().ok_or_else(bad)?;
+        let pkg = crate::index::strip_nixpkgs(k.as_str().ok_or_else(bad)?);
         let version = match v {
             Value::String(s) => s.clone(),
             // Made by nami, not read from a file.
@@ -55,8 +59,8 @@ pub fn package_map(v: &mut Value, name: &str) -> anyhow::Result<()> {
     };
     for item in items {
         let (k, v) = match item {
-            Value::String(_) => {
-                list.push(item);
+            Value::String(s) => {
+                list.push(Value::from(crate::index::strip_nixpkgs(&s)));
                 continue;
             }
             Value::Mapping(one) if one.len() == 1 => one.into_iter().next().unwrap(),
@@ -66,7 +70,8 @@ pub fn package_map(v: &mut Value, name: &str) -> anyhow::Result<()> {
             }
             _ => anyhow::bail!("{name}: packages: an entry is a name, `name: version`, or a name with its setup under it"),
         };
-        let pkg = k.as_str().ok_or_else(|| anyhow::anyhow!("{name}: packages: each is a name"))?.to_string();
+        // `nixpkgs:git` is `git`.
+        let pkg = crate::index::strip_nixpkgs(k.as_str().ok_or_else(|| anyhow::anyhow!("{name}: packages: each is a name"))?).to_string();
         let version = match v {
             Value::Null => None,
             Value::Mapping(own) => {
@@ -209,8 +214,11 @@ fn service_files(m: &mut serde_yaml::Mapping, name: &str) -> anyhow::Result<()> 
 }
 
 /// The edit that adds `name` as `- firefox: 150`, in place of another version of it.
+/// Written as given: `nixpkgs:ripgrep` stays so, and is the same package as `ripgrep`.
 pub fn add_package(text: &str, name: &str) -> anyhow::Result<Vec<crate::config_edit::Op>> {
     use crate::config_edit::Op;
+    let given = name;
+    let name = crate::index::strip_nixpkgs(name);
     let (plain, version) = crate::index::split_version(name);
     let mut ops = Vec::new();
     for (have, written) in listed_packages(text) {
@@ -220,14 +228,18 @@ pub fn add_package(text: &str, name: &str) -> anyhow::Result<Vec<crate::config_e
         if have == name {
             return Ok(Vec::new());
         }
-        anyhow::ensure!(!written.get(plain).is_some_and(Value::is_mapping), "{plain} has its own setup in the file: change its version: there");
+        anyhow::ensure!(!written.as_mapping().and_then(|m| m.values().next()).is_some_and(Value::is_mapping), "{plain} has its own setup in the file: change its version: there");
         ops.push(Op::Remove { path: vec!["packages".into()], value: written });
     }
+    let written = match version {
+        Some(v) => given.strip_suffix(v).and_then(|g| g.strip_suffix('@')).unwrap_or(plain),
+        None => given,
+    };
     let item = match version {
-        None => Value::from(plain),
+        None => Value::from(written),
         Some(v) => {
             let ver = serde_yaml::from_str::<Value>(v).ok().filter(|n| n.is_number() && n.as_f64().map(|f| f.to_string()) == Some(v.to_string())).unwrap_or_else(|| v.into());
-            Value::Mapping(serde_yaml::Mapping::from_iter([(Value::from(plain), ver)]))
+            Value::Mapping(serde_yaml::Mapping::from_iter([(Value::from(written), ver)]))
         }
     };
     ops.push(Op::Add { path: vec!["packages".into()], value: item });
@@ -236,6 +248,7 @@ pub fn add_package(text: &str, name: &str) -> anyhow::Result<Vec<crate::config_e
 
 /// The edits that take package `name`, at any version, out of a file with what's under it.
 pub fn remove_package(text: &str, name: &str) -> Vec<crate::config_edit::Op> {
+    let name = crate::index::strip_nixpkgs(name);
     let plain = crate::index::split_version(name).0;
     listed_packages(text)
         .into_iter()
@@ -260,11 +273,13 @@ fn package_folder(entry: &str, base: &Path) -> Option<PathBuf> {
 /// Whether entry `have` is `name`: same name and version, or the same package folder by
 /// path or name (`nami install nami-gui` where `./packages/nami-gui` is listed).
 pub fn same_package(have: &str, name: &str, base: &Path) -> bool {
+    let (have, name) = (crate::index::strip_nixpkgs(have), crate::index::strip_nixpkgs(name));
     have == name || package_folder(have, base).is_some_and(|f| package_folder(name, base).is_some_and(|g| f == g))
 }
 
 /// [`remove_package`] by name or path: `nami remove nami-gui` takes out `./packages/nami-gui`.
 pub fn remove_package_in(text: &str, name: &str, base: &Path) -> Vec<crate::config_edit::Op> {
+    let name = crate::index::strip_nixpkgs(name);
     let plain = crate::index::split_version(name).0;
     listed_packages(text)
         .into_iter()

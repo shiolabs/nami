@@ -83,7 +83,7 @@ nami doesn't let one package hold up the rest: it leaves out what it can't insta
 A failed build names its log:
 
 ```text
-error: build failed (exit status: 2); full log: /nami/logs/abc123...-mytool-1.0.log
+error: build failed (exit status: 2); full log: /nami/cache/logs/abc123...-mytool-1.0.log
 ```
 
 Read the log, or keep the build folder to look inside with `nami build -K <folder>` ([Your own packages](packages.md)).
@@ -117,7 +117,7 @@ nami undo 7        # any change, back or forward
 | What | Where |
 |---|---|
 | The daemon | `journalctl -u nami-daemon` |
-| Builds | `/nami/logs/` |
+| Builds | `/nami/cache/logs/` |
 | The computer's services | `journalctl -u <name>` |
 | Your own services | `journalctl --user -u <name>` |
 | A project's services | `nami logs` |

@@ -35,7 +35,7 @@ once in a terminal ("Run once in Terminal") instead of installing it.
   The table is about 4.7 MB and covers about 70,000 commands. A lookup takes
   a few milliseconds and works offline.
 - **Keeping it fresh.** The computer's daily update makes a new table for
-  everyone once a week (`/nami/programs.tsv`). If it can't, each
+  everyone once a week (`/nami/cache/programs.tsv`). If it can't, each
   person gets their own in `~/.cache/nami/programs.tsv`, made the first time
   it's needed and refreshed in the background once it's a week old. To refresh
   it yourself, run `nami try --update-table`.

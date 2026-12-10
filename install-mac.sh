@@ -272,13 +272,14 @@ chmod 644 "$DAEMON_PLIST"
 # (bootout returns before launchd has let go of the job, and bootstrapping it again before then
 # fails: wait for that, ten seconds at most.)
 i=0; while /bin/launchctl print system/dev.namios.daemon >/dev/null 2>&1 && [ $i -lt 50 ]; do sleep 0.2; i=$((i + 1)); done
-# (The old daemon's socket stays when it's stopped: gone, the one below is the new daemon's.)
-rm -f /nix/var/nami/daemon.sock
+# (The old daemon's socket stays when it's stopped: gone, the one below is the new daemon's.
+# It's in /var/run/nami in nami's layout, src/layout.rs; /nix/var/nami/daemon.sock a link to it.)
+rm -f /nix/var/nami/daemon.sock /var/run/nami/daemon.sock
 started=
 for try in 1 2 3; do
   /bin/launchctl bootstrap system "$DAEMON_PLIST" 2>/dev/null || /bin/launchctl kickstart -k system/dev.namios.daemon >/dev/null 2>&1 || true
-  i=0; while [ ! -S /nix/var/nami/daemon.sock ] && [ $i -lt 50 ]; do sleep 0.2; i=$((i + 1)); done
-  [ -S /nix/var/nami/daemon.sock ] && { started=1; break; }
+  i=0; while [ ! -S /var/run/nami/daemon.sock ] && [ $i -lt 50 ]; do sleep 0.2; i=$((i + 1)); done
+  [ -S /var/run/nami/daemon.sock ] && { started=1; break; }
   sleep 1
 done
 [ -n "$started" ] || say "warning: the nami daemon didn't start (see /var/log/nami-daemon.log); people need sudo for nami until it does: sudo launchctl bootstrap system $DAEMON_PLIST"

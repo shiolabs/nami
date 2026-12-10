@@ -102,9 +102,9 @@ V=$(cd /nix/var/nami && pwd -P)
 echo "nami's folder: $V"
 [ -x "$V/bin/nami" ] || fail "no $V/bin/nami"
 systemctl is-active nami-daemon.service || fail "the daemon isn't running"
-[ -S "$V/daemon.sock" ] || ls -la "$V"
-grep -q "$system" "$V/index-resolved" || fail "the catalog isn't ARM Linux's: $(cat "$V/index-resolved")"
-cat "$V/index-resolved"
+[ -S /run/nami/daemon.sock ] || ls -la "$V"
+grep -q "$system" "$V/state/catalog/index-resolved" || fail "the catalog isn't ARM Linux's: $(cat "$V/state/catalog/index-resolved")"
+cat "$V/state/catalog/index-resolved"
 
 step "a new terminal finds nami"
 bash -lc 'command -v nami && nami --version' || fail "a login bash doesn't find nami"

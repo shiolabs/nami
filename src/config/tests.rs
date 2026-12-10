@@ -129,7 +129,7 @@ fn own_recipes_set_up_off_namios() {
 }
 
 pub(crate) fn examples() -> Vec<(String, String, String)> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/packages");
+    let root = examples_folder().to_path_buf();
     let mut out: Vec<_> = std::fs::read_dir(&root).unwrap().flatten().filter_map(|e| {
         let text = std::fs::read_to_string(e.path().join("package.nami.yaml")).ok()?;
         Some((e.file_name().to_string_lossy().into_owned(), e.path().display().to_string(), text))
@@ -144,7 +144,43 @@ fn example_service(name: &str) -> std::path::PathBuf {
 }
 
 pub(crate) fn ex(name: &str) -> String {
-    format!("{}/examples/packages/{name}", env!("CARGO_MANIFEST_DIR"))
+    format!("{}/{name}", examples_folder().display())
+}
+
+/// nami's and namiOS's example packages in one folder, as a computer has them; namiOS's
+/// list nami's by `../niri`. Made once a run, of links, in the build's own folder.
+fn examples_folder() -> &'static Path {
+    fn copy(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for e in std::fs::read_dir(from).unwrap().flatten() {
+            if e.file_type().unwrap().is_dir() {
+                copy(&e.path(), &to.join(e.file_name()));
+            } else if std::fs::hard_link(e.path(), to.join(e.file_name())).is_err() {
+                std::fs::copy(e.path(), to.join(e.file_name())).unwrap();
+            }
+        }
+    }
+    static FOLDER: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    FOLDER.get_or_init(|| {
+        let top = Path::new(env!("CARGO_MANIFEST_DIR"));
+        // One per run, by process id; those of ended runs are removed.
+        let own = Path::new(env!("OUT_DIR")).join("examples-for-tests");
+        if let Ok(old) = std::fs::read_dir(&own) {
+            for e in old.flatten() {
+                if !Path::new("/proc").join(e.file_name()).exists() {
+                    let _ = std::fs::remove_dir_all(e.path());
+                }
+            }
+        }
+        let dir = own.join(format!("{}/examples/packages", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for from in [top.join("examples/packages"), top.join("../namios/packages")] {
+            if from.is_dir() {
+                copy(&from, &dir);
+            }
+        }
+        dir
+    })
 }
 
 /// Whether namiOS's own example packages are here; nami's public repo has none.
@@ -605,7 +641,6 @@ fn option_examples_are_valid() {
 
 #[test]
 fn without_leaves_out_a_folder_and_its_setup() {
-    let ex = |p: &str| format!("{}/examples/packages/{p}", env!("CARGO_MANIFEST_DIR"));
     let without = load_text(&format!("packages: [{}]\nhostname: x\nwithout: [plymouth, printing]\n", ex(a_computer())), "system.nami.yaml", Path::new(".")).unwrap();
     let with = load_text(&format!("packages: [{}]\nhostname: x\n", ex(a_computer())), "system.nami.yaml", Path::new(".")).unwrap();
     let (a, b) = (with.os.unwrap(), without.os.unwrap());
@@ -1421,6 +1456,47 @@ mod edits {
     }
 }
 
+/// `nami-dock on|off|set …` (namios-dock's script): each edit it sends `nami config json`, made
+/// in a person's file, is nami's strict YAML and reads back as asked.
+#[test]
+fn the_dock_scripts_edits() {
+    use crate::config_edit::{apply, Op};
+    let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../namios/packages/namios-dock/package.nami.yaml");
+    let Ok(text) = std::fs::read_to_string(&package) else { return };
+    let script = crate::yaml_text::from_str(&text).unwrap()["files"]["/etc/namios/dock"]["content"].as_str().unwrap().to_string();
+    let dir = std::env::temp_dir().join(format!("nami-dock-script-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("bin")).unwrap();
+    // Its own PATH out: a `nami` here notes each edit instead.
+    let script: String = script.lines().filter(|l| !l.trim_start().starts_with("PATH=")).map(|l| format!("{l}\n")).collect();
+    std::fs::write(dir.join("dock"), script).unwrap();
+    std::fs::write(dir.join("bin/nami"), "#!/bin/sh\ncat >> \"$EDITS\"\necho >> \"$EDITS\"\n").unwrap();
+    std::fs::set_permissions(dir.join("bin/nami"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let asked: &[(&[&str], &[&str], serde_json::Value)] = &[
+        (&["on"], &["namios", "dock", "on"], serde_json::json!(true)),
+        (&["off"], &["namios", "dock", "on"], serde_json::json!(false)),
+        (&["set", "size", "large"], &["namios", "dock", "size"], serde_json::json!("large")),
+        (&["set", "size", "48"], &["namios", "dock", "size"], serde_json::json!(48)),
+        (&["set", "magnification", "off"], &["namios", "dock", "magnification"], serde_json::json!("off")),
+        (&["set", "position", "left"], &["namios", "dock", "position"], serde_json::json!("left")),
+        (&["set", "hide", "on"], &["namios", "dock", "hide"], serde_json::json!(true)),
+        (&["set", "open-apps", "off"], &["namios", "dock", "open-apps"], serde_json::json!(false)),
+        (&["set", "effect", "scale"], &["namios", "minimize"], serde_json::json!("scale")),
+    ];
+    let file = "# mine\npackages:\n  - jq\nnamios:\n  dock:\n    on: false  # for now\n";
+    for (args, path, want) in asked {
+        let edits = dir.join("edits");
+        let _ = std::fs::remove_file(&edits);
+        let ran = std::process::Command::new("sh").arg(dir.join("dock")).args(*args).env("EDITS", &edits).env("PATH", format!("{}:{}", dir.join("bin").display(), std::env::var("PATH").unwrap_or_default())).output().unwrap();
+        assert!(ran.status.success(), "nami-dock {args:?}: {}", String::from_utf8_lossy(&ran.stderr));
+        let op = std::fs::read_to_string(&edits).unwrap();
+        let t = apply(file, &Op::from_json(op.trim()).unwrap()).unwrap_or_else(|e| panic!("nami-dock {args:?} sent {op}: {e}"));
+        assert!(crate::yaml_text::strays(&t).is_empty() && t.starts_with("# mine\n") && t.contains("# for now"), "{t}");
+        let got = serde_json::to_value(crate::yaml_text::from_str(&t).unwrap()).unwrap();
+        assert_eq!(path.iter().fold(&got, |v, k| &v[*k]), want, "nami-dock {args:?}:\n{t}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
 
 /// A program's settings under its package: written as its file, from nami's own package or
 /// one of your packages/ folder, and checked against what the package says it takes.
@@ -1445,5 +1521,55 @@ fn settings_under_a_package_become_its_file() {
     assert!(e.contains("in a person's home: give it in their user.nami.yaml"), "{e}");
     let e = load_text("packages:\n  - helix:\n      settings: { theme: x }\nfiles:\n  ~/.config/helix/config.toml: { theme: y }\n", USER_FILE, &d).unwrap_err().to_string();
     assert!(e.contains("is in files: too"), "{e}");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// `nixpkgs:ripgrep` is `ripgrep` wherever a package is named: read, versioned, with its setup,
+/// added and removed either way, and found at its line by `nami check`.
+#[test]
+fn nixpkgs_prefix_is_the_bare_name() {
+    use crate::index::strip_nixpkgs;
+    assert_eq!(strip_nixpkgs("nixpkgs:ripgrep"), "ripgrep");
+    assert_eq!(strip_nixpkgs("nixpkgs:firefox@150"), "firefox@150");
+    assert_eq!(strip_nixpkgs("nixpkgs:python3Packages.numpy"), "python3Packages.numpy");
+    for kept in ["ripgrep", "nixpkgs:", "nixpkgs:./x", "nixpkgs:/x", "nixpkgs:github:o/r", "github:nixpkgs:x", "flathub:org.gimp.GIMP", "cask:iterm2", "https://x.org/nixpkgs:y"] {
+        assert_eq!(strip_nixpkgs(kept), kept);
+    }
+
+    let d = std::env::temp_dir().join(format!("nami-nixpkgs-prefix-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    let text = "packages:\n  - nixpkgs:ripgrep\n  - nixpkgs:nodejs: 22\n  - nixpkgs:git:\n      ~/.gitconfig: { user: { name: Ada } }\n  - nixpkgs:zsh:\n      login-shell: true\n";
+    let c = load_text(text, USER_FILE, &d).unwrap();
+    assert_eq!(c.packages, ["ripgrep", "nodejs@22", "git", "zsh"]);
+    let mut v: Value = crate::yaml_text::from_str(text).unwrap();
+    package_map(&mut v, "t").unwrap();
+    assert_eq!(v["login-shell"], Value::from("zsh"));
+    assert!(v["files"].get("~/.gitconfig").is_some());
+    assert_eq!(listed_packages(text).iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["ripgrep", "nodejs@22", "git", "zsh"]);
+
+    let edit = |t: &str, ops: Vec<crate::config_edit::Op>| ops.iter().fold(t.to_string(), |t, op| crate::config_edit::apply(&t, op).unwrap());
+    // Written as given, and the same package either way: no second line.
+    let t = edit("packages:\n  - jq\n", add_package("packages:\n  - jq\n", "nixpkgs:ripgrep").unwrap());
+    assert!(t.contains("  - nixpkgs:ripgrep\n"), "{t}");
+    assert!(add_package(&t, "ripgrep").unwrap().is_empty());
+    assert!(add_package("packages:\n  - ripgrep\n", "nixpkgs:ripgrep").unwrap().is_empty());
+    let t2 = edit(&t, add_package(&t, "nixpkgs:ripgrep@14").unwrap());
+    assert!(t2.contains("  - nixpkgs:ripgrep: 14\n") && !t2.contains("  - nixpkgs:ripgrep\n"), "{t2}");
+    // Removed either way.
+    assert_eq!(edit(&t, remove_package(&t, "ripgrep")), "packages:\n  - jq\n");
+    assert_eq!(edit(&t, remove_package_in(&t, "ripgrep", &d)), "packages:\n  - jq\n");
+    let bare = "packages:\n  - jq\n  - ripgrep\n";
+    assert_eq!(edit(bare, remove_package_in(bare, "nixpkgs:ripgrep", &d)), "packages:\n  - jq\n");
+    assert_eq!(edit(text, remove_package(text, "nodejs")).matches("nodejs").count(), 0);
+    assert!(same_package("nixpkgs:ripgrep", "ripgrep", &d) && same_package("ripgrep", "nixpkgs:ripgrep", &d));
+    assert!(!same_package("nixpkgs:ripgrep", "fd", &d));
+
+    // `nami check`: a name the catalog hasn't got, at its line.
+    std::fs::create_dir_all(d.join("nix/var/nami")).unwrap();
+    std::fs::write(d.join("nix/var/nami/index.json"), "{\"htop\":{\"name\":\"htop-1\",\"outputs\":{\"out\":\"/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-htop-1\"}}}").unwrap();
+    let store = crate::store::Store::open_direct_readonly(&d).unwrap();
+    let index = crate::index::Index::load(&store).unwrap();
+    let said: Vec<(usize, String)> = check("packages:\n  - nixpkgs:htop\n  - nixpkgs:nothing-like-it\n", USER_FILE, &d, Some(&index)).into_iter().map(|d| (d.line, d.message)).collect();
+    assert_eq!(said, [(3, "nothing-like-it isn't in the catalog".to_string())]);
     let _ = std::fs::remove_dir_all(&d);
 }

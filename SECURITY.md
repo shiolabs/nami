@@ -17,7 +17,7 @@ Only the newest release gets fixes. `nami self-update` gets it.
 
 - **The catalog** decides what `nami install firefox` means, so nami only
   takes a catalog signed (ed25519) by a key the computer trusts. The trusted
-  keys are in `/nami/catalog-keys.json`; the installer adds the
+  keys are in `/nami/keys/catalog-keys.json`; the installer adds the
   publisher's key, and `sudo nami update --trust <key>` adds one (an admin
   without sudo gives their password). nami's own
   catalogs are made and signed on GitHub's runners, with a key nami trusts
@@ -32,7 +32,7 @@ Only the newest release gets fixes. `nami self-update` gets it.
 - **nami itself:** the installer, fetched over HTTPS, checks the release
   against its `SHA256SUMS` and the signature on it. `nami self-update` and the
   daily update take a release only if its `SHA256SUMS` is signed by one of
-  nami's release keys (built in) or a key in root's `/nami/release-keys`, which
+  nami's release keys (built in) or a key in root's `/nami/keys/release-keys`, which
   only nami's installer writes. Never by a catalog key: not nami's, so whoever
   has that one can't make a nami that computers install, and not one
   `nami update --trust` added. The release keys

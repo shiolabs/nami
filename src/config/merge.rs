@@ -560,7 +560,7 @@ pub(super) fn depth_of(name: &str) -> Option<usize> {
 }
 
 /// Single values: only a computer's file, and the one file it builds on, say these.
-pub const SINGLE_KEYS: &[&str] = &["hostname", "timezone", "language", "keyboard", "login-screen", "unfree", "history", "cleanup", "updates"];
+pub const SINGLE_KEYS: &[&str] = &["hostname", "timezone", "language", "keyboard", "login-screen", "unfree", "history", "cleanup", "updates", "keep"];
 
 /// Where two side-by-side files give one value differently. Lists add up, so never disagree.
 fn disagree(a: &Value, b: &Value, path: &mut Vec<String>, found: &mut dyn FnMut(&[String], &Value, &Value)) {

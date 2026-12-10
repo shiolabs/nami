@@ -184,9 +184,11 @@ pub trait Os {
     }
 }
 
+#[cfg_attr(feature = "namios", allow(dead_code))]
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Nothing {}
 
+#[cfg_attr(feature = "namios", allow(dead_code))]
 pub struct Plain;
 
 impl Os for Plain {
@@ -209,7 +211,11 @@ impl Os for Plain {
     }
 }
 
-/// The system nami-gui is built for: nami's own window.
+/// The system nami-gui is built for: namiOS's Settings with the `namios` feature, nami's own
+/// window without it.
+#[cfg(feature = "namios")]
+pub type Active = crate::namios::Namios;
+#[cfg(not(feature = "namios"))]
 pub type Active = Plain;
 
 pub fn page_named(name: &str) -> Option<Page> {

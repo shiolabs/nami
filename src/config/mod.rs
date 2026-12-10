@@ -40,6 +40,9 @@ pub struct Config {
     /// Extra binary caches, tried after cache.nixos.org and before building locally.
     #[serde(default)]
     pub caches: Vec<Cache>,
+    /// Where a copy of everything from outside nixpkgs is kept, by its hash (keep.rs).
+    #[serde(default)]
+    pub keep: Option<String>,
     /// After each apply, delete all but the newest N changes.
     #[serde(default, rename = "history")]
     pub history: Option<usize>,
@@ -235,7 +238,7 @@ pub fn unfree_allowed(managed: Option<&std::path::Path>) -> bool {
         .unwrap_or(true)
 }
 
-pub const TOP_KEYS: &[&str] = &["format", "packages", "caches", "history", "cleanup", "settings", "unfree", "services", "files", "replace", "replace-in"];
+pub const TOP_KEYS: &[&str] = &["format", "packages", "caches", "keep", "history", "cleanup", "settings", "unfree", "services", "files", "replace", "replace-in"];
 
 pub(crate) fn absolute(base: &Path) -> std::path::PathBuf {
     let base = if base.as_os_str().is_empty() { Path::new(".") } else { base };
@@ -371,7 +374,7 @@ fn only_on_nami_os_keys(text: &str) -> Vec<String> {
 }
 
 pub fn is_plain_entry(p: &str) -> bool {
-    !(p.starts_with("./") || p.starts_with("../") || p.starts_with('/') || p.starts_with("github:") || crate::flathub::is_flathub(p) || crate::casks::is_cask(p) || crate::bundle_app::is_entry(p) || crate::python_env::parse(p).is_some())
+    !(p.starts_with("./") || p.starts_with("../") || p.starts_with('/') || p.starts_with("github:") || crate::aur::is_aur(p) || crate::langs::is_lang(p) || crate::flathub::is_flathub(p) || crate::casks::is_cask(p) || crate::bundle_app::is_entry(p) || crate::python_env::parse(p).is_some())
 }
 
 pub const USER_KEYS: &[&str] = &["env", "aliases", "shell", "login-shell", "namios"];

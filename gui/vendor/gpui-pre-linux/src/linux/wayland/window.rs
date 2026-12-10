@@ -140,6 +140,11 @@ pub struct WaylandWindowState {
     window_controls: WindowControls,
     client_inset: Option<Pixels>,
     accesskit_adapter: Option<accesskit_unix::Adapter>,
+    /// namiOS: the compositor's own keys held back while this window has the keyboard
+    /// (`Window::hold_shortcuts`), so they come to it.
+    held_shortcuts: Option<
+        wayland_protocols::wp::keyboard_shortcuts_inhibit::zv1::client::zwp_keyboard_shortcuts_inhibitor_v1::ZwpKeyboardShortcutsInhibitorV1,
+    >,
 }
 
 pub enum WaylandSurfaceState {
@@ -717,6 +722,7 @@ impl WaylandWindowState {
             window_controls: WindowControls::default(),
             client_inset: None,
             accesskit_adapter: None,
+            held_shortcuts: None,
         })
     }
 
@@ -868,6 +874,11 @@ impl Drop for WaylandWindow {
         // See https://wayland.app/protocols/xdg-decoration-unstable-v1#zxdg_toplevel_decoration_v1
         if let Some(decoration) = &state.surface_state.decoration() {
             decoration.destroy();
+        }
+
+        // namiOS: the keys given back before the surface goes.
+        if let Some(held) = state.held_shortcuts.take() {
+            held.destroy();
         }
 
         // Surface state might contain xdg_toplevel/xdg_surface which can be destroyed now that
@@ -2259,6 +2270,20 @@ impl PlatformWindow for WaylandWindow {
         layer.no_keys = matches!(keys, gpui::layer_shell::KeyboardInteractivity::None);
         // Committed at once, as the input region is: the very next key is the one it's for.
         state.surface.commit();
+    }
+
+    // namiOS: see `Window::hold_shortcuts`.
+    fn hold_shortcuts(&self, hold: bool) {
+        let mut state = self.borrow_mut();
+        if hold == state.held_shortcuts.is_some() {
+            return;
+        }
+        if let Some(held) = state.held_shortcuts.take() {
+            held.destroy();
+        } else if let Some(manager) = state.globals.shortcuts_inhibit_manager.clone() {
+            let held = manager.inhibit_shortcuts(&state.surface, &state.globals.seat, &state.globals.qh, ());
+            state.held_shortcuts = Some(held);
+        }
     }
 
     fn set_input_region(&self, region: Option<&[Bounds<Pixels>]>) {

@@ -3,6 +3,10 @@
 What's new in each release of nami, newest first. Each version links to its
 full notes, the ones the nami app shows in Updates.
 
+## [0.26.1](docs/releases/0.26.1.md) · 2026-12-09
+
+The AUR (experimental), every package saying where it's from, your exact setup kept for later, safer namiOS updates and your calendars in the menu bar.
+
 ## [0.26.0](docs/releases/0.26.0.md) · 2026-12-08
 
 nami's skill replaces its MCP server, and namiOS gets trackpad settings and gestures, and fingerprints in Settings.

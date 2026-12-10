@@ -54,7 +54,7 @@ done
 if /usr/bin/grep -q 'Made by nami' "$UPDATE_PLIST" 2>/dev/null; then rm -f "$UPDATE_PLIST"; fi
 rm -f /var/log/nami-update.log
 /bin/launchctl bootout system/dev.namios.daemon >/dev/null 2>&1 || true
-rm -f "$DAEMON_PLIST" /var/log/nami-daemon.log
+rm -f "$DAEMON_PLIST" /var/log/nami-daemon.log /var/run/nami/daemon.sock; rmdir /var/run/nami 2>/dev/null || true
 
 # Shells and completions.
 for rc in /etc/zshrc /etc/bashrc; do
@@ -162,9 +162,11 @@ elif [ "$ours" = 1 ]; then
   echo "an empty /nix stays until the Mac restarts"
 else
   # A /nix nami didn't make and Nix doesn't use (made by hand): nami's own paths only.
-  if [ -d /nix/var/nami/db ]; then
+  # (state/db in nami's layout, src/layout.rs; db before.)
+  db=/nix/var/nami/state/db; [ -d $db ] || db=/nix/var/nami/db
+  if [ -d $db ]; then
     n=0
-    for entry in /nix/var/nami/db/*.json; do
+    for entry in $db/*.json; do
       [ -e "$entry" ] || continue
       path=/nix/store/$(basename "$entry" .json)
       case "$path" in /nix/store/?*) ;; *) continue ;; esac

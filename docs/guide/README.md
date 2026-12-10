@@ -12,6 +12,7 @@ How to use nami, on the distribution you have. The same pages are at
 
 - [user.nami.yaml](user-nami.md)
 - [Changes and undo](changes.md)
+- [Your exact setup, later](keep.md)
 - [Sync](sync.md)
 - [Secrets](secrets.md)
 - [Settings for your programs](program-settings.md)
@@ -21,6 +22,8 @@ How to use nami, on the distribution you have. The same pages are at
 
 - [Projects](projects.md)
 - [Apps from other distributions](other-distributions.md)
+- [Packages from the AUR](aur.md)
+- [Tools from PyPI, npm, crates.io, Go and RubyGems](language-tools.md)
 - [Your own packages](packages.md)
 - [Ship your app](ship-your-app.md)
 - [Share builds](share-builds.md)

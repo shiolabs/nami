@@ -59,13 +59,13 @@ pub(crate) fn update(store: &Store, profiles: &Profiles, from: Option<String>, d
     }
     if let Some(icons) = icons {
         let icons = if icons.contains("://") { icons } else { std::fs::canonicalize(&icons)?.display().to_string() };
-        std::fs::write(store.var_dir().join("icons-source"), icons)?;
+        std::fs::write(crate::layout::catalog(&store.var_dir()).join("icons-source"), icons)?;
     }
     let n = Index::update(&store, &from, unsigned)?;
     if let Some(drvs) = drvs {
         let drvs = if drvs.contains("://") { drvs } else { std::fs::canonicalize(&drvs)?.display().to_string() };
-        std::fs::write(store.var_dir().join("drvs-source"), drvs)?;
-        let _ = std::fs::remove_dir_all(store.var_dir().join("drvs")); // cached definitions are per index
+        std::fs::write(crate::layout::catalog(&store.var_dir()).join("drvs-source"), drvs)?;
+        let _ = std::fs::remove_dir_all(crate::layout::cache(&store.var_dir()).join("drvs")); // cached definitions are per index
     }
     println!("{}", style::out().line(&format!("✓ Catalog updated · {}", tell::catalog_size(n, installable(store)))));
     Ok(())

@@ -1003,6 +1003,11 @@ pub struct Record {
     pub trust: Option<update::Trust>,
 }
 
+pub fn write_record(p: &Places, rec: &Record) -> Result<()> {
+    fs::write(p.apps().join(&rec.id).join("app.json"), serde_json::to_string_pretty(rec)?)?;
+    Ok(())
+}
+
 pub fn read_record(p: &Places, id: &str) -> Option<Record> {
     serde_json::from_str(&fs::read_to_string(p.apps().join(id).join("app.json")).ok()?).ok()
 }
@@ -1602,6 +1607,12 @@ pub fn install(root: &Path, places: &Places, file: &Path, opts: &Options) -> Res
     if result.is_err() && new_dir.exists() {
         let _ = crate::store::remove_tree(&new_dir);
     }
+    if let Ok(rec) = &result {
+        crate::keep::keep_opened(&file, &rec.sha256, &format!("{} {}", rec.name, rec.version));
+        if places.apps() == Places::here().apps() {
+            crate::keep::note_opened(&rec.id, Some(rec));
+        }
+    }
     result
 }
 
@@ -1911,6 +1922,9 @@ pub fn remove(places: &Places, rec: &Record) -> Result<()> {
     let dir = places.apps().join(&rec.id);
     if dir.exists() {
         crate::store::remove_tree(&dir)?;
+    }
+    if places.apps() == Places::here().apps() {
+        crate::keep::note_opened(&rec.id, None);
     }
     say(&format!("{} is removed.", rec.name));
     Ok(())

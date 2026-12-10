@@ -71,10 +71,9 @@ pub struct Store {
 /// The caches a signed catalog names, written only when its signature checked out.
 pub const CATALOG_CACHES: &str = "catalog-caches.json";
 
-pub const DAEMON_SOCKET: &str = "daemon.sock";
-
+/// The daemon's socket to reach (layout.rs): /run/nami/daemon.sock, or where an older daemon listens.
 pub fn daemon_socket(root: &Path) -> PathBuf {
-    crate::migrate::var_dir(root).join(DAEMON_SOCKET)
+    crate::layout::daemon_socket(root)
 }
 
 impl Store {
@@ -98,7 +97,9 @@ impl Store {
         let store = root.join("nix/store");
         // migrate.rs: /nami, or /nix/var/nami where `/` can't hold it.
         let var = crate::migrate::make(root).with_context(|| format!("can't create {} (nami needs root to manage /nix)", crate::migrate::var_dir(root).display()))?;
-        for dir in [&store, &var.join("db"), &var.join("profiles/per-user")] {
+        // Sorted into its layout once (layout.rs), before anything's read from it.
+        crate::migrate::sort(&var);
+        for dir in [&store, &crate::layout::db(&var), &var.join("profiles/per-user")] {
             fs::create_dir_all(dir).with_context(|| {
                 format!("can't create {} (nami needs root to manage /nix)", dir.display())
             })?;
@@ -127,10 +128,11 @@ impl Store {
     pub fn reload_caches(&self) -> Result<()> {
         // A mirror of cache.nixos.org (`nixos-mirror`) is fetched from in its place, but its
         // paths are still checked against cache.nixos.org's key, so it can never forge one.
-        let nixos = fs::read_to_string(self.var_dir().join("nixos-mirror")).ok().map(|s| s.trim().trim_end_matches('/').to_string()).filter(|s| ["http://", "https://", "file://"].iter().any(|p| s.starts_with(p)));
+        let nixos = fs::read_to_string(crate::layout::nixos_mirror(&self.var_dir())).ok().map(|s| s.trim().trim_end_matches('/').to_string()).filter(|s| ["http://", "https://", "file://"].iter().any(|p| s.starts_with(p)));
         let mut caches = vec![Cache { url: nixos.unwrap_or_else(|| NIXOS_CACHE.into()), key: NIXOS_CACHE_KEY.into() }];
-        for file in ["caches.json", CATALOG_CACHES] {
-            if let Ok(data) = fs::read(self.var_dir().join(file)) {
+        let var = self.var_dir();
+        for (file, path) in [("caches.json", crate::layout::caches(&var)), (CATALOG_CACHES, crate::layout::catalog_caches(&var))] {
+            if let Ok(data) = fs::read(path) {
                 for c in serde_json::from_slice::<Vec<Cache>>(&data).with_context(|| format!("reading {file}"))? {
                     if !caches.contains(&c) {
                         caches.push(c);
@@ -154,7 +156,7 @@ impl Store {
     }
 
     pub fn lock(&self) -> Result<File> {
-        let lock = File::create(self.var_dir().join("lock"))?;
+        let lock = File::create(crate::layout::lock(&self.var_dir()))?;
         if lock.try_lock().is_err() {
             // Said, not printed: in the daemon it goes to whoever waits, not to its log.
             crate::say!("waiting for another nami to finish (one that's installing, building or trying a computer)...");
@@ -174,7 +176,7 @@ impl Store {
     /// Inside the store when it's ours, so entering is a rename; elsewhere under Nix.
     pub fn staging_dir(&self) -> Result<PathBuf> {
         let dir = match self.nix {
-            Some(_) => self.var_dir().join("staging"),
+            Some(_) => self.cache_dir().join("staging"),
             None => self.phys(STORE_DIR),
         };
         fs::create_dir_all(&dir)?;
@@ -211,7 +213,7 @@ impl Store {
 
     pub fn cache_dir(&self) -> PathBuf {
         if self.daemon.is_none() && !self.own_cache {
-            return self.var_dir();
+            return crate::layout::cache(&self.var_dir());
         }
         let base = std::env::var_os("XDG_CACHE_HOME")
             .map(PathBuf::from)
@@ -244,7 +246,7 @@ impl Store {
         for c in extra {
             ensure!(c.key.split_once(':').is_some_and(|(n, k)| !n.is_empty() && k.len() == 44), "cache {}: key must look like name:base64", c.url);
         }
-        write_atomic(&self.var_dir().join("caches.json"), &serde_json::to_vec_pretty(extra)?)?;
+        write_atomic(&crate::layout::caches(&self.var_dir()), &serde_json::to_vec_pretty(extra)?)?;
         self.reload_caches()
     }
 
@@ -303,12 +305,17 @@ impl Store {
         crate::migrate::var_dir(&self.root)
     }
 
+    /// The store's records (layout.rs): state/db.
+    pub fn db_dir(&self) -> PathBuf {
+        crate::layout::db(&self.var_dir())
+    }
+
     pub fn phys(&self, logical: &str) -> PathBuf {
         self.root.join(logical.trim_start_matches('/'))
     }
 
     fn db_entry(&self, base: &str) -> PathBuf {
-        self.var_dir().join("db").join(format!("{base}.json"))
+        self.db_dir().join(format!("{base}.json"))
     }
 
     pub fn is_valid(&self, base: &str) -> bool {
@@ -578,7 +585,7 @@ impl Store {
     fn registered_within(&self, secs: u64) -> Vec<String> {
         // NAMI_NOW in tests.
         let since = std::time::UNIX_EPOCH + Duration::from_secs(crate::cleanup::now().saturating_sub(secs));
-        fs::read_dir(self.var_dir().join("db"))
+        fs::read_dir(self.db_dir())
             .into_iter()
             .flatten()
             .flatten()
@@ -605,7 +612,7 @@ impl Store {
     }
 
     fn gc_paths(&self, live: &BTreeSet<String>, sweep: &Sweep) -> Result<(usize, u64)> {
-        let dead: Vec<String> = fs::read_dir(self.var_dir().join("db"))?
+        let dead: Vec<String> = fs::read_dir(self.db_dir())?
             .filter_map(|e| e.ok()?.file_name().to_str()?.strip_suffix(".json").map(String::from))
             .filter(|b| !live.contains(b))
             .collect();
@@ -635,7 +642,7 @@ impl Store {
     fn gc_with_nix(&self, nix: &crate::nix::store::Nix, live: &BTreeSet<String>) -> Result<(usize, u64)> {
         nix.sync_roots(live)?;
         let mut dead = Vec::new();
-        for entry in fs::read_dir(self.var_dir().join("db"))? {
+        for entry in fs::read_dir(self.db_dir())? {
             let name = entry?.file_name().to_string_lossy().into_owned();
             if let Some(base) = name.strip_suffix(".json")
                 && !live.contains(base) {

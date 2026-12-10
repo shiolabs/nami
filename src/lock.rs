@@ -101,6 +101,89 @@ pub struct Lock {
     /// at here, so a new checkout of their repo builds the same one.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub followed: BTreeMap<String, BTreeMap<String, crate::follow::Pin>>,
+    /// Apps from Flathub, by app id: the exact commit of each and of its runtime.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub flathub: BTreeMap<String, FlathubPin>,
+    /// The files from outside nixpkgs each package was made from (a GitHub release's file, a
+    /// source tarball, a cask's download), by the name listed: what `keep:` keeps a copy of.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub downloads: BTreeMap<String, Vec<Download>>,
+    /// The downloads you installed yourself (.deb, .rpm, AppImage: foreign.rs), by their app's
+    /// id: which file each was, by its sha256. Only a person's own lock has them. They aren't in
+    /// the nami file: a file only you have, named by its hash, doesn't read as something you
+    /// want. `nami apply --locked` puts them back from here, through the keep.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub opened: BTreeMap<String, Opened>,
+}
+
+/// A download you installed: what it is, and the file it was, by its sha256.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Opened {
+    pub name: String,
+    pub version: String,
+    /// `deb`, `rpm`, `appimage`, `tar`.
+    pub format: String,
+    pub sha256: String,
+    /// Where the file was when it was installed.
+    pub from: String,
+}
+
+/// A Flathub app at one commit, with its runtime at one commit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FlathubPin {
+    /// The Flatpak remote it's from: `flathub`.
+    pub origin: String,
+    #[serde(rename = "ref")]
+    pub reference: String,
+    pub commit: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<RefPin>,
+    /// The runtime's and the app's extensions installed with them: graphics drivers, codecs,
+    /// translations. Each is recorded; each is put back (and kept) unless it follows this
+    /// computer's driver ([`RefPin::follows_driver`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extensions: Vec<RefPin>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RefPin {
+    #[serde(rename = "ref")]
+    pub reference: String,
+    pub commit: String,
+}
+
+impl RefPin {
+    /// An extension made for one driver. NVIDIA's GL extensions (`org.freedesktop.Platform.GL.
+    /// nvidia-550-54-14`, and GL32's) must match the version of the driver the computer runs,
+    /// so another computer (or this one after a driver update) needs another one. Flatpak pulls
+    /// the matching one as it installs the runtime. So nami.lock records it, and nami neither
+    /// forces it back nor keeps it: put back elsewhere, it would break the app's graphics.
+    pub fn follows_driver(&self) -> bool {
+        crate::flathub::ref_parts(&self.reference).is_some_and(|(kind, name, _, _)| {
+            kind == "runtime"
+                && name.rsplit_once('.').is_some_and(|(point, last)| (point.ends_with(".GL") || point.ends_with(".GL32")) && last.starts_with("nvidia-"))
+        })
+    }
+}
+
+impl FlathubPin {
+    /// Its parts as they're put back and kept, one by one: the runtime, the app, then the
+    /// extensions (but those that follow the driver). Installing the runtime and the app from
+    /// Flathub brings their extensions at the newest, and the one that matches this
+    /// computer's driver: each extension is moved to its commit after them.
+    pub fn refs(&self) -> Vec<RefPin> {
+        let mut out: Vec<RefPin> = self.runtime.iter().cloned().collect();
+        out.push(RefPin { reference: self.reference.clone(), commit: self.commit.clone() });
+        out.extend(self.extensions.iter().filter(|e| !e.follows_driver()).cloned());
+        out
+    }
+}
+
+/// A file by its address and sha256.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct Download {
+    pub url: String,
+    pub sha256: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -132,6 +215,11 @@ pub fn load(path: &Path) -> Result<Lock> {
         Ok(data) => read(&data, &this_system()).with_context(|| format!("reading {}", path.display())),
         Err(_) => Ok(Lock { version: VERSION, ..Default::default() }),
     }
+}
+
+/// A lock's text, as `load` reads a file: an earlier change's, say.
+pub fn parse(text: &str) -> Result<Lock> {
+    read(text.as_bytes(), &this_system())
 }
 
 /// A lock's text, refused when a newer nami wrote it or when it's for another kind of computer.
@@ -174,9 +262,15 @@ pub fn save(path: &Path, lock: &Lock) -> Result<()> {
         latest: &'a BTreeMap<String, crate::follow::Pin>,
         #[serde(skip_serializing_if = "BTreeMap::is_empty")]
         followed: &'a BTreeMap<String, BTreeMap<String, crate::follow::Pin>>,
+        #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+        flathub: &'a BTreeMap<String, FlathubPin>,
+        #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+        downloads: &'a BTreeMap<String, Vec<Download>>,
+        #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+        opened: &'a BTreeMap<String, Opened>,
     }
-    let Lock { version: _, catalog, packages, runtime, layers, sources, latest, followed } = lock;
-    let written = Written { version: VERSION, system: this_system(), catalog, packages, runtime, layers, sources, latest, followed };
+    let Lock { version: _, catalog, packages, runtime, layers, sources, latest, followed, flathub, downloads, opened } = lock;
+    let written = Written { version: VERSION, system: this_system(), catalog, packages, runtime, layers, sources, latest, followed, flathub, downloads, opened };
     let mut data = serde_json::to_vec_pretty(&written)?;
     data.push(b'\n');
     if fs::read(path).ok().as_deref() == Some(&data[..]) {
@@ -289,6 +383,7 @@ impl Pins {
 }
 
 pub fn catalog(var_dir: &Path) -> Option<Catalog> {
+    let var_dir = &crate::layout::catalog(var_dir);
     // From its compact form when it's there: hashing 40-60 MB would be most of a `nami run`.
     let sha256 = crate::index_file::sha256_of(&var_dir.join("index.json"), None).ok()?;
     let read = |f: &str| fs::read_to_string(var_dir.join(f)).ok().map(|s| s.trim().to_string());
@@ -373,6 +468,67 @@ mod tests {
         let lock = load(&dir.join("nami.lock")).unwrap();
         assert!(lock.packages.contains_key("jq") && lock.sources.len() == 1 && lock.sources["https://x/b.tar.gz"].sha256 == "cd");
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn flathub_commits_and_downloads_are_kept() {
+        let dir = std::env::temp_dir().join(format!("nami-lock-flathub-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let mut lock = Lock { version: 1, ..Default::default() };
+        let pin = FlathubPin {
+            origin: "flathub".into(),
+            reference: "app/org.gnome.Calculator/x86_64/stable".into(),
+            commit: "a".repeat(64),
+            runtime: Some(RefPin { reference: "runtime/org.gnome.Platform/x86_64/47".into(), commit: "b".repeat(64) }),
+            extensions: vec![RefPin { reference: "runtime/org.freedesktop.Platform.GL.default/x86_64/24.08".into(), commit: "d".repeat(64) }],
+        };
+        lock.flathub.insert("org.gnome.Calculator".into(), pin.clone());
+        lock.opened.insert("obsidian".into(), Opened { name: "Obsidian".into(), version: "1.8.9".into(), format: "deb".into(), sha256: "e".repeat(64), from: "/home/ada/Downloads/obsidian_1.8.9_amd64.deb".into() });
+        lock.downloads.insert("github:ada/tool".into(), vec![Download { url: "https://github.com/ada/tool/releases/download/v1/tool.tar.gz".into(), sha256: "c".repeat(64) }]);
+        save(&dir.join("nami.lock"), &lock).unwrap();
+        let text = fs::read_to_string(dir.join("nami.lock")).unwrap();
+        assert!(text.contains("\"ref\": \"app/org.gnome.Calculator/x86_64/stable\"") && text.contains("\"origin\": \"flathub\""), "{text}");
+        assert_eq!(load(&dir.join("nami.lock")).unwrap(), lock);
+        assert!(text.contains("\"opened\"") && text.contains("obsidian_1.8.9_amd64.deb"), "{text}");
+        assert_eq!(
+            pin.refs().iter().map(|r| r.reference.as_str()).collect::<Vec<_>>(),
+            ["runtime/org.gnome.Platform/x86_64/47", "app/org.gnome.Calculator/x86_64/stable", "runtime/org.freedesktop.Platform.GL.default/x86_64/24.08"],
+            "the runtime first, the extensions last"
+        );
+        // A lock from before has none of them, and writes none.
+        let old = read(lock_text("").as_bytes(), "x86_64-linux").unwrap();
+        assert!(old.flathub.is_empty() && old.downloads.is_empty() && old.opened.is_empty());
+        save(&dir.join("old.lock"), &old).unwrap();
+        let text = fs::read_to_string(dir.join("old.lock")).unwrap();
+        assert!(!text.contains("flathub") && !text.contains("downloads") && !text.contains("opened"), "{text}");
+        // A pin from before extensions were recorded reads, with none.
+        let earlier = read(lock_text("\"flathub\": {\"org.x.A\": {\"origin\": \"flathub\", \"ref\": \"app/org.x.A/x86_64/stable\", \"commit\": \"aa\"}},").as_bytes(), "x86_64-linux").unwrap();
+        assert!(earlier.flathub["org.x.A"].extensions.is_empty());
+        // A recipe's pins in the same file keep them.
+        let mut pins = Pins::load(&dir).unwrap();
+        pins.set("https://x/a.tar.gz", "ab");
+        pins.save().unwrap();
+        assert_eq!(load(&dir.join("nami.lock")).unwrap().flathub["org.gnome.Calculator"], pin);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn nvidias_gl_extensions_follow_the_driver() {
+        let r = |s: &str| RefPin { reference: s.into(), commit: "a".repeat(64) };
+        for driver in ["runtime/org.freedesktop.Platform.GL.nvidia-550-54-14/x86_64/1.4", "runtime/org.freedesktop.Platform.GL32.nvidia-570-86-16/x86_64/1.4"] {
+            assert!(r(driver).follows_driver(), "{driver}");
+        }
+        for not in [
+            "runtime/org.freedesktop.Platform.GL.default/x86_64/24.08",
+            "runtime/org.freedesktop.Platform.GL32.default/x86_64/24.08",
+            "runtime/org.freedesktop.Platform.openh264/x86_64/2.5.1",
+            "runtime/org.gnome.Calculator.Locale/x86_64/stable",
+            "runtime/org.example.nvidia-tools/x86_64/1",
+            "app/org.freedesktop.Platform.GL.nvidia-550/x86_64/1",
+        ] {
+            assert!(!r(not).follows_driver(), "{not}");
+        }
     }
 
     #[test]

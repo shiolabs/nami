@@ -494,7 +494,7 @@ fn arch_index(store: &Store, arch: &str) -> Result<Index> {
     let (from, own) = match std::env::var(&var).ok().filter(|v| !v.is_empty()) {
         Some(v) => (v, true),
         None => {
-            let resolved = fs::read_to_string(store.var_dir().join("index-resolved")).unwrap_or_default();
+            let resolved = fs::read_to_string(crate::layout::catalog(&store.var_dir()).join("index-resolved")).unwrap_or_default();
             let here = format!("index-{}", crate::index::SYSTEM);
             ensure!(resolved.contains(&here), "this computer's catalog ({}) has no {arch} one beside it: name one with {var}", resolved.trim());
             (resolved.trim().replace(&here, &format!("index-{system}")), false)

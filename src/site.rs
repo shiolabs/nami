@@ -25,7 +25,7 @@ pub const TEST_MARK: &str = "test-computer";
 
 /// A VM, container or CI: [`TEST_MARK`] in nami's folder, or `NAMI_TEST=1`.
 pub fn is_test(var_dir: &std::path::Path) -> bool {
-    test_said(std::env::var("NAMI_TEST").ok().as_deref()) || var_dir.join(TEST_MARK).exists()
+    test_said(std::env::var("NAMI_TEST").ok().as_deref()) || crate::layout::test_mark(var_dir).exists()
 }
 
 fn test_said(v: Option<&str>) -> bool {

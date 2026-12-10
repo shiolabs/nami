@@ -25,6 +25,8 @@ aliases:
 nami apply
 ```
 
+A package from nixpkgs can be written with its source, `- nixpkgs:ripgrep`: the same as `- ripgrep`.
+
 Each apply is a [change](changes.md) you can undo, dotfiles included.
 
 nami files use a small, strict part of YAML, with each key and each list item on a line of its own, and nami tells you when you stray from it, at the line and with the way to write it.

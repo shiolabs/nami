@@ -33,7 +33,7 @@ pub const NOTES: Option<&str> = include!(concat!(env!("OUT_DIR"), "/notes.rs"));
 pub const NOTES_FILE: &str = "notes.md";
 
 pub(crate) fn base(store: &Store) -> Result<String> {
-    let source = fs::read_to_string(store.var_dir().join("index-source")).context("no catalog source recorded; run the installer, or `nami update --from <url>` first")?;
+    let source = fs::read_to_string(crate::layout::catalog(&store.var_dir()).join("index-source")).context("no catalog source recorded; run the installer, or `nami update --from <url>` first")?;
     let source = source.trim();
     ensure!(source.starts_with("https://") || source.starts_with("http://"), "the catalog comes from {source}, not a server, so there is no nami site to ask (for new versions of nami, or to send a report to)");
     let base = source.rsplit_once("/menu/").map(|(b, _)| b).ok_or_else(|| anyhow!("{source} isn't a <server>/menu/<channel> address"))?;
@@ -128,7 +128,7 @@ pub fn run(store: &Store) -> Result<()> {
 /// link to a folder of theirs first and changed what root runs.
 fn staging(store: &Store) -> Result<PathBuf> {
     use std::os::unix::fs::{DirBuilderExt, MetadataExt};
-    let parent = store.var_dir().join("self-update");
+    let parent = crate::layout::cache(&store.var_dir()).join("self-update");
     match fs::DirBuilder::new().mode(0o700).create(&parent) {
         Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(e).with_context(|| format!("making {}", parent.display())),
         _ => {}
@@ -164,7 +164,7 @@ fn install(store: &Store, tmp: &Path, file: &str, tarball: &[u8], c: &Check) -> 
         crate::say!("✓ Updated nami to {} · was {}", c.latest, c.current);
         return Ok(());
     }
-    let source = fs::read_to_string(store.var_dir().join("index-source"))?;
+    let source = fs::read_to_string(crate::layout::catalog(&store.var_dir()).join("index-source"))?;
     crate::say!("installing nami {}", c.latest);
     let ok = Command::new(program("sh"))
         .arg("setup.sh")
@@ -192,19 +192,19 @@ mod tests {
         let store = crate::store::Store::open_direct(&root, false).unwrap();
         let (one, two) = (super::staging(&store).unwrap(), super::staging(&store).unwrap());
         assert_ne!(one, two);
-        assert!(one.starts_with(store.var_dir().join("self-update")) && !one.starts_with(std::env::temp_dir().join("nami-self-update")));
+        assert!(one.starts_with(crate::layout::cache(&store.var_dir()).join("self-update")) && !one.starts_with(std::env::temp_dir().join("nami-self-update")));
         assert_eq!(std::fs::metadata(&one).unwrap().permissions().mode() & 0o777, 0o700);
         assert_eq!(std::fs::metadata(one.parent().unwrap()).unwrap().permissions().mode() & 0o777, 0o700);
         // A link in its place, or a folder others may write in, is refused.
-        std::fs::remove_dir_all(store.var_dir().join("self-update")).unwrap();
+        std::fs::remove_dir_all(crate::layout::cache(&store.var_dir()).join("self-update")).unwrap();
         let theirs = root.join("theirs");
         std::fs::create_dir_all(&theirs).unwrap();
-        std::os::unix::fs::symlink(&theirs, store.var_dir().join("self-update")).unwrap();
+        std::os::unix::fs::symlink(&theirs, crate::layout::cache(&store.var_dir()).join("self-update")).unwrap();
         assert!(super::staging(&store).is_err());
         assert_eq!(std::fs::read_dir(&theirs).unwrap().count(), 0);
-        std::fs::remove_file(store.var_dir().join("self-update")).unwrap();
-        std::fs::create_dir(store.var_dir().join("self-update")).unwrap();
-        std::fs::set_permissions(store.var_dir().join("self-update"), std::fs::Permissions::from_mode(0o777)).unwrap();
+        std::fs::remove_file(crate::layout::cache(&store.var_dir()).join("self-update")).unwrap();
+        std::fs::create_dir(crate::layout::cache(&store.var_dir()).join("self-update")).unwrap();
+        std::fs::set_permissions(crate::layout::cache(&store.var_dir()).join("self-update"), std::fs::Permissions::from_mode(0o777)).unwrap();
         assert!(super::staging(&store).is_err());
         std::fs::remove_dir_all(&root).unwrap();
     }

@@ -107,13 +107,13 @@ only takes one signed by a key the computer trusts.
 - The signature is ed25519 over the file's sha256 (`catalog::CatalogKeys::verify`).
   The index carries the sha256 of every build definition and icon, so one
   signature covers them (`Builder::definition`, `Index::fetch_icons`).
-- Trusted keys are in `/nami/catalog-keys.json`. The installer adds
+- Trusted keys are in `/nami/keys/catalog-keys.json`. The installer adds
   the publisher's; `nami update --trust <name:base64>` adds one.
   `packaging/keys` lists the keys releases (and older catalogs) are signed with.
   Changing where the catalog comes from or its keys through the daemon takes
   an admin's password.
 - A release (`nami self-update`, the daily update) is taken only when signed by
-  one of `packaging/keys` or a key in `/nami/release-keys` (`ReleaseKeys`): root's
+  one of `packaging/keys` or a key in `/nami/keys/release-keys` (`ReleaseKeys`): root's
   file, 0644, one key a line, written only by the installer (setup.sh's
   `NAMI_RELEASE_KEY`). A key `--trust` added vouches for catalogs alone.
 - nami's own catalog key (`packaging/catalog-keys`, which GitHub's runners sign
@@ -139,7 +139,7 @@ same, else a zstd patch from the old one (`patches/<old sha256>.zst`, made by
 `icons-128.tar` (or `icons.tar`), or a few at a time from
 `menu/objects/<sha256>`, each checked against the index.
 `Index::keep_catalog` keeps the newest six catalogs in
-`/nami/menus/<sha256>.json` for projects pinned to an older one
+`/nami/cache/menus/<sha256>.json` for projects pinned to an older one
 (`Index::load_pinned`). `src/site.rs` holds nami's web address; a lock names
 a channel and release, never a server.
 
@@ -164,14 +164,14 @@ included.
   move: nixpkgs programs have it compiled in. nami's state is `/nami`
   (`migrate::var_dir`; `/nix/var/nami`, its place before 0.20, a link to it,
   or the folder itself where `/` can't hold it).
-- **Registry.** `/nami/db/<hash>-<name>.json` (`PathInfo`): each
+- **Registry.** `/nami/state/db/<hash>-<name>.json` (`PathInfo`): each
   path's references, NAR hash and size. nami never touches a store path
   without a record, so what another tool put in the store is left alone.
 - **Caches.** `Store::caches`: cache.nixos.org first (`NIXOS_CACHE`,
   `NIXOS_CACHE_KEY`, built in), then root's `caches:` (`caches.json`), then
   those the signed catalog names (`catalog-caches.json`, from
   `Index::trust_caches`). A catalog's caches add no trust beyond its signer.
-  `/nami/nixos-mirror` can name a mirror of cache.nixos.org; what it
+  `/nami/state/nixos-mirror` can name a mirror of cache.nixos.org; what it
   serves is still checked against cache.nixos.org's key.
 - **narinfo** (`NarInfo::verify`): one `Sig` must verify under a trusted key
   over `1;<path>;<narHash>;<narSize>;<references>`. `Store::find_narinfo`
@@ -184,7 +184,7 @@ included.
 - **Next to Nix** (`src/nix/store.rs`). `Nix::detect` finds an installed Nix
   (`/nix/var/nix/db/db.sqlite` and a `nix-store`); then the store is Nix's.
   Downloads go through `nix-store --realise` with nami's extra caches,
-  builds go in with `nix-store --import` from `/nami/staging`, and
+  builds go in with `nix-store --import` from `/nami/cache/staging`, and
   each path nami uses gets a GC root under `/nix/var/nix/gcroots/`, so
   `nix-collect-garbage` leaves nami's apps alone. `NAMI_NIX=off` turns this
   off; `tests/nix.sh` covers it.
@@ -239,7 +239,7 @@ like `/tmp`, so people make their own profile without root.
 
 `src/daemon.rs`. Only root writes to `/nix/store`; everyone else talks to the
 hidden `nami daemon`, a root service from `install.sh` (`nami-daemon.service`,
-or OpenRC and runit equivalents), on `/nami/daemon.sock`
+or OpenRC and runit equivalents), on `/run/nami/daemon.sock`
 (`store::DAEMON_SOCKET`).
 
 - **Protocol**: one JSON request per connection, `{"log": ...}` lines while it
@@ -283,7 +283,7 @@ A person's user.nami.yaml keeps its lock next to it (`~/.config/nami/nami.lock`)
 It holds `version`, `system` (a lock from another kind of computer is
 refused), `catalog` (channel and release, or a source, and its sha256),
 `packages` (each name's store paths; a `github:` package's commit),
-`runtime`, `layers` (each repo at a commit) and `sources` (a recipe's
+`runtime`, `layers` (each repo at a commit), `flathub` (each app's, its runtime's and their installed extensions' commits), `downloads` (what each package was made from outside nixpkgs, by address and sha256), `opened` (a person's own lock only: the .deb, .rpm and AppImage files they installed, by sha256) and `sources` (a recipe's
 downloads and their sha256).
 
 - A locked name keeps its paths after the catalog moves on; only new names
@@ -293,6 +293,24 @@ downloads and their sha256).
   `Index::load_pinned`), so it comes out the same on every computer.
 - A name the catalog no longer has is left out with a message instead of
   stopping the apply.
+- Flathub apps are pinned like the rest (`flathub::install_pinned`): a commit
+  the installation doesn't have comes from the keep (a bundle imported into its
+  OSTree repo as the remote's ref, then deployed with `--no-pull`, so it stays
+  the remote's) or from the remote (`install`, then `update --commit`). The
+  runtime first, then the app, then each extension (`FlathubPin::refs`), except
+  NVIDIA's GL extensions, which must match the driver: recorded, never forced
+  (`RefPin::follows_driver`). `nami undo`/`rollback` switch with
+  `Profiles::switch_back`, which puts the apps at the commits of the change's
+  own nami.lock snapshot (`flathub::follow` with pins, the keep its file named).
+- The downloads a person installed (`foreign::install`) are noted in their
+  lock's `opened` as they're installed and removed (`keep::note_opened`), not in
+  user.nami.yaml; `nami apply --locked` installs those missing again, from the
+  file or the keep (`keep::reinstall_opened`).
+- `keep:` (`src/keep.rs`, [docs/guide/keep.md](docs/guide/keep.md)) names a
+  folder or address of copies by sha256 with an `index.json`; downloads
+  (`build::fetch_url`, casks) and Flathub installs read it first and add to
+  it. `--locked` first checks every non-nixpkgs item can be had (here, the
+  keep, or its origin) and changes nothing if one can't.
 
 **Sets and layers.** A file builds on another by listing it under
 `packages:`: `./work.nami.yaml`, or one in a git repo, `github:alice/os/gaming.nami.yaml@v2`
@@ -435,7 +453,7 @@ root.
 **nami files**
 - `config/` types and loading (`mod.rs`), keys (`read.rs`), `packages:` entries (`packages.rs`), includes (`merge.rs`), the linter (`check.rs`), option docs (`options.rs`), `tests.rs`
 - `config_edit.rs` edits that keep comments · `yaml_text.rs` YAML as written · `format.rs` the format version · `file_diff.rs` two versions of a file in words
-- `lock.rs` nami.lock · `layers.rs` sets from git repos · `gitref.rs` git addresses
+- `lock.rs` nami.lock · `keep.rs` `keep:`, copies by sha256 of what isn't from nixpkgs (`nami keep`) · `layers.rs` sets from git repos · `gitref.rs` git addresses
 - `secrets.rs` sealed secrets (`nami secret`) · `schema.rs` JSON Schemas · `flat.rs` `nami show --flat` · `duration.rs` `30d`, `12h`
 - `oldnames.rs`, `migrate.rs` compat: names nami had before, still read
 
@@ -489,7 +507,7 @@ into it as it is: `file_diff.rs`.
 
 - `src/main.rs` **nami-gui**: the nami app on any distribution · `pages/` a page each (Discover, Installed, Your Setup, Projects, History, Sync, Requests, Move to namiOS) · `shell.rs`, `shell/` the window: what the files say, the sidebar and the toolbar
 - `src/os.rs` where the window meets the system it's on: `Os`, what a system adds to it (its pages, sidebar lines, keys); `Plain`, nami's own window, adds nothing
-- `src/stick/` making a namiOS USB drive: the latest release (its signed checksums), the drives, the writer; the namiOS Installer's, and Move to namiOS's, which adds your files to the ISO's NAMIOS drive for Install namiOS (`seed.rs`, `gpt.rs`)
+- `src/stick/` making a namiOS USB drive: the latest release (its signed checksums), the drives, the writer; the namiOS USB Writer's, and Move to namiOS's, which adds your files to the ISO's NAMIOS drive for Install namiOS (`seed.rs`, `gpt.rs`)
 - Shared: `look.rs` colours, type and controls · `nami.rs` running `nami` and reading its JSON · `editor.rs`, `editor_lang.rs` the text editor for nami files · `motion.rs` animation
 - `vendor/` GPUI and fatfs, with small changes marked `namiOS:` · `NOTICE` what's someone else's, and its licence
 

@@ -66,7 +66,7 @@ case ${STEP:-} in
     unset GITHUB_TOKEN GH_TOKEN
     # A store of its own, with the live catalog: what packages build with.
     root=${STORE_ROOT:-$WORK/root}
-    [ -n "${NO_BUILD:-}" ] || [ -e "$root/nix/var/nami/index.json" ] || scratch_nami "$root" update --from "$BASE_URL/menu/nixos-unstable" >/dev/null
+    [ -n "${NO_BUILD:-}" ] || [ -e "$root/nix/var/nami/state/catalog/index.json" ] || [ -e "$root/nix/var/nami/index.json" ] || scratch_nami "$root" update --from "$BASE_URL/menu/nixos-unstable" >/dev/null
     # NO_BUILD=1: only read each (to try the rest quickly).
     build=--build; [ -z "${NO_BUILD:-}" ] || build=
     # shellcheck disable=SC2086

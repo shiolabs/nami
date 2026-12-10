@@ -12,6 +12,15 @@ if ! command -v docker >/dev/null 2>&1 && command -v nix >/dev/null 2>&1 && [ "$
   for r in nami-bundle-runtime nami-bundle-runtime-net; do [ ! -e "$out/bin/$r" ] || install -m755 "$out/bin/$r" target/release/$r; done
   echo "target/release/nami (from the flake)"; exit 0
 fi
+# namiOS's part, when it's beside nami/ (../namios: build.rs builds it in when it's there,
+# as where shiolabs/namios is checked out beside shiolabs/nami): the container gets it too,
+# at /namios, which is ../namios from its /src.
+if [ -d ../namios ]; then
+  docker() {
+    if [ "$1" = run ]; then shift; command docker run -v "$(cd .. && pwd)/namios":/namios:ro "$@"
+    else command docker "$@"; fi
+  }
+fi
 docker image inspect nami-builder >/dev/null 2>&1 || docker build -q -t nami-builder -f Dockerfile.build . >/dev/null
 docker volume create nami-cargo >/dev/null
 # A new volume belongs to root; the build runs as you.

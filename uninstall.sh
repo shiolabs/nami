@@ -46,7 +46,8 @@ if [ -d /etc/sv/nami-daemon ]; then
   rm -rf /etc/sv/nami-daemon
 fi
 
-db=$V/db
+# (state/db in nami's layout, src/layout.rs; db before, a link to it now.)
+db=$V/state/db; [ -d "$db" ] || db=$V/db
 if [ -e /nix/var/nix/db/db.sqlite ]; then
   # Nix owns the store: let go of nami's paths (nix-collect-garbage frees them).
   rm -rf -- /nix/var/nix/gcroots/tray /nix/var/nix/gcroots/nami
@@ -73,6 +74,8 @@ case $V in "$top"|"$var") rm -rf -- "$V" ;; esac
 [ -L "$top" ] && case $(readlink "$top") in nix/var/nami|/nix/var/nami) rm -f -- "$top" ;; esac
 if [ -L "$tray" ]; then rm -f -- "$tray"; else rm -rf -- "$tray"; fi
 # (end of nami's folder)
+# Its daemon's socket, in /run/nami (src/layout.rs); what else is there (a secret file nami wrote) stays.
+rm -f /run/nami/daemon.sock; rmdir /run/nami 2>/dev/null || true
 case $(readlink /run/opengl-driver 2>/dev/null) in /nami/profiles/runtime|/nix/var/nami/profiles/runtime) rm -f /run/opengl-driver ;; esac
 # nami's app menu entries (marked) and the app manager launcher
 for f in /usr/local/share/applications/*.desktop; do

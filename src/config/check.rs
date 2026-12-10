@@ -37,7 +37,7 @@ pub fn not_on_this_distro(text: &str, distro: Option<&str>, index: Option<&Index
         })
         .collect();
     if let (Some(index), Ok(v)) = (index, crate::yaml_text::from_str(text)) {
-        for p in v.get("packages").and_then(Value::as_sequence).into_iter().flatten().filter_map(Value::as_str) {
+        for p in v.get("packages").and_then(Value::as_sequence).into_iter().flatten().filter_map(Value::as_str).map(crate::index::strip_nixpkgs) {
             if is_plain_entry(p) && is_set(p, index) {
                 out.push(diag(find_line(text, Some("packages"), p), Severity::Warning, format!("{p} is a set for namiOS; left out here"), Some(format!("{distro} keeps its own system"))));
             }
@@ -907,6 +907,18 @@ fn check_packages_in(text: &str, packages: &[String], base: &Path, index: Option
             // a set from a repo is read, and its mistakes reported, as the file loads
         } else if p.contains(':') && crate::oldnames::extension_end(p).is_some_and(|at| p[at..].is_empty() || p[at..].starts_with('@')) {
             out.push(diag(line, Severity::Error, format!("{p}: a set from a repo is github:owner/repo/<name>.nami.yaml[@ref], or git+https://host/repo.git[@ref]#<name>.nami.yaml"), None));
+        } else if crate::aur::is_aur(p) {
+            if crate::aur::name_of(p).is_none() {
+                out.push(diag(line, Severity::Error, format!("{p}: an AUR package is aur:<its name>, as aur:yay"), Some("`nami search <word> --source aur` finds them".into())));
+            } else if let Err(e) = crate::aur::here() {
+                out.push(diag(line, Severity::Warning, format!("{p}: {e}"), None));
+            }
+        } else if let Some(lang) = crate::langs::lang_of(p) {
+            if crate::langs::parse(p).is_none() {
+                out.push(diag(line, Severity::Error, format!("{p}: not a package name {} can have; write it as {} (a version after @)", lang.registry(), lang.example()), Some(format!("`nami search <word> --source {}` finds them", lang.source()))));
+            } else if let Err(e) = crate::langs::here(lang) {
+                out.push(diag(line, Severity::Warning, format!("{p}: {e}"), None));
+            }
         } else if p.starts_with("github:") {
             if !p.contains('/') {
                 out.push(diag(line, Severity::Error, format!("{p}: write it as github:owner/repo#tool"), None));

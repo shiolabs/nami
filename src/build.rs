@@ -378,7 +378,7 @@ impl<'a> Builder<'a> {
         }
         // Built before, here or where this computer's image was made: nothing to fetch.
         let key = self.built_key(&recipe, dir)?;
-        let memo = self.store.var_dir().join(BUILT_DIR).join(&key);
+        let memo = crate::layout::built(&self.store.var_dir()).join(&key);
         if let Some(built) = read_built(&memo).filter(|b| b.outputs.values().all(|p| self.store.is_valid(base_name(p)))) {
             return Ok(built);
         }
@@ -707,7 +707,7 @@ impl<'a> Builder<'a> {
 
         let first = outputs.values().next().cloned().unwrap_or_default();
         crate::say!("building {} -> {first}", job.name);
-        let work = self.store.var_dir().join("builds").join(base_name(&first));
+        let work = crate::layout::cache(&self.store.var_dir()).join("builds").join(base_name(&first));
         if work.exists() {
             remove_tree(&work)?;
         }
@@ -781,7 +781,7 @@ impl<'a> Builder<'a> {
         cmd.args(["--chdir", "/build", "--clearenv"]);
         job_command(&mut cmd, job);
 
-        let log_path = self.store.var_dir().join("logs").join(format!("{}.log", base_name(&first)));
+        let log_path = crate::layout::cache(&self.store.var_dir()).join("logs").join(format!("{}.log", base_name(&first)));
         fs::create_dir_all(log_path.parent().unwrap())?;
         let (status, tail) = run_logged(cmd, &log_path)?;
         let produced = if nix_outputs {
@@ -947,7 +947,7 @@ impl<'a> Builder<'a> {
         Ok(())
     }
 
-    fn resolve_inputs(&self, refs: &[String], dir: &Path) -> Result<Vec<String>> {
+    pub(crate) fn resolve_inputs(&self, refs: &[String], dir: &Path) -> Result<Vec<String>> {
         refs.iter()
             .map(|r| {
                 if let Some(notice) = old_output_spelling(r) {
@@ -966,7 +966,7 @@ impl<'a> Builder<'a> {
             .collect()
     }
 
-    fn resolve_runtime(&self, refs: &[String], dir: &Path) -> Result<Vec<String>> {
+    pub(crate) fn resolve_runtime(&self, refs: &[String], dir: &Path) -> Result<Vec<String>> {
         refs.iter()
             .map(|r| {
                 if Self::is_recipe(r) || split_output(&self.index, r).1.is_some() {
@@ -1092,7 +1092,7 @@ impl<'a> Builder<'a> {
     }
 
     fn definitions_source(&self) -> Result<String> {
-        let source = fs::read_to_string(self.store.var_dir().join("drvs-source"))
+        let source = fs::read_to_string(crate::layout::catalog(&self.store.var_dir()).join("drvs-source"))
             .map_err(|_| anyhow!("no build definitions available; run `nami update --from <index> --drvs <dir-or-url>`"))?;
         Ok(source.trim().trim_end_matches('/').to_string())
     }
@@ -1281,15 +1281,29 @@ pub(crate) fn fetch_url(store: &Store, url: &str, file_name: &str, want: Option<
     let name = sanitize(file_name);
     let cache = store.cache_dir().join("sources");
     fs::create_dir_all(&cache)?;
+    let tmp = cache.join(format!(".download-{}-{}", std::process::id(), &hex(&Sha256::digest(url.as_bytes()))[..8]));
     if let Some(want) = want {
         let marker = cache.join(format!("{}-{name}", hex(want)));
         if let Ok(path) = fs::read_to_string(&marker)
             && store.is_valid(base_name(&path)) {
+                crate::keep::note_fetched(url, &hex(want));
+                if crate::keep::with_current(|k| k.writable() && !k.has(&hex(want))) == Some(true) {
+                    crate::keep::keep_file(&store.phys(&path), &hex(want), url, "source", &name);
+                }
                 return Ok(Fetched::Ok { path, sha256: *want });
             }
+        // Your keep's copy before the website: the same file, by its hash.
+        let _ = fs::remove_file(&tmp);
+        if crate::keep::take_kept(&hex(want), &tmp).is_some() {
+            crate::say!("{name}, from your keep");
+            let path = store.add_path(&tmp, &name)?;
+            fs::remove_file(&tmp)?;
+            fs::write(&marker, &path)?;
+            crate::keep::note_fetched(url, &hex(want));
+            return Ok(Fetched::Ok { path, sha256: *want });
+        }
     }
     crate::say!("fetching {url}");
-    let tmp = cache.join(format!(".download-{}-{}", std::process::id(), &hex(&Sha256::digest(url.as_bytes()))[..8]));
     // Two more tries for a network that blinks; an answer like 404 is the answer.
     let mut tries = 0;
     let response = loop {
@@ -1320,6 +1334,8 @@ pub(crate) fn fetch_url(store: &Store, url: &str, file_name: &str, want: Option<
         fs::remove_file(&tmp)?;
         return Ok(Fetched::Mismatch { got });
     }
+    crate::keep::keep_file(&tmp, &hex(&got), url, "source", &name);
+    crate::keep::note_fetched(url, &hex(&got));
     let path = store.add_path(&tmp, &name)?;
     fs::remove_file(&tmp)?;
     fs::write(cache.join(format!("{}-{name}", hex(&got))), &path)?;
@@ -1474,7 +1490,7 @@ fn b64(bytes: &[u8]) -> String {
 /// nixpkgs' libredirect, which each program links, so other programs they
 /// start are left alone. A mount namespace would need user namespaces, which
 /// Ubuntu turns off for programs without an AppArmor profile.
-fn deb_fixup(redirects: &[String]) -> String {
+pub(crate) fn deb_fixup(redirects: &[String]) -> String {
     let mut s = String::from("{ grep -rlIF @out@ \"$out\" || true; } | while IFS= read -r f; do\n  [ -L \"$f\" ] || sed -i \"s|@out@|$out|g\" \"$f\"\ndone\n");
     if redirects.is_empty() {
         return s;
@@ -1500,7 +1516,7 @@ done
     s
 }
 
-fn build_env(
+pub(crate) fn build_env(
     recipe: &Recipe,
     out: &str,
     stdenv: &str,
@@ -1572,7 +1588,7 @@ fn nix_env() -> BTreeMap<String, String> {
     .collect()
 }
 
-fn placeholder(output: &str) -> String {
+pub(crate) fn placeholder(output: &str) -> String {
     format!("/{}", crate::nix::base32::encode(&Sha256::digest(format!("nix-output:{output}").as_bytes())))
 }
 
@@ -1703,7 +1719,7 @@ fn tail_of(path: &Path, max: u64) -> Option<String> {
     Some(String::from_utf8_lossy(&data).into_owned())
 }
 
-fn stdenv_shell(store: &Store, stdenv: &str) -> Result<String> {
+pub(crate) fn stdenv_shell(store: &Store, stdenv: &str) -> Result<String> {
     let setup = fs::read_to_string(store.phys(&format!("{stdenv}/setup")))?;
     setup
         .lines()
@@ -1795,7 +1811,7 @@ fn valid_name(s: &str) -> bool {
     !s.is_empty() && !s.starts_with('.') && s.chars().all(|c| c.is_ascii_alphanumeric() || "+-._?=".contains(c))
 }
 
-fn sanitize(name: &str) -> String {
+pub(crate) fn sanitize(name: &str) -> String {
     let s: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || "+-._?=".contains(c) { c } else { '_' }).collect();
     s.trim_start_matches('.').to_string()
 }

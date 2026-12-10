@@ -18,8 +18,8 @@ check "sudo sh nami.run" "sh /nami.run > /tmp/install.log 2>&1"
 sed 's/^/       /' /tmp/install.log | tail -6
 T=/nix/var/nami/bin/nami
 check "the catalog is there" "$T search firefox | grep -qi firefox"
-check "it has icons" "test \$(ls /nix/var/nami/icons | wc -l) -gt 1000"
-check "build definitions are there (unfree builds)" "test -e /nix/var/nami/catalog/drvs"
+check "it has icons" "test \$(ls /nix/var/nami/cache/icons | wc -l) -gt 1000"
+check "build definitions are there (unfree builds)" "test -e /nix/var/nami/state/catalog/offline/drvs || test -e /nix/var/nami/catalog/drvs"
 check "the unpacked installer was cleaned up" "! ls -d /var/tmp/nami-install.* 2>/dev/null"
 case $MODE in
   nix) check "it shares Nix's store" "$T doctor | grep -q 'shared with Nix'"

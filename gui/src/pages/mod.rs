@@ -184,15 +184,89 @@ fn told(id: &'static str, said: gpui::SharedString, detail: gpui::SharedString, 
         .when(shown, |d| d.child(gpui::div().pl(px(27.)).text_size(px(text::META)).font_family("Geist Mono").text_color(gpui::rgb(color::muted())).child(detail)))
 }
 
-/// The name of a `packages:` entry: `gimp`, `zsh` for `- zsh: {...}`, a
-/// package folder's name for `../packages/tailscale`.
+/// The name of a `packages:` entry: `gimp` (also for `nixpkgs:gimp`), `zsh` for
+/// `- zsh: {...}`, a package folder's name for `../packages/tailscale`.
 pub fn entry_name(entry: &Value) -> String {
     let name = match entry {
         Value::String(s) => s.clone(),
         Value::Object(m) => m.keys().next().cloned().unwrap_or_default(),
         _ => String::new(),
     };
-    name.rsplit('/').next().unwrap_or(&name).to_string()
+    let name = without_nixpkgs(&name);
+    name.rsplit('/').next().unwrap_or(name).to_string()
+}
+
+/// `nixpkgs:gimp` is `gimp`, as nami reads it.
+pub fn without_nixpkgs(name: &str) -> &str {
+    match name.strip_prefix(NIXPKGS) {
+        Some(rest) if !rest.is_empty() && !rest.contains(':') && !rest.starts_with(['.', '/', '~', '@', '-']) => rest,
+        _ => name,
+    }
+}
+
+pub const NIXPKGS: &str = "nixpkgs:";
+
+/// An app's line as the apps pages write it, its source first: `nixpkgs:gimp`, `flathub:…`,
+/// `cask:…`, `github:…`. A name nami has its own package of (docker's setup, `nami_s`) stays
+/// bare: its folder is found by it.
+pub fn written(attr: &str, nami_s: bool) -> String {
+    if nami_s || attr.is_empty() || attr.contains([':', '/']) || attr.starts_with(['.', '~', '@']) {
+        attr.to_string()
+    } else {
+        format!("{NIXPKGS}{attr}")
+    }
+}
+
+/// [`written`] for an entry: `gimp` or `{gimp: "3.0"}`.
+pub fn written_value(value: &Value, nami_s: bool) -> Value {
+    match value {
+        Value::String(s) => Value::String(written(s, nami_s)),
+        Value::Object(m) if m.len() == 1 => Value::Object(m.iter().map(|(k, v)| (written(k, nami_s), v.clone())).collect()),
+        other => other.clone(),
+    }
+}
+
+#[cfg(test)]
+mod written_tests {
+    use super::*;
+    use serde_json::json;
+
+    /// Each source's line, `nixpkgs:` by default; nami's own packages and paths bare.
+    #[test]
+    fn each_line_carries_its_source() {
+        assert_eq!(written("gimp", false), "nixpkgs:gimp");
+        assert_eq!(written("python3Packages.numpy", false), "nixpkgs:python3Packages.numpy");
+        assert_eq!(written("flathub:org.gimp.GIMP", false), "flathub:org.gimp.GIMP");
+        assert_eq!(written("cask:visual-studio-code", false), "cask:visual-studio-code");
+        assert_eq!(written("github:ada/nami-packages/packages/fzf", false), "github:ada/nami-packages/packages/fzf");
+        assert_eq!(written("nixpkgs:gimp", false), "nixpkgs:gimp");
+        assert_eq!(written("./packages/foo", false), "./packages/foo");
+        assert_eq!(written("docker", true), "docker");
+        assert_eq!(written_value(&json!({ "firefox": "150" }), false), json!({ "nixpkgs:firefox": "150" }));
+        assert_eq!(written_value(&json!("gimp"), false), json!("nixpkgs:gimp"));
+    }
+
+    /// Found and removed whichever way the file has it.
+    #[test]
+    fn a_line_is_found_either_way() {
+        assert_eq!(entry_name(&json!("nixpkgs:gimp")), "gimp");
+        assert_eq!(entry_name(&json!({ "nixpkgs:firefox": "150" })), "firefox");
+        assert_eq!(entry_name(&json!("flathub:org.gimp.GIMP")), "flathub:org.gimp.GIMP");
+        assert!(same_entry(&json!("gimp"), &json!("nixpkgs:gimp")));
+        assert!(same_entry(&json!({ "nixpkgs:firefox": "150" }), &json!({ "firefox": "150" })));
+        assert!(!same_entry(&json!({ "firefox": "150" }), &json!("firefox")));
+        assert!(!same_entry(&json!("gimp"), &json!("flathub:org.gimp.GIMP")));
+    }
+}
+
+/// The same line, whichever way its catalog name is written (`gimp`, `nixpkgs:gimp`).
+pub fn same_entry(a: &Value, b: &Value) -> bool {
+    let plain = |v: &Value| match v {
+        Value::String(s) => Value::String(without_nixpkgs(s).to_string()),
+        Value::Object(m) if m.len() == 1 => Value::Object(m.iter().map(|(k, v)| (without_nixpkgs(k).to_string(), v.clone())).collect()),
+        other => other.clone(),
+    };
+    plain(a) == plain(b)
 }
 
 /// Whether a `packages:` entry is a package folder: a path, or a name in the repo's packages/

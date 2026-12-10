@@ -2533,6 +2533,13 @@ impl Window {
         self.platform_window.set_keyboard_interactivity(keys);
     }
 
+    /// namiOS: Linux (wayland) only: the compositor's own shortcuts held back while this window
+    /// has the keyboard, so they come to it as keys (zwp_keyboard_shortcuts_inhibit_manager_v1);
+    /// `false` gives them back. Nothing elsewhere.
+    pub fn hold_shortcuts(&self, hold: bool) {
+        self.platform_window.hold_shortcuts(hold);
+    }
+
     /// Return the `WindowBounds` to indicate that how a window should be opened
     /// after it has been closed
     pub fn window_bounds(&self) -> WindowBounds {

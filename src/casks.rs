@@ -746,7 +746,7 @@ struct Kept {
 
 fn cache_dir() -> Option<PathBuf> {
     if crate::profile::is_root() {
-        return Some(crate::migrate::var_dir(&root()).join("casks"));
+        return Some(crate::layout::cache(&crate::migrate::var_dir(&root())).join("homebrew"));
     }
     let base = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))?;
     Some(base.join("nami/casks"))
@@ -911,6 +911,27 @@ pub fn want(packages: &[String], index: Option<&crate::index::Index>, is_cask: i
 pub struct Installed {
     pub entry: Entry,
     pub lock: crate::lock::Locked,
+    /// What it was made from, when it was made now: the download and the cask (keep.rs).
+    pub downloads: Vec<crate::lock::Download>,
+}
+
+/// How nami.lock names a cask's definition, kept beside its download: `cask:<token>@<version>`.
+fn cask_json_of(token: &str, version: &str) -> String {
+    format!("{PREFIX}{token}@{version}")
+}
+
+/// The cask at nami.lock's version, from the keep: its definition kept as it was installed
+/// (Homebrew's has only the newest), its download kept by its sha256.
+fn kept_cask(old: &crate::lock::Lock, w: &Wanted) -> Option<Value> {
+    let l = old.packages.get(&w.listed)?;
+    let version = l.name.strip_prefix(&format!("{PREFIX}{}-", w.token))?;
+    let json = old.downloads.get(&w.listed)?.iter().find(|d| d.url == cask_json_of(&w.token, version))?;
+    let dir = cache_dir()?.join(format!("kept-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).ok()?;
+    let file = dir.join("cask.json");
+    let got = crate::keep::take_kept(&json.sha256, &file).and_then(|_| serde_json::from_slice(&std::fs::read(&file).ok()?).ok());
+    let _ = std::fs::remove_dir_all(&dir);
+    got
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -943,10 +964,10 @@ pub fn install(store: &crate::store::Store, wanted: &[Wanted], old: &crate::lock
                     Ok(i) => done.push(i),
                     Err(e) => {
                         crate::say!("warning: {} stays as it is: {e:#}", w.listed);
-                        done.push(Installed { entry: Entry { attr: w.listed.clone(), name: l.name.clone(), paths: l.paths.clone() }, lock: l.clone() });
+                        done.push(Installed { entry: Entry { attr: w.listed.clone(), name: l.name.clone(), paths: l.paths.clone() }, lock: l.clone(), downloads: Vec::new() });
                     }
                 },
-                None => done.push(Installed { entry: Entry { attr: w.listed.clone(), name: l.name.clone(), paths: l.paths.clone() }, lock: l.clone() }),
+                None => done.push(Installed { entry: Entry { attr: w.listed.clone(), name: l.name.clone(), paths: l.paths.clone() }, lock: l.clone(), downloads: Vec::new() }),
             }
             continue;
         }
@@ -965,7 +986,7 @@ pub fn install(store: &crate::store::Store, wanted: &[Wanted], old: &crate::lock
                 _ => {}
             }
             if keep != Keep::Newer {
-                done.push(Installed { entry: Entry { attr: w.listed.clone(), name: l.name.clone(), paths: l.paths.clone() }, lock: l.clone() });
+                done.push(Installed { entry: Entry { attr: w.listed.clone(), name: l.name.clone(), paths: l.paths.clone() }, lock: l.clone(), downloads: Vec::new() });
                 continue;
             }
             // The newer one can't be had: the one there stays, rather than going.
@@ -973,11 +994,23 @@ pub fn install(store: &crate::store::Store, wanted: &[Wanted], old: &crate::lock
                 Ok(i) => done.push(i),
                 Err(e) => {
                     crate::say!("warning: {} stays at {version}: {e:#}", w.listed);
-                    done.push(Installed { entry: Entry { attr: w.listed.clone(), name: l.name.clone(), paths: l.paths.clone() }, lock: l.clone() });
+                    done.push(Installed { entry: Entry { attr: w.listed.clone(), name: l.name.clone(), paths: l.paths.clone() }, lock: l.clone(), downloads: Vec::new() });
                 }
             }
             continue;
         }
+        // nami.lock's version, from your keep: before Homebrew's newest, as nixpkgs' are kept.
+        if upgrade == Upgrade::No
+            && let Some(v) = kept_cask(old, w) {
+                let rev = [&w.listed, &other].into_iter().filter_map(|n| old.packages.get(n)).find_map(|l| l.rev.clone());
+                match install_from(store, w, system, v, rev) {
+                    Ok(i) => {
+                        done.push(i);
+                        continue;
+                    }
+                    Err(e) => crate::say!("warning: {} from your keep: {e:#}", w.listed),
+                }
+            }
         // A tap's cask pinned at a commit is the same cask again; Homebrew's has only its newest.
         if locked && !(from_tap.is_some() && pinned.is_some()) {
             left.push((w.listed.clone(), format!("nami.lock's {} isn't here, and {}", w.token, newest_only(&w.token))));
@@ -1175,6 +1208,12 @@ fn cask_json(token: &str, commit: Option<&str>) -> Result<(Value, Option<String>
 fn install_one(store: &crate::store::Store, w: &Wanted, system: bool, commit: Option<&str>) -> Result<Installed> {
     ensure!(crate::index::MAC, "Homebrew's casks are Mac apps");
     let (v, rev) = cask_json(&w.token, commit)?;
+    install_from(store, w, system, v, rev)
+}
+
+/// Installs the cask `v` defines (Homebrew's, a tap's at `rev`, or one kept).
+fn install_from(store: &crate::store::Store, w: &Wanted, system: bool, v: Value, rev: Option<String>) -> Result<Installed> {
+    ensure!(crate::index::MAC, "Homebrew's casks are Mac apps");
     let here = Platform::here();
     let cask = Cask::read(&v, &here)?;
     let mut plan = plan(&cask, &here).map_err(anyhow::Error::msg)?;
@@ -1192,8 +1231,10 @@ fn install_one(store: &crate::store::Store, w: &Wanted, system: bool, commit: Op
         crate::store::remove_tree(&work)?;
     }
     std::fs::create_dir_all(&work).with_context(|| format!("can't make {}", work.display()))?;
+    let mut downloaded = None;
     let made = (|| -> Result<String> {
-        let file = download(&plan, &work.join("download"))?;
+        let (file, sha) = download(&plan, &work.join("download"))?;
+        downloaded = Some(sha);
         let unpacked = work.join("unpacked");
         // An installer package downloaded as it is: it's the download's one file.
         if kind_of(&file)? == Kind::Pkg && let [pkg] = plan.pkgs.as_slice() && !pkg.contains('/') {
@@ -1256,11 +1297,24 @@ fn install_one(store: &crate::store::Store, w: &Wanted, system: bool, commit: Op
         }
         Ok(path)
     })();
+    // What it was made from, for nami.lock and the keep: the download, and the cask as it was.
+    let mut downloads = Vec::new();
+    if let (Ok(_), Some(sha)) = (&made, downloaded) {
+        downloads.push(crate::lock::Download { url: plan.url.clone(), sha256: sha });
+        let json = work.join("cask.json");
+        if let Ok(text) = serde_json::to_vec(&v)
+            && std::fs::write(&json, &text).is_ok() {
+                let sha = crate::catalog::sha256_hex(&text);
+                let of = cask_json_of(&plan.token, &plan.version);
+                crate::keep::keep_file(&json, &sha, &of, "cask-json", &format!("{}.json", plan.token));
+                downloads.push(crate::lock::Download { url: of, sha256: sha });
+            }
+    }
     let _ = crate::store::remove_tree(&work);
     let path = made?;
     let name = entry_name(&plan.token, &plan.version);
     let entry = Entry { attr: w.listed.clone(), name: name.clone(), paths: vec![path.clone()] };
-    Ok(Installed { entry, lock: crate::lock::Locked { name, paths: vec![path], rev, inputs: Vec::new() } })
+    Ok(Installed { entry, lock: crate::lock::Locked { name, paths: vec![path], rev, inputs: Vec::new() }, downloads })
 }
 
 /// The apps a staged cask has: each app, and each app at a suite's top.
@@ -1320,7 +1374,14 @@ fn disk_images_in(root: &Path) -> Vec<PathBuf> {
     found
 }
 
-fn download(plan: &Plan, dest: &Path) -> Result<PathBuf> {
+/// The cask's download, and its sha256: your keep's copy when it has one, else from its address
+/// (and then kept).
+fn download(plan: &Plan, dest: &Path) -> Result<(PathBuf, String)> {
+    if let Some(sha) = &plan.sha256
+        && crate::keep::take_kept(sha, dest).is_some() {
+            crate::say!("{} {}, from your keep", plan.name, plan.version);
+            return Ok((dest.to_path_buf(), sha.clone()));
+        }
     let mut req = http().get(&plan.url);
     for (k, v) in &plan.headers {
         req = req.set(k, v);
@@ -1356,7 +1417,8 @@ fn download(plan: &Plan, dest: &Path) -> Result<PathBuf> {
     if let Some(want) = &plan.sha256 {
         ensure!(got == *want, "{}'s download isn't what Homebrew's cask says it is (its sha256 is {got}, the cask's {want}), so nami didn't install it", plan.name);
     }
-    Ok(dest.to_path_buf())
+    crate::keep::keep_file(dest, &got, &plan.url, "cask", &plan.name);
+    Ok((dest.to_path_buf(), got))
 }
 
 #[derive(Debug, PartialEq)]
@@ -1862,10 +1924,17 @@ fn fonts_in(dirs: &[PathBuf]) -> Vec<(String, PathBuf)> {
     out
 }
 
-/// Which installer packages' files are nami's to remove: a person's, or the computer's.
+/// Which installer packages' files are nami's to remove: a person's, or the computer's (in
+/// nami's folder, layout.rs; /Library/Application Support/nami/pkgs.json before, a link now).
 fn pkgs_list(system: bool, root: &Path) -> Option<PathBuf> {
     if system {
-        return Some(root.join("Library/Application Support/nami/pkgs.json"));
+        let var = crate::migrate::var_dir(root);
+        if !crate::layout::moved(&var) {
+            return Some(root.join("Library/Application Support/nami/pkgs.json"));
+        }
+        let at = crate::layout::backend(&var, "homebrew");
+        let _ = std::fs::create_dir_all(&at);
+        return Some(at.join("pkgs.json"));
     }
     let home = std::env::var_os("HOME").filter(|h| !h.is_empty())?;
     Some(Path::new(&home).join("Library/Application Support/nami/pkgs.json"))
@@ -1880,7 +1949,7 @@ pub fn sweep(store: &crate::store::Store) -> (usize, u64) {
     let dir = dir(store.root());
     let Ok(entries) = std::fs::read_dir(&dir) else { return (0, 0) };
     let mut live = std::collections::BTreeSet::new();
-    for e in std::fs::read_dir(store.var_dir().join("db")).into_iter().flatten().flatten() {
+    for e in std::fs::read_dir(store.db_dir()).into_iter().flatten().flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
         let Some(base) = name.strip_suffix(".json").filter(|b| b.contains("-cask-")) else { continue };
         // Its apps, programs and fonts link into its folder.
@@ -2099,7 +2168,7 @@ pub fn icon(token: &str, installed: Option<&Entry>) -> Option<PathBuf> {
     if !valid_token(token) {
         return None;
     }
-    let set = crate::migrate::var_dir(&root()).join("icons").join(format!("{PREFIX}{token}.png"));
+    let set = crate::layout::cache(&crate::migrate::var_dir(&root())).join("icons").join(format!("{PREFIX}{token}.png"));
     if set.is_file() {
         return Some(set);
     }
@@ -2278,6 +2347,7 @@ pub fn item(s: &Summary, installed: Option<&str>) -> crate::query::Item {
         community: None,
         effects: s.effects.iter().map(|t| crate::effects::Effect::Setting { key: "cask".into(), text: t.clone() }).collect(),
         effect_tags: if s.effects.iter().any(|e| e.contains(" as root")) { vec!["installer as root".into()] } else { Vec::new() },
+        also: Vec::new(),
     }
 }
 
@@ -2321,10 +2391,21 @@ pub fn add_to_search(items: &mut Vec<crate::query::Item>, q: &str, limit: usize,
         return;
     }
     items.retain(|i| !(hits.iter().any(|s| s.token == i.attr) && index.get(&i.attr).is_ok_and(|p| !ready_built(p))));
+    // Both kept: each says the other has it too, so an app's page offers either.
+    for i in items.iter_mut().filter(|i| i.source.is_none() && hits.iter().any(|s| s.token == i.attr)) {
+        i.also.push(format!("{PREFIX}{}", i.attr));
+    }
+    let catalog: Vec<String> = items.iter().filter(|i| i.source.is_none()).map(|i| i.attr.clone()).collect();
     let have = installed_versions(installed);
     let both: Vec<Entry> = installed.iter().chain(everyone).cloned().collect();
     later_icons(index, &hits.iter().map(|s| s.token.as_str()).collect::<Vec<_>>());
-    items.extend(hits.into_iter().map(|s| dressed(item(s, have.get(&s.token).map(String::as_str)), &s.token, &both, Some(index))));
+    items.extend(hits.into_iter().map(|s| {
+        let mut it = dressed(item(s, have.get(&s.token).map(String::as_str)), &s.token, &both, Some(index));
+        if catalog.contains(&s.token) {
+            it.also.push(s.token.clone());
+        }
+        it
+    }));
 }
 
 pub fn info(token: &str, installed: &[Entry], everyone: &[Entry], index: Option<&crate::index::Index>) -> Option<crate::query::Item> {
@@ -2344,7 +2425,7 @@ pub fn list_item(e: &Entry) -> Option<crate::query::Item> {
 
 fn dressed(mut it: crate::query::Item, token: &str, installed: &[Entry], index: Option<&crate::index::Index>) -> crate::query::Item {
     let entry = installed.iter().find(|e| entry_token(e) == Some(token));
-    let set = crate::migrate::var_dir(&root()).join("icons").join(format!("{PREFIX}{token}.png"));
+    let set = crate::layout::cache(&crate::migrate::var_dir(&root())).join("icons").join(format!("{PREFIX}{token}.png"));
     let later = || index.and_then(|i| later_icons(i, &[token]).remove(token));
     let shown = if set.is_file() { Some(set) } else { later().or_else(|| icon(token, entry)) };
     it.icon = shown.map(|p| p.display().to_string());

@@ -105,7 +105,7 @@ pub fn parse(inc: &str) -> Result<Source> {
 }
 
 /// Where fetched layers are kept: each commit's files as `<slug>-<commit>/`, and the repos in
-/// `git/`. Root's are /nami/layers, which `nami usb` copies onto the drive.
+/// `git/`. Root's are /nami/cache/layers, which `nami usb` copies onto the drive.
 pub fn own_dir() -> PathBuf {
     if let Ok(d) = std::env::var("NAMI_LAYERS_DIR") {
         return PathBuf::from(d);
@@ -122,7 +122,7 @@ pub fn own_dir() -> PathBuf {
 }
 
 pub fn system_dir() -> PathBuf {
-    crate::migrate::var_dir(&PathBuf::from(std::env::var_os("NAMI_ROOT").unwrap_or_else(|| "/".into()))).join("layers")
+    crate::layout::cache(&crate::migrate::var_dir(&PathBuf::from(std::env::var_os("NAMI_ROOT").unwrap_or_else(|| "/".into())))).join("layers")
 }
 
 fn slug(url: &str) -> String {

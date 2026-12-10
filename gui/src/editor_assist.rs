@@ -1,5 +1,5 @@
 //! What the editor asks nami (options schema, Tab completions, package info), always off the
-//! window's thread and cached. Without nami (the Installer on Windows or macOS), nothing.
+//! window's thread and cached. Without nami (the USB Writer on Windows or macOS), nothing.
 
 use std::collections::HashMap;
 use std::process::{Command, Stdio};

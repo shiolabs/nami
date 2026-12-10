@@ -60,6 +60,12 @@ pub const OPTIONS: &[Option_] = &[
         example: "caches:\n  - url: https://cache.example.org\n    key: me-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=",
     },
     Option_ {
+        key: "keep",
+        kind: "a folder, or an https:// address",
+        summary: "Where nami keeps a copy of everything you have from outside nixpkgs, each file named by its sha256: Flathub apps and their runtimes at the commits nami.lock has, GitHub release files, source downloads, Homebrew casks' downloads and the .deb, .rpm and AppImage files you install. Applies and installs add to it as they download, and `nami keep` adds what nami.lock has now. `nami apply --locked` then takes each file from here before its website, so the same setup comes back after the website has moved on or is gone, offline too; `nami keep --check` lists what isn't in it. A folder (another disk, a network share) is written and read; an https:// address is that folder served, and only read. Unset, nothing is kept.",
+        example: "keep: /mnt/backup/nami",
+    },
+    Option_ {
         key: "env",
         kind: "map of NAME: value",
         summary: "Environment variables: in your user.nami.yaml, for your shells and your desktop session; in system.nami.yaml or a package.nami.yaml, for everyone's logins and desktop, on a computer nami made. A value may use the login's variables: `$HOME`, `$XDG_RUNTIME_DIR`.",

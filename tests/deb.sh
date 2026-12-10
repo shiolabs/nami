@@ -52,7 +52,7 @@ ok() { echo "  ok   $1"; }
 bad() { echo "  FAIL $1"; fails=$((fails + 1)); }
 check() { if (eval "$2") >"$W/out" 2>&1; then ok "$1"; else bad "$1"; sed 's/^/       /' "$W/out" | tail -20; fi; }
 
-[ -f "$R/nix/var/nami/index.json" ] || nami update --from "$CHANNEL" --trust "$KEY" >/dev/null
+[ -f "$R/nix/var/nami/state/catalog/index.json" ] || [ -f "$R/nix/var/nami/index.json" ] || nami update --from "$CHANNEL" --trust "$KEY" >/dev/null
 rm -rf "${W:?}/work"
 mkdir -p "$W/work"
 cd "$W/work"
@@ -136,7 +136,8 @@ check "nami remove ./path" 'cd conf && nami remove ./packages/git-delta && [ ! -
 
 # What this run built, unpacked and installed goes; what it downloaded
 # from the binary cache stays, for the next run.
-for e in "$R"/nix/var/nami/db/*.json; do
+for e in "$R"/nix/var/nami/state/db/*.json "$R"/nix/var/nami/db/*.json; do
+  [ -e "$e" ] || continue
   if grep -q '"built":true' "$e"; then rm -rf "$R/nix/store/$(basename "$e" .json)" "$e"; fi
 done
 rm -rf "$R/nix/var/nami/profiles" "$R/etc/nami"

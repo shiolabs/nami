@@ -214,7 +214,8 @@ if [ -n "$mac_admin" ]; then
     echo "trap $(q "chown -R $(id -u) $(q "$tmp")") EXIT"
     echo "env NAMI_CHANNEL=$(q "$BASE/menu/$CHANNEL") NAMI_KEY=$(q "$cat_key") NAMI_RELEASE_KEY=$(q "$rel_key") NAMI_TEST=$(q "${test:+1}") NAMI_APP=$(q "${app:+1}") NAMI_MAC_STORE=$(q "$mac_store") sh $(q "$tmp/nami-$version/setup.sh") || exit 1"
     echo 'V=$(cd /nix/var/nami && pwd -P) || exit 1'
-    [ -z "$test" ] || echo "echo $(q "$test_note") > \"\$V/test-computer\""
+    # (In state/ once nami's folder is sorted, src/layout.rs.)
+    [ -z "$test" ] || echo "S=\$V; [ -f \$V/state/layout ] && S=\$V/state; echo $(q "$test_note") > \"\$S/test-computer\""
     [ -z "$rel_key" ] || [ "$rel_key" = "$cat_key" ] ||
       echo "\"\$V/bin/nami\" update --from $(q "$BASE/menu/$CHANNEL") --trust $(q "$rel_key") 2>&1 | grep '^trusting'"
     echo 'exit 0'
@@ -256,7 +257,9 @@ echo
 [ "$(cat "$tmp/status")" = 0 ] || fail "Installing didn't finish (see above). Run the installer again to retry."
 # nami's folder: /nami, or /nix/var/nami where / can't hold it (/nix/var/nami reaches it).
 V=$(cd /nix/var/nami && pwd -P)
-[ -z "$test" ] || echo "$test_note" | $SUDO tee "$V/test-computer" >/dev/null
+# (Sorted into state/, keys/, cache/ in nami's layout, src/layout.rs; the old names reach them.)
+S=$V; [ -f $V/state/layout ] && S=$V/state
+[ -z "$test" ] || echo "$test_note" | $SUDO tee "$S/test-computer" >/dev/null
 # The release's key too, where the catalog's is another: nami's next
 # releases are signed with it (nami self-update), and so is its next catalog.
 if [ -n "$rel_key" ] && [ "$rel_key" != "$cat_key" ]; then

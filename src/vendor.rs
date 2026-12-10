@@ -216,6 +216,26 @@ pub fn cargo(store: &Store, lock: &str, pins: &mut Pins) -> Result<Cargo> {
             let from = manifests.get(&c.name).ok_or_else(|| anyhow!("{url} at {commit} has no crate named {}", c.name))?;
             let dest = dir.join(format!("{}-{}", c.name, c.version));
             copy_tree(from, &dest)?;
+            // Out of its workspace, a crate can't take what it inherits from it: written in,
+            // as `cargo vendor` does.
+            {
+                let manifest = dest.join("Cargo.toml");
+                let text = fs::read_to_string(&manifest)?;
+                let root = workspace_root(&tmp, from);
+                let ws = root.as_ref().map(|r| fs::read_to_string(r.join("Cargo.toml"))).transpose()?.unwrap_or_default();
+                // A path dependency's version, by its Cargo.toml (in the member's folder, or the workspace's).
+                let version_at = |base: bool, path: &str| -> Option<String> {
+                    let dir = if base { root.clone()? } else { from.to_path_buf() };
+                    let t: toml::Table = toml::from_str(&fs::read_to_string(dir.join(path).join("Cargo.toml")).ok()?).ok()?;
+                    let p = t.get("package")?.as_table()?;
+                    match p.get("version")? {
+                        toml::Value::String(v) => Some(v.clone()),
+                        _ => None,
+                    }
+                };
+                let fixed = inherit_workspace(&text, &ws, &version_at).with_context(|| format!("{} {}'s Cargo.toml", c.name, c.version))?;
+                fs::write(&manifest, fixed)?;
+            }
             fs::write(dest.join(".cargo-checksum.json"), "{\"files\":{},\"package\":null}")?;
         }
         remove_tree(&tmp)?;
@@ -255,6 +275,123 @@ pub(crate) fn cargo_config(crates: &[Crate]) -> String {
     }
     text += "[source.vendored-sources]\ndirectory = \"@vendor@\"\n";
     text
+}
+
+/// The folder of the workspace `dir` is in (within `top`), if it's in one.
+fn workspace_root(top: &Path, dir: &Path) -> Option<PathBuf> {
+    let mut at = Some(dir);
+    while let Some(d) = at {
+        if !d.starts_with(top) {
+            return None;
+        }
+        let is_ws = fs::read_to_string(d.join("Cargo.toml")).ok().and_then(|t| toml::from_str::<toml::Table>(&t).ok()).is_some_and(|t| t.contains_key("workspace"));
+        if is_ws {
+            return Some(d.to_path_buf());
+        }
+        at = d.parent();
+    }
+    None
+}
+
+/// A member's Cargo.toml with what it takes from its workspace (`edition.workspace = true`,
+/// `serde = { workspace = true, features = [...] }`) written in from the workspace's.
+/// Path dependencies are made version ones (`version_at(from the workspace's folder, path)`), and
+/// a test's that has none is left out, as `cargo package` does.
+pub(crate) fn inherit_workspace(member: &str, workspace: &str, version_at: &dyn Fn(bool, &str) -> Option<String>) -> Result<String> {
+    use toml::{Table, Value};
+    let mut m: Table = toml::from_str(member)?;
+    let ws: Table = if workspace.is_empty() { Table::new() } else { toml::from_str(workspace)? };
+    let ws = ws.get("workspace").and_then(Value::as_table).cloned().unwrap_or_default();
+    let ws_package = ws.get("package").and_then(Value::as_table).cloned().unwrap_or_default();
+    let ws_deps = ws.get("dependencies").and_then(Value::as_table).cloned().unwrap_or_default();
+    let inherits = |v: &Value| v.as_table().and_then(|t| t.get("workspace")).and_then(Value::as_bool) == Some(true);
+    if let Some(Value::Table(p)) = m.get_mut("package") {
+        for (k, v) in p.iter_mut() {
+            if inherits(v)
+                && let Some(w) = ws_package.get(k)
+            {
+                *v = w.clone();
+            }
+        }
+    }
+    let fix_deps = |deps: &mut Table, dev: bool| {
+        let mut gone = Vec::new();
+        for (name, v) in deps.iter_mut() {
+            if !inherits(v) {
+                // Its own path dependency: by the version there.
+                if let Some(t) = v.as_table_mut()
+                    && let Some(path) = t.get("path").and_then(Value::as_str).map(String::from)
+                {
+                    t.remove("path");
+                    if !t.contains_key("version") && !t.contains_key("git") {
+                        match version_at(false, &path) {
+                            Some(ver) if !dev => {
+                                t.insert("version".into(), Value::String(format!("={ver}")));
+                            }
+                            _ => gone.push(name.clone()),
+                        }
+                    }
+                }
+                continue;
+            }
+            let own = v.as_table().cloned().unwrap_or_default();
+            let mut d = match ws_deps.get(name) {
+                Some(Value::String(version)) => Table::from_iter([("version".to_string(), Value::String(version.clone()))]),
+                Some(Value::Table(t)) => t.clone(),
+                _ => continue,
+            };
+            // A path is the workspace's: here the crate comes from the vendor folder, by its version.
+            if let Some(path) = d.remove("path").and_then(|p| p.as_str().map(String::from))
+                && !d.contains_key("version")
+                && !d.contains_key("git")
+            {
+                match version_at(true, &path) {
+                    Some(ver) if !dev => {
+                        d.insert("version".into(), Value::String(format!("={ver}")));
+                    }
+                    _ => {
+                        gone.push(name.clone());
+                        continue;
+                    }
+                }
+            }
+            for (k, val) in own {
+                match k.as_str() {
+                    "workspace" => {}
+                    "features" => {
+                        let mut f = d.get("features").and_then(Value::as_array).cloned().unwrap_or_default();
+                        f.extend(val.as_array().cloned().unwrap_or_default());
+                        d.insert("features".into(), Value::Array(f));
+                    }
+                    _ => {
+                        d.insert(k, val);
+                    }
+                }
+            }
+            *v = Value::Table(d);
+        }
+        for g in gone {
+            deps.remove(&g);
+        }
+    };
+    for key in ["dependencies", "dev-dependencies", "build-dependencies"] {
+        if let Some(Value::Table(d)) = m.get_mut(key) {
+            fix_deps(d, key == "dev-dependencies");
+        }
+    }
+    if let Some(Value::Table(targets)) = m.get_mut("target") {
+        for (_, t) in targets.iter_mut() {
+            for key in ["dependencies", "dev-dependencies", "build-dependencies"] {
+                if let Some(Value::Table(d)) = t.as_table_mut().and_then(|t| t.get_mut(key)) {
+                    fix_deps(d, key == "dev-dependencies");
+                }
+            }
+        }
+    }
+    if m.get("lints").is_some_and(inherits) {
+        m.remove("lints");
+    }
+    Ok(toml::to_string(&m)?)
 }
 
 fn crate_dirs(root: &Path) -> Result<BTreeMap<String, PathBuf>> {
@@ -493,6 +630,30 @@ pub fn npm(store: &Store, lock: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_git_crate_takes_what_its_workspace_gives() {
+        let ws = "[workspace]\nmembers = [\"crates/*\"]\n[workspace.package]\nedition = \"2021\"\nversion = \"0.3.0\"\n[workspace.dependencies]\nserde = { version = \"1\", features = [\"derive\"] }\nemath = { path = \"crates/emath\", version = \"0.3.0\" }\nlog = \"0.4\"\ntestkit = { path = \"crates/testkit\" }\nepaint = { path = \"crates/epaint\" }\n";
+        let member = "[package]\nname = \"ecolor\"\nedition.workspace = true\nversion.workspace = true\n[dependencies]\nserde = { workspace = true, features = [\"rc\"], optional = true }\nemath.workspace = true\nlog = { workspace = true }\nepaint.workspace = true\nown = { path = \"../own\" }\n[dev-dependencies]\ntestkit.workspace = true\n[lints]\nworkspace = true\n";
+        let version_at = |ws: bool, p: &str| match (ws, p) {
+            (true, "crates/epaint") => Some("0.3.1".to_string()),
+            (false, "../own") => Some("2.0.0".to_string()),
+            _ => None,
+        };
+        let out: toml::Table = toml::from_str(&inherit_workspace(member, ws, &version_at).unwrap()).unwrap();
+        assert_eq!(out["package"]["edition"].as_str(), Some("2021"));
+        assert_eq!(out["package"]["version"].as_str(), Some("0.3.0"));
+        let deps = out["dependencies"].as_table().unwrap();
+        assert_eq!(deps["serde"]["version"].as_str(), Some("1"));
+        assert_eq!(deps["serde"]["features"].as_array().unwrap().len(), 2);
+        assert_eq!(deps["serde"]["optional"].as_bool(), Some(true));
+        assert!(deps["emath"].get("path").is_none() && deps["emath"]["version"].as_str() == Some("0.3.0"), "by its version, from the vendor folder");
+        assert_eq!(deps["log"]["version"].as_str(), Some("0.4"));
+        assert_eq!(deps["epaint"]["version"].as_str(), Some("=0.3.1"), "a path: the version there");
+        assert_eq!(deps["own"]["version"].as_str(), Some("=2.0.0"));
+        assert!(out.get("dev-dependencies").and_then(|d| d.get("testkit")).is_none(), "a test's, with no version: left out");
+        assert!(!out.contains_key("lints"));
+    }
 
     #[test]
     fn reads_cargo_lock() {

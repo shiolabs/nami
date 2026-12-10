@@ -377,7 +377,7 @@ fn packages_or_files(here: &Here, cur: &str, installed_first: bool) -> Answer {
 fn catalog(here: &Here) -> Option<crate::index_file::Catalog> {
     let var = crate::migrate::var_dir(&here.root);
     let cache = if crate::profile::is_root() {
-        var.clone()
+        crate::layout::cache(&var)
     } else {
         std::env::var_os("XDG_CACHE_HOME")
             .map(PathBuf::from)
@@ -385,7 +385,7 @@ fn catalog(here: &Here) -> Option<crate::index_file::Catalog> {
             .unwrap_or_else(|| PathBuf::from("/tmp"))
             .join("nami")
     };
-    crate::index_file::Catalog::open(&var.join("index.json"), Some(&cache.join("catalogs"))).ok()
+    crate::index_file::Catalog::open(&crate::layout::catalog(&var).join("index.json"), Some(&cache.join("catalogs"))).ok()
 }
 
 #[derive(serde::Deserialize)]

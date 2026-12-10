@@ -120,9 +120,8 @@ impl Flatpak {
         if have.lines().any(|l| l.trim() == REMOTE) {
             return Ok(());
         }
-        let local = Path::new(LOCAL_REPO);
-        let from = if local.is_file() { LOCAL_REPO } else { REPO };
-        self.change(&["remote-add", "--user", "--if-not-exists", REMOTE, from])
+        let from = repo_file().unwrap_or_else(|| REPO.to_string());
+        self.change(&["remote-add", "--user", "--if-not-exists", REMOTE, &from])
     }
 
     pub fn install(&self, ids: &[String]) -> Result<()> {
@@ -247,8 +246,10 @@ pub fn entries(ids: &[String]) -> Vec<Entry> {
 }
 
 /// A profile went from `before` to `after`: what nami installed that's gone comes off, and
-/// what's listed but missing goes on. Errors are said, not failed.
-pub fn follow(before: &[Entry], after: &[Entry]) {
+/// what's listed but missing goes on. Going back to an earlier change (`nami undo`, `nami
+/// rollback`), `pins` are that change's nami.lock's: those apps go back to its commits, there
+/// or not, from the keep before Flathub. Errors are said, not failed.
+pub fn follow(before: &[Entry], after: &[Entry], pins: Option<&BTreeMap<String, crate::lock::FlathubPin>>) {
     let (was, now) = (ids_of(before), ids_of(after));
     if was.is_empty() && now.is_empty() {
         return;
@@ -259,16 +260,29 @@ pub fn follow(before: &[Entry], after: &[Entry]) {
         }
         return;
     };
+    follow_with(&fp, &was, &now, pins);
+    link_services();
+}
+
+fn follow_with(fp: &Flatpak, was: &[String], now: &[String], pins: Option<&BTreeMap<String, crate::lock::FlathubPin>>) {
     let have = fp.installed(false).unwrap_or_default();
     let gone: Vec<String> = was.iter().filter(|i| !now.contains(i) && have.contains_key(*i)).cloned().collect();
     if let Err(e) = fp.uninstall(&gone) {
         crate::say!("warning: taking off {}: {e:#}", gone.join(", "));
     }
-    let missing: Vec<String> = now.iter().filter(|i| !have.contains_key(*i)).cloned().collect();
+    let pinned: Vec<(&String, &crate::lock::FlathubPin)> = now.iter().filter_map(|i| Some((i, pins?.get(i)?))).collect();
+    let missing: Vec<String> = now.iter().filter(|i| !have.contains_key(*i) && !pinned.iter().any(|(p, _)| p == i)).cloned().collect();
     if let Err(e) = fp.install(&missing) {
         crate::say!("warning: putting back {}: {e:#}", missing.join(", "));
     }
-    link_services();
+    if !pinned.is_empty() {
+        ensure_remote_kept(fp);
+    }
+    for (id, pin) in pinned {
+        if let Err(e) = put_back(fp, pin) {
+            crate::say!("warning: putting back {PREFIX}{id} as it was: {e:#}");
+        }
+    }
 }
 
 pub fn updates(listed: &[Entry]) -> Vec<(String, String, String)> {
@@ -287,6 +301,500 @@ pub fn updates(listed: &[Entry]) -> Vec<(String, String, String)> {
             Some((format!("{PREFIX}{i}"), from, to))
         })
         .collect()
+}
+
+// ---------- Pinned: each app and its runtime at the commit nami.lock has ----------
+
+/// The person's Flatpak installation: its OSTree repo is `<this>/repo`.
+pub fn user_dir() -> Option<PathBuf> {
+    if let Some(d) = std::env::var_os("FLATPAK_USER_DIR").filter(|d| !d.is_empty()) {
+        return Some(PathBuf::from(d));
+    }
+    let data = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))?;
+    Some(data.join("flatpak"))
+}
+
+/// A ref's parts: `app/org.gnome.Calculator/x86_64/stable`.
+pub fn ref_parts(r: &str) -> Option<(&str, &str, &str, &str)> {
+    let mut p = r.split('/');
+    let (kind, name, arch, branch) = (p.next()?, p.next()?, p.next()?, p.next()?);
+    (p.next().is_none() && matches!(kind, "app" | "runtime") && valid_id(name) && !arch.is_empty() && !branch.is_empty() && !branch.starts_with('-')).then_some((kind, name, arch, branch))
+}
+
+/// The extension refs `flatpak info --show-extensions` lists: each `Extension:` line's ref.
+/// Read by the ref, not the label, which Flatpak translates.
+fn extension_refs(text: &str) -> Vec<String> {
+    text.lines()
+        .filter(|l| l.contains(':'))
+        .filter_map(|l| l.split_whitespace().last())
+        .filter(|r| ref_parts(r).is_some_and(|p| p.0 == "runtime"))
+        .map(String::from)
+        .collect()
+}
+
+pub fn valid_commit(c: &str) -> bool {
+    c.len() == 64 && c.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+}
+
+impl Flatpak {
+    /// `flatpak info --user --show-<what>` of an app id or a ref.
+    fn info(&self, of: &str, what: &str) -> Option<String> {
+        let flag = format!("--show-{what}");
+        self.read(&["info", "--user", &flag, "--", of]).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+    }
+
+    /// The commit an app or runtime is at here.
+    pub fn commit_of(&self, reference: &str) -> Option<String> {
+        self.info(reference, "commit").filter(|c| valid_commit(c))
+    }
+
+    /// What nami.lock keeps of an installed app: its ref, commit and remote, its runtime's, and
+    /// the extensions of both that are installed (for you, from the same remote).
+    pub fn pin_of(&self, id: &str) -> Option<crate::lock::FlathubPin> {
+        let reference = self.info(id, "ref")?;
+        let commit = self.commit_of(&reference)?;
+        let origin = self.info(id, "origin")?;
+        let runtime = self.info(id, "runtime").map(|r| format!("runtime/{r}")).and_then(|r| Some(crate::lock::RefPin { commit: self.commit_of(&r)?, reference: r }));
+        let mut extensions: Vec<crate::lock::RefPin> = Vec::new();
+        let parts = runtime.iter().map(|r| r.reference.clone()).chain([reference.clone()]).collect::<Vec<_>>();
+        for of in &parts {
+            // (Read whatever it printed: Flatpak 1.14 lists an app's extensions, then aborts on
+            // an assertion of its own.)
+            let listed = self.command(&["info", "--user", "--show-extensions", "--", of]).stdin(Stdio::null()).stderr(Stdio::null()).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+            for r in extension_refs(&listed) {
+                if parts.contains(&r) || extensions.iter().any(|e| e.reference == r) || self.info(&r, "origin").as_deref() != Some(origin.as_str()) {
+                    continue;
+                }
+                if let Some(c) = self.commit_of(&r) {
+                    extensions.push(crate::lock::RefPin { reference: r, commit: c });
+                }
+            }
+        }
+        Some(crate::lock::FlathubPin { origin, reference, commit, runtime, extensions })
+    }
+
+    fn remote_url(&self, name: &str) -> Option<String> {
+        let text = self.read(&["remotes", "--user", "--columns=name,url"]).ok()?;
+        columns(&text).into_iter().find(|c| c[0] == name).and_then(|c| c.get(1).cloned()).filter(|u| !u.is_empty())
+    }
+
+    /// Whether the remote has this commit of a ref (asked over the network).
+    pub fn remote_has(&self, origin: &str, reference: &str, commit: &str) -> bool {
+        let at = format!("--commit={commit}");
+        self.read(&["remote-info", "--user", &at, "--", origin, reference]).is_ok()
+    }
+
+    /// Flathub as a remote, without the network when the keep has its file.
+    fn ensure_remote_from(&self, kept: Option<&Path>) -> Result<()> {
+        let have = self.read(&["remotes", "--user", "--columns=name"]).unwrap_or_default();
+        if have.lines().any(|l| l.trim() == REMOTE) {
+            return Ok(());
+        }
+        let from = match (repo_file(), kept) {
+            (Some(local), _) => local,
+            (None, Some(k)) => k.display().to_string(),
+            (None, None) => REPO.to_string(),
+        };
+        self.change(&["remote-add", "--user", "--if-not-exists", REMOTE, &from])
+    }
+
+    /// One ref at one commit, from the network: installed (`--no-deps`: its runtime is pinned on
+    /// its own), then moved to the commit.
+    fn put_at_from_remote(&self, origin: &str, reference: &str, commit: &str) -> Result<()> {
+        if self.commit_of(reference).as_deref() == Some(commit) {
+            return Ok(());
+        }
+        if self.commit_of(reference).is_none() {
+            self.change(&["install", "--user", "--noninteractive", "-y", "--no-deps", origin, reference])?;
+        }
+        if self.commit_of(reference).as_deref() != Some(commit) {
+            let at = format!("--commit={commit}");
+            self.change(&["update", "--user", "--noninteractive", "-y", "--no-deps", &at, reference])?;
+        }
+        Ok(())
+    }
+
+    /// One ref at one commit, from a kept bundle of it: imported into the installation's repo as
+    /// the remote's ref, then deployed from there (`--no-pull`), so it stays the remote's (updates
+    /// come from it as before) and nothing is fetched. The commit is checked against the lock's:
+    /// an OSTree commit's checksum covers every file in it.
+    fn put_at_from_bundle(&self, origin: &str, reference: &str, commit: &str, bundle: &Path) -> Result<()> {
+        let repo = user_dir().context("no home folder for Flatpak")?.join("repo");
+        anyhow::ensure!(repo.join("config").is_file(), "Flatpak's repo isn't at {}", repo.display());
+        let local = repo.join("refs/heads").join(reference);
+        let _ = std::fs::remove_file(&local);
+        self.read(&["build-import-bundle", "--no-update-summary", &repo.display().to_string(), &bundle.display().to_string()])?;
+        let got = std::fs::read_to_string(&local).map(|s| s.trim().to_string()).unwrap_or_default();
+        // Only nami's own import made it: it goes again.
+        let _ = std::fs::remove_file(&local);
+        let mut d = local.parent();
+        while let Some(p) = d.filter(|p| *p != repo.join("refs/heads")) {
+            if std::fs::remove_dir(p).is_err() {
+                break;
+            }
+            d = p.parent();
+        }
+        anyhow::ensure!(got == commit, "the kept copy of {reference} is commit {}, and nami.lock has {}", &got[..got.len().min(12)], &commit[..12]);
+        let remote_ref = repo.join("refs/remotes").join(origin).join(reference);
+        std::fs::create_dir_all(remote_ref.parent().unwrap())?;
+        crate::store::write_atomic(&remote_ref, format!("{commit}\n").as_bytes())?;
+        if self.commit_of(reference).is_some() {
+            let at = format!("--commit={commit}");
+            self.change(&["update", "--user", "--noninteractive", "-y", "--no-pull", "--no-deps", "--no-related", &at, reference])
+        } else {
+            self.change(&["install", "--user", "--noninteractive", "-y", "--no-pull", "--no-deps", "--no-related", origin, reference])
+        }
+    }
+
+    /// A bundle of one ref at the commit installed here, written to `out`. The remote's ref in the
+    /// installation's repo is what's deployed (Flatpak moves it as it deploys); checked first.
+    fn bundle(&self, origin: &str, reference: &str, commit: &str, out: &Path) -> Result<()> {
+        let (kind, name, arch, branch) = ref_parts(reference).with_context(|| format!("{reference} isn't a Flatpak ref"))?;
+        let repo = user_dir().context("no home folder for Flatpak")?.join("repo");
+        let at = std::fs::read_to_string(repo.join("refs/remotes").join(origin).join(reference)).unwrap_or_default();
+        anyhow::ensure!(at.trim() == commit, "{reference} here isn't at {} now", &commit[..12]);
+        let arch = format!("--arch={arch}");
+        let repo = repo.display().to_string();
+        let out = out.display().to_string();
+        let mut args = vec!["build-bundle", &arch];
+        let url = self.remote_url(origin).map(|u| format!("--repo-url={u}"));
+        if let Some(u) = &url {
+            args.push(u);
+        }
+        if kind == "runtime" {
+            args.push("--runtime");
+        }
+        args.extend([repo.as_str(), out.as_str(), name, branch]);
+        self.read(&args).map(|_| ())
+    }
+}
+
+/// The Flathub remote's file on this computer: namiOS's, or a test's (`NAMI_FLATHUB_REPO`).
+fn repo_file() -> Option<String> {
+    if let Some(p) = std::env::var_os("NAMI_FLATHUB_REPO").filter(|p| !p.is_empty()) {
+        return Some(p.to_string_lossy().into_owned());
+    }
+    Path::new(LOCAL_REPO).is_file().then(|| LOCAL_REPO.to_string())
+}
+
+/// Puts one ref at its pinned commit: from the keep when it has it, else from the remote.
+fn put_at(fp: &Flatpak, origin: &str, r: &crate::lock::RefPin) -> Result<()> {
+    if fp.commit_of(&r.reference).as_deref() == Some(r.commit.as_str()) {
+        return Ok(());
+    }
+    let of = crate::keep::flatpak_of(&r.reference, &r.commit);
+    let dir = tempdir("restore")?;
+    let bundle = dir.join("kept.flatpak");
+    let kept = crate::keep::with_current(|k| k.find(&of)).flatten().and_then(|sha| crate::keep::take_kept(&sha, &bundle));
+    let done = match kept {
+        Some(()) => {
+            crate::say!("{} at {}, from your keep", r.reference, &r.commit[..12]);
+            fp.put_at_from_bundle(origin, &r.reference, &r.commit, &bundle)
+        }
+        None => fp.put_at_from_remote(origin, &r.reference, &r.commit),
+    };
+    let _ = std::fs::remove_dir_all(&dir);
+    done
+}
+
+fn tempdir(what: &str) -> Result<PathBuf> {
+    let base = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache"))).context("no home folder")?;
+    let d = base.join(format!("nami/flathub/{what}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).with_context(|| format!("making {}", d.display()))?;
+    Ok(d)
+}
+
+/// Copies into this run's keep, when it's a folder that's there: each ref of `pin` not kept
+/// yet, as a bundle of its commit, and Flathub's remote file once. Said, never failed.
+pub fn keep_pin(fp: &Flatpak, pin: &crate::lock::FlathubPin) {
+    if crate::keep::with_current(|k| k.writable()) != Some(true) {
+        return;
+    }
+    let Ok(dir) = tempdir("keep") else { return };
+    if crate::keep::with_current(|k| k.find(crate::keep::FLATHUB_REMOTE)).flatten().is_none() {
+        let file = dir.join("flathub.flatpakrepo");
+        let got = match repo_file() {
+            Some(local) => std::fs::copy(&local, &file).map(|_| ()).map_err(anyhow::Error::from),
+            None => fetch(|| http().get(REPO).call(), 1 << 20).and_then(|d| Ok(std::fs::write(&file, d)?)),
+        };
+        if got.is_ok()
+            && let Ok(sha) = crate::keep::sha256_file(&file) {
+                crate::keep::keep_file(&file, &sha, crate::keep::FLATHUB_REMOTE, "flathub-remote", "flathub.flatpakrepo");
+            }
+    }
+    for r in pin.refs() {
+        let of = crate::keep::flatpak_of(&r.reference, &r.commit);
+        if crate::keep::with_current(|k| k.find(&of)).flatten().is_some() {
+            continue;
+        }
+        let out = dir.join("bundle.flatpak");
+        let _ = std::fs::remove_file(&out);
+        let name = ref_parts(&r.reference).map_or(r.reference.as_str(), |p| p.1);
+        let made = fp.bundle(&pin.origin, &r.reference, &r.commit, &out).and_then(|_| crate::keep::sha256_file(&out));
+        match made {
+            Ok(sha) => {
+                crate::say!("keeping {name} ({})", &r.commit[..12]);
+                crate::keep::keep_file(&out, &sha, &of, "flatpak", name);
+            }
+            Err(e) => crate::say!("warning: keeping a copy of {name}: {e:#}"),
+        }
+        let _ = std::fs::remove_file(&out);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Flathub as a remote, from the keep's copy of its file when there's no network.
+fn ensure_remote_kept(fp: &Flatpak) {
+    let dir = tempdir("remote").ok();
+    if let Err(e) = fp.ensure_remote_from(dir.as_deref().and_then(kept_remote).as_deref()) {
+        crate::say!("warning: {e:#}");
+    }
+    if let Some(d) = dir {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+/// An app as nami.lock has it: each of its parts at its commit, from the keep before the
+/// remote. A runtime or app that can't be put there stops it; an extension that can't stays
+/// as it is, said (the app runs with another build of a driver or a translation).
+fn put_back(fp: &Flatpak, pin: &crate::lock::FlathubPin) -> Result<()> {
+    for r in pin.refs() {
+        let done = put_at(fp, &pin.origin, &r).with_context(|| format!("{} at {}", r.reference, &r.commit[..r.commit.len().min(12)]));
+        match done {
+            Err(e) if pin.extensions.contains(&r) => crate::say!("warning: {e:#}; it stays as it is"),
+            other => other?,
+        }
+    }
+    Ok(())
+}
+
+/// The kept Flathub remote file, for adding Flathub offline.
+fn kept_remote(dir: &Path) -> Option<PathBuf> {
+    let sha = crate::keep::with_current(|k| k.find(crate::keep::FLATHUB_REMOTE)).flatten()?;
+    let file = dir.join("flathub.flatpakrepo");
+    crate::keep::take_kept(&sha, &file).map(|_| file)
+}
+
+/// `apply`'s Flathub apps, pinned: each at nami.lock's commit (and its runtime at its), from the
+/// keep before the network; a new one (or each, with `upgrade`) at the newest, then pinned.
+/// Returns the entries of those that are there, why the others aren't, and the pins now.
+pub fn install_pinned(ids: &[String], pins: &BTreeMap<String, crate::lock::FlathubPin>, upgrade: bool) -> (Vec<Entry>, Vec<(String, String)>, BTreeMap<String, crate::lock::FlathubPin>) {
+    let mut now = BTreeMap::new();
+    if ids.is_empty() {
+        return (Vec::new(), Vec::new(), now);
+    }
+    let fp = match Flatpak::find() {
+        Ok(f) => f,
+        Err(e) => return (Vec::new(), ids.iter().map(|i| (format!("{PREFIX}{i}"), format!("{e:#}"))).collect(), pins.iter().filter(|(i, _)| ids.contains(i)).map(|(i, p)| (i.clone(), p.clone())).collect()),
+    };
+    let mut why: BTreeMap<String, String> = BTreeMap::new();
+    let pinned: Vec<&String> = ids.iter().filter(|i| !upgrade && pins.contains_key(*i)).collect();
+    if !pinned.is_empty() {
+        ensure_remote_kept(&fp);
+    }
+    for id in &pinned {
+        if let Err(e) = put_back(&fp, &pins[*id]) {
+            why.insert((*id).clone(), format!("{e:#}"));
+        }
+    }
+    // New ones, as before: the newest. With `upgrade`, the listed ones move to their newest too.
+    let rest: Vec<String> = ids.iter().filter(|i| !pinned.contains(i)).cloned().collect();
+    let (_, left) = install(&rest);
+    for (p, w) in left {
+        why.insert(p.trim_start_matches(PREFIX).to_string(), w);
+    }
+    if upgrade {
+        let have = fp.installed(false).unwrap_or_default();
+        let listed: Vec<&str> = rest.iter().filter(|i| have.contains_key(*i)).map(String::as_str).collect();
+        if !listed.is_empty() {
+            let mut args = vec!["update", "--user", "--noninteractive", "-y", "--"];
+            args.extend(listed);
+            if let Err(e) = fp.change(&args) {
+                crate::say!("warning: {e:#}");
+            }
+        }
+    }
+    let have = fp.installed(false).unwrap_or_default();
+    let (mut entries, mut left) = (Vec::new(), Vec::new());
+    for i in ids {
+        match (have.get(i), why.remove(i)) {
+            (Some(v), None) => {
+                entries.push(entry(i, Some(v)));
+                if let Some(p) = fp.pin_of(i) {
+                    keep_pin(&fp, &p);
+                    now.insert(i.clone(), p);
+                }
+            }
+            // There, but not at nami.lock's commit: it stays as it is (taking it off would lose
+            // more), and the lock keeps the commit it couldn't be put at.
+            (Some(v), Some(w)) => {
+                crate::say!("warning: {PREFIX}{i} stays as it is here: {w}");
+                entries.push(entry(i, Some(v)));
+                if let Some(p) = pins.get(i) {
+                    now.insert(i.clone(), p.clone());
+                }
+            }
+            (None, w) => {
+                if let Some(p) = pins.get(i) {
+                    now.insert(i.clone(), p.clone());
+                }
+                left.push((format!("{PREFIX}{i}"), w.unwrap_or_else(|| "Flatpak couldn't install it".into())));
+            }
+        }
+    }
+    link_services();
+    (entries, left, now)
+}
+
+/// The pins of the apps installed now (after `nami upgrade --flathub`), copied into the keep.
+pub fn pins_now(ids: &[String]) -> BTreeMap<String, crate::lock::FlathubPin> {
+    let Ok(fp) = Flatpak::find() else { return BTreeMap::new() };
+    let mut out = BTreeMap::new();
+    for i in ids {
+        if let Some(p) = fp.pin_of(i) {
+            keep_pin(&fp, &p);
+            out.insert(i.clone(), p);
+        }
+    }
+    out
+}
+
+/// Whether Flatpak's remote has this commit (for `nami apply --locked`'s check first).
+pub fn remote_has(origin: &str, reference: &str, commit: &str) -> bool {
+    Flatpak::find().is_ok_and(|fp| fp.remote_has(origin, reference, commit))
+}
+
+/// Whether this ref is at this commit here.
+pub fn is_at(reference: &str, commit: &str) -> bool {
+    Flatpak::find().ok().and_then(|fp| fp.commit_of(reference)).as_deref() == Some(commit)
+}
+
+#[cfg(test)]
+mod pinned_tests {
+    use super::*;
+
+    #[test]
+    fn refs_and_commits_are_checked() {
+        assert_eq!(ref_parts("app/org.gnome.Calculator/x86_64/stable"), Some(("app", "org.gnome.Calculator", "x86_64", "stable")));
+        assert_eq!(ref_parts("runtime/org.gnome.Platform/aarch64/47"), Some(("runtime", "org.gnome.Platform", "aarch64", "47")));
+        for bad in ["org.gnome.Calculator", "app/org.gnome.Calculator/x86_64", "app/org.gnome.Calculator/x86_64/stable/x", "foo/org.gnome.Calculator/x86_64/stable", "app/--help/x86_64/stable", "app/org.gnome.Calculator/x86_64/--x"] {
+            assert_eq!(ref_parts(bad), None, "{bad}");
+        }
+        assert!(valid_commit(&"0a".repeat(32)));
+        assert!(!valid_commit(&"0A".repeat(32)) && !valid_commit("abc") && !valid_commit(&"g".repeat(64)));
+    }
+
+    /// A fake flatpak that answers `info` from a table and records the rest.
+    #[test]
+    fn an_apps_pin_is_read_from_flatpak_info() {
+        let d = std::env::temp_dir().join(format!("nami-flatpak-pin-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let (a, r, gl, nv, lc) = ("a".repeat(64), "b".repeat(64), "c".repeat(64), "d".repeat(64), "e".repeat(64));
+        // (Its extensions as `flatpak info --show-extensions` lists them, in another language:
+        // the mesa driver, NVIDIA's, one from another remote, one that isn't installed, and
+        // the app's translations.)
+        let ext = |r: &str, id: &str, origin: &str| format!("\\n     Erweiterung: {r}\\n              ID: {id}\\n       Herkunft: {origin}\\n          Commit: 0123456789ab\\n");
+        let runtime_ext = [
+            ext("runtime/org.test.Platform.GL.default/x86_64/1", "org.test.Platform.GL.default", "flathub"),
+            ext("runtime/org.test.Platform.GL.nvidia-550-54-14/x86_64/1", "org.test.Platform.GL.nvidia-550-54-14", "flathub"),
+            ext("runtime/org.test.Platform.Other/x86_64/1", "org.test.Platform.Other", "fedora"),
+            ext("runtime/org.test.Platform.Gone/x86_64/1", "org.test.Platform.Gone", "flathub"),
+        ]
+        .concat();
+        let app_ext = ext("runtime/org.test.App.Locale/x86_64/stable", "org.test.App.Locale", "flathub");
+        let script = format!(
+            "#!/bin/sh\ncase \"$*\" in\n\
+             'info --user --show-ref -- org.test.App') echo app/org.test.App/x86_64/stable ;;\n\
+             'info --user --show-commit -- app/org.test.App/x86_64/stable') echo {a} ;;\n\
+             'info --user --show-origin -- org.test.App') echo flathub ;;\n\
+             'info --user --show-runtime -- org.test.App') echo org.test.Platform/x86_64/1 ;;\n\
+             'info --user --show-commit -- runtime/org.test.Platform/x86_64/1') echo {r} ;;\n\
+             'info --user --show-extensions -- runtime/org.test.Platform/x86_64/1') printf '{runtime_ext}' ;;\n\
+             'info --user --show-extensions -- app/org.test.App/x86_64/stable') printf '{app_ext}' ;;\n\
+             'info --user --show-origin -- runtime/org.test.Platform.Other/x86_64/1') echo fedora ;;\n\
+             'info --user --show-origin -- runtime/org.test.Platform.Gone/x86_64/1') exit 1 ;;\n\
+             'info --user --show-origin -- runtime/'*) echo flathub ;;\n\
+             'info --user --show-commit -- runtime/org.test.Platform.GL.default/x86_64/1') echo {gl} ;;\n\
+             'info --user --show-commit -- runtime/org.test.Platform.GL.nvidia-550-54-14/x86_64/1') echo {nv} ;;\n\
+             'info --user --show-commit -- runtime/org.test.App.Locale/x86_64/stable') echo {lc} ;;\n\
+             *) exit 1 ;;\nesac\n"
+        );
+        let bin = d.join("flatpak");
+        std::fs::write(&bin, script).unwrap();
+        std::fs::set_permissions(&bin, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        let fp = Flatpak { bin };
+        let pin = fp.pin_of("org.test.App").unwrap();
+        assert_eq!(
+            pin,
+            crate::lock::FlathubPin {
+                origin: "flathub".into(),
+                reference: "app/org.test.App/x86_64/stable".into(),
+                commit: a.clone(),
+                runtime: Some(crate::lock::RefPin { reference: "runtime/org.test.Platform/x86_64/1".into(), commit: r.clone() }),
+                extensions: vec![
+                    crate::lock::RefPin { reference: "runtime/org.test.Platform.GL.default/x86_64/1".into(), commit: gl.clone() },
+                    crate::lock::RefPin { reference: "runtime/org.test.Platform.GL.nvidia-550-54-14/x86_64/1".into(), commit: nv },
+                    crate::lock::RefPin { reference: "runtime/org.test.App.Locale/x86_64/stable".into(), commit: lc.clone() },
+                ],
+            }
+        );
+        // Put back and kept: all but NVIDIA's, which follows the driver; the app before its
+        // extensions, as installing it brings them at the newest.
+        let order: Vec<(String, String)> = pin.refs().into_iter().map(|r| (r.reference, r.commit)).collect();
+        assert_eq!(
+            order,
+            [
+                ("runtime/org.test.Platform/x86_64/1".to_string(), r),
+                ("app/org.test.App/x86_64/stable".to_string(), a),
+                ("runtime/org.test.Platform.GL.default/x86_64/1".to_string(), gl),
+                ("runtime/org.test.App.Locale/x86_64/stable".to_string(), lc),
+            ]
+        );
+        assert!(fp.pin_of("org.other.App").is_none(), "not installed: no pin");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Back to an earlier change: its pinned apps go to its commits (there or not, the newest
+    /// never installed first), the others as before.
+    #[test]
+    fn going_back_puts_apps_at_that_changes_commits() {
+        let d = std::env::temp_dir().join(format!("nami-flatpak-back-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let log = d.join("log");
+        let (old, newer, missing) = ("a".repeat(64), "f".repeat(64), "c".repeat(64));
+        // org.x.Moved is here at a newer commit; org.x.Gone isn't here; org.x.Plain has no pin.
+        let script = format!(
+            "#!/bin/sh\necho \"$*\" >> {log}\ncase \"$*\" in\n\
+             'list --user --app '*) printf 'org.x.Moved\\t2.0\\n' ;;\n\
+             'remotes --user --columns=name') echo flathub ;;\n\
+             'info --user --show-commit -- app/org.x.Moved/x86_64/stable') echo {newer} ;;\n\
+             *) exit 0 ;;\nesac\n",
+            log = log.display()
+        );
+        let bin = d.join("flatpak");
+        std::fs::write(&bin, script).unwrap();
+        std::fs::set_permissions(&bin, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        let fp = Flatpak { bin };
+        let pin = |id: &str, commit: &str| crate::lock::FlathubPin { origin: "flathub".into(), reference: format!("app/{id}/x86_64/stable"), commit: commit.into(), runtime: None, extensions: Vec::new() };
+        let pins: BTreeMap<String, crate::lock::FlathubPin> = [("org.x.Moved".to_string(), pin("org.x.Moved", &old)), ("org.x.Gone".to_string(), pin("org.x.Gone", &missing))].into();
+        let now: Vec<String> = ["org.x.Moved", "org.x.Gone", "org.x.Plain"].map(String::from).into();
+        follow_with(&fp, &now, &now, Some(&pins));
+        let asked = std::fs::read_to_string(&log).unwrap();
+        assert!(asked.contains(&format!("update --user --noninteractive -y --no-deps --commit={old} app/org.x.Moved/x86_64/stable\n")), "{asked}");
+        assert!(asked.contains("install --user --noninteractive -y --no-deps flathub app/org.x.Gone/x86_64/stable\n"), "{asked}");
+        assert!(asked.contains(&format!("--commit={missing} app/org.x.Gone/x86_64/stable\n")), "{asked}");
+        assert!(asked.contains("install --user --noninteractive -y flathub -- org.x.Plain\n"), "{asked}");
+        assert!(!asked.contains("-- org.x.Gone") && !asked.contains("-- org.x.Moved"), "the pinned ones aren't installed at the newest: {asked}");
+        // Without pins (a change being made, which put its own in place), as before.
+        std::fs::remove_file(&log).unwrap();
+        follow_with(&fp, &now, &now, None);
+        let asked = std::fs::read_to_string(&log).unwrap();
+        assert!(!asked.contains("--commit="), "{asked}");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
 }
 
 // ---------- Flathub's catalog: searching it, and an app's page ----------
@@ -619,7 +1127,7 @@ pub fn item(hit: &Hit, installed: Option<&str>, icon: Option<PathBuf>) -> crate:
         unavailable: None,
         community: None,
         effects: Vec::new(),
-        effect_tags: Vec::new(),
+        effect_tags: Vec::new(), also: Vec::new(),
     }
 }
 
@@ -636,6 +1144,21 @@ pub fn same_app(catalog: &crate::query::Item, hit: &Hit) -> bool {
     named_alike && (id.split('.').any(|p| p == attr) || attr.split(['-', '_']).any(|p| p == last))
 }
 
+/// Flathub's same app as a catalog one, in its `also` (a search by its name, kept a day).
+/// Without Flatpak, or offline, nothing.
+pub fn add_also(item: &mut crate::query::Item) {
+    if program().is_none() && std::env::var_os("NAMI_FLATHUB_SEARCH").is_none() {
+        return;
+    }
+    let q = item.title.clone().unwrap_or_else(|| item.attr.clone());
+    let ids: Vec<String> = search(&q).unwrap_or_default().iter().filter(|h| same_app(item, h)).map(|h| format!("{PREFIX}{}", h.app_id)).collect();
+    for id in ids {
+        if !item.also.contains(&id) {
+            item.also.push(id);
+        }
+    }
+}
+
 /// Flathub's apps for a search, after the catalog's. Ones the catalog has too are left out,
 /// unless the catalog's would be built here, which takes a while. Without Flatpak, none.
 pub fn add_to_search(items: &mut Vec<crate::query::Item>, q: &str, limit: usize) {
@@ -649,6 +1172,15 @@ pub fn add_to_search(items: &mut Vec<crate::query::Item>, q: &str, limit: usize)
             return;
         }
     };
+    // The catalog's app says Flathub has it too: an app's page offers either.
+    for h in &hits {
+        if let Some(i) = items.iter_mut().find(|i| i.source.is_none() && same_app(i, h)) {
+            let id = format!("{PREFIX}{}", h.app_id);
+            if !i.also.contains(&id) {
+                i.also.push(id);
+            }
+        }
+    }
     let mut keep: Vec<Hit> = hits.into_iter().filter(|h| !items.iter().any(|i| same_app(i, h) && !i.builds_here)).collect();
     // Most used first, among those that match as well (Flathub's order, by tens).
     let ranked: Vec<(usize, Hit)> = {
@@ -777,7 +1309,7 @@ mod tests {
         crate::query::Item {
             attr: attr.into(), name: attr.into(), version: String::new(), description: None, homepage: None, license: None, app: true, installed: false,
             program: None, icon: None, unfree: false, builds_here: false, publisher: None, title: Some(title.into()), summary: None, about: None,
-            categories: Vec::new(), screenshots: Vec::new(), popularity: None, desktop: desktop.iter().map(|d| d.to_string()).collect(), source: None, unavailable: None, community: None, effects: Vec::new(), effect_tags: Vec::new(),
+            categories: Vec::new(), screenshots: Vec::new(), popularity: None, desktop: desktop.iter().map(|d| d.to_string()).collect(), source: None, unavailable: None, community: None, effects: Vec::new(), effect_tags: Vec::new(), also: Vec::new(),
         }
     }
 
@@ -815,7 +1347,7 @@ mod tests {
         std::os::unix::fs::symlink(exported.join("org.x.Gone.service"), dir.join("stale")).unwrap();
         std::fs::create_dir_all(dir.join("data/dbus-1/services")).unwrap();
         std::fs::rename(dir.join("stale"), dir.join("data/dbus-1/services/org.x.Gone.service")).unwrap();
-        follow(&before, &after);
+        follow(&before, &after, None);
         let services = dir.join("data/dbus-1/services");
         assert_eq!(std::fs::read_link(services.join("org.x.Kept.service")).unwrap(), exported.join("org.x.Kept.service"));
         assert!(services.join("org.x.Gone.service").symlink_metadata().is_err());
@@ -827,7 +1359,7 @@ mod tests {
         assert!(!asked.contains("org.x.Kept\n") && !asked.contains("org.x.Mine"), "{asked}");
         // No step that had any: Flatpak isn't asked.
         std::fs::remove_file(&log).unwrap();
-        follow(&[], &[Entry { attr: "htop".into(), name: "htop-3".into(), paths: vec![] }]);
+        follow(&[], &[Entry { attr: "htop".into(), name: "htop-3".into(), paths: vec![] }], None);
         assert!(!log.exists());
         assert_eq!(entries(&["org.x.Kept".into(), "org.x.New".into()]).iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["flathub:org.x.Kept-2.0", "flathub:org.x.New"]);
         // SAFETY: as above.

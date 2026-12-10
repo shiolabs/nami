@@ -24,6 +24,8 @@ Downloaded 297 packages · 1.5 GB
 
 Firefox is in your app menu right away, and with your file, the same apps come back on another computer. Each app brings its own libraries, so it never clashes with your distribution's.
 
+`nixpkgs:firefox` is the same as `firefox`, on the command line and in your file.
+
 ## Find an app
 
 Search works offline, from the catalog on your computer. A `✓` marks what you have.

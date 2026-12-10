@@ -519,7 +519,7 @@ mod tests {
         crate::store::make_writable(&store.phys(STORE_DIR)).unwrap();
         for p in &paths {
             crate::store::remove_tree(&store.phys(p)).unwrap();
-            fs::remove_file(store.var_dir().join("db").join(format!("{}.json", base_name(p)))).unwrap();
+            fs::remove_file(store.db_dir().join(format!("{}.json", base_name(p)))).unwrap();
         }
         assert_eq!(pinned(&store, &e.attr, &l, true).unwrap().paths, paths);
         let _ = fs::remove_dir_all(&root);

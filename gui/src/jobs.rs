@@ -287,7 +287,8 @@ impl Shell {
         if system && !crate::pages::explore::copy_setup(self, attr, cx) {
             return;
         }
-        self.install(file, attr, json!(attr), old, cx);
+        let value = self.written(&json!(attr));
+        self.install(file, attr, value, old, cx);
     }
 
     pub fn next_job(&mut self, cx: &mut Context<Self>) {

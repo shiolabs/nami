@@ -183,6 +183,8 @@ pub fn source_tag(i: &Item) -> &str {
         Some("flathub") => "flathub",
         Some(crate::casks::SOURCE) => "homebrew",
         Some(crate::community::SOURCE) => "github",
+        // A language's registry, as people know it: PyPI, npm, crates.io, Go, RubyGems.
+        Some(s) if crate::langs::Lang::by_source(s).is_some() => crate::langs::Lang::by_source(s).map_or(s, |l| l.registry()),
         Some(s) => s,
         None if i.attr.starts_with("github:") => "github",
         None if i.publisher.is_some() => "nami",
@@ -704,7 +706,7 @@ mod tests {
             unavailable: None,
             community: None,
             effects: Vec::new(),
-            effect_tags: Vec::new(),
+            effect_tags: Vec::new(), also: Vec::new(),
         }
     }
 

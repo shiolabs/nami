@@ -275,31 +275,89 @@ pub fn unpack(debs: &[(&[u8], bool)], dest: &Path) -> Result<Unpacked> {
 }
 
 fn extract(deb: &[u8], dest: &Path, only_libs: bool) -> Result<()> {
+    extract_tar(tar_of(deb, "data")?, dest, only_libs)
+}
+
+/// Packages of other kinds laid out as [`unpack`] does: a tar of a package's files (Arch's
+/// .pkg.tar, whose own .PKGINFO and such at the top are left out), or a folder of them (a
+/// PKGBUILD's $pkgdir). The first part's file wins.
+pub enum Part<'a> {
+    Tar(Box<dyn Read + 'a>, bool),
+    Dir(&'a Path),
+}
+
+pub fn unpack_parts(parts: Vec<Part>, dest: &Path) -> Result<Unpacked> {
+    fs::create_dir_all(dest)?;
+    for part in parts {
+        match part {
+            Part::Tar(r, only_libs) => extract_tar(r, dest, only_libs)?,
+            Part::Dir(dir) => extract_dir(dir, dest)?,
+        }
+    }
+    finish(dest)
+}
+
+fn extract_dir(src: &Path, dest: &Path) -> Result<()> {
     let mut hardlinks = Vec::new();
-    each_entry(tar_of(deb, "data")?, |e, r| {
-        ensure!(e.path.split('/').all(|p| !p.is_empty() && p != ".." && p != "."), "{}: a path nami won't unpack", e.path);
-        let to = place(&e.path);
-        if to.is_empty() || (only_libs && !to.starts_with("lib/")) {
+    for (path, meta) in files(src)? {
+        let rel = path.strip_prefix(src).unwrap().to_string_lossy().into_owned();
+        let kind = if meta.file_type().is_symlink() {
+            Kind::Symlink(fs::read_link(&path)?.to_string_lossy().into_owned())
+        } else if meta.is_dir() {
+            Kind::Dir
+        } else if meta.is_file() {
+            use std::os::unix::fs::PermissionsExt;
+            Kind::File { executable: meta.permissions().mode() & 0o111 != 0 }
+        } else {
+            continue;
+        };
+        let entry = Entry { path: rel, kind, mode: 0 };
+        match entry.kind {
+            Kind::File { .. } => put(dest, &entry, &mut fs::File::open(&path)?, false, &mut hardlinks)?,
+            _ => put(dest, &entry, &mut std::io::empty(), false, &mut hardlinks)?,
+        }
+    }
+    link_hardlinks(dest, hardlinks)
+}
+
+fn extract_tar(r: impl Read, dest: &Path, only_libs: bool) -> Result<()> {
+    let mut hardlinks = Vec::new();
+    each_entry(r, |e, r| {
+        // Arch's .PKGINFO, .MTREE, .INSTALL: about the package, not of it.
+        if !e.path.contains('/') && e.path.starts_with('.') {
             return Ok(());
         }
-        let at = dest.join(&to);
-        safe_parent(dest, &to)?;
-        if at.symlink_metadata().is_ok() {
-            return Ok(()); // a merged /usr, or another package's: the first one wins
-        }
-        match &e.kind {
-            Kind::Dir => fs::create_dir_all(&at)?,
-            Kind::File { executable } => {
-                let mut f = fs::File::create(&at)?;
-                std::io::copy(r, &mut f)?;
-                use std::os::unix::fs::PermissionsExt;
-                fs::set_permissions(&at, fs::Permissions::from_mode(if *executable { 0o755 } else { 0o644 }))?;
-            }
-            Kind::Symlink(target) => std::os::unix::fs::symlink(relink(&e.path, target), &at)?,
-            Kind::Hardlink(target) => hardlinks.push((to, place(target))),
-        }
-        Ok(())
+        put(dest, e, r, only_libs, &mut hardlinks)
     })?;
+    link_hardlinks(dest, hardlinks)
+}
+
+fn put(dest: &Path, e: &Entry, r: &mut dyn Read, only_libs: bool, hardlinks: &mut Vec<(String, String)>) -> Result<()> {
+    ensure!(e.path.split('/').all(|p| !p.is_empty() && p != ".." && p != "."), "{}: a path nami won't unpack", e.path);
+    let to = place(&e.path);
+    if to.is_empty() || (only_libs && !to.starts_with("lib/")) {
+        return Ok(());
+    }
+    let at = dest.join(&to);
+    safe_parent(dest, &to)?;
+    if at.symlink_metadata().is_ok() {
+        return Ok(()); // a merged /usr, or another package's: the first one wins
+    }
+    match &e.kind {
+        Kind::Dir => fs::create_dir_all(&at)?,
+        Kind::File { executable } => {
+            let mut f = fs::File::create(&at)?;
+            std::io::copy(r, &mut f)?;
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&at, fs::Permissions::from_mode(if *executable { 0o755 } else { 0o644 }))?;
+        }
+        Kind::Symlink(target) => std::os::unix::fs::symlink(relink(&e.path, target), &at)?,
+        Kind::Hardlink(target) => hardlinks.push((to, place(target))),
+    }
+    Ok(())
+}
+
+fn link_hardlinks(dest: &Path, hardlinks: Vec<(String, String)>) -> Result<()> {
     for (to, from) in hardlinks {
         safe_parent(dest, &to)?;
         safe_parent(dest, &from)?;

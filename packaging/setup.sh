@@ -116,10 +116,12 @@ case ${NAMI_RELEASE_KEY:-} in
   "") ;;
   *[!A-Za-z0-9._+/=:-]*|:*|*:|*:*:*) echo "warning: NAMI_RELEASE_KEY isn't a key (name:base64); left out" ;;
   *)
-    if ! grep -qxF "$NAMI_RELEASE_KEY" $V/release-keys 2>/dev/null; then
+    # (In keys/ once nami's folder is sorted, src/layout.rs: release-keys is a link to it then.)
+    RK=$V/release-keys; [ -f $V/state/layout ] && RK=$V/keys/release-keys
+    if ! grep -qxF "$NAMI_RELEASE_KEY" $RK 2>/dev/null; then
       ( umask 022
-        { [ ! -f $V/release-keys ] || [ -L $V/release-keys ] || cat $V/release-keys; echo "$NAMI_RELEASE_KEY"; } > $V/release-keys.new &&
-        chown 0:0 $V/release-keys.new 2>/dev/null; chmod 644 $V/release-keys.new && mv -f $V/release-keys.new $V/release-keys )
+        { [ ! -f $RK ] || [ -L $RK ] || cat $RK; echo "$NAMI_RELEASE_KEY"; } > $RK.new &&
+        chown 0:0 $RK.new 2>/dev/null; chmod 644 $RK.new && mv -f $RK.new $RK )
     fi
     ;;
 esac
@@ -127,11 +129,13 @@ esac
 if [ -d catalog ]; then
   # The offline installer (.run) carries the catalog.
   echo "installing the package catalog ($(du -sh catalog | cut -f1))"
-  rm -rf $V/catalog && mkdir -p $V/catalog
-  cp -r catalog/. $V/catalog/
+  # (Kept with the catalog's other files once nami's folder is sorted, src/layout.rs.)
+  C=$V/catalog; [ -f $V/state/layout ] && C=$V/state/catalog/offline
+  rm -rf $C && mkdir -p $C
+  cp -r catalog/. $C/
   icons=""
   [ -e catalog/icons-url ] && icons="--icons $(cat catalog/icons-url)"   # app icons from a server
-  "$T" update --from $V/catalog/index-x86_64-linux.json.xz --drvs $V/catalog/drvs --unsigned $icons
+  "$T" update --from $C/index-x86_64-linux.json.xz --drvs $C/drvs --unsigned $icons
 else
   # Online: a signed channel (NAMI_CHANNEL, signed by NAMI_KEY).
   : "${NAMI_CHANNEL:?no catalog in this bundle, and no NAMI_CHANNEL to download one from}"

@@ -120,6 +120,10 @@ fn an_agent_reads_changes_its_own_file_and_proposes_the_computers() {
     let e = json_of(&out);
     assert_eq!(e["error"]["code"], "needs_admin");
     assert!(e["error"]["hint"].as_str().unwrap().contains(r#"nami propose '{"add":{"path":["packages"],"value":"docker"}}'"#), "{e}");
+    // The same written with its source: `nixpkgs:docker` is docker.
+    let out = s.run(&["install", "--user", "--json", "nixpkgs:docker"]);
+    assert_eq!(out.status.code(), Some(77));
+    assert_eq!(json_of(&out)["error"]["code"], "needs_admin");
 
     // The computer's: proposed, kept, and the file untouched. Claude Code says who's asking.
     let out = s.nami().args(["propose", r#"{"add": {"path": ["packages"], "value": "vlc"}}"#, "--reason", "Ada asked for a video player.", "--json", "--quiet"]).env("CLAUDECODE", "1").output().unwrap();

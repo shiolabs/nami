@@ -165,6 +165,14 @@ impl TextInput {
         cx.notify();
     }
 
+    /// What it says while it's empty.
+    pub fn set_placeholder(&mut self, placeholder: &str, cx: &mut Context<Self>) {
+        if self.placeholder != placeholder {
+            self.placeholder = placeholder.to_string().into();
+            cx.notify();
+        }
+    }
+
     pub fn set_hint(&mut self, hint: &str, cx: &mut Context<Self>) {
         if self.hint != hint {
             self.hint = hint.to_string().into();

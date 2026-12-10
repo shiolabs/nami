@@ -22,7 +22,7 @@ const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::STA
 /// Root's keys live with nami's state; a user's in their config directory.
 fn keys_dir(store: &Store) -> PathBuf {
     if store.daemon().is_none() {
-        return store.var_dir().join("keys");
+        return crate::layout::signing_keys(&store.var_dir());
     }
     std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)

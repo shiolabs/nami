@@ -39,7 +39,7 @@ R=$W/run.sh
 REPO=$W/repo
 S=$REPO/oldlaptop/system.nami.yaml
 U=$REPO/oldlaptop/alice/user.nami.yaml
-has_catalog() { test -s "$CATALOG/nix/var/nami/index.json"; }
+has_catalog() { test -s "$CATALOG/nix/var/nami/state/catalog/index.json" || test -s "$CATALOG/nix/var/nami/index.json"; }
 # The fixture's secrets (fake ones), which must never be in the repo plain.
 PLAIN="-e 'correct horse battery' -e not-a-real-token -e fake-token-for-tests -e not-a-real-password -e garden-pass-123"
 

@@ -1,9 +1,10 @@
 //! nami-gui: nami with a window. The files are the truth, edited in place (comments kept), and
 //! each change applies as it's made, as a Mac's Settings does; only Developer mode waits for Apply.
 
-// A few of the shared parts' functions are namiOS's alone (nami.rs's backups and
-// installing, some of look.rs and ui.rs), unused here.
-#![allow(dead_code)]
+// Built without namiOS (without the `namios` feature, as nami's public repo has it), what only
+// namiOS uses of the shared parts (nami.rs's backups and installing, some of look.rs and ui.rs)
+// is left unused.
+#![cfg_attr(not(feature = "namios"), allow(dead_code))]
 
 mod bounded;
 #[cfg(unix)]
@@ -42,6 +43,13 @@ pub fn menu_theme(_: &mut gpui::Window, _: &mut gpui::App) {}
 mod pages;
 mod os;
 use os::{Active, Os};
+// namiOS's: its Settings pages, what they share with its desktop, its own windows (from the
+// namios folder beside nami/, with the `namios` feature).
+#[cfg(feature = "namios")]
+#[path = "../../../namios/gui/mod.rs"]
+mod namios;
+#[cfg(feature = "namios")]
+use namios::shared::*;
 mod pictures;
 mod nami;
 #[cfg(target_os = "macos")]
@@ -55,7 +63,7 @@ mod picker;
 mod progress;
 mod ui;
 mod vim;
-// The namiOS Installer's own (stick/), for Move to namiOS (pages/move_to.rs).
+// The namiOS USB Writer's own (stick/), for Move to namiOS (pages/move_to.rs).
 #[path = "stick/release.rs"]
 #[allow(dead_code)]
 mod release;

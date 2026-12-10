@@ -1248,6 +1248,22 @@
     "long_about": "Install apps\n\nThey go into your user.nami.yaml, for you alone: apps from nami's catalog by name, from Flathub as flathub:<app id>, a package folder (./path), or a download (.deb, .rpm, AppImage). On a Mac, apps from Homebrew's casks too, as cask:<token> (cask:rectangle).\n\nWhat sets up the computer (a service, files in /etc, drivers: docker, steam, tailscale) is installed for everyone on it, in system.nami.yaml, by an administrator.",
     "subcommands": {}
   },
+  "keep": {
+    "about": "Keep a copy of what's from outside nixpkgs",
+    "after_help": null,
+    "aliases": [],
+    "args": [
+      "Arg { id: \"file\", help: Some(StyledStr(\"The nami file (default: your user.nami.yaml; system.nami.yaml as root)\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(0), val_names: [\"FILE\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
+      "Arg { id: \"check\", help: Some(StyledStr(\"Only list what isn't kept yet (exits 1 if anything isn't)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"check\"), disp_ord: Some(0), val_names: [\"CHECK\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+      "Arg { id: \"to\", help: Some(StyledStr(\"Into this folder, not the one keep: names (one to put on a server yourself)\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(0), long: Some(\"to\"), disp_ord: Some(1), val_names: [\"TO\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+      "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"json\"), disp_ord: Some(2), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+      "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
+      "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
+    ],
+    "hidden": false,
+    "long_about": "Keep a copy of what's from outside nixpkgs\n\nCopies everything nami.lock has from outside nixpkgs into the folder `keep:` names, each file by its sha256: Flathub apps and runtimes at their commits, GitHub release files, source downloads, casks' downloads, and the .deb, .rpm and AppImage files you installed. `nami apply --locked` takes them from there before their websites.",
+    "subcommands": {}
+  },
   "keygen": {
     "about": "Make a key for signing what nami push uploads",
     "after_help": null,
@@ -1813,7 +1829,7 @@
       "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"json\"), disp_ord: Some(2), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"flathub\", help: Some(StyledStr(\"Flathub's apps too, after the catalog's (`flathub:<app id>`; those the catalog has are left out)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"flathub\"), disp_ord: Some(3), val_names: [\"FLATHUB\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"community\", help: Some(StyledStr(\"Only community packages (people's, from GitHub): those that match, or every one\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(4), long: Some(\"community\"), disp_ord: Some(4), val_names: [\"COMMUNITY\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
-      "Arg { id: \"source\", help: Some(StyledStr(\"Only from one source: nixpkgs, homebrew, flathub or community\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(0), long: Some(\"source\"), disp_ord: Some(5), val_names: [\"SOURCE\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+      "Arg { id: \"source\", help: Some(StyledStr(\"Only from one source: nixpkgs, homebrew, flathub, community, aur (the Arch User Repository's, built here), or a language's registry: pypi, npm, crates, go, gem\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(0), long: Some(\"source\"), disp_ord: Some(5), val_names: [\"SOURCE\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],

@@ -35,7 +35,8 @@ for recipe; do
     printf '### %s\n\n**Build failed:**\n\n```\n%s\n```\n\n' "$app" "$(tail -n 30 "$log")"; status=1; continue
   fi
   out=$(printf '%s\n' "$out" | tail -n 1)
-  python3 -I packaging/extra-apps.py --check "$root/nix/var/nami/index.json" "$recipe" "$out" "$root$out" || case $? in
+  idx=$root/nix/var/nami/state/catalog/index.json; [ -f "$idx" ] || idx=$root/nix/var/nami/index.json
+  python3 -I packaging/extra-apps.py --check "$idx" "$recipe" "$out" "$root$out" || case $? in
     2) [ $status -eq 1 ] || status=2 ;;
     *) status=1 ;;
   esac

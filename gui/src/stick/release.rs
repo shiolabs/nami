@@ -1,5 +1,5 @@
 //! The latest namiOS: its ISO's address, size and checksum from the release's SHA256SUMS,
-//! verified with the built-in key (the same `nami self-update` trusts). The namiOS Installer's
+//! verified with the built-in key (the same `nami self-update` trusts). The namiOS USB Writer's
 //! and Move to namiOS's. (releases/latest-image, and the USB drive image it names, are older
 //! Installers' alone: nothing here reads them.)
 

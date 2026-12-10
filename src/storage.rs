@@ -78,7 +78,7 @@ impl Graph {
     pub fn read(store: &Store) -> Graph {
         let mut nodes = HashMap::new();
         let casks = crate::casks::dir(store.root());
-        for entry in std::fs::read_dir(store.var_dir().join("db")).into_iter().flatten().flatten() {
+        for entry in std::fs::read_dir(store.db_dir()).into_iter().flatten().flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
             let Some(base) = name.strip_suffix(".json") else { continue };
             if !store.is_valid(base) {
@@ -468,7 +468,7 @@ mod tests {
         fn path(&self, name: &str, size: u64, refs: &[&str]) {
             let store = self.store();
             let info = crate::store::PathInfo { references: refs.iter().map(|r| base(r)).collect(), nar_hash: "sha256:x".into(), nar_size: size, built: false };
-            std::fs::write(store.var_dir().join("db").join(format!("{}.json", base(name))), serde_json::to_vec(&info).unwrap()).unwrap();
+            std::fs::write(store.db_dir().join(format!("{}.json", base(name))), serde_json::to_vec(&info).unwrap()).unwrap();
         }
 
         /// A person's step (`who`: None for the computer's), of apps and the paths they use.

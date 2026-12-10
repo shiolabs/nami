@@ -27,7 +27,7 @@ fn there(p: &Path) -> bool {
 }
 
 /// Replace whatever symlink is at `at` in one step: a new one beside it, renamed over it.
-fn link(target: &Path, at: &Path) -> std::io::Result<()> {
+pub(crate) fn link(target: &Path, at: &Path) -> std::io::Result<()> {
     let tmp = at.with_file_name(format!(".{}.nami-link", at.file_name().unwrap_or_default().to_string_lossy()));
     let _ = std::fs::remove_file(&tmp);
     std::os::unix::fs::symlink(target, &tmp)?;
@@ -134,7 +134,31 @@ pub fn computer_at(root: &Path) -> std::io::Result<()> {
     }
     etc(&root.join("etc"))?;
     system_file(&root.join("etc/nami"));
+    sort(&var_dir(root));
+    #[cfg(target_os = "macos")]
+    match crate::layout::mac_records(root, &var_dir(root)) {
+        Ok(moved) => moved.iter().for_each(|(o, n)| eprintln!("nami: {o} is now {n} (its old name still works)")),
+        Err(e) => eprintln!("warning: moving nami's records of Homebrew's casks: {e}"),
+    }
     Ok(())
+}
+
+/// nami's folder sorted into its layout (layout.rs), once; then kept so. Said the once it moves.
+pub fn sort(var: &Path) {
+    if std::env::var_os("NAMI_NO_MIGRATE").is_some() {
+        return;
+    }
+    match crate::layout::settle(var) {
+        Ok(s) => {
+            if !s.moved.is_empty() && s.moved.iter().any(|(o, _)| o == "db" || o == "index.json") {
+                eprintln!("nami: sorted its folder ({}): state/, keys/, cache/ (the old names still work)", var.display());
+            }
+            for l in &s.left {
+                eprintln!("warning: sorting nami's folder: {l} (it stays where it was, and works there)");
+            }
+        }
+        Err(e) => eprintln!("warning: sorting nami's folder {}: {e} (it stays as it was, and works so)", var.display()),
+    }
 }
 
 /// The system's file is system.nami.yaml since 0.19: computer.nami or computer.tray is renamed to
@@ -444,7 +468,7 @@ fn link_up(root: &Path) -> Top {
     }
 }
 
-fn exchange(a: &Path, b: &Path) -> std::io::Result<()> {
+pub(crate) fn exchange(a: &Path, b: &Path) -> std::io::Result<()> {
     #[cfg(target_os = "linux")]
     {
         use std::os::unix::ffi::OsStrExt;

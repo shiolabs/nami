@@ -101,6 +101,8 @@ pub struct Explore {
     pub file_all: bool,
     /// A search's source: None, all of them.
     pub source: Option<nami::Origin>,
+    /// An app's page: Switch asked, to the source the page is of (its attr).
+    pub switching: Option<String>,
 }
 
 #[derive(Clone)]
@@ -242,7 +244,9 @@ impl Target {
     /// On a Mac a cask matches by either name, `cask:iterm2` or `iterm2`.
     pub fn entry(&self, attr: &str) -> Option<Value> {
         let other = attr.strip_prefix("cask:").map(String::from).filter(|_| crate::look::MAC);
-        self.listed.iter().find(|e| entry_name(e) == attr).or_else(|| other.and_then(|o| self.listed.iter().find(|e| entry_name(e) == o))).cloned()
+        // (`nixpkgs:iterm2` is nixpkgs' iterm2, never the cask.)
+        let bare = |e: &Value| !matches!(e, Value::String(s) if s.starts_with(super::NIXPKGS)) && !e.as_object().is_some_and(|m| m.keys().any(|k| k.starts_with(super::NIXPKGS)));
+        self.listed.iter().find(|e| entry_name(e) == attr).or_else(|| other.and_then(|o| self.listed.iter().find(|e| bare(e) && entry_name(e) == o))).cloned()
     }
 
     pub fn action(&self, f: &Found) -> Result<String, String> {
@@ -260,9 +264,10 @@ impl Target {
 pub fn put(g: &mut Shell, t: Target, attr: &str, value: Value, cx: &mut Context<Shell>) {
     let Some(file) = t.file.clone() else { return };
     let old = t.entry(attr);
-    if old.as_ref() == Some(&value) {
+    if old.as_ref().is_some_and(|o| super::same_entry(o, &value)) {
         return;
     }
+    let value = g.written(&value);
     if t.pick.is_none() {
         // What sets up the computer comes with its setup: a non-admin unlocks first to copy it in.
         if g.file(true).as_ref() == Some(&file) && g.sets_up_system(attr) {
@@ -766,19 +771,19 @@ pub fn install_for(g: &Shell, f: &Found) -> (bool, bool, String) {
 
 fn install_line(g: &Shell, f: &Found) -> (bool, bool, &'static str) {
     if f.flathub() {
-        return (false, false, "Apps from Flathub are installed only for you. No password is needed.");
+        return (false, false, "Only for you.");
     }
     // A Mac's nami installs for everyone with sudo alone, in Terminal.
     if crate::look::MAC {
-        return (false, false, "It's installed only for you. No password is needed.");
+        return (false, false, "Only for you.");
     }
     if g.sets_up_system(&f.attr) {
-        return (true, false, "This app sets up the computer, so it's installed for everyone. An administrator's password is needed.");
+        return (true, false, "It sets up the computer, so it's for everyone. Needs an admin's password.");
     }
     if g.explore.for_system {
-        (true, true, "Everyone on this computer gets it. An administrator's password is needed.")
+        (true, true, "For everyone on this computer. Needs an admin's password.")
     } else {
-        (false, true, "It's installed only for you. No password is needed.")
+        (false, true, "Only for you.")
     }
 }
 
@@ -796,6 +801,127 @@ pub fn command_for(attr: &str, version: Option<&str>, for_system: bool) -> Strin
         None => attr.to_string(),
     };
     if for_system { format!("nami install --system {what}") } else { format!("nami install {what}") }
+}
+
+/// An app's Get, Install or Open, as an App Store's: a compact pill in the accent, tinted, its
+/// words in the accent.
+pub fn get_button(id: &'static str, label: impl Into<gpui::SharedString>, enabled: bool) -> Stateful<Div> {
+    let b = div()
+        .id(id)
+        .flex_none()
+        .h(px(30.))
+        .min_w(px(84.))
+        .px(px(18.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        // (The accent as a tint: deeper in light, where its soft mix is too faint to see.)
+        .bg(if color::DARK.load(std::sync::atomic::Ordering::Relaxed) { rgb(color::accent_soft()) } else { gpui::rgba((color::accent_fill() << 8) | 0x2e) })
+        .text_color(rgb(color::accent()))
+        .text_size(px(text::CALLOUT))
+        .font_weight(FontWeight::BOLD)
+        .role(gpui::Role::Button)
+        .child(label.into());
+    if enabled { b.cursor_pointer().hover(|s| s.opacity(0.85)).press() } else { b.opacity(0.45) }
+}
+
+/// The grey pill beside it (Remove, Cancel).
+fn grey_pill(id: &'static str, label: &'static str) -> Stateful<Div> {
+    crate::look::push_button(id, label, false, true).h(px(30.)).px(px(16.)).font_weight(FontWeight::SEMIBOLD)
+}
+
+/// A quiet pop-up button for one of `choices` (value, words), its menu under it, the picked one
+/// ticked; what's chosen goes to `chose`.
+fn quiet_popup(id: &'static str, label: &str, choices: Vec<(String, String)>, current: &str, chose: impl Fn(&mut Shell, String, &mut Context<Shell>) + 'static, cx: &mut Context<Shell>) -> Stateful<Div> {
+    use crate::menu::{Entry, Place};
+    let picked = choices.iter().find(|(v, _)| v == current).map_or_else(|| current.to_string(), |(_, l)| l.clone());
+    let entries: Vec<Entry> = choices.iter().enumerate().map(|(i, (v, l))| Entry::new(i as i32, l.clone()).ticked(v == current)).collect();
+    let values: Vec<String> = choices.into_iter().map(|(v, _)| v).collect();
+    let chose: std::rc::Rc<dyn Fn(&mut Shell, String, &mut Context<Shell>)> = std::rc::Rc::new(chose);
+    let open = std::rc::Rc::new(move |at: gpui::Point<gpui::Pixels>, keys: bool, window: &mut gpui::Window, cx: &mut Context<Shell>| {
+        let (me, values, chose) = (cx.entity().downgrade(), values.clone(), chose.clone());
+        let chosen = std::rc::Rc::new(move |i: i32, cx: &mut gpui::App| {
+            let Some(value) = values.get(i as usize).cloned() else { return };
+            let chose = chose.clone();
+            let _ = me.update(cx, move |this, cx| chose(this, value, cx));
+        });
+        let anchor = crate::ui::popup_at(id, at);
+        if keys {
+            crate::menu::open_by_keys(window.window_handle(), anchor, Place::Below, entries.clone(), chosen, cx);
+        } else {
+            crate::menu::open(window.window_handle(), anchor, Place::Below, entries.clone(), chosen, cx);
+        }
+    });
+    let by_keys = open.clone();
+    crate::ui::popup(id, picked.clone())
+        .h(px(24.))
+        .text_size(px(text::META))
+        .role(gpui::Role::ComboBox)
+        .aria_label(label.to_string())
+        .aria_value(picked)
+        .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |_, e: &gpui::MouseDownEvent, window, cx| {
+            cx.stop_propagation();
+            open(e.position, false, window, cx)
+        }))
+        .on_click(cx.listener(move |_, e: &gpui::ClickEvent, window, cx| {
+            if e.is_keyboard() {
+                by_keys(e.position(), true, window, cx);
+            }
+        }))
+}
+
+/// The sources an app's page offers, nixpkgs' first: its own attr and `also`'s.
+pub fn sources_of(f: &Found) -> Vec<String> {
+    let mut all: Vec<String> = std::iter::once(f.attr.clone()).chain(f.also.iter().cloned()).collect();
+    all.dedup();
+    all.sort_by_key(|s| match s {
+        s if s.starts_with("flathub:") => 1,
+        s if s.starts_with("cask:") => 2,
+        _ => 0,
+    });
+    all
+}
+
+/// A source's name on its segment.
+pub fn source_name(attr: &str) -> &'static str {
+    if attr.starts_with("flathub:") {
+        nami::Origin::Flathub.name()
+    } else if attr.starts_with("cask:") {
+        nami::Origin::Homebrew.name()
+    } else {
+        nami::Origin::Nixpkgs.name()
+    }
+}
+
+/// Whether a file lists the app from exactly this source: a catalog name bare or as
+/// `nixpkgs:`, a cask only as `cask:`.
+fn source_listed(g: &Shell, source: &str) -> bool {
+    let t = Target::for_app(g, source);
+    t.listed.iter().any(|e| {
+        let key = match e {
+            Value::String(s) => s.as_str(),
+            Value::Object(m) => m.keys().next().map(String::as_str).unwrap_or_default(),
+            _ => "",
+        };
+        super::without_nixpkgs(key) == source
+    })
+}
+
+/// The page of the same app from source `attr`, until `nami info` answers: what's known, its
+/// source's own name and marks.
+pub fn other_source(f: &Found, attr: &str) -> Found {
+    let mut o = f.clone();
+    o.also = sources_of(f).into_iter().filter(|s| s != attr).collect();
+    o.attr = attr.to_string();
+    o.source = match source_name(attr) {
+        "Flathub" => Some("flathub".into()),
+        "Homebrew" => Some("cask".into()),
+        _ => None,
+    };
+    (o.version, o.publisher, o.license, o.installed, o.builds_here, o.unavailable) = (String::new(), None, None, false, false, None);
+    (o.effects, o.effect_tags, o.screenshots) = (Vec::new(), Vec::new(), Vec::new());
+    o
 }
 
 /// Newest first: (the line to keep it at, that line's newest version).
@@ -817,7 +943,7 @@ pub fn release_lines(list: &[Version], newest: &str) -> Vec<(String, String)> {
 }
 
 pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
-    use crate::ui::{filter, filters, grey, main_button, quiet, sheet};
+    use crate::ui::{quiet, sheet};
     let Some(view) = g.explore.app.clone() else { return div() };
     let attr = view.attr.clone();
     let f = match (&view.info, &view.first) {
@@ -831,6 +957,9 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
         if let Some(first) = view.first.as_ref() {
             (f.effects, f.effect_tags) = (first.effects.clone(), first.effect_tags.clone());
         }
+    }
+    if f.also.is_empty() {
+        f.also = view.first.as_ref().map(|first| first.also.clone()).unwrap_or_default();
     }
     let listed = g.listed(&attr);
     let pinned: Option<String> = listed.clone().flatten();
@@ -848,72 +977,119 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     let open = g.entry_of(&f).filter(|_| listed.is_some() && !busy && !asking);
     let (for_system, may_pick, said) = install_for(g, &f);
     let narrow = crate::fit::narrower(640.);
-    let mut install = sheet().when(!narrow, |d| d.w(px(300.)).flex_none()).when(narrow, |d| d.w_full()).p(px(16.)).flex().flex_col().gap(px(10.));
-    let full = |b: gpui::Stateful<Div>| b.w_full().h(px(38.)).text_size(px(text::BODY));
+    // Beside the app's name, as an App Store's: a Get pill in the accent, the choices quiet under it.
+    let mut install = div().flex().flex_col().gap(px(8.)).when(!narrow, |d| d.w(px(250.)).flex_none().items_end().pt(px(8.))).when(narrow, |d| d.w_full().items_start());
     let offline = offline_why();
     g.note_install(install_shown(listed.is_some(), g.action(&f).is_ok(), busy || matches!(doing, Some(Doing::Pending { .. })) || asking, f.unavailable.is_some(), offline.is_some()));
+    let small = |t: String| div().text_size(px(text::META)).line_height(px(16.)).text_color(rgb(color::muted())).when(!narrow, |d| d.text_right()).child(t);
+    let pair = |a: gpui::Stateful<Div>, b: gpui::Stateful<Div>| div().flex().gap(px(8.)).child(a).child(b);
+    // The same app from more than one source; each is its own page, nixpkgs' first.
+    let sources = sources_of(&f);
+    let installed_from = sources.iter().find(|s| source_listed(g, s)).cloned();
+    let elsewhere = installed_from.clone().filter(|s| *s != attr && listed.is_none());
+    let mut choices = Vec::new();
+    if sources.len() > 1 && !busy && !asking {
+        let names: Vec<(String, String)> = sources.iter().map(|s| (s.clone(), source_name(s).to_string())).collect();
+        let found = f.clone();
+        choices.push(
+            div().relative().flex().items_center().gap(px(6.)).child(small("From".into())).child(quiet_popup("app-from-pick", "From", names, &attr, move |this, s, cx| {
+                this.explore.switching = None;
+                let other = other_source(&found, &s);
+                crate::pages::explore::open(this, Some(other), s, cx);
+            }, cx)).child(crate::look::placed("app-from")),
+        );
+    }
     match (&listed, g.action(&f)) {
         _ if busy => {
             let (label, turning) = match &doing {
                 Some(Doing::Going { label, .. }) => (label.as_str(), true),
                 _ => ("Waiting", false),
             };
-            install = install.child(busy_pill("app-spin".into(), label, turning).h(px(38.)).justify_center().text_size(px(text::BODY)));
+            install = install.child(busy_pill("app-spin".into(), label, turning).h(px(30.)).justify_center().text_size(px(text::CALLOUT)));
         }
         _ if matches!(doing, Some(Doing::Failed { download: true, .. })) && offline.is_some() => {
-            install = install.child(full(main_button("app-retry", "Try Again", false)));
+            install = install.child(get_button("app-retry", "Try Again", false));
             install = install.child(offline_line(offline.clone().unwrap_or_default()));
         }
         _ if matches!(doing, Some(Doing::Failed { .. })) => {
             let a = attr.clone();
-            install = install.child(full(main_button("app-retry", "Try Again", true)).on_click(cx.listener(move |this, _, _, cx| this.retry(&a, cx))));
+            install = install.child(get_button("app-retry", "Try Again", true).on_click(cx.listener(move |this, _, _, cx| this.retry(&a, cx))));
             install = install.child(div().text_size(px(text::META)).child(line_of_app(g, "app-failed".into(), &f, true, cx)));
         }
         _ if matches!(doing, Some(Doing::Pending { .. })) => {
             let adding = matches!(doing, Some(Doing::Pending { install: true }));
             let a = attr.clone();
-            install = install.child(changing_pill(if adding { "Will install" } else { "Will remove" }.into()).h(px(38.)).justify_center()).child(full(grey("app-undo", "Cancel")).on_click(cx.listener(move |this, _, _, cx| {
+            install = install.child(div().flex().gap(px(8.)).items_center().child(changing_pill(if adding { "Will install" } else { "Will remove" }.into()).h(px(30.)).justify_center()).child(grey_pill("app-undo", "Cancel").on_click(cx.listener(move |this, _, _, cx| {
                 if adding {
                     this.take_off(&a, cx)
                 } else {
                     this.put(&a, None, cx)
                 }
-            })));
+            }))));
         }
         _ if asking => {
             let a = attr.clone();
             install = install
                 .child(div().text_size(px(text::BODY)).font_weight(FontWeight::SEMIBOLD).child(format!("Remove {}?", f.name())))
-                .child(quiet("You can install it again any time, or undo this in History."))
-                .child(
-                    div().flex().gap(px(8.))
-                        .child(grey("app-keep", "Cancel").flex_1().h(px(32.)).on_click(cx.listener(|this, _, _, cx| this.ask_remove(None, cx))))
-                        .child(crate::look::destructive_button("app-off", "Remove").flex_1().h(px(32.)).rounded_full().justify_center().text_size(px(text::CALLOUT)).on_click(cx.listener(move |this, _, _, cx| {
-                            this.ask_remove(None, cx);
-                            this.take_off(&a, cx)
-                        }))),
-                );
+                .child(small("You can undo this in History.".into()))
+                .child(pair(
+                    grey_pill("app-keep", "Cancel").on_click(cx.listener(|this, _, _, cx| this.ask_remove(None, cx))),
+                    crate::look::destructive_button("app-off", "Remove").h(px(30.)).px(px(18.)).rounded_full().justify_center().text_size(px(text::CALLOUT)).on_click(cx.listener(move |this, _, _, cx| {
+                        this.ask_remove(None, cx);
+                        this.take_off(&a, cx)
+                    })),
+                ));
         }
         (Some(_), _) => {
             let a = attr.clone();
             let text = match &pinned {
-                Some(v) => format!("{}, kept at version {v}.", g.listed_text(&attr)),
-                None => format!("{}.", g.listed_text(&attr)),
+                Some(v) => format!("{}, kept at {v}", g.listed_text(&attr)),
+                None => g.listed_text(&attr),
             };
-            if let Some(entry) = open.clone() {
-                install = install.child(full(main_button("app-open", "Open", true)).on_click(cx.listener(move |this, _, _, cx| this.open(&entry, cx))));
-            }
-            install = install.child(full(grey("app-ask-off", "Remove")).on_click(cx.listener(move |this, _, _, cx| this.ask_remove(Some(&a), cx)))).child(quiet(text).text_size(px(text::META)));
+            let remove = grey_pill("app-ask-off", "Remove").on_click(cx.listener(move |this, _, _, cx| this.ask_remove(Some(&a), cx)));
+            install = match open.clone() {
+                Some(entry) => install.child(pair(get_button("app-open", "Open", true).on_click(cx.listener(move |this, _, _, cx| this.open(&entry, cx))), remove)),
+                None => install.child(remove),
+            };
+            install = install.child(small(text));
         }
-        (None, Ok(_)) if f.unavailable.is_some() => install = install.child(quiet(f.unavailable.clone().unwrap_or_default())),
+        (None, Ok(_)) if f.unavailable.is_some() => install = install.child(small(f.unavailable.clone().unwrap_or_default())),
+        // Installed from another source: switching takes that one out and puts this one in, asked first.
+        (None, Ok(_)) if elsewhere.is_some() => {
+            let old = elsewhere.clone().unwrap_or_default();
+            let (from, to) = (source_name(&old), source_name(&attr));
+            if g.explore.switching.as_deref() == Some(attr.as_str()) {
+                let a = attr.clone();
+                install = install
+                    .child(div().text_size(px(text::BODY)).font_weight(FontWeight::SEMIBOLD).child(format!("Switch to {to}?")))
+                    .child(small(format!("The {from} one is removed.")))
+                    .child(pair(
+                        grey_pill("app-switch-keep", "Cancel").on_click(cx.listener(|this, _, _, cx| {
+                            this.explore.switching = None;
+                            cx.notify();
+                        })),
+                        get_button("app-switch", "Switch", offline.is_none()).on_click(cx.listener(move |this, _, _, cx| {
+                            this.explore.switching = None;
+                            this.take_off(&old, cx);
+                            this.put(&a, None, cx);
+                        })),
+                    ));
+            } else {
+                let a = attr.clone();
+                install = install.child(div().flex().flex_wrap().gap(px(4.)).text_size(px(text::META)).text_color(rgb(color::muted())).child(format!("Installed from {from} ·")).child(crate::ui::link("app-switch-ask", format!("Switch to {to}")).on_click(cx.listener(move |this, _, _, cx| {
+                    this.explore.switching = Some(a.clone());
+                    cx.notify();
+                }))));
+            }
+        }
         // Offline: Install greyed, and why, in place of who it's for.
         (None, Ok(label)) if offline.is_some() => {
-            install = install.child(full(main_button("app-add", label, false))).child(offline_line(offline.clone().unwrap_or_default()));
+            install = install.child(get_button("app-add", label, false)).child(offline_line(offline.clone().unwrap_or_default()));
         }
         (None, Ok(label)) => {
             let a = attr.clone();
             let version = g.explore.pick.clone();
-            install = install.child(full(main_button("app-add", label, true)).relative().child(crate::look::placed("app-add")).on_click(cx.listener(move |this, _, _, cx| {
+            install = install.child(get_button("app-add", label, true).relative().child(crate::look::placed("app-add")).on_click(cx.listener(move |this, _, _, cx| {
                 let for_system = install_for(this, &this.explore.app.as_ref().and_then(|v| v.info.clone().and_then(Result::ok).or(v.first.clone())).unwrap_or_else(|| serde_json::from_value(json!({ "attr": a })).expect("a Found needs only its attr"))).0;
                 let value = match &version {
                     Some(v) => json!({ a.clone(): v }),
@@ -929,21 +1105,22 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                     this.put(&a, version.clone(), cx)
                 }
             })));
-            let off = |b: gpui::Stateful<Div>, on: bool| if on { b } else { b.opacity(0.45).cursor_default() };
-            let me = off(filter("app-for-me", "User", !for_system, false).flex_1(), may_pick || !for_system).when(may_pick, |b| b.on_click(cx.listener(|this, _, _, cx| {
-                this.explore.for_system = false;
-                cx.notify();
-            })));
-            let all = off(filter("app-for-everyone", "System", for_system, false).flex_1(), may_pick || for_system).when(may_pick, |b| b.on_click(cx.listener(|this, _, _, cx| {
-                this.explore.for_system = true;
-                cx.notify();
-            })));
-            if !f.flathub() && !crate::look::MAC {
-                install = install.child(filters(false).w_full().child(me).child(all));
+            // Who it's for: you, or everyone (an admin's password), where there's a choice.
+            if may_pick && !f.flathub() && !crate::look::MAC {
+                let whom = vec![("me".to_string(), "Just Me".to_string()), ("all".to_string(), "Everyone".to_string())];
+                choices.push(div().flex().items_center().gap(px(6.)).child(small("For".into())).child(quiet_popup("app-for", "For", whom, if for_system { "all" } else { "me" }, |this, w, cx| {
+                    this.explore.for_system = w == "all";
+                    cx.notify();
+                }, cx)));
             }
-            install = install.child(div().text_size(px(text::META)).line_height(px(18.)).text_color(rgb(color::muted())).child(said));
+            if for_system {
+                install = install.child(small(said));
+            }
         }
-        (None, Err(why)) => install = install.child(quiet(why)),
+        (None, Err(why)) => install = install.child(small(why)),
+    }
+    if !choices.is_empty() {
+        install = install.child(div().flex().flex_wrap().items_center().gap_x(px(12.)).gap_y(px(6.)).when(!narrow, |d| d.justify_end()).children(choices));
     }
 
     let licence = if f.unfree { "Not free software" } else { "Free software" };
@@ -970,6 +1147,12 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
 
     let file = if for_system { g.file(true) } else { g.file(false) }.map(|p| crate::nami::shown_path(&p)).unwrap_or_else(|| crate::nami::shown_path(&crate::nami::user_file()));
     let kept = if listed.is_some() { pinned.clone() } else { g.explore.pick.clone() };
+    // Its line as the file has it, else as Install writes it (`nixpkgs:gimp`).
+    let line = match Target::for_app(g, &attr).entry(&attr) {
+        Some(Value::String(s)) => s,
+        Some(Value::Object(m)) => m.keys().next().cloned().unwrap_or_else(|| attr.clone()),
+        _ => g.written(&json!(attr)).as_str().map(String::from).unwrap_or_else(|| attr.clone()),
+    };
     let mut versions = sheet().when(!narrow, |d| d.flex_1()).min_w_0().p(px(18.)).flex().flex_col().gap(px(10.)).child(div().text_size(px(text::SECTION)).font_weight(FontWeight::SEMIBOLD).child("Version"));
     // A Mac's catalog has only each package's newest version, so far.
     let mac_newest_only = crate::look::MAC && match &view.versions {
@@ -1042,8 +1225,8 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     let mono = |t: String| div().font_family("Geist Mono").text_size(px(text::META)).child(t);
     let in_file = sheet().when(!narrow, |d| d.flex_1()).min_w_0().p(px(18.)).flex().flex_col().gap(px(10.))
         .child(div().text_size(px(text::SECTION)).font_weight(FontWeight::SEMIBOLD).child("In Your File"))
-        .child(crate::ui::code_block(file_lines(&file, &attr, kept.as_deref())))
-        .child(div().flex().flex_wrap().items_center().gap(px(5.)).text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).child("The same as").child(mono(command_for(&attr, kept.as_deref(), for_system && !f.flathub()))).child("in a terminal."));
+        .child(crate::ui::code_block(file_lines(&file, &line, kept.as_deref())))
+        .child(div().flex().flex_wrap().items_center().gap(px(5.)).text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).child("The same as").child(mono(command_for(&line, kept.as_deref(), for_system && !f.flathub()))).child("in a terminal."));
     if let Some(install) = community_install {
         super::community::look(g, &attr, cx);
         return super::community::page(g, &f, page, install, in_file, narrow, cx);
@@ -1149,6 +1332,32 @@ mod web_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn found(attr: &str, also: &[&str]) -> Found {
+        serde_json::from_value(json!({ "attr": attr, "also": also })).unwrap()
+    }
+
+    #[test]
+    fn an_app_from_more_than_one_source_offers_each_nixpkgs_first() {
+        assert_eq!(sources_of(&found("gimp", &["flathub:org.gimp.GIMP"])), ["gimp", "flathub:org.gimp.GIMP"]);
+        assert_eq!(sources_of(&found("cask:gimp", &["gimp"])), ["gimp", "cask:gimp"]);
+        assert_eq!(sources_of(&found("ripgrep", &[])), ["ripgrep"]);
+        assert_eq!(sources_of(&found("gimp", &["cask:gimp", "flathub:org.gimp.GIMP"])), ["gimp", "flathub:org.gimp.GIMP", "cask:gimp"]);
+        assert_eq!([source_name("gimp"), source_name("flathub:org.gimp.GIMP"), source_name("cask:gimp")], ["nixpkgs", "Flathub", "Homebrew"]);
+        // The other source's page: its own attr and marks, the rest offered from there.
+        let o = other_source(&found("gimp", &["flathub:org.gimp.GIMP"]), "flathub:org.gimp.GIMP");
+        assert_eq!((o.attr.as_str(), o.flathub(), o.also.clone()), ("flathub:org.gimp.GIMP", true, vec!["gimp".to_string()]));
+        let o = other_source(&found("cask:gimp", &["gimp"]), "gimp");
+        assert_eq!((o.attr.as_str(), o.cask(), o.flathub(), o.also.clone()), ("gimp", false, false, vec!["cask:gimp".to_string()]));
+    }
+
+    #[test]
+    fn install_writes_the_source_and_the_terminal_says_the_same() {
+        let shell_line = |attr: &str| crate::pages::written(attr, false);
+        assert_eq!(file_lines("~/user.nami.yaml", &shell_line("gimp"), Some("3.0")), "~/user.nami.yaml\npackages:\n  - nixpkgs:gimp: \"3.0\"");
+        assert_eq!(command_for(&shell_line("gimp"), None, false), "nami install nixpkgs:gimp");
+        assert_eq!(command_for(&shell_line("flathub:org.gimp.GIMP"), None, false), "nami install flathub:org.gimp.GIMP");
+    }
 
     #[test]
     fn offline_install_is_there_greyed_not_hidden_and_back_when_online() {

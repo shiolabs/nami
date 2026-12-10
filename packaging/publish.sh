@@ -5,7 +5,7 @@
 #   install                          the installer: curl -fsSL $BASE_URL/install | sh
 #   uninstall                        the uninstaller: curl -fsSL $BASE_URL/uninstall | sh
 #   releases/latest                  the current version
-#   releases/latest-iso              the newest version with namiOS's ISO (the Installer's)
+#   releases/latest-iso              the newest version with namiOS's ISO (the USB Writer's)
 #   releases/<v>/nami-<v>-x86_64-linux.tar.gz, SHA256SUMS
 #   releases/<v>/notes.md            what's new (docs/releases/<v>.md), in SHA256SUMS
 #   releases/<v>/nami-<v>-x86_64-linux.run          offline installer, if dist/ has it

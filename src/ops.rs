@@ -60,6 +60,12 @@ pub fn resolve_remote(builder: &Builder, store: &Store, spec: &str, rev: Option<
 }
 
 pub fn resolve(builder: &Builder, index: &Index, base: &Path, attr: &str) -> Result<Entry> {
+    if crate::aur::is_aur(attr) {
+        return Ok(crate::aur::resolve(builder, index, attr, None, &[])?.0);
+    }
+    if crate::langs::is_lang(attr) {
+        return Ok(crate::langs::resolve(builder, index, attr, None, &[])?.0);
+    }
     if is_remote(attr) {
         return Ok(resolve_remote(builder, builder.store(), attr, None)?.0);
     }
@@ -168,6 +174,6 @@ pub fn rollback(profiles: &Profiles, generation: Option<u64>) -> Result<(u64, u6
             None => anyhow::bail!("nothing to undo: this is the first change"),
         },
     };
-    profiles.switch(target)?;
+    profiles.switch_back(target)?;
     Ok((current, target))
 }

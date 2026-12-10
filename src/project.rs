@@ -489,6 +489,10 @@ pub fn prepare(store: &Store, profiles: &Profiles, file: &Path, locked: bool, up
         sources: lock::load(&lock_path).map(|l| l.sources).unwrap_or_else(|_| old_lock.sources.clone()),
         latest: lock::load(&lock_path).map(|l| l.latest).unwrap_or_else(|_| old_lock.latest.clone()),
         followed: followed_now,
+        // A project's lock keeps no Flathub apps; what its packages were made from is kept as it was.
+        flathub: old_lock.flathub.clone(),
+        downloads: old_lock.downloads.clone(),
+        opened: old_lock.opened.clone(),
     };
     if locked {
         ensure!(new_lock.packages == old_lock.packages, "{lock_name} would change; run without --locked");

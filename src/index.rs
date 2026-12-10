@@ -173,6 +173,18 @@ fn from_history(base: &Package, found: &Version) -> Result<&'static Package> {
     Ok(Box::leak(Box::new(p)))
 }
 
+/// What `nixpkgs:` starts a catalog package's name with when it's written explicitly.
+pub const NIXPKGS: &str = "nixpkgs:";
+
+/// `nixpkgs:ripgrep` is `ripgrep`: the catalog's packages are nixpkgs', and the prefix only
+/// says so. Anything else stays as it is: `github:`, `flathub:`, paths and URLs.
+pub fn strip_nixpkgs(name: &str) -> &str {
+    match name.strip_prefix(NIXPKGS) {
+        Some(rest) if !rest.is_empty() && !rest.contains(':') && !rest.starts_with(['.', '/', '~', '@', '-']) => rest,
+        _ => name,
+    }
+}
+
 /// `firefox@150` -> ("firefox", Some("150")). Only for a version starting with a
 /// digit: `github:o/r@v2` and `@angular/cli` are something else.
 pub fn split_version(name: &str) -> (&str, Option<&str>) {
@@ -201,7 +213,7 @@ struct History {
 
 impl History {
     fn new(store: &Store) -> Self {
-        let var = store.var_dir();
+        let var = crate::layout::catalog(&store.var_dir());
         let read = |f: &str| fs::read_to_string(var.join(f)).ok().map(|s| s.trim().to_string());
         // A computer from an image before 0.18.1 has no record.
         let source = read("versions-source").or_else(|| read("index-resolved").and_then(|i| versions_next_to(&i)));
@@ -321,7 +333,7 @@ const ICONS_ONE_BY_ONE: usize = 400;
 /// The catalogs' shared objects, by sha256, beside this computer's release folder.
 /// None when the catalog came from a file.
 pub fn objects_url(var_dir: &Path) -> Option<String> {
-    let resolved = fs::read_to_string(var_dir.join("index-resolved")).ok()?;
+    let resolved = fs::read_to_string(crate::layout::catalog(var_dir).join("index-resolved")).ok()?;
     let resolved = resolved.trim();
     if !(resolved.starts_with("https://") || resolved.starts_with("http://")) {
         return None;
@@ -383,7 +395,7 @@ fn signed_made(keys: &crate::catalog::CatalogKeys, json_sha256: &str, sig_text: 
 }
 
 fn read_seen(store: &Store) -> Seen {
-    fs::read(store.var_dir().join(SEEN_FILE)).ok().and_then(|d| serde_json::from_slice(&d).ok()).unwrap_or_default()
+    fs::read(crate::layout::catalog(&store.var_dir()).join(SEEN_FILE)).ok().and_then(|d| serde_json::from_slice(&d).ok()).unwrap_or_default()
 }
 
 /// A signed catalog is taken only if it's not older than the one here: made no earlier, by
@@ -416,7 +428,7 @@ fn note_taken(store: &Store, sha: &str, made: Option<u64>) -> Result<()> {
     let extra = seen.took.len().saturating_sub(SEEN_KEEP);
     seen.took.drain(..extra);
     seen.made = seen.made.max(made);
-    write_atomic(&store.var_dir().join(SEEN_FILE), &serde_json::to_vec_pretty(&seen)?)
+    write_atomic(&crate::layout::catalog(&store.var_dir()).join(SEEN_FILE), &serde_json::to_vec_pretty(&seen)?)
 }
 
 impl Index {
@@ -428,7 +440,7 @@ impl Index {
     }
 
     pub fn load(store: &Store) -> Result<Self> {
-        let path = store.var_dir().join("index.json");
+        let path = crate::layout::catalog(&store.var_dir()).join("index.json");
         if !path.exists() {
             bail!("no package index yet; run `nami update --from <index-url-or-file>`");
         }
@@ -442,7 +454,7 @@ impl Index {
 
     fn with(store: &Store, catalog: Catalog) -> Self {
         let parsed = vec![OnceLock::new(); catalog.len()];
-        Index { catalog, parsed, icons: store.var_dir().join("icons"), history: History::new(store) }
+        Index { catalog, parsed, icons: crate::layout::cache(&store.var_dir()).join("icons"), history: History::new(store) }
     }
 
     /// Another platform's catalog, already checked (`nami bundle --arch`).
@@ -454,8 +466,8 @@ impl Index {
     /// keys, and install it. `unsigned` is for local builds.
     pub fn update(store: &Store, from: &str, unsigned: bool) -> Result<usize> {
         let n = Self::fetch_resolved(store, from, unsigned)?;
-        write_atomic(&store.var_dir().join("index-source"), from.as_bytes())?;
-        let marker = store.var_dir().join("index-unsigned-ok");
+        write_atomic(&crate::layout::catalog(&store.var_dir()).join("index-source"), from.as_bytes())?;
+        let marker = crate::layout::catalog(&store.var_dir()).join("index-unsigned-ok");
         if unsigned {
             write_atomic(&marker, from.as_bytes())?;
         } else {
@@ -465,10 +477,10 @@ impl Index {
     }
 
     pub fn refresh(store: &Store) -> Result<usize> {
-        let from = std::fs::read_to_string(store.var_dir().join("index-source"))
+        let from = std::fs::read_to_string(crate::layout::catalog(&store.var_dir()).join("index-source"))
             .map_err(|_| anyhow!("no index source recorded; root has to run `nami update --from ...` once"))?;
         let from = from.trim();
-        let unsigned = fs::read_to_string(store.var_dir().join("index-unsigned-ok")).is_ok_and(|s| s.trim() == from);
+        let unsigned = fs::read_to_string(crate::layout::catalog(&store.var_dir()).join("index-unsigned-ok")).is_ok_and(|s| s.trim() == from);
         Self::fetch_resolved(store, from, unsigned)
     }
 
@@ -477,16 +489,16 @@ impl Index {
     fn fetch_resolved(store: &Store, from: &str, unsigned: bool) -> Result<usize> {
         let index = match Self::channel_release(store, from)? {
             Some(dir) => {
-                write_atomic(&store.var_dir().join("drvs-source"), format!("{dir}/{}", beside("drvs")).as_bytes())?;
-                let _ = fs::remove_dir_all(store.var_dir().join("drvs")); // cached definitions are per index
+                write_atomic(&crate::layout::catalog(&store.var_dir()).join("drvs-source"), format!("{dir}/{}", beside("drvs")).as_bytes())?;
+                let _ = fs::remove_dir_all(crate::layout::cache(&store.var_dir()).join("drvs")); // cached definitions are per index
                 format!("{dir}/index-{}.json.xz", crate::index::SYSTEM)
             }
             None => from.to_string(),
         };
         let n = Self::fetch(store, &index, unsigned)?;
-        write_atomic(&store.var_dir().join("index-resolved"), index.as_bytes())?;
+        write_atomic(&crate::layout::catalog(&store.var_dir()).join("index-resolved"), index.as_bytes())?;
         let dir = index.rsplit_once('/').map(|(d, _)| d).unwrap_or(".");
-        write_atomic(&store.var_dir().join("versions-source"), format!("{dir}/{}", beside("versions")).as_bytes())?;
+        write_atomic(&crate::layout::catalog(&store.var_dir()).join("versions-source"), format!("{dir}/{}", beside("versions")).as_bytes())?;
         Ok(n)
     }
 
@@ -569,7 +581,7 @@ impl Index {
     /// that signature. None: download the whole catalog.
     fn fetch_patched(store: &Store, from: &str) -> Result<Option<usize>> {
         let Some(json_from) = from.strip_suffix(".xz").filter(|f| f.ends_with(".json")) else { return Ok(None) };
-        let Ok(have) = Catalog::open(&store.var_dir().join("index.json"), None) else { return Ok(None) };
+        let Ok(have) = Catalog::open(&crate::layout::catalog(&store.var_dir()).join("index.json"), None) else { return Ok(None) };
         let Some(sig) = Self::read_source(store, &format!("{json_from}.sig"))? else { return Ok(None) };
         let sig = String::from_utf8_lossy(&sig).into_owned();
         let keys = crate::catalog::CatalogKeys::of(store);
@@ -605,7 +617,7 @@ impl Index {
     /// stays, and what to do about it. Any other error as it is.
     fn untrusted(store: &Store, from: &str, e: anyhow::Error) -> anyhow::Error {
         let Some(u) = e.downcast_ref::<crate::catalog::Untrusted>() else { return e };
-        let source = fs::read_to_string(store.var_dir().join("index-source")).map(|s| s.trim().to_string()).unwrap_or_else(|_| from.to_string());
+        let source = fs::read_to_string(crate::layout::catalog(&store.var_dir()).join("index-source")).map(|s| s.trim().to_string()).unwrap_or_else(|_| from.to_string());
         anyhow!(
             "the catalog wasn't updated: it's signed by {:?}, a key this computer doesn't trust. A newer nami may know it: sudo nami self-update. To trust the key yourself: sudo nami update --from {source} --trust {}:<key>",
             u.signer,
@@ -622,7 +634,7 @@ impl Index {
             check_fresh(store, from, &sha, stamp)?;
         }
         let made = crate::index_file::make(data)?;
-        let path = store.var_dir().join("index.json");
+        let path = crate::layout::catalog(&store.var_dir()).join("index.json");
         write_atomic(&path, data)?;
         if signed {
             note_taken(store, &sha, stamp)?;
@@ -630,7 +642,7 @@ impl Index {
         // If it can't be kept, the next reader makes it again.
         let _ = crate::index_file::keep(&path, &made.idx);
         Self::trust_caches(store, made.caches.clone(), made.any_cache, signed)?;
-        Self::keep_catalog(&store.var_dir().join("menus"), Some(&path), data, &made.idx)?;
+        Self::keep_catalog(&crate::layout::cache(&store.var_dir()).join("menus"), Some(&path), data, &made.idx)?;
         let catalog = Catalog::open(&path, None)?;
         let icons = Self::icons_named(&catalog);
         Self::fetch_icons(store, from, &icons)?;
@@ -641,7 +653,7 @@ impl Index {
     /// what `nami install <name>` means, so their cache adds no trust.
     /// An unsigned catalog names no caches.
     fn trust_caches(store: &Store, named: Vec<Cache>, any_cache: bool, signed: bool) -> Result<()> {
-        let file = store.var_dir().join(crate::store::CATALOG_CACHES);
+        let file = crate::layout::catalog_caches(&store.var_dir());
         let caches = if signed { named } else { Vec::new() };
         if caches.is_empty() {
             if !signed && any_cache {
@@ -690,8 +702,8 @@ impl Index {
         ensure!(sha256.len() == 64 && sha256.bytes().all(|b| b.is_ascii_hexdigit()), "bad catalog hash in the lock");
         let cache = Self::idx_cache(store);
         let candidates = [
-            store.var_dir().join("index.json"),
-            store.var_dir().join("menus").join(format!("{sha256}.json")),
+            crate::layout::catalog(&store.var_dir()).join("index.json"),
+            crate::layout::cache(&store.var_dir()).join("menus").join(format!("{sha256}.json")),
             store.cache_dir().join("menus").join(format!("{sha256}.json")),
         ];
         for c in candidates.iter().filter(|c| c.exists()) {
@@ -709,10 +721,10 @@ impl Index {
             bail!("{source} now serves a different catalog than the one pinned");
         }
         let raw = Self::read_source(store, source)?.ok_or_else(|| anyhow!("{source} doesn't exist any more"))?;
-        let system_source = fs::read_to_string(store.var_dir().join("index-source")).unwrap_or_default();
-        let resolved = fs::read_to_string(store.var_dir().join("index-resolved")).unwrap_or_default();
+        let system_source = fs::read_to_string(crate::layout::catalog(&store.var_dir()).join("index-source")).unwrap_or_default();
+        let resolved = fs::read_to_string(crate::layout::catalog(&store.var_dir()).join("index-resolved")).unwrap_or_default();
         let from_system = system_source.trim() == source || resolved.trim() == source;
-        let unsigned_ok = from_system && fs::read_to_string(store.var_dir().join("index-unsigned-ok")).is_ok_and(|s| s.trim() == system_source.trim());
+        let unsigned_ok = from_system && fs::read_to_string(crate::layout::catalog(&store.var_dir()).join("index-unsigned-ok")).is_ok_and(|s| s.trim() == system_source.trim());
         match Self::read_source(store, &format!("{source}.sig"))? {
             Some(sig) => {
                 crate::catalog::CatalogKeys::of(store).verify(&raw, &String::from_utf8_lossy(&sig)).with_context(|| format!("{source}: signature check failed"))?;
@@ -748,7 +760,7 @@ impl Index {
         if icons.is_empty() {
             return Ok(());
         }
-        let dest = store.var_dir().join("icons");
+        let dest = crate::layout::cache(&store.var_dir()).join("icons");
         let have = |attr: &str, sha: &str| {
             ["png", "svg"].iter().any(|ext| fs::read(dest.join(format!("{attr}.{ext}"))).is_ok_and(|b| crate::catalog::sha256_hex(&b) == sha))
         };
@@ -756,7 +768,7 @@ impl Index {
         if missing.is_empty() {
             return Ok(());
         }
-        let own_source = fs::read_to_string(store.var_dir().join("icons-source")).ok();
+        let own_source = fs::read_to_string(crate::layout::catalog(&store.var_dir()).join("icons-source")).ok();
         let dir = from.rsplit_once('/').map(|(d, _)| d).unwrap_or(".");
         if own_source.is_none() && missing.len() <= ICONS_ONE_BY_ONE && dest.is_dir() {
             let objects = format!("{}/objects", dir.rsplit_once('/').map(|(d, _)| d).unwrap_or(".."));
@@ -789,7 +801,7 @@ impl Index {
             }
         };
         let wanted: std::collections::HashMap<&str, &str> = icons.iter().map(|(a, s)| (a.as_str(), s.as_str())).collect();
-        let fresh = store.var_dir().join("icons.new");
+        let fresh = crate::layout::cache(&store.var_dir()).join("icons.new");
         let _ = fs::remove_dir_all(&fresh);
         fs::create_dir_all(&fresh)?;
         let mut kept = 0;
@@ -1178,7 +1190,7 @@ mod tests {
         fs::create_dir_all(&mirror).unwrap();
         fs::write(mirror.join("knhpzwcavw3d68lcq14f71d4ag8ykgz1.narinfo"), crate::narinfo::tests::RIPGREP).unwrap();
         fs::write(mirror.join("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.narinfo"), crate::narinfo::tests::RIPGREP.replace("knhpzwcavw3d68lcq14f71d4ag8ykgz1", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")).unwrap();
-        fs::write(store.var_dir().join("nixos-mirror"), format!("file://{}", mirror.display())).unwrap();
+        fs::write(crate::layout::nixos_mirror(&store.var_dir()), format!("file://{}", mirror.display())).unwrap();
         store.reload_caches().unwrap();
         assert!(store.in_a_cache("knhpzwcavw3d68lcq14f71d4ag8ykgz1-ripgrep-15.2.0").unwrap());
         assert!(!store.in_a_cache("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-ripgrep-15.2.0").unwrap());
@@ -1204,12 +1216,12 @@ mod tests {
         let caches = store.caches();
         assert_eq!(caches[0].url, crate::store::NIXOS_CACHE);
         assert!(caches.contains(&ours), "{caches:?}");
-        fs::write(store.var_dir().join("nixos-mirror"), "http://127.0.0.1:5480/\n").unwrap();
+        fs::write(crate::layout::nixos_mirror(&store.var_dir()), "http://127.0.0.1:5480/\n").unwrap();
         store.reload_caches().unwrap();
         let caches = store.caches();
         assert_eq!((caches[0].url.as_str(), caches[0].key.as_str()), ("http://127.0.0.1:5480", crate::store::NIXOS_CACHE_KEY));
         assert!(!caches.iter().any(|c| c.url == crate::store::NIXOS_CACHE), "{caches:?}");
-        fs::remove_file(store.var_dir().join("nixos-mirror")).unwrap();
+        fs::remove_file(crate::layout::nixos_mirror(&store.var_dir())).unwrap();
         store.reload_caches().unwrap();
         let index = Index::load(&store).unwrap();
         assert_eq!(index.get("wordcraft").unwrap().publisher.as_deref(), Some("Storytold"));
@@ -1222,7 +1234,7 @@ mod tests {
         fs::remove_file(root.join(&format!("index-{}.json.sig", crate::index::SYSTEM))).unwrap();
         Index::update(&store, file.to_str().unwrap(), true).unwrap();
         assert_eq!(store.caches().len(), 1);
-        assert!(!store.var_dir().join(crate::store::CATALOG_CACHES).exists());
+        assert!(!crate::layout::catalog_caches(&store.var_dir()).exists());
 
         crate::push::keygen(&store, "stranger-1").unwrap();
         crate::catalog::sign(&store, &file, Some("stranger-1")).unwrap();
@@ -1304,8 +1316,8 @@ mod tests {
         let site = root.join("site");
         let chan = site.join("menu/chan");
         let chan = chan.to_str().unwrap();
-        let installed = || fs::read(store.var_dir().join("index.json")).unwrap();
-        let icon = |attr: &str| fs::read(store.var_dir().join(format!("icons/{attr}.png"))).ok();
+        let installed = || fs::read(crate::layout::catalog(&store.var_dir()).join("index.json")).unwrap();
+        let icon = |attr: &str| fs::read(crate::layout::cache(&store.var_dir()).join(format!("icons/{attr}.png"))).ok();
 
         // An old server: whole catalog, icons as one tar.
         let icons1: &[(&str, &[u8])] = &[("gimp", b"\x89PNG\r\n\x1a\ngimp1"), ("zed", b"\x89PNG\r\n\x1a\nzed1")];
@@ -1331,7 +1343,7 @@ mod tests {
         assert_eq!(icon("zed").as_deref(), Some(&b"\x89PNG\r\n\x1a\nzed2"[..]));
         assert_eq!(icon("gimp").as_deref(), Some(&b"\x89PNG\r\n\x1a\ngimp1"[..]));
         assert_eq!(Index::load(&store).unwrap().get("hello").unwrap().name, "hello-2.13");
-        assert!(store.var_dir().join(format!("menus/{}.json", crate::catalog::sha256_hex(&two))).exists(), "kept for locks");
+        assert!(crate::layout::cache(&store.var_dir()).join(format!("menus/{}.json", crate::catalog::sha256_hex(&two))).exists(), "kept for locks");
 
         fs::remove_dir_all(site.join("menu/r2/patches")).unwrap();
         assert_eq!(Index::refresh(&store).unwrap(), 4);
@@ -1380,7 +1392,7 @@ mod tests {
         let site = root.join("site");
         let chan = site.join("menu/chan");
         let chan = chan.to_str().unwrap();
-        let installed = || fs::read(store.var_dir().join("index.json")).unwrap();
+        let installed = || fs::read(crate::layout::catalog(&store.var_dir()).join("index.json")).unwrap();
 
         // Catalogs as they're signed today, without a time: one taken before and since
         // replaced isn't taken again.
@@ -1488,7 +1500,7 @@ mod tests {
         let site = root.join("site");
         let chan = site.join("menu/chan");
         let chan = chan.to_str().unwrap();
-        let icon = |name: &str| fs::read(store.var_dir().join(format!("icons/{name}.png"))).ok();
+        let icon = |name: &str| fs::read(crate::layout::cache(&store.var_dir()).join(format!("icons/{name}.png"))).ok();
         let sha = crate::catalog::sha256_hex;
         let catalog = |icons: &[(&str, &[u8])]| {
             let mut p = packages("1", &[]);

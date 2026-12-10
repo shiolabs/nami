@@ -29,7 +29,7 @@ case ${1:?releases or catalogs} in
     latest=$(rclone cat "r2:$BUCKET/releases/latest")
     [ -n "$latest" ] || { echo "no releases/latest: nothing removed"; exit 1; }
     iso=$(rclone lsf "r2:$BUCKET/releases" -R --files-only --include '*.iso' | cut -d/ -f1 | sort -V | tail -1)
-    # The one namiOS Installers and the pages offer (packaging/publish.sh
+    # The one the namiOS USB Writer and the pages offer (packaging/publish.sh
     # writes it): kept, whatever the listing says.
     named=$(rclone cat "r2:$BUCKET/releases/latest-iso" 2>/dev/null | tr -d '[:space:]') || named=
     # And the image older Installers write, named by releases/latest-image (nothing
