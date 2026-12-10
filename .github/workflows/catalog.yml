@@ -164,7 +164,7 @@ jobs:
           case $key in nami-history-[0-9]*-[0-9a-f]*) ;; *) key= ;; esac
           echo "key=$key" >> "$GITHUB_OUTPUT"
           echo "new=nami-history-$GITHUB_RUN_ID-$(openssl rand -hex 16)" >> "$GITHUB_OUTPUT"
-          echo "from: ${key:-none (the live catalog's are the start)}"
+          echo "from: ${key:-none, starting from the live catalogs}"
       - name: The version histories
         id: restored
         if: steps.check.outputs.build == 'true' && matrix.system == 'x86_64-linux' && steps.histories.outputs.key != ''
