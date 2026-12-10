@@ -106,6 +106,8 @@ sudo test -f /var/lib/namitest-root/started || fail "namitest-root's /var/lib/na
 wait_for "$nobody"
 wait_line /Library/Logs/nami/namitest-nobody.log "nobody: nobody home /var/empty"
 for d in /var/lib/namitest-nobody /var/run/namitest-nobody; do
+  # It says its line before it makes its files: wait for them, not a time.
+  i=0; while [ $i -lt 20 ] && ! sudo test -e "$d/mine"; do sleep 0.5; i=$((i + 1)); done
   [ "$(stat -f %Su "$d")" = nobody ] && [ "$(stat -f %Su "$d/mine")" = nobody ] || fail "$d isn't nobody's"
 done
 # Its /etc file changed: it restarts, and reads the new one.
