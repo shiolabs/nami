@@ -24,11 +24,13 @@ again for a new catalog), a line per package in the same order, best first
                          there are any
   search/<v>/homebrew-<hash>.json  Homebrew's casks (below), when there are any
   search/<v>/flathub-<hash>.json   Flathub's apps (below), when there are any
+  search/<v>/aur-<hash>.json       the AUR's packages' names (below), when there are any
   search/live            {"v": <v>, "platforms": "x86_64-linux ...", "count": N
                          [, "community": "community-<hash>.json"]
                          [, "homebrew": "homebrew-<hash>.json"]
                          [, "flathub": "flathub-<hash>.json"]
-                         [, "counts": {"community": n, "homebrew": n, "flathub": n}]}:
+                         [, "aur": "aur-<hash>.json"]
+                         [, "counts": {"community": n, "homebrew": n, "flathub": n, "aur": n}]}:
                          what the page loads, written last; count is nixpkgs'
                          packages, counts the other sources' (those with any;
                          the community's without the copies the search hides)
@@ -102,6 +104,13 @@ the site's menu/objects; the page shows /menu/objects/<sha256>; r2-prune.sh
 keeps the ones a search names), else "". Without FLATHUB_ICONS no icon is
 fetched. Fetched icons are kept in ICON_CACHE (else ~/.cache/nami-site/flathub-icons)
 by their address, which changes with the icon.
+The AUR's packages (aur:<name>, experimental) are every package the AUR has
+(AUR_META, else aur.archlinux.org's packages-meta-v1.json.gz, the AUR's own
+list, gzipped or not), names alone: one JSON string, a line per package by
+name, "name[TAB votes[TAB o]]" (votes left out when 0; o when it's marked
+out of date). The page searches the names, and asks the site for the rest
+of the ones it shows (version, description, homepage: /search/aur/info,
+worker.js).
 Every field is checked: a token or id as nami takes one, text without markup
 or control characters and at most so long, a homepage only an http(s) address
 (else ""). Each file is named by its contents. When one can't be fetched, the
@@ -245,7 +254,7 @@ TOKEN = re.compile(r"^[a-z0-9][a-z0-9+._@-]{0,127}$")
 FLATHUB_ID = re.compile(r"^[A-Za-z_-][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+){2,}$")
 SHA = re.compile(r"^[0-9a-f]{64}$")
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]")
-found = {"homebrew": 0, "flathub": 0}
+found = {"homebrew": 0, "flathub": 0, "aur": 0}
 
 
 def plain(v, most):
@@ -274,7 +283,7 @@ def fetch(where, body=None):
         return json.load(f)
 
 
-def previous(kind):
+def previous(kind, of=list):
     """The live search's file of `kind`, as it is: kept when a new one can't be made."""
     try:
         old = json.loads(get(f"{source}/search/live"))
@@ -282,9 +291,9 @@ def previous(kind):
         if not (isinstance(name, str) and re.fullmatch(rf"{kind}-[0-9a-f]{{12}}\.json", name)):
             return []
         rows = json.loads(get(f"{source}/search/{old['v']}/{name}"))
-        return rows if isinstance(rows, list) else []
+        return rows if isinstance(rows, of) else of()
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return []
+        return of()
 
 
 def cask_icons():
@@ -397,6 +406,28 @@ def flathub():
     for i, row in apps.items():
         row.append(icons.get(i, ""))
     return sorted(apps.values(), key=lambda r: (-order_.get(r[0], 0), r[1].lower(), r[0]))
+
+
+AUR_NAME = re.compile(r"^[a-z0-9@._+-]{1,128}$")
+
+
+def aur():
+    """The AUR's packages' names, as the search has them (above): the file's text."""
+    data = get(os.environ.get("AUR_META", "https://aur.archlinux.org/packages-meta-v1.json.gz"))
+    if data[:2] == b"\x1f\x8b":
+        data = gzip.decompress(data)
+    listed = json.loads(data)
+    if not isinstance(listed, list):
+        raise ValueError("the AUR's packages aren't a list")
+    rows = {}
+    for p in listed:
+        name = p.get("Name") if isinstance(p, dict) else None
+        if not (isinstance(name, str) and AUR_NAME.match(name)):
+            continue
+        votes = p.get("NumVotes")
+        votes = votes if isinstance(votes, int) and not isinstance(votes, bool) and votes > 0 else 0
+        rows[name] = name + (f"\t{votes or ''}\to" if p.get("OutOfDate") else f"\t{votes}" if votes else "")
+    return "\n".join(rows[n] for n in sorted(rows))
 
 
 def appstream(where):
@@ -560,10 +591,20 @@ for kind, made in (("homebrew", casks), ("flathub", flathub)):
         live[kind] = f"{kind}-{hashlib.sha256(text.encode()).hexdigest()[:12]}.json"
         write(os.path.join(folder, live[kind]), text)
     found[kind] = len(rows)
+try:
+    listed = aur()
+except (OSError, ValueError, KeyError, TypeError, AttributeError, EOFError) as e:
+    print(f"package search: the AUR's packages can't be fetched ({e}); keeping the live search's")
+    listed = previous("aur", str)
+if listed:
+    text = json.dumps(listed)
+    live["aur"] = f"aur-{hashlib.sha256(text.encode()).hexdigest()[:12]}.json"
+    write(os.path.join(folder, live["aur"]), text)
+    found["aur"] = listed.count("\n") + 1
 # How many each other source has, for the page's counts (nixpkgs' is "count").
-others_ = {k: n for k, n in (("community", sum(1 for e in shared if not e.get("under"))), ("homebrew", found["homebrew"]), ("flathub", found["flathub"])) if n}
+others_ = {k: n for k, n in (("community", sum(1 for e in shared if not e.get("under"))), ("homebrew", found["homebrew"]), ("flathub", found["flathub"]), ("aur", found["aur"])) if n}
 if others_:
     live["counts"] = others_
 write(os.path.join(out, "live"), json.dumps(live))
 counts = ", ".join(f"{sum(1 for a in attrs if where[a] & bit):,} on {system}" for system, bit, _, _ in catalogs)
-print(f"package search {v}: {len(names):,} packages ({counts}), {len(pages)} with an app page, {len(shared)} community packages, {found['homebrew']:,} casks, {found['flathub']:,} Flathub apps")
+print(f"package search {v}: {len(names):,} packages ({counts}), {len(pages)} with an app page, {len(shared)} community packages, {found['homebrew']:,} casks, {found['flathub']:,} Flathub apps, {found['aur']:,} AUR packages")

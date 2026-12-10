@@ -1,5 +1,5 @@
-"""Tests for packages-data.py's community packages, Homebrew's casks and Flathub's apps:
-python3 -I packaging/packages-data-test.py (no network: Homebrew and Flathub are fixtures)"""
+"""Tests for packages-data.py's community packages, Homebrew's casks, Flathub's apps and the AUR's names:
+python3 -I packaging/packages-data-test.py (no network: Homebrew, Flathub and the AUR are fixtures)"""
 import gzip
 import hashlib
 import json
@@ -76,10 +76,10 @@ class PackagesData(unittest.TestCase):
             with open(path, "w") as f:
                 f.write(community if isinstance(community, str) else json.dumps(community))
         out = os.path.join(self.dir, out)
-        # Homebrew and Flathub only from fixtures (nowhere, unless a test gives some).
+        # Homebrew, Flathub and the AUR only from fixtures (nowhere, unless a test gives some).
         nowhere = os.path.join(self.dir, "nowhere")
         own = {k: v for k, v in os.environ.items() if k not in ("FLATHUB_ICONS", "FLATHUB_MEDIA")}
-        env = {**own, "HOMEBREW_CASKS": nowhere, "HOMEBREW_INSTALLS": nowhere, "FLATHUB_API": nowhere, "FLATHUB_APPSTREAM": nowhere,
+        env = {**own, "HOMEBREW_CASKS": nowhere, "HOMEBREW_INSTALLS": nowhere, "FLATHUB_API": nowhere, "FLATHUB_APPSTREAM": nowhere, "AUR_META": nowhere,
                "ICON_CACHE": os.path.join(self.dir, "icon-cache"), **(env or {})}
         subprocess.run([sys.executable, "-I", SCRIPT, self.site, out, self.apps], check=True, capture_output=True, env=env)
         with open(os.path.join(out, "live")) as f:
@@ -306,6 +306,47 @@ class PackagesData(unittest.TestCase):
         self.fixture("broken.json", "{not json")
         third, _ = self.run_it("third", env={"HOMEBREW_CASKS": os.path.join(self.dir, "broken.json")})
         self.assertEqual(third["homebrew"], live["homebrew"])
+
+    def aur_meta(self, name, packages):
+        path = os.path.join(self.dir, name)
+        with open(path, "wb") as f:
+            f.write(gzip.compress(json.dumps(packages).encode()))
+        return path
+
+    def test_aur_names(self):
+        meta = self.aur_meta("aur.json.gz", [
+            {"Name": "visual-studio-code-bin", "NumVotes": 1500, "Popularity": 20.1, "OutOfDate": None, "Description": "not kept"},
+            {"Name": "google-chrome", "NumVotes": 2300, "OutOfDate": 1765000000},
+            {"Name": "old-thing", "NumVotes": 0, "OutOfDate": 1700000000},
+            {"Name": "zzz", "NumVotes": 0},
+            {"Name": "Bad Name", "NumVotes": 3}, {"Name": "../evil"}, {"Name": 7}, "not a package",
+            {"Name": "odd", "NumVotes": "<b>9</b>"}, {"Name": "flag", "NumVotes": True},
+        ])
+        live, files = self.run_it("aur", env={"AUR_META": meta})
+        self.assertRegex(live["aur"], r"^aur-[0-9a-f]{12}\.json$")
+        self.assertEqual(live["counts"], {"aur": 6})
+        text = json.loads(files[live["aur"]])
+        self.assertEqual(text.split("\n"), ["flag", "google-chrome\t2300\to", "odd", "old-thing\t\to", "visual-studio-code-bin\t1500", "zzz"])
+        # Named by what's in it; not gzipped is the same.
+        plain = os.path.join(self.dir, "aur.json")
+        with open(plain, "wb") as f, open(meta, "rb") as g:
+            f.write(gzip.decompress(g.read()))
+        again, _ = self.run_it("aur-plain", env={"AUR_META": plain})
+        self.assertEqual(again["aur"], live["aur"])
+        # The AUR can't be reached: the live search's is kept; with none live, there's none.
+        os.makedirs(os.path.join(self.site, "search", live["v"]))
+        for name, data in files.items():
+            with open(os.path.join(self.site, "search", live["v"], name), "wb") as f:
+                f.write(data)
+        with open(os.path.join(self.site, "search", "live"), "w") as f:
+            json.dump(live, f)
+        kept, more = self.run_it("aur-kept")
+        self.assertEqual((kept["aur"], kept["counts"]["aur"]), (live["aur"], 6))
+        self.assertEqual(more[kept["aur"]], files[live["aur"]])
+        os.remove(os.path.join(self.site, "search", "live"))
+        none, _ = self.run_it("aur-none", env={"AUR_META": self.fixture("broken.json", "[1, 2")})
+        self.assertNotIn("aur", none)
+        self.assertNotIn("counts", none)
 
 
 if __name__ == "__main__":
