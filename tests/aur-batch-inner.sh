@@ -32,7 +32,7 @@ while read -r pkg; do
   [ -e /out/stop ] && break
   log=/out/logs/$pkg.log
   start=$(date +%s)
-  timeout -k 30 "$limit" su - alice -c "nami install --yes aur:$pkg </dev/null" >"$log" 2>&1
+  timeout -k 30 "$limit" su - alice -c "${NO_ARCH:+NAMI_AUR_NO_ARCH=1 }nami install --yes aur:$pkg </dev/null" >"$log" 2>&1
   code=$?
   secs=$(($(date +%s) - start))
   # The failing build's own log, for what it ran into (network, a compiler error...).

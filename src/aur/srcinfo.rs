@@ -58,6 +58,9 @@ pub struct Package {
     pub arch: Vec<String>,
     pub license: Vec<String>,
     pub depends: Vec<String>,
+    /// What makepkg installs to build it: the base's depends and every package's of the
+    /// PKGBUILD (libsoup-docs' are none, but its build is libsoup's).
+    pub build_depends: Vec<String>,
     pub makedepends: Vec<String>,
     pub checkdepends: Vec<String>,
     pub optdepends: Vec<String>,
@@ -222,6 +225,19 @@ impl SrcInfo {
             arch: self.values(own, "arch"),
             license: self.values(own, "license"),
             depends: self.values(own, "depends"),
+            build_depends: {
+                // (Not one the same PKGBUILD makes: a sibling's dependency on another.)
+                let names = self.names();
+                let mut all: Vec<String> = get("depends").into_iter().filter(|d| !names.iter().any(|n| n == dep_name(d))).collect();
+                for (_, s) in &self.packages {
+                    for d in self.values(s, "depends") {
+                        if !all.contains(&d) && !names.iter().any(|n| n == dep_name(&d)) {
+                            all.push(d);
+                        }
+                    }
+                }
+                all
+            },
             makedepends: get("makedepends"),
             checkdepends: get("checkdepends"),
             optdepends: self.values(own, "optdepends"),
@@ -384,6 +400,10 @@ pkgname = visual-studio-code-bin
         assert_eq!(foo.sources[0].b2.as_deref(), Some(&*"ab".repeat(64)));
         let docs = info.package("foo-docs").unwrap();
         assert!(docs.depends.is_empty(), "`depends =` empties the base's");
+        assert_eq!(docs.build_depends, ["glibc", "zlib"], "its build is the base's");
+        let text = "pkgbase = g\n\tpkgver = 1\n\tpkgrel = 1\n\tarch = x86_64\n\npkgname = g-dkms\n\tdepends = g-firmware\n\tdepends = dkms\n\npkgname = g-firmware\n";
+        let g = parse(text).unwrap().package("g-firmware").unwrap();
+        assert_eq!(g.build_depends, ["dkms"], "not a package the same PKGBUILD makes");
         assert_eq!(docs.arch, ["any"]);
         assert_eq!(docs.split, ["foo", "foo-docs"]);
     }

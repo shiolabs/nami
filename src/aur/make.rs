@@ -29,6 +29,12 @@ pub struct SrcFile {
     pub extract: bool,
     /// A git source: the commit it's checked out at (`path` is a git bundle).
     pub git: Option<String>,
+    /// A git source's address: its checkout's origin, as a submodule's relative address
+    /// is made from it.
+    pub url: Option<String>,
+    /// A git submodule of a git source (at `url`): not put in $srcdir, but where git finds
+    /// that address in the build (`git submodule update` with no network).
+    pub submodule: bool,
 }
 
 fn recipe(name: &str, version: &str) -> Recipe {
@@ -53,10 +59,28 @@ const RUNNER: &str = r#"source "$stdenv/setup"
 set +u
 set -o pipefail
 umask 0022
-export HOME=/build/home startdir=/build/startdir srcdir=/build/src
+# startdir and srcdir as makepkg has them: set, not exported (autogen.sh and gtkdocize read
+# an exported srcdir as the source folder).
+export HOME=/build/home
+startdir=/build/startdir srcdir=/build/src
 mkdir -p "$HOME" "$startdir" "$srcdir"
 cp -r --no-preserve=mode "$aurdir"/. "$startdir"/
 export CARCH=x86_64 CHOST=x86_64-pc-linux-gnu MAKEFLAGS="-j$NIX_BUILD_CORES"
+# No CC or CXX, as on Arch (a build script's own `${CC:-clang}` then picks clang; cc is gcc).
+unset CC CXX
+# A UTF-8 locale, as Arch's (bsdtar unpacks names in any script then).
+export LANG=C.UTF-8
+# Perl's modules where perl looks, a tool's (Module::Build) as a library's: on PERL5OPT too,
+# which Arch's Perl PKGBUILDs keep (they empty PERL5LIB; Arch's perl looks in /usr).
+for d in $nativeBuildInputs $buildInputs; do
+  [ -d "$d/lib/perl5/site_perl" ] || continue
+  PERL5LIB="${PERL5LIB:+$PERL5LIB:}$d/lib/perl5/site_perl"
+  for v in "$d"/lib/perl5/site_perl/*/ "$d"/lib/perl5/site_perl/*/*-linux*/; do
+    [ -d "$v" ] && PERL5OPT="${PERL5OPT:+$PERL5OPT }-I${v%/}"
+  done
+done
+[ -n "${PERL5LIB:-}" ] && export PERL5LIB
+[ -n "${PERL5OPT:-}" ] && export PERL5OPT
 export CFLAGS="-O2 -pipe" CXXFLAGS="-O2 -pipe" LDFLAGS="" DEBUG_CFLAGS="-g" DEBUG_CXXFLAGS="-g"
 unpack_one() {
   local file="$srcdir/$1" ext="${1##*.}" cmd mime
@@ -77,14 +101,21 @@ unpack_one() {
     "$cmd" -dcf -- "$file" > "$srcdir/${1%.*}"
   fi
 }
-while IFS=$'\t' read -r name path extract commit; do
+while IFS=$'\t' read -r name path extract commit url sub; do
   [ -n "$name" ] || continue
-  if [ -n "$commit" ]; then
+  if [ "$sub" = 1 ]; then
+    # A git source's submodule: git fetches its address from the bundle fetched before.
+    git config --global protocol.file.allow always
+    git config --global --add "url.$path.insteadOf" "$url"
+    case $url in *.git) ;; *) git config --global --add "url.$path.insteadOf" "$url.git" ;; esac
+  elif [ "$commit" != - ]; then
     # A git source, as makepkg checks one out: the repo, at the pinned commit, on a branch makepkg.
     echo "nami: checking out $name at $commit"
     git clone --quiet --no-checkout "$path" "$srcdir/$name"
     git -C "$srcdir/$name" -c advice.detachedHead=false checkout --quiet -B makepkg "$commit"
     git -C "$srcdir/$name" config protocol.file.allow always
+    # Its address as origin: a submodule's relative one is made from it.
+    [ "$url" = - ] || git -C "$srcdir/$name" remote set-url origin "$url"
   elif [ "${path#/nix/store/}" != "$path" ] && [ -f "$path" ]; then
     # A file it fetched: a copy it can change, as makepkg's are (chmod +x on an AppImage).
     cp --no-preserve=mode "$path" "$srcdir/$name"
@@ -92,7 +123,7 @@ while IFS=$'\t' read -r name path extract commit; do
     ln -sfn "$path" "$srcdir/$name"
   fi
 done < /build/.sources
-while IFS=$'\t' read -r name path extract commit; do
+while IFS=$'\t' read -r name path extract commit url sub; do
   [ "$extract" = 1 ] && unpack_one "$name"
 done < /build/.sources
 # makepkg's messages, which PKGBUILDs call too.
@@ -136,7 +167,25 @@ if command -v meson >/dev/null; then
   printf '#!/bin/sh\nexec meson setup --prefix /usr --libexecdir lib --sbindir bin --buildtype plain --auto-features enabled --wrap-mode nodownload -D b_pie=true -D python.bytecompile=1 "$@"\n' > /build/.nami-bin/arch-meson
   chmod +x /build/.nami-bin/arch-meson
 fi
+# And pkgconf, Arch's pkg-config, by its own name.
+if ! command -v pkgconf >/dev/null && command -v pkg-config >/dev/null; then
+  printf '#!%s\nexec pkg-config "$@"\n' "$BASH" > /build/.nami-bin/pkgconf
+  chmod +x /build/.nami-bin/pkgconf
+fi
 export PATH="/build/.nami-bin:$PATH"
+# Arch's /usr/lib, for programs that come built and run in the build (an AppImage unpacking
+# itself, a prebuilt CLI making its docs): the loader looks in one folder of its nixpkgs
+# libraries (one: some programs refuse a long LD_LIBRARY_PATH).
+mkdir -p /build/.nami-lib
+for d in $namiRunLibs; do
+  for f in "$d"/lib/*.so*; do
+    [ -e "$f" ] && [ ! -e "/build/.nami-lib/${f##*/}" ] && ln -s "$f" "/build/.nami-lib/${f##*/}"
+  done
+  # (And GIO's modules, as in /usr/lib/gio/modules: glib-networking's TLS for a build that checks.)
+  [ -d "$d/lib/gio/modules" ] && GIO_EXTRA_MODULES="${GIO_EXTRA_MODULES:+$GIO_EXTRA_MODULES:}$d/lib/gio/modules"
+done
+export LD_LIBRARY_PATH="/build/.nami-lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+[ -n "${GIO_EXTRA_MODULES:-}" ] && export GIO_EXTRA_MODULES
 # What its build would download, fetched before it (prefetch.rs): where its tools look.
 [ -f /build/.prefetched.sh ] && source /build/.prefetched.sh
 cd "$startdir"
@@ -150,16 +199,25 @@ for f in prepare build; do
   fi
 done
 echo "nami: running the package function, as root (fakeroot)"
-fakeroot -- bash -e /build/.package.sh
+startdir=$startdir srcdir=$srcdir fakeroot -- bash -e /build/.package.sh
 "#;
 
 const PACKAGE: &str = r#"set -o pipefail
 umask 0022
 shopt -s extglob
-export pkgdir="$out"
+export -n startdir srcdir
+pkgdir="$out"
 cd "$startdir"
 source ./PKGBUILD
 if declare -F "package_$NAMI_PKGNAME" >/dev/null; then
+  # The packages before it first, as makepkg makes them in order: one may leave files in
+  # $srcdir for the next (libsoup's docs, moved aside for libsoup-docs).
+  for p in "${pkgname[@]}"; do
+    [ "$p" = "$NAMI_PKGNAME" ] && break
+    declare -F "package_$p" >/dev/null || continue
+    echo "nami: running package_$p first, as makepkg does"
+    ( pkgdir="/build/.nami-pkgdir/$p"; mkdir -p "$pkgdir"; pkgname="$p"; cd "$srcdir" && "package_$p" ) || echo "nami: package_$p failed; going on with package_$NAMI_PKGNAME"
+  done
   pkgname="$NAMI_PKGNAME"
   cd "$srcdir"
   "package_$NAMI_PKGNAME"
@@ -170,8 +228,10 @@ fi
 "#;
 
 /// Job 1: the PKGBUILD's functions; its output is the $pkgdir they made.
+/// `run_libs`: nixpkgs' libraries it depends on (their lib outputs), where the programs it
+/// runs that come built (an AppImage it unpacks, a CLI it runs for its docs) find them.
 #[allow(clippy::too_many_arguments)]
-pub fn makepkg(builder: &Builder, index: &Index, pkgname: &str, version: &str, aurdir: &str, sources: &[SrcFile], deps: &[String], tools: &[String], pre: &super::prefetch::Prefetched) -> Result<Built> {
+pub fn makepkg(builder: &Builder, index: &Index, pkgname: &str, version: &str, aurdir: &str, sources: &[SrcFile], deps: &[String], run_libs: &[String], tools: &[String], pre: &super::prefetch::Prefetched) -> Result<Built> {
     let store = builder.store();
     let stdenv = attr_path(index, "stdenv")?;
     let mut native: Vec<String> = Vec::new();
@@ -188,10 +248,12 @@ pub fn makepkg(builder: &Builder, index: &Index, pkgname: &str, version: &str, a
     let mut env = crate::build::build_env(&recipe(pkgname, version), &out, &stdenv, None, &[], deps, &native)?;
     env.insert("aurdir".into(), aurdir.into());
     env.insert("NAMI_PKGNAME".into(), pkgname.into());
-    let listed: String = sources.iter().map(|s| format!("{}\t{}\t{}\t{}\n", s.name, s.path, u8::from(s.extract), s.git.as_deref().unwrap_or_default())).collect();
+    env.insert("namiRunLibs".into(), run_libs.join(" "));
+    // (Tab-separated, `-` for none: read splits on runs of tabs.)
+    let listed: String = sources.iter().map(|s| format!("{}\t{}\t{}\t{}\t{}\t{}\n", s.name, s.path, u8::from(s.extract), s.git.as_deref().unwrap_or("-"), s.url.as_deref().unwrap_or("-"), u8::from(s.submodule))).collect();
     store.realise(std::slice::from_ref(&stdenv))?;
     let shell = crate::build::stdenv_shell(store, &stdenv)?;
-    let mut inputs: Vec<String> = deps.iter().chain(&native).cloned().collect();
+    let mut inputs: Vec<String> = deps.iter().chain(run_libs).chain(&native).cloned().collect();
     inputs.push(stdenv);
     inputs.push(aurdir.to_string());
     inputs.extend(sources.iter().filter(|s| s.path.starts_with(crate::store::STORE_DIR)).map(|s| s.path.clone()));
@@ -255,11 +317,18 @@ pub fn fixup(builder: &Builder, index: &Index, name: &str, version: &str, src: &
     env.insert("dontBuild".into(), "1".into());
     env.insert("installPhase".into(), "runHook preInstall\nmkdir -p $out\ncp -a . $out/\nrunHook postInstall\n".into());
     env.insert("namiLibDirs".into(), lib_dirs.join(" "));
-    if !unfound.is_empty() {
-        // (One pattern: the hook reads it as a single word set by the environment.)
-        env.insert("autoPatchelfIgnoreMissingDeps".into(), "*".into());
-    }
-    env.insert("preFixup".into(), format!("for d in $namiLibDirs; do addAutoPatchelfSearchPath \"$d\"; done\n{}{PC_FIXUP}", crate::build::deb_fixup(redirects)));
+    // What its programs say they may dlopen (.note.dlopen: Steam's API, an old GLES) is looked
+    // for too, but one not found isn't missing: the program runs without it.
+    // (And what its files for Android or musl, carried along, link: not run here.)
+    let optional = if unfound.is_empty() { dlopen_sonames(&store.phys(src))?.into_iter().chain(foreign_needed(&store.phys(src))?).collect() } else { Vec::new() };
+    let ignore = if !unfound.is_empty() {
+        "autoPatchelfIgnoreMissingDeps=('*')\n".to_string()
+    } else if !optional.is_empty() {
+        format!("autoPatchelfIgnoreMissingDeps=({})\n", optional.iter().map(|s| format!("'{}'", s.replace('\'', ""))).collect::<Vec<_>>().join(" "))
+    } else {
+        String::new()
+    };
+    env.insert("preFixup".into(), format!("{ignore}for d in $namiLibDirs; do addAutoPatchelfSearchPath \"$d\"; done\n{}{PC_FIXUP}", crate::build::deb_fixup(redirects)));
     if !strip {
         env.insert("dontStrip".into(), "1".into());
     }
@@ -334,6 +403,35 @@ pub fn needed(dir: &Path) -> Result<BTreeMap<String, Vec<String>>> {
     Ok(out)
 }
 
+/// The files in `dir` its programs load as they start: the programs, and the libraries of its
+/// own they link, all the way down (by name). Empty when it has no programs. What's left is
+/// loaded later, if at all: plugins, modules, another system's libraries.
+pub fn loaded_by_programs(dir: &Path) -> Result<std::collections::BTreeSet<String>> {
+    let mut files: Vec<(String, crate::elf::Linking)> = Vec::new();
+    each_elf(dir, &mut |rel, l| {
+        files.push((rel.to_string(), crate::elf::Linking { needed: l.needed.clone(), soname: l.soname.clone(), program: l.program, ..Default::default() }));
+    })?;
+    let mut by_name: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (i, (rel, l)) in files.iter().enumerate() {
+        let name = rel.rsplit('/').next().unwrap_or(rel).to_string();
+        by_name.entry(name).or_default().push(i);
+        if let Some(s) = &l.soname {
+            by_name.entry(s.clone()).or_default().push(i);
+        }
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut stack: Vec<usize> = files.iter().enumerate().filter(|(_, (_, l))| l.program).map(|(i, _)| i).collect();
+    while let Some(i) = stack.pop() {
+        if !seen.insert(i) {
+            continue;
+        }
+        for n in &files[i].1.needed {
+            stack.extend(by_name.get(n).into_iter().flatten().copied());
+        }
+    }
+    Ok(seen.into_iter().map(|i| files[i].0.clone()).collect())
+}
+
 /// How many files and links are in `dir`, folders aside.
 pub fn own_files(dir: &Path) -> Result<usize> {
     let mut n = 0;
@@ -348,6 +446,56 @@ pub fn own_files(dir: &Path) -> Result<usize> {
 /// The library files the package has itself, by name.
 /// Links count by their names; a file only when it's a library for this computer (one for
 /// Windows or another machine of the same name, as games carry, isn't one a program here loads).
+/// Android's libraries (bionic's, unversioned, and its log): glibc's are always versioned, so
+/// an ELF file that names one is for Android.
+const ANDROID: &[&str] = &["libc.so", "libdl.so", "libm.so", "liblog.so"];
+
+/// What the ELF files in `dir` for another system (Android's, musl's) link: never loaded here.
+fn foreign_needed(dir: &Path) -> Result<Vec<String>> {
+    let mut out = std::collections::BTreeSet::new();
+    let mut files = Vec::new();
+    walk(dir, dir, &mut |_, p, meta| {
+        if meta.is_file() && meta.len() >= 64 {
+            files.push(p.to_path_buf());
+        }
+    })?;
+    for p in files {
+        let mut head = [0u8; 4];
+        if !(fs::File::open(&p).and_then(|mut f| std::io::Read::read_exact(&mut f, &mut head)).is_ok() && &head == b"\x7fELF") {
+            continue;
+        }
+        if let Some(l) = crate::elf::linking(&fs::read(&p)?)
+            && is_foreign(&l)
+        {
+            out.extend(l.needed);
+        }
+    }
+    Ok(out.into_iter().collect())
+}
+
+/// An ELF file for Android (bionic's unversioned libc.so) or musl.
+fn is_foreign(l: &crate::elf::Linking) -> bool {
+    l.needed.iter().any(|n| ANDROID.contains(&n.as_str()) || n.starts_with("libc.musl-"))
+}
+
+/// The libraries the programs and libraries in `dir` say they may dlopen (`.note.dlopen`).
+pub fn dlopen_sonames(dir: &Path) -> Result<Vec<String>> {
+    let mut out = std::collections::BTreeSet::new();
+    let mut files = Vec::new();
+    walk(dir, dir, &mut |_, p, meta| {
+        if meta.is_file() && meta.len() >= 64 {
+            files.push(p.to_path_buf());
+        }
+    })?;
+    for p in files {
+        let mut head = [0u8; 4];
+        if fs::File::open(&p).and_then(|mut f| std::io::Read::read_exact(&mut f, &mut head)).is_ok() && &head == b"\x7fELF" {
+            out.extend(crate::elf::dlopen_notes(&fs::read(&p)?).into_iter().flatten());
+        }
+    }
+    Ok(out.into_iter().collect())
+}
+
 pub fn own_libraries(dir: &Path) -> Result<std::collections::BTreeSet<String>> {
     let mut out = std::collections::BTreeSet::new();
     walk(dir, dir, &mut |_, p, meta| {
@@ -404,9 +552,10 @@ fn each_elf(dir: &Path, f: &mut dyn FnMut(&str, &crate::elf::Linking)) -> Result
             continue;
         }
         if let Some(l) = crate::elf::linking(&data) {
-            // Android's (bionic: an unversioned libc.so) and musl's: for another system, carried
-            // along (an IDE's emulator agents), not run here.
-            if l.needed.iter().any(|n| n == "libc.so" || n.starts_with("libc.musl-")) {
+            // Android's (bionic: an unversioned libc.so, libdl.so, libm.so; glibc's are always
+            // versioned) and musl's: for another system, carried along (an IDE's emulator
+            // agents, an SDK's), not run here.
+            if is_foreign(&l) {
                 continue;
             }
             f(&rel, &l);

@@ -20,7 +20,7 @@ use crate::lock::Pins;
 use crate::store::{base_name, remove_tree, Store};
 
 /// Bump when a vendor folder is laid out differently.
-const LAYOUT: u32 = 1;
+const LAYOUT: u32 = 2;
 const AT_ONCE: usize = 8;
 
 fn hex(b: &[u8]) -> String {
@@ -215,33 +215,67 @@ pub fn cargo(store: &Store, lock: &str, pins: &mut Pins) -> Result<Cargo> {
         for c in members {
             let from = manifests.get(&c.name).ok_or_else(|| anyhow!("{url} at {commit} has no crate named {}", c.name))?;
             let dest = dir.join(format!("{}-{}", c.name, c.version));
-            copy_tree(from, &dest)?;
-            // Out of its workspace, a crate can't take what it inherits from it: written in,
-            // as `cargo vendor` does.
-            {
-                let manifest = dest.join("Cargo.toml");
-                let text = fs::read_to_string(&manifest)?;
-                let root = workspace_root(&tmp, from);
-                let ws = root.as_ref().map(|r| fs::read_to_string(r.join("Cargo.toml"))).transpose()?.unwrap_or_default();
-                // A path dependency's version, by its Cargo.toml (in the member's folder, or the workspace's).
-                let version_at = |base: bool, path: &str| -> Option<String> {
-                    let dir = if base { root.clone()? } else { from.to_path_buf() };
-                    let t: toml::Table = toml::from_str(&fs::read_to_string(dir.join(path).join("Cargo.toml")).ok()?).ok()?;
-                    let p = t.get("package")?.as_table()?;
-                    match p.get("version")? {
-                        toml::Value::String(v) => Some(v.clone()),
-                        _ => None,
-                    }
-                };
-                let fixed = inherit_workspace(&text, &ws, &version_at).with_context(|| format!("{} {}'s Cargo.toml", c.name, c.version))?;
-                fs::write(&manifest, fixed)?;
+            vendor_git_crate(&tmp, from, &dest).with_context(|| format!("{} {}'s Cargo.toml", c.name, c.version))?;
+        }
+        // The repository's other crates too, as Cargo wants a [patch] naming one from it to
+        // find it there (egui's repo patched in whole, its demo crate unused). One that
+        // can't be read is left out: nothing uses it.
+        for (name, from) in &manifests {
+            if members.iter().any(|c| &c.name == name) {
+                continue;
             }
-            fs::write(dest.join(".cargo-checksum.json"), "{\"files\":{},\"package\":null}")?;
+            let Some(version) = crate_version(&tmp, from) else { continue };
+            // (One never published, a test's or an example's, isn't one crates.io's [patch] names.)
+            let unpublished = fs::read_to_string(from.join("Cargo.toml")).ok().and_then(|t| toml::from_str::<toml::Table>(&t).ok()).is_some_and(|t| t.get("package").and_then(|p| p.get("publish")).and_then(toml::Value::as_bool) == Some(false));
+            if unpublished {
+                continue;
+            }
+            let dest = dir.join(format!("{name}-{version}"));
+            if dest.exists() {
+                continue;
+            }
+            if vendor_git_crate(&tmp, from, &dest).is_err() {
+                let _ = remove_tree(&dest);
+            }
         }
         remove_tree(&tmp)?;
     }
     let path = finish(store, &dir, "cargo-vendor", &marker)?;
     Ok(Cargo { config: config.replace("@vendor@", &path), path })
+}
+
+/// The version of the crate at `from` (in a git repo unpacked at `top`): its own, or its
+/// workspace's when it takes that.
+fn crate_version(top: &Path, from: &Path) -> Option<String> {
+    let t: toml::Table = toml::from_str(&fs::read_to_string(from.join("Cargo.toml")).ok()?).ok()?;
+    match t.get("package")?.get("version")? {
+        toml::Value::String(v) => Some(v.clone()),
+        toml::Value::Table(v) if v.get("workspace").and_then(toml::Value::as_bool) == Some(true) => {
+            let ws: toml::Table = toml::from_str(&fs::read_to_string(workspace_root(top, from)?.join("Cargo.toml")).ok()?).ok()?;
+            ws.get("workspace")?.get("package")?.get("version")?.as_str().map(String::from)
+        }
+        _ => None,
+    }
+}
+
+/// A crate from a git repo unpacked at `top` (at `from`), copied to `dest` in the vendor
+/// folder. Out of its workspace, a crate can't take what it inherits from it: written in, as
+/// `cargo vendor` does.
+fn vendor_git_crate(top: &Path, from: &Path, dest: &Path) -> Result<()> {
+    copy_tree(from, dest)?;
+    let manifest = dest.join("Cargo.toml");
+    let text = fs::read_to_string(&manifest)?;
+    let root = workspace_root(top, from);
+    let ws = root.as_ref().map(|r| fs::read_to_string(r.join("Cargo.toml"))).transpose()?.unwrap_or_default();
+    // A path dependency's version, by its Cargo.toml (in the member's folder, or the workspace's).
+    let version_at = |base: bool, path: &str| -> Option<String> {
+        let dir = if base { root.clone()? } else { from.to_path_buf() };
+        crate_version(top, &dir.join(path))
+    };
+    let fixed = inherit_workspace(&text, &ws, &version_at)?;
+    fs::write(&manifest, fixed)?;
+    fs::write(dest.join(".cargo-checksum.json"), "{\"files\":{},\"package\":null}")?;
+    Ok(())
 }
 
 fn git_urls(crates: &[Crate]) -> Vec<String> {
@@ -314,9 +348,16 @@ pub(crate) fn inherit_workspace(member: &str, workspace: &str, version_at: &dyn 
             }
         }
     }
-    let fix_deps = |deps: &mut Table, dev: bool| {
+    let mut left_out: Vec<String> = Vec::new();
+    let mut fix_deps = |deps: &mut Table, dev: bool| {
         let mut gone = Vec::new();
         for (name, v) in deps.iter_mut() {
+            // The old spelling, which edition 2024 refuses, as `cargo package` writes it.
+            if let Some(t) = v.as_table_mut()
+                && let Some(x) = t.remove("default_features")
+            {
+                t.entry("default-features").or_insert(x);
+            }
             if !inherits(v) {
                 // Its own path dependency: by the version there.
                 if let Some(t) = v.as_table_mut()
@@ -372,6 +413,7 @@ pub(crate) fn inherit_workspace(member: &str, workspace: &str, version_at: &dyn 
         }
         for g in gone {
             deps.remove(&g);
+            left_out.push(g);
         }
     };
     for key in ["dependencies", "dev-dependencies", "build-dependencies"] {
@@ -385,6 +427,25 @@ pub(crate) fn inherit_workspace(member: &str, workspace: &str, version_at: &dyn 
                 if let Some(Value::Table(d)) = t.as_table_mut().and_then(|t| t.get_mut(key)) {
                     fix_deps(d, key == "dev-dependencies");
                 }
+            }
+        }
+    }
+    // A feature naming a dependency left out (`agents = ["craft-control/agents"]`) would stop
+    // Cargo reading the manifest: those names left out of it too.
+    let still_has = |name: &str| ["dependencies", "build-dependencies"].iter().any(|k| m.get(*k).and_then(Value::as_table).is_some_and(|d| d.contains_key(name)))
+        || m.get("target").and_then(Value::as_table).is_some_and(|ts| ts.values().any(|t| ["dependencies", "build-dependencies"].iter().any(|k| t.get(*k).and_then(Value::as_table).is_some_and(|d| d.contains_key(name)))));
+    let gone: Vec<String> = left_out.into_iter().filter(|g| !still_has(g)).collect();
+    if !gone.is_empty()
+        && let Some(Value::Table(features)) = m.get_mut("features")
+    {
+        let names_gone = |s: &str| {
+            let s = s.strip_prefix("dep:").unwrap_or(s);
+            let dep = s.split('/').next().unwrap_or(s).trim_end_matches('?');
+            gone.iter().any(|g| g == dep) && (s.contains('/') || s.len() == dep.len())
+        };
+        for (_, list) in features.iter_mut() {
+            if let Value::Array(items) = list {
+                items.retain(|i| !i.as_str().is_some_and(names_gone));
             }
         }
     }
@@ -634,7 +695,7 @@ mod tests {
     #[test]
     fn a_git_crate_takes_what_its_workspace_gives() {
         let ws = "[workspace]\nmembers = [\"crates/*\"]\n[workspace.package]\nedition = \"2021\"\nversion = \"0.3.0\"\n[workspace.dependencies]\nserde = { version = \"1\", features = [\"derive\"] }\nemath = { path = \"crates/emath\", version = \"0.3.0\" }\nlog = \"0.4\"\ntestkit = { path = \"crates/testkit\" }\nepaint = { path = \"crates/epaint\" }\n";
-        let member = "[package]\nname = \"ecolor\"\nedition.workspace = true\nversion.workspace = true\n[dependencies]\nserde = { workspace = true, features = [\"rc\"], optional = true }\nemath.workspace = true\nlog = { workspace = true }\nepaint.workspace = true\nown = { path = \"../own\" }\n[dev-dependencies]\ntestkit.workspace = true\n[lints]\nworkspace = true\n";
+        let member = "[package]\nname = \"ecolor\"\nedition.workspace = true\nversion.workspace = true\n[dependencies]\nserde = { workspace = true, features = [\"rc\"], optional = true }\nemath.workspace = true\nlog = { workspace = true }\nepaint.workspace = true\nown = { path = \"../own\" }\ngone = { path = \"../gone\", optional = true }\n[features]\nextra = [\"gone/x\", \"dep:gone\", \"gone?/y\", \"serde/rc\"]\n[dev-dependencies]\ntestkit.workspace = true\n[lints]\nworkspace = true\n";
         let version_at = |ws: bool, p: &str| match (ws, p) {
             (true, "crates/epaint") => Some("0.3.1".to_string()),
             (false, "../own") => Some("2.0.0".to_string()),
@@ -653,6 +714,8 @@ mod tests {
         assert_eq!(deps["own"]["version"].as_str(), Some("=2.0.0"));
         assert!(out.get("dev-dependencies").and_then(|d| d.get("testkit")).is_none(), "a test's, with no version: left out");
         assert!(!out.contains_key("lints"));
+        assert!(deps.get("gone").is_none());
+        assert_eq!(out["features"]["extra"].as_array().unwrap().len(), 1, "a feature names no dependency left out: {:?}", out["features"]);
     }
 
     #[test]

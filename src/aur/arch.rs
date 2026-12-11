@@ -25,6 +25,8 @@ pub struct Found {
     pub name: String,
     pub filename: String,
     pub provides: Vec<String>,
+    /// What it needs installed with it, by Arch's names.
+    pub depends: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -40,6 +42,8 @@ struct Row {
     filename: String,
     #[serde(default)]
     provides: Vec<String>,
+    #[serde(default)]
+    depends: Vec<String>,
 }
 
 /// Arch's package called `name`, from its stable repositories (core, extra, multilib): from
@@ -117,7 +121,8 @@ impl SyncDb {
                 by.push(name.clone());
             }
         }
-        self.packages.insert(name.clone(), Found { name, filename, provides });
+        let depends: Vec<String> = fields.get("%DEPENDS%").into_iter().flatten().map(|s| s.to_string()).collect();
+        self.packages.insert(name.clone(), Found { name, filename, provides, depends });
     }
 
     /// A repo's list: a tar (gzip'd or zstd'd) of `<name>-<version>/desc` files.
@@ -181,7 +186,7 @@ fn pick(rows: Vec<Row>, name: &str) -> Option<Found> {
     rows.into_iter()
         .filter(|r| r.pkgname == name && ["core", "extra", "multilib"].contains(&r.repo.as_str()) && ["x86_64", "any"].contains(&r.arch.as_str()))
         .find(|r| valid_filename(&r.filename))
-        .map(|r| Found { name: r.pkgname, filename: r.filename, provides: r.provides })
+        .map(|r| Found { name: r.pkgname, filename: r.filename, provides: r.provides, depends: r.depends })
 }
 
 fn valid_filename(f: &str) -> bool {
@@ -323,8 +328,8 @@ mod tests {
         assert_eq!(parse_url("https://archive.archlinux.org/packages/l/libxss/../x-1-1-x86_64.pkg.tar.zst"), None);
         assert_eq!(parse_url("https://example.org/l/libxss/libxss-1-1-x86_64.pkg.tar.zst"), None);
         let rows = vec![
-            Row { pkgname: "libxss".into(), repo: "extra-testing".into(), arch: "x86_64".into(), filename: "libxss-1.3-1-x86_64.pkg.tar.zst".into(), provides: vec![] },
-            Row { pkgname: "libxss".into(), repo: "extra".into(), arch: "x86_64".into(), filename: "libxss-1.2.5-1-x86_64.pkg.tar.zst".into(), provides: vec!["libXss.so=1-64".into()] },
+            Row { pkgname: "libxss".into(), repo: "extra-testing".into(), arch: "x86_64".into(), filename: "libxss-1.3-1-x86_64.pkg.tar.zst".into(), provides: vec![], depends: vec![] },
+            Row { pkgname: "libxss".into(), repo: "extra".into(), arch: "x86_64".into(), filename: "libxss-1.2.5-1-x86_64.pkg.tar.zst".into(), provides: vec!["libXss.so=1-64".into()], depends: vec!["libx11".into()] },
         ];
         let f = pick(rows, "libxss").unwrap();
         assert_eq!(f.filename, "libxss-1.2.5-1-x86_64.pkg.tar.zst", "not from testing");

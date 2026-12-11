@@ -19,8 +19,18 @@ fn table() -> &'static BTreeMap<String, Option<String>> {
 }
 
 /// nixpkgs' package that comes with another for a build, as Arch's one package has both: rust
-/// is cargo and rustc, meson runs ninja, wayland has wayland-scanner, mesa has libgbm.
-pub const COMPANIONS: &[(&str, &str)] = &[("cargo", "rustc"), ("rustc", "cargo"), ("meson", "ninja"), ("wayland", "wayland-scanner"), ("mesa", "libgbm")];
+/// is cargo and rustc, meson runs ninja, wayland has wayland-scanner, mesa has libgbm, fftw has
+/// its float and long double builds.
+pub const COMPANIONS: &[(&str, &str)] = &[("cargo", "rustc"), ("rustc", "cargo"), ("meson", "ninja"), ("wayland", "wayland-scanner"), ("mesa", "libgbm"), ("fftw", "fftwFloat"), ("fftw", "fftwLongDouble")];
+
+/// The libraries in Arch's build root whatever a PKGBUILD names: base-devel's own (pacman's
+/// curl, openssl, gpgme and archives; gnupg's libgcrypt and gnutls; bash's readline and
+/// ncurses; coreutils' acl; gcc's gmp), as nixpkgs names them. makepkg builds have their
+/// headers and m4 macros; PKGBUILDs take them as there.
+pub const BUILD_ROOT: &[&str] = &[
+    "zlib", "ncurses", "readline", "openssl", "curl", "bzip2", "xz", "zstd", "lz4", "expat", "libxcrypt", "acl", "attr", "libarchive", "libxml2",
+    "libgcrypt", "libgpg-error", "gpgme", "gnutls", "sqlite", "gmp", "libffi", "pcre2",
+];
 
 /// nixpkgs' package of a Qt library (`libQt6Quick3D.so.6`: qt6.qtquick3d, `libQt5Qml.so.5`:
 /// libsForQt5.qtdeclarative), where `has` says the catalog has it.
@@ -105,6 +115,18 @@ fn candidates(name: &str) -> Vec<String> {
     if name.contains('-') && !name.starts_with("python-") && !name.starts_with("perl-") {
         out.push(name.replace('-', "_"));
     }
+    // A Qt module by Arch's name (qt5-x11extras: libsForQt5.qtx11extras, qt6-speech: qt6.qtspeech).
+    if let Some(m) = name.strip_prefix("qt5-") {
+        out.push(format!("libsForQt5.qt{}", m.replace('-', "")));
+    }
+    if let Some(m) = name.strip_prefix("qt6-") {
+        out.push(format!("qt6.qt{}", m.replace('-', "")));
+    }
+    // A version written on, as nixpkgs puts it after a _ (electron45: electron_45).
+    let stem = name.trim_end_matches(|c: char| c.is_ascii_digit());
+    if stem.len() > 1 && stem.len() < name.len() && stem.ends_with(|c: char| c.is_ascii_alphabetic()) {
+        out.push(format!("{stem}_{}", &name[stem.len()..]));
+    }
     if let Some(m) = name.strip_prefix("python-") {
         out.push(format!("python3Packages.{m}"));
         out.push(format!("python3Packages.{}", m.replace('-', "_")));
@@ -129,7 +151,13 @@ mod tests {
 
     #[test]
     fn arch_names_as_nixpkgs_names() {
-        let catalog = ["gtk3", "nss", "libxscrnsaver", "libgcc.lib", "foo_bar", "python3Packages.requests", "python3Packages.typing_extensions", "go", "zlib", "pkg-config"];
+        let catalog = ["gtk3", "nss", "libxscrnsaver", "libgcc.lib", "foo_bar", "python3Packages.requests", "python3Packages.typing_extensions", "go", "zlib", "pkg-config", "electron_45"];
+        let has = |a: &str| catalog.contains(&a);
+        assert_eq!(map("electron45", &has), Mapped::Nix("electron_45".into()), "a version after a _");
+        assert_eq!(map("electron44", &has), Mapped::Elsewhere("electron44".into()));
+        let has = |a: &str| ["libsForQt5.qtx11extras", "qt6.qtspeech"].contains(&a);
+        assert_eq!(map("qt5-x11extras", &has), Mapped::Nix("libsForQt5.qtx11extras".into()), "a Qt module by its name");
+        assert_eq!(map("qt6-speech", &has), Mapped::Nix("qt6.qtspeech".into()));
         let has = |a: &str| catalog.contains(&a);
         assert_eq!(map("gtk3", &has), Mapped::Nix("gtk3".into()), "the same name");
         assert_eq!(map("nss>=3.40", &has), Mapped::Nix("nss".into()), "without its version");

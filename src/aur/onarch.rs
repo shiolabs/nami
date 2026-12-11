@@ -363,7 +363,7 @@ impl Aur<'_> {
     /// A root with everything `pkg` builds with: Arch's packages, and its AUR ones built first.
     fn arch_ready(&mut self, repo: &Repo, pkg: &Package, date: &str, depth: usize) -> Result<(Tools, Root, usize)> {
         let t = self.arch_tools()?;
-        let wanted: Vec<String> = pkg.depends.iter().chain(&pkg.makedepends).cloned().collect();
+        let wanted: Vec<String> = pkg.build_depends.iter().chain(&pkg.makedepends).cloned().collect();
         let mut names = Vec::new();
         let mut local = Vec::new();
         let db = arch::sync_db(self.store);

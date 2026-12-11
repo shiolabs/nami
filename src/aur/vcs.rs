@@ -224,6 +224,76 @@ pub fn files_at(git: &Path, bundle: &Path, commit: &str, want: &dyn Fn(&str) -> 
     result
 }
 
+/// A git submodule of a repo at a commit: the address .gitmodules gives (one relative to the
+/// repo made whole, as git makes it) and the commit the repo pins it to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Submodule {
+    pub url: String,
+    pub commit: String,
+}
+
+/// The submodules of `repo` (its address) at `commit`, from its bundle. None for a repo with
+/// none, or a .gitmodules that can't be read.
+pub fn submodules(git: &Path, bundle: &Path, repo: &str, commit: &str) -> Result<Vec<Submodule>> {
+    let tmp = std::env::temp_dir().join(format!("nami-aur-sub-{}-{}", std::process::id(), &commit[..12]));
+    let _ = remove_tree(&tmp);
+    fs::create_dir_all(&tmp)?;
+    let result = (|| -> Result<Vec<Submodule>> {
+        let bare = tmp.join("r.git");
+        let out = git_cmd(git, Some(&tmp)).args(["-c", "protocol.file.allow=always", "clone", "--quiet", "--bare"]).arg(bundle).arg(&bare).output()?;
+        ensure!(out.status.success(), "reading {}: {}", bundle.display(), String::from_utf8_lossy(&out.stderr).trim());
+        let o = git_cmd(git, Some(&tmp)).arg("-C").arg(&bare).args(["cat-file", "blob", &format!("{commit}:.gitmodules")]).output()?;
+        if !o.status.success() {
+            return Ok(Vec::new());
+        }
+        let modules = tmp.join("gitmodules");
+        fs::write(&modules, &o.stdout)?;
+        let o = git_cmd(git, Some(&tmp)).arg("config").arg("--file").arg(&modules).args(["--get-regexp", r"^submodule\..*\.(path|url)$"]).output()?;
+        let mut paths: std::collections::BTreeMap<String, (Option<String>, Option<String>)> = Default::default();
+        for line in String::from_utf8_lossy(&o.stdout).lines() {
+            let Some((key, value)) = line.split_once(' ') else { continue };
+            let Some(rest) = key.strip_prefix("submodule.") else { continue };
+            if let Some(name) = rest.strip_suffix(".path") {
+                paths.entry(name.to_string()).or_default().0 = Some(value.to_string());
+            } else if let Some(name) = rest.strip_suffix(".url") {
+                paths.entry(name.to_string()).or_default().1 = Some(value.to_string());
+            }
+        }
+        let mut out = Vec::new();
+        for (path, url) in paths.into_values().filter_map(|(p, u)| Some((p?, u?))) {
+            let o = git_cmd(git, Some(&tmp)).arg("-C").arg(&bare).args(["ls-tree", commit, "--", &path]).output()?;
+            // `160000 commit <sha>\t<path>`: the commit it's pinned to.
+            let text = String::from_utf8_lossy(&o.stdout);
+            let Some(sha) = text.split_whitespace().nth(2).filter(|_| text.split_whitespace().nth(1) == Some("commit")) else { continue };
+            out.push(Submodule { url: relative_to(repo, &url), commit: sha.to_string() });
+        }
+        Ok(out)
+    })();
+    let _ = remove_tree(&tmp);
+    result
+}
+
+/// A submodule's address made whole, as git makes a relative one (`../other.git`) from the
+/// repo's own.
+fn relative_to(repo: &str, url: &str) -> String {
+    if !url.starts_with("./") && !url.starts_with("../") {
+        return url.to_string();
+    }
+    let mut base: Vec<&str> = repo.trim_end_matches('/').split('/').collect();
+    let mut rest = url;
+    loop {
+        if let Some(r) = rest.strip_prefix("./") {
+            rest = r;
+        } else if let Some(r) = rest.strip_prefix("../") {
+            base.pop();
+            rest = r;
+        } else {
+            break;
+        }
+    }
+    format!("{}/{rest}", base.join("/"))
+}
+
 /// The most of a repo nami fetches: a browser's or a kernel's history is tens of gigabytes.
 const MAX_REPO: u64 = 4 << 30;
 
@@ -293,6 +363,13 @@ mod tests {
         let refs = refs_of(ls.as_bytes());
         assert_eq!(pick(&refs, &GitRef::Head), Some(a.clone()));
         assert_eq!(pick(&refs, &GitRef::Tag("v1".into())), Some(t), "a light tag: the commit itself");
+    }
+
+    #[test]
+    fn a_submodules_address_made_whole() {
+        assert_eq!(relative_to("https://github.com/a/b.git", "../c.git"), "https://github.com/a/c.git");
+        assert_eq!(relative_to("https://github.com/a/b", "../../x/c"), "https://github.com/x/c");
+        assert_eq!(relative_to("https://github.com/a/b.git", "https://gitlab.com/q/r.git"), "https://gitlab.com/q/r.git");
     }
 
     #[test]

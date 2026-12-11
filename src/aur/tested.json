@@ -1,32 +1,63 @@
 {
 "counts": {
-"arch": 2,
-"failed": 5,
-"nixpkgs": 148,
-"total": 155
+"arch": 31,
+"failed": 43,
+"nixpkgs": 201,
+"total": 275
 },
-"date": "2026-12-10",
+"date": "2026-12-11",
 "packages": {
 "1password": {
 "ok": true
 },
+"accounts-qml-module": {
+"arch": {
+"date": "2026-12-10",
+"mb": 505,
+"packages": 144
+},
+"class": "built-on-arch",
+"ok": true,
+"reason": "nixpkgs' libraries didn't build it"
+},
+"adwaita-qt5": {
+"arch": {
+"date": "2026-12-10",
+"mb": 402,
+"packages": 139
+},
+"class": "built-on-arch",
+"ok": true,
+"reason": "aur:adwaita-qt5's PKGBUILD didn't build: build failed (exit status: 1)"
+},
+"adwaita-qt6": {
+"arch": {
+"date": "2026-12-09",
+"mb": 422,
+"packages": 140
+},
+"class": "built-on-arch",
+"ok": true,
+"reason": "aur:adwaita-qt6's PKGBUILD didn't build: build failed (exit status: 1)"
+},
 "airwindows-consolidated-bin": {
 "ok": true
+},
+"amethyst-mod-manager": {
+"class": "fails-on-arch",
+"ok": false,
+"reason": "makepkg failed: its build() failed: Caused by: `cargo metadata` exited with an error:"
 },
 "android-apktool-bin": {
 "ok": true
 },
 "android-sdk-build-tools": {
-"arch": {
-"date": "2026-12-09",
-"mb": 187,
-"packages": 22
-},
-"class": "built-on-arch",
-"ok": true,
-"reason": "aur:android-sdk-build-tools needs libdl.so (needed by opt/android-sdk/build-tools/37.0.0/renderscript/lib/intermediates/x86_64/libc.so), which neither nixpkgs nor Arch's packages have"
+"ok": true
 },
 "android-sdk-platform-tools": {
+"ok": true
+},
+"android-studio": {
 "ok": true
 },
 "antigravity": {
@@ -41,6 +72,11 @@
 "apachedirectorystudio": {
 "ok": true
 },
+"appimagelauncher": {
+"class": "fails-on-arch",
+"ok": false,
+"reason": "makepkg failed: its build() failed: CMakeLists.txt:58 (FetchContent_MakeAvailable)"
+},
 "arch-update": {
 "ok": true
 },
@@ -48,19 +84,27 @@
 "ok": true
 },
 "arduino-ide-bin": {
+"ok": true
+},
+"artcraft-launcher": {
+"class": "fails-on-arch",
+"ok": false,
+"reason": "makepkg failed: its build() failed: warning: build failed, waiting for other jobs to finish..."
+},
+"aseprite": {
 "arch": {
-"date": "2026-12-09",
-"mb": 741,
-"packages": 104
+"date": "2026-12-10",
+"mb": 383,
+"packages": 106
 },
 "class": "built-on-arch",
 "ok": true,
-"reason": "aur:arduino-ide-bin needs libnode.so.72, which nixpkgs doesn't have: making Arch's python run here, for aur:arduino-ide-bin: build failed (exit status: 1)"
+"reason": "nixpkgs' libraries didn't build it"
 },
 "ashell": {
 "class": "fails-on-arch",
 "ok": false,
-"reason": "pacman, fetching Arch's packages failed: error: failed to commit transaction (unexpected error)"
+"reason": "makepkg failed: its build() failed: can't checkout from 'https://github.com/MalpenZibo/softbuffer': you are in the offline mode (--frozen)"
 },
 "aur-auto-vote-git": {
 "ok": true
@@ -71,10 +115,15 @@
 "aur-sync-vote": {
 "ok": true
 },
-"baidunetdisk-bin": {
-"class": "timeout",
+"azahar": {
+"class": "fails-on-arch",
 "ok": false,
-"reason": "didn't finish within the time limit"
+"reason": "makepkg failed: its build() failed: </FindSDL2.cmake>"
+},
+"baidunetdisk-bin": {
+"class": "fails-on-arch",
+"ok": false,
+"reason": "pacman, installing Arch's packages failed: error: failed to prepare transaction (could not satisfy dependencies)"
 },
 "bedrock-on-linux-bin": {
 "ok": true
@@ -100,10 +149,33 @@
 "bruno-bin": {
 "ok": true
 },
+"bubblejail": {
+"arch": {
+"date": "2026-12-10",
+"mb": 564,
+"packages": 179
+},
+"class": "built-on-arch",
+"ok": true,
+"reason": "aur:bubblejail's PKGBUILD didn't build: bubblejail-0.10.4-1-pkgdir didn't build: the Python module jinja2 wasn't found: add `python3Packages.jinja2` to deps"
+},
 "caja-open-any-terminal": {
 "ok": true
 },
+"calibre-bin": {
+"arch": {
+"date": "2026-12-10",
+"mb": 1288,
+"packages": 96
+},
+"class": "built-on-arch",
+"ok": true,
+"reason": "aur:calibre-bin's PKGBUILD didn't build: build failed (exit status: 1)"
+},
 "cbonsai": {
+"ok": true
+},
+"chatgpt-desktop": {
 "ok": true
 },
 "chirp-next": {
@@ -121,14 +193,39 @@
 "claude-desktop-extra": {
 "ok": true
 },
+"claude-mem": {
+"class": "fails-on-arch",
+"ok": false,
+"reason": "makepkg failed: its package() failed: npm error A complete log of this run can be found in: /tmp/.npm/_logs/2026-12-11T05_06_05_065Z-debug-0.log"
+},
 "clice-bin": {
 "ok": true
 },
 "clion-jre": {
 "ok": true
 },
+"cloudflare-warp-bin": {
+"arch": {
+"date": "2026-12-10",
+"mb": 875,
+"packages": 219
+},
+"class": "built-on-arch",
+"ok": true,
+"reason": "aur:cloudflare-warp-bin needs libpcap.so.0.8 (needed by bin/warp-dex), which neither nixpkgs nor Arch's packages have"
+},
+"comfy-desktop": {
+"class": "fails-on-arch",
+"ok": false,
+"reason": "needs electron45, which neither Arch's packages nor the AUR have"
+},
 "concat-bin": {
 "ok": true
+},
+"deckcraft": {
+"class": "fails-on-arch",
+"ok": false,
+"reason": "makepkg failed: its build() failed: warning: build failed, waiting for other jobs to finish..."
 },
 "deckcraft-bin": {
 "ok": true
@@ -139,6 +236,16 @@
 "downgrade": {
 "ok": true
 },
+"dsh-desktop-linux-bin": {
+"arch": {
+"date": "2026-12-10",
+"mb": 1633,
+"packages": 184
+},
+"class": "built-on-arch",
+"ok": true,
+"reason": "aur:dsh-desktop-linux-bin can't run here: (needed by opt/dsh-desktop-linux-bin/resources/runtime/primary-runtime/dependencies/python/bin/python3.12) can't be found"
+},
 "dux-calendar-bin": {
 "ok": true
 },
@@ -148,8 +255,16 @@
 "dux-search-bin": {
 "ok": true
 },
+"dux-shell-git": {
+"ok": true
+},
 "eddiscovery-proton": {
 "ok": true
+},
+"electron38": {
+"class": "too-big",
+"ok": false,
+"reason": "https://github.com/chromium/chromium.git is over 4 GB of git history"
 },
 "electron45-bin": {
 "ok": true
@@ -160,16 +275,30 @@
 "epic-games-launcher-bin": {
 "ok": true
 },
+"euro-office-bin": {
+"ok": true
+},
 "faugus-launcher": {
 "ok": true
 },
 "filee-bin": {
 "ok": true
 },
+"filmcraft": {
+"class": "fails-on-arch",
+"ok": false,
+"reason": "makepkg failed: its build() failed: warning: `filmcraft-text` (manifest) generated 1 warning"
+},
+"flclash-bin": {
+"ok": true
+},
 "foldingathome": {
 "ok": true
 },
 "freetube-bin": {
+"ok": true
+},
+"freshgram-bin": {
 "ok": true
 },
 "git-credential-manager-bin": {
@@ -190,10 +319,41 @@
 "gpu-unlock-firmware": {
 "ok": true
 },
+"grandorgue": {
+"arch": {
+"date": "2026-12-10",
+"mb": 537,
+"packages": 220
+},
+"class": "built-on-arch",
+"ok": true,
+"reason": "aur:grandorgue's PKGBUILD didn't build: build failed (exit status: 1)"
+},
+"gridcraft": {
+"class": "fails-on-arch",
+"ok": false,
+"reason": "makepkg failed: its build() failed: warning: `gridcraft-engine` (manifest) generated 1 warning"
+},
 "gridcraft-bin": {
 "ok": true
 },
 "grok-bot-bin": {
+"ok": true
+},
+"gtk-engine-murrine": {
+"arch": {
+"date": "2026-12-10",
+"mb": 173,
+"packages": 117
+},
+"class": "built-on-arch",
+"ok": true,
+"reason": "aur:gtk-engine-murrine's PKGBUILD didn't build: gtk-engine-murrine-0.98.2-5-pkgdir didn't build: the build stopped: GTK+-2.18 is required to compile murrine"
+},
+"gvim-classic": {
+"ok": true
+},
+"happ-desktop-bin": {
 "ok": true
 },
 "helium-browser-bin": {
@@ -205,11 +365,41 @@
 "herdr-bin": {
 "ok": true
 },
+"hermes-agent": {
+"class": "fails-on-arch",
+"ok": false,
+"reason": "makepkg failed: its build() failed: resolution"
+},
+"heroic-games-launcher": {
+"class": "fails-on-arch",
+"ok": false,
+"reason": "makepkg failed: its build() failed: \u2570\u2500\u25b6 Refusing to run pnpm@12.5.1: its npm registry signature could not be verified (@pnpm/exe.linux-x64@12.5.1: https://registry.npmjs.org/@pnpm%2Fexe.linux-x64: error sending request \u2026"
+},
 "heroic-games-launcher-bin": {
 "ok": true
 },
+"hexchat": {
+"arch": {
+"date": "2026-12-10",
+"mb": 198,
+"packages": 150
+},
+"class": "built-on-arch",
+"ok": true,
+"reason": "aur:hexchat's PKGBUILD didn't build: hexchat-2.16.2-6-pkgdir didn't build: the pkg-config module atk wasn't found: add `atk` to deps"
+},
 "hypr-kdeconnect-fix-git": {
 "ok": true
+},
+"immich-cli": {
+"class": "fails-on-arch",
+"ok": false,
+"reason": "makepkg failed: its build() failed: \u2570\u2500\u25b6 Refusing to run pnpm@12.15.0: its npm registry signature could not be verified (@pnpm/exe.linux-x64@12.15.0: https://registry.npmjs.org/@pnpm%2Fexe.linux-x64: error sending reques\u2026"
+},
+"immich-server": {
+"class": "fails-on-arch",
+"ok": false,
+"reason": "makepkg failed: its build() failed: \u2570\u2500\u25b6 Refusing to run pnpm@12.15.0: its npm registry signature could not be verified (@pnpm/exe.linux-x64@12.15.0: https://registry.npmjs.org/@pnpm%2Fexe.linux-x64: error sending reques\u2026"
 },
 "jailbox-git": {
 "ok": true
@@ -226,6 +416,49 @@
 "kiri-lite-bin": {
 "ok": true
 },
+"kirigami2": {
+"arch": {
+"date": "2026-12-10",
+"mb": 433,
+"packages": 142
+},
+"class": "built-on-arch",
+"ok": true,
+"reason": "aur:kirigami2's PKGBUILD didn't build: kirigami2-5.116.0-3-pkgdir didn't build: the build runs cmake, which isn't there: add `cmake` to build-deps"
+},
+"ktailctl": {
+"class": "fails-on-arch",
+"ok": false,
+"reason": "makepkg failed: its build() failed: make: *** [Makefile:146: all] Error 2"
+},
+"kwi-git": {
+"arch": {
+"date": "2026-12-10",
+"mb": 910,
+"packages": 357
+},
+"class": "built-on-arch",
+"ok": true,
+"reason": "aur:kwi-git's PKGBUILD didn't build: build failed (exit status: 1)"
+},
+"kwin-kiri": {
+"class": "timeout",
+"ok": false,
+"reason": "didn't finish within the time limit"
+},
+"kwin-x11": {
+"arch": {
+"date": "2026-12-10",
+"mb": 699,
+"packages": 289
+},
+"class": "built-on-arch",
+"ok": true,
+"reason": "aur:kwin-x11's PKGBUILD didn't build: kwin-x11-6.7.6-1-pkgdir didn't build: the build runs cmake, which isn't there: add `cmake` to build-deps"
+},
+"ladybird-bin": {
+"ok": true
+},
 "leaf-markdown-viewer-bin": {
 "ok": true
 },
@@ -234,7 +467,32 @@
 "ok": false,
 "reason": "one of Arch's 32-bit (multilib) packages"
 },
+"lib32-giflib": {
+"class": "not-x86_64",
+"ok": false,
+"reason": "one of Arch's 32-bit (multilib) packages"
+},
+"lib32-libpng12": {
+"class": "not-x86_64",
+"ok": false,
+"reason": "one of Arch's 32-bit (multilib) packages"
+},
+"lib32-mpg123": {
+"class": "not-x86_64",
+"ok": false,
+"reason": "one of Arch's 32-bit (multilib) packages"
+},
 "lib32-nvidia-580xx-utils": {
+"class": "not-x86_64",
+"ok": false,
+"reason": "one of Arch's 32-bit (multilib) packages"
+},
+"lib32-obs-vkcapture": {
+"class": "not-x86_64",
+"ok": false,
+"reason": "one of Arch's 32-bit (multilib) packages"
+},
+"lib32-openal": {
 "class": "not-x86_64",
 "ok": false,
 "reason": "one of Arch's 32-bit (multilib) packages"
@@ -247,16 +505,63 @@
 "ok": false,
 "reason": "one of Arch's 32-bit (multilib) packages"
 },
+"libfprint-goodix55b4": {
+"ok": true
+},
+"libsoup": {
+"arch": {
+"date": "2026-12-10",
+"mb": 123,
+"packages": 83
+},
+"class": "built-on-arch",
+"ok": true,
+"reason": "aur:libsoup's PKGBUILD didn't build: build failed (exit status: 1)"
+},
+"libsoup-docs": {
+"ok": true
+},
+"lichii-bin": {
+"ok": true
+},
 "lightcraft-bin": {
 "ok": true
 },
+"limine-mkinitcpio-hook": {
+"class": "fails-on-arch",
+"ok": false,
+"reason": "makepkg failed: its build() failed: BUILD FAILED in 8s"
+},
 "limusic-bin": {
 "ok": true
+},
+"linux-mainline": {
+"class": "kernel",
+"ok": false,
+"reason": "a Linux kernel: nami doesn't change how the computer starts"
+},
+"linux-mainline-docs": {
+"class": "kernel",
+"ok": false,
+"reason": "a Linux kernel: nami doesn't change how the computer starts"
+},
+"linux-mainline-headers": {
+"class": "kernel",
+"ok": false,
+"reason": "a Linux kernel: nami doesn't change how the computer starts"
 },
 "litehtml0.9": {
 "ok": true
 },
 "lmstudio-bin": {
+"ok": true
+},
+"localsend": {
+"class": "fails-on-arch",
+"ok": false,
+"reason": "makepkg failed: its build() failed: [WARN] Failed to setup local cache. Falling back to git clone."
+},
+"localsend-bin": {
 "ok": true
 },
 "logseq-appimage": {
@@ -273,6 +578,21 @@
 },
 "mailcraft-bin": {
 "ok": true
+},
+"makemkv": {
+"class": "fails-on-arch",
+"ok": false,
+"reason": "makepkg, fetching its sources and running its prepare() failed: ==> ERROR: Failure while downloading https://www.makemkv.com/download/makemkv-bin-2.0.0.tar.gz"
+},
+"mavernix": {
+"arch": {
+"date": "2026-12-10",
+"mb": 872,
+"packages": 356
+},
+"class": "built-on-arch",
+"ok": true,
+"reason": "aur:mavernix's PKGBUILD didn't build: build failed (exit status: 1)"
 },
 "microsoft-edge-stable-bin": {
 "ok": true
@@ -292,7 +612,13 @@
 "mullvad-browser-bin": {
 "ok": true
 },
+"naps2-bin": {
+"ok": true
+},
 "nautilus-open-any-terminal": {
+"ok": true
+},
+"needrestart": {
 "ok": true
 },
 "neofetch": {
@@ -304,10 +630,48 @@
 "netbird-server": {
 "ok": true
 },
+"nexus-launcher-bin": {
+"ok": true
+},
 "nordvpn-bin": {
 "ok": true
 },
+"ntfsprogs-plus": {
+"ok": true
+},
+"nvidia-580xx-dkms": {
+"ok": true
+},
+"nvidia-580xx-utils": {
+"ok": true
+},
+"obs-vkcapture": {
+"arch": {
+"date": "2026-12-10",
+"mb": 340,
+"packages": 112
+},
+"class": "built-on-arch",
+"ok": true,
+"reason": "nixpkgs' libraries didn't build it"
+},
+"octopi": {
+"arch": {
+"date": "2026-12-10",
+"mb": 422,
+"packages": 141
+},
+"class": "built-on-arch",
+"ok": true,
+"reason": "aur:qt-sudo's PKGBUILD didn't build: build failed (exit status: 2)"
+},
 "oh-my-pi-bin": {
+"ok": true
+},
+"onlyoffice-bin": {
+"ok": true
+},
+"openchamber-desktop-appimage": {
 "ok": true
 },
 "opencl-nvidia-580xx": {
@@ -318,6 +682,11 @@
 },
 "opencode-bin": {
 "ok": true
+},
+"openlogi": {
+"class": "fails-on-arch",
+"ok": false,
+"reason": "makepkg failed: its build() failed: can't checkout from 'https://github.com/AprilNEA/gpui-kit': you are in the offline mode (--frozen)"
 },
 "openmouse-bridge-bin": {
 "ok": true
@@ -331,17 +700,41 @@
 "orca-slicer-bin": {
 "ok": true
 },
+"orca-slicer-latest-bin": {
+"ok": true
+},
+"organicmaps": {
+"class": "fails-on-arch",
+"ok": false,
+"reason": "makepkg, fetching its sources and running its prepare() failed: its prepare() failed: /w/pkg/PKGBUILD: line 36: git: command not found"
+},
 "osu-lazer-bin": {
+"ok": true
+},
+"pacseek": {
+"ok": true
+},
+"paru": {
 "ok": true
 },
 "paseo-bin": {
 "ok": true
+},
+"pdfcraft": {
+"class": "fails-on-arch",
+"ok": false,
+"reason": "makepkg failed: its build() failed: failed to resolve address for github.com: Temporary failure in name resolution; class=Net (12)"
 },
 "pdfcraft-bin": {
 "ok": true
 },
 "penguin-mail-bin": {
 "ok": true
+},
+"photocraft": {
+"class": "timeout",
+"ok": false,
+"reason": "didn't finish within the time limit"
 },
 "photocraft-bin": {
 "ok": true
@@ -352,10 +745,22 @@
 "pi-coding-agent-bin": {
 "ok": true
 },
+"pikaur": {
+"ok": true
+},
+"pix": {
+"ok": true
+},
 "pixl-bin": {
 "ok": true
 },
+"proton-ge-custom-bin": {
+"ok": true
+},
 "proton-pass-bin": {
+"ok": true
+},
+"protonplus": {
 "ok": true
 },
 "python-djlint": {
@@ -367,22 +772,118 @@
 "qdirstat": {
 "ok": true
 },
+"qt-sudo": {
+"arch": {
+"date": "2026-12-10",
+"mb": 422,
+"packages": 141
+},
+"class": "built-on-arch",
+"ok": true,
+"reason": "aur:qt-sudo's PKGBUILD didn't build: build failed (exit status: 2)"
+},
+"qt6ct-kde": {
+"ok": true
+},
 "quickemu": {
+"ok": true
+},
+"qwarp": {
+"class": "other",
+"ok": false,
+"reason": "asking the AUR for qwarp's newest commit: couldn't reach aur.archlinux.org"
+},
+"raddebugger": {
+"ok": true
+},
+"recomplauncher-bin": {
+"ok": true
+},
+"rsgain": {
+"ok": true
+},
+"rstudio-desktop-bin": {
+"arch": {
+"date": "2026-12-10",
+"mb": 1407,
+"packages": 120
+},
+"class": "built-on-arch",
+"ok": true,
+"reason": "aur:rstudio-desktop-bin needs libR.so (needed by lib/rstudio/resources/app/bin/rsession), which neither nixpkgs nor Arch's packages have"
+},
+"rua": {
+"ok": true
+},
+"rufix": {
 "ok": true
 },
 "rustdesk-bin": {
 "ok": true
 },
+"sanoid": {
+"ok": true
+},
 "shellcheck-bin": {
+"ok": true
+},
+"shelly": {
+"arch": {
+"date": "2026-12-10",
+"mb": 585,
+"packages": 240
+},
+"class": "built-on-arch",
+"ok": true,
+"reason": "aur:shelly's PKGBUILD didn't build: build failed (exit status: 1)"
+},
+"shelly-bin": {
+"ok": true
+},
+"shelly-flatpak-backend": {
+"arch": {
+"date": "2026-12-10",
+"mb": 604,
+"packages": 209
+},
+"class": "built-on-arch",
+"ok": true,
+"reason": "aur:shelly-flatpak-backend's PKGBUILD didn't build: build failed (exit status: 1)"
+},
+"shelly-flatpak-backend-bin": {
+"ok": true
+},
+"sirikali": {
 "ok": true
 },
 "slack-desktop": {
 "ok": true
 },
+"snapcast": {
+"arch": {
+"date": "2026-12-10",
+"mb": 86,
+"packages": 77
+},
+"class": "built-on-arch",
+"ok": true,
+"reason": "aur:snapcast's PKGBUILD didn't build: build failed (exit status: 2)"
+},
 "solidcraft-bin": {
 "ok": true
 },
+"sonic-workspace": {
+"class": "timeout",
+"ok": false,
+"reason": "didn't finish within the time limit"
+},
 "spotifast-bin": {
+"ok": true
+},
+"spotify": {
+"ok": true
+},
+"stably-orca-bin": {
 "ok": true
 },
 "strata-bin": {
@@ -394,10 +895,21 @@
 "subtitleedit": {
 "ok": true
 },
+"sunshine": {
+"class": "fails-on-arch",
+"ok": false,
+"reason": "makepkg failed: its build() failed: third-party/libdisplaydevice/src/common/CMakeLists.txt:18 (include)"
+},
 "sysd-manager": {
 "ok": true
 },
 "tasks-bin": {
+"ok": true
+},
+"teamviewer": {
+"ok": true
+},
+"throne-bin": {
 "ok": true
 },
 "tidemail-bin": {
@@ -406,10 +918,23 @@
 "tmog-bin": {
 "ok": true
 },
+"toaster": {
+"class": "fails-on-arch",
+"ok": false,
+"reason": "makepkg failed: its build() failed: npm error A complete log of this run can be found in: /tmp/.npm/_logs/2026-12-11T05_59_33_664Z-debug-0.log"
+},
 "topgrade": {
 "ok": true
 },
 "topgrade-bin": {
+"ok": true
+},
+"tor-browser-bin": {
+"class": "fails-on-arch",
+"ok": false,
+"reason": "makepkg failed: ==> ERROR: sha256sums does not allow empty values."
+},
+"traur": {
 "ok": true
 },
 "traur-bin": {
@@ -424,6 +949,89 @@
 "ttf-ms-fonts": {
 "ok": true
 },
+"ttf-ms-win11-auto": {
+"arch": {
+"date": "2026-12-10",
+"mb": 83,
+"packages": 5
+},
+"class": "built-on-arch",
+"ok": true,
+"reason": "aur:ttf-ms-win11-auto's PKGBUILD names arial.ttf, which isn't in its AUR repo"
+},
+"ttf-ms-win11-auto-japanese": {
+"arch": {
+"date": "2026-12-10",
+"mb": 77,
+"packages": 5
+},
+"class": "built-on-arch",
+"ok": true,
+"reason": "aur:ttf-ms-win11-auto-japanese's PKGBUILD names arial.ttf, which isn't in its AUR repo"
+},
+"ttf-ms-win11-auto-korean": {
+"arch": {
+"date": "2026-12-10",
+"mb": 44,
+"packages": 5
+},
+"class": "built-on-arch",
+"ok": true,
+"reason": "aur:ttf-ms-win11-auto-korean's PKGBUILD names arial.ttf, which isn't in its AUR repo"
+},
+"ttf-ms-win11-auto-other": {
+"arch": {
+"date": "2026-12-10",
+"mb": 17,
+"packages": 5
+},
+"class": "built-on-arch",
+"ok": true,
+"reason": "aur:ttf-ms-win11-auto-other's PKGBUILD names arial.ttf, which isn't in its AUR repo"
+},
+"ttf-ms-win11-auto-sea": {
+"arch": {
+"date": "2026-12-10",
+"mb": 22,
+"packages": 5
+},
+"class": "built-on-arch",
+"ok": true,
+"reason": "aur:ttf-ms-win11-auto-sea's PKGBUILD names arial.ttf, which isn't in its AUR repo"
+},
+"ttf-ms-win11-auto-thai": {
+"arch": {
+"date": "2026-12-10",
+"mb": 16,
+"packages": 5
+},
+"class": "built-on-arch",
+"ok": true,
+"reason": "aur:ttf-ms-win11-auto-thai's PKGBUILD names arial.ttf, which isn't in its AUR repo"
+},
+"ttf-ms-win11-auto-zh_cn": {
+"arch": {
+"date": "2026-12-10",
+"mb": 99,
+"packages": 5
+},
+"class": "built-on-arch",
+"ok": true,
+"reason": "aur:ttf-ms-win11-auto-zh_cn's PKGBUILD names arial.ttf, which isn't in its AUR repo"
+},
+"ttf-ms-win11-auto-zh_tw": {
+"arch": {
+"date": "2026-12-10",
+"mb": 97,
+"packages": 5
+},
+"class": "built-on-arch",
+"ok": true,
+"reason": "aur:ttf-ms-win11-auto-zh_tw's PKGBUILD names arial.ttf, which isn't in its AUR repo"
+},
+"ttf-nanum": {
+"ok": true
+},
 "tuimessenger-bin": {
 "ok": true
 },
@@ -431,6 +1039,9 @@
 "ok": true
 },
 "tuxtalk-appimage": {
+"ok": true
+},
+"umbriel-git": {
 "ok": true
 },
 "ungoogled-chromium-bin": {
@@ -451,6 +1062,12 @@
 "vesktop-bin": {
 "ok": true
 },
+"vim-classic": {
+"ok": true
+},
+"vim-classic-runtime": {
+"ok": true
+},
 "visual-studio-code-bin": {
 "ok": true
 },
@@ -460,13 +1077,27 @@
 "wechat-bin": {
 "ok": true
 },
+"wemeet-bin": {
+"ok": true
+},
+"win11fonts-auto": {
+"ok": true
+},
 "winbox": {
 "ok": true
 },
 "windscribe-v2-bin": {
 "ok": true
 },
+"wordcraft": {
+"class": "fails-on-arch",
+"ok": false,
+"reason": "makepkg failed: its build() failed: warning: build failed, waiting for other jobs to finish..."
+},
 "wordcraft-bin": {
+"ok": true
+},
+"xdg-desktop-portal-umbriel-git": {
 "ok": true
 },
 "xfwm4-themes": {
@@ -487,7 +1118,15 @@
 "zapret-rust-git": {
 "ok": true
 },
+"zen-browser": {
+"class": "timeout",
+"ok": false,
+"reason": "didn't finish within the time limit"
+},
 "zen-browser-bin": {
+"ok": true
+},
+"zoom": {
 "ok": true
 },
 "zotero-bin": {

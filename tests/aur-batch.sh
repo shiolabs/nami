@@ -11,6 +11,8 @@
 #   STORE_MB=2500  a container frees its store (nami gc) once it's bigger than this
 #   MEM=8g       memory per container
 #   META=<file>  the AUR's packages-meta-v1.json.gz, instead of fetching it
+#   NO_ARCH=1    nixpkgs' builds alone, no makepkg on Arch Linux after one fails (quicker,
+#                for trying a change to them)
 # Out: <out>/report.json, report.csv, summary.md; logs/<name>.log, rows/<name>.json.
 # A package with a row already is skipped: run it again to finish a run that stopped.
 # `touch <out>/stop` ends the run after the packages being built. Past DISK_MAX% (93) of the
@@ -59,7 +61,7 @@ trap cleanup EXIT INT TERM
 i=0
 while [ $i -lt "$jobs" ]; do
   i=$((i + 1))
-  id=$(docker run -d --rm --privileged --memory "${MEM:-8g}" --name "aurbatch-$$-$i" \
+  id=$(docker run -d --rm --privileged --memory "${MEM:-8g}" --name "aurbatch-$$-$i" -e NO_ARCH="${NO_ARCH:-}" \
     -v "$bin":/new/nami:ro -v "$PWD":/src:ro $catalog \
     -v "$out":/out -v "$PWD/tests/aur-batch-inner.sh":/run.sh:ro -v "$PWD/tests/lib/aur-classify.py":/classify.py:ro \
     ubuntu:24.04 bash -c "apt-get -qq update >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get -qq install -y python3 >/dev/null && bash /run.sh $limit $store_mb")

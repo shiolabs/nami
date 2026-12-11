@@ -128,6 +128,46 @@ pub fn exported(data: &[u8]) -> Option<std::collections::BTreeSet<String>> {
     Some(out)
 }
 
+/// The libraries a 64-bit ELF file says it may dlopen (its `.note.dlopen` notes, as
+/// https://systemd.io/ELF_DLOPEN_METADATA/ has them): each note's sonames, any one of which
+/// does. A program runs without them (it asks for them when a feature's used).
+pub fn dlopen_notes(data: &[u8]) -> Vec<Vec<String>> {
+    let mut out = Vec::new();
+    if data.len() < 64 || &data[..4] != b"\x7fELF" || data[4] != 2 || data[5] != 1 {
+        return out;
+    }
+    let u16_at = |o: usize| data.get(o..o + 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as usize);
+    let u32_at = |o: usize| data.get(o..o + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()) as usize);
+    let u64_at = |o: usize| data.get(o..o + 8).map(|b| u64::from_le_bytes(b.try_into().unwrap()) as usize);
+    let (Some(shoff), Some(shentsize), Some(shnum)) = (u64_at(0x28), u16_at(0x3a), u16_at(0x3c)) else { return out };
+    for i in 0..shnum.min(4096) {
+        let h = shoff + i * shentsize;
+        // SHT_NOTE sections; the dlopen ones are told apart by their owner and type.
+        let (Some(7), Some(offset), Some(size), Some(align)) = (u32_at(h + 4), u64_at(h + 0x18), u64_at(h + 0x20), u64_at(h + 0x30)) else { continue };
+        let pad = |n: usize| n.next_multiple_of(align.clamp(4, 8));
+        let mut at = offset;
+        while at + 12 <= offset + size {
+            let (Some(namesz), Some(descsz), Some(kind)) = (u32_at(at), u32_at(at + 4), u32_at(at + 8)) else { break };
+            let name = data.get(at + 12..at + 12 + namesz).unwrap_or_default();
+            let desc_at = at + 12 + pad(namesz);
+            if kind == 0x407c_0c0a && name.starts_with(b"FDO") {
+                let desc = data.get(desc_at..desc_at + descsz).unwrap_or_default();
+                let text = String::from_utf8_lossy(desc);
+                if let Ok(serde_json::Value::Array(list)) = serde_json::from_str::<serde_json::Value>(text.trim_end_matches('\0')) {
+                    for d in list {
+                        let names: Vec<String> = d["soname"].as_array().into_iter().flatten().filter_map(|s| s.as_str().map(String::from)).collect();
+                        if !names.is_empty() {
+                            out.push(names);
+                        }
+                    }
+                }
+            }
+            at = desc_at + pad(descsz);
+        }
+    }
+    out
+}
+
 /// Library names spelled out in a file (`libGL.so.1`): what a program may dlopen.
 pub fn mentioned_libraries(data: &[u8]) -> Vec<String> {
     let mut out = Vec::new();
@@ -200,6 +240,35 @@ mod tests {
         let first = if cfg!(target_arch = "aarch64") { "GLIBC_2.17" } else { "GLIBC_2.2.5" };
         assert!(l.versions.iter().any(|v| v == first), "{:?}", l.versions);
         assert!(!l.versions.iter().any(|v| v == "libc.so.6"));
+    }
+
+    #[test]
+    fn reads_dlopen_notes() {
+        // An ELF header, one note (owner FDO, type 0x407c0c0a, the JSON), its section header.
+        let json = br#"[{"feature":"steam","priority":"suggested","soname":["libsteam_api.so"]},{"soname":["libGLESv1_CM.so.1","libGLES_CM.so.1"]}]"#;
+        let mut note = Vec::new();
+        note.extend(4u32.to_le_bytes());
+        note.extend((json.len() as u32).to_le_bytes());
+        note.extend(0x407c_0c0au32.to_le_bytes());
+        note.extend(b"FDO\0");
+        note.extend(json);
+        note.resize(note.len().next_multiple_of(4), 0);
+        let mut data = vec![0u8; 64];
+        data[..6].copy_from_slice(b"\x7fELF\x02\x01");
+        let note_at = 64;
+        data.extend(&note);
+        let shoff = data.len();
+        data[0x28..0x30].copy_from_slice(&(shoff as u64).to_le_bytes());
+        data[0x3a..0x3c].copy_from_slice(&64u16.to_le_bytes());
+        data[0x3c..0x3e].copy_from_slice(&1u16.to_le_bytes());
+        let mut sh = vec![0u8; 64];
+        sh[4..8].copy_from_slice(&7u32.to_le_bytes());
+        sh[0x18..0x20].copy_from_slice(&(note_at as u64).to_le_bytes());
+        sh[0x20..0x28].copy_from_slice(&(note.len() as u64).to_le_bytes());
+        sh[0x30..0x38].copy_from_slice(&4u64.to_le_bytes());
+        data.extend(sh);
+        assert_eq!(dlopen_notes(&data), vec![vec!["libsteam_api.so".to_string()], vec!["libGLESv1_CM.so.1".into(), "libGLES_CM.so.1".into()]]);
+        assert!(dlopen_notes(b"#!/bin/sh\n").is_empty());
     }
 
     #[test]

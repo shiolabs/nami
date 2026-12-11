@@ -1304,14 +1304,20 @@ pub(crate) fn fetch_url(store: &Store, url: &str, file_name: &str, want: Option<
         }
     }
     crate::say!("fetching {url}");
-    // Two more tries for a network that blinks; an answer like 404 is the answer.
+    // More tries for a network that blinks or a server that's busy for a moment (429, 502,
+    // 503, 504); an answer like 404 is the answer.
     let mut tries = 0;
     let response = loop {
         match store.http().get(url).call() {
-            Err(crate::net::Error::Transport(e)) if tries < 2 => {
+            Err(crate::net::Error::Transport(e)) if tries < 3 => {
                 tries += 1;
-                crate::say!("fetching {url}: {e}; again in {}s", 2 * tries);
-                std::thread::sleep(std::time::Duration::from_secs(2 * tries));
+                crate::say!("fetching {url}: {e}; again in {}s", 3 * tries);
+                std::thread::sleep(std::time::Duration::from_secs(3 * tries));
+            }
+            Err(crate::net::Error::Status(code @ (429 | 502 | 503 | 504), _)) if tries < 3 => {
+                tries += 1;
+                crate::say!("fetching {url}: the server answered {code}; again in {}s", 5 * tries);
+                std::thread::sleep(std::time::Duration::from_secs(5 * tries));
             }
             r => break r.with_context(|| format!("fetching {url}"))?,
         }

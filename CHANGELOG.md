@@ -5,7 +5,7 @@ full notes, the ones the nami app shows in Updates.
 
 ## [0.26.3](docs/releases/0.26.3.md) · 2026-12-11
 
-A program's settings stay in its own file, kept in your config repo and linked into your home.
+A program's settings stay in its own file, kept in your config repo and linked into your home. More AUR packages build.
 
 ## [0.26.2](docs/releases/0.26.2.md) · 2026-12-11
 
