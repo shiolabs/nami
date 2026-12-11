@@ -25,11 +25,14 @@ again for a new catalog), a line per package in the same order, best first
   search/<v>/homebrew-<hash>.json  Homebrew's casks (below), when there are any
   search/<v>/flathub-<hash>.json   Flathub's apps (below), when there are any
   search/<v>/aur-<hash>.json       the AUR's packages' names (below), when there are any
+  search/<v>/same-<hash>.json      which of the sources' packages are the same program
+                         (packaging/same_program.py), when there are any
   search/live            {"v": <v>, "platforms": "x86_64-linux ...", "count": N
                          [, "community": "community-<hash>.json"]
                          [, "homebrew": "homebrew-<hash>.json"]
                          [, "flathub": "flathub-<hash>.json"]
                          [, "aur": "aur-<hash>.json"]
+                         [, "same": "same-<hash>.json"]
                          [, "counts": {"community": n, "homebrew": n, "flathub": n, "aur": n}]}:
                          what the page loads, written last; count is nixpkgs'
                          packages, counts the other sources' (those with any;
@@ -111,6 +114,10 @@ name, "name[TAB votes[TAB o]]" (votes left out when 0; o when it's marked
 out of date). The page searches the names, and asks the site for the rest
 of the ones it shows (version, description, homepage: /search/aur/info,
 worker.js).
+The same program from more than one source (nixpkgs' spotify, flathub:com.spotify.Client,
+cask:spotify, aur:spotify), which the search shows once with each source's mark, is
+packaging/same_program.py's: by names and homepages, the AUR's from its list too. When the
+AUR's list can't be fetched, its packages are matched as the live search's file of them has them.
 Every field is checked: a token or id as nami takes one, text without markup
 or control characters and at most so long, a homepage only an http(s) address
 (else ""). Each file is named by its contents. When one can't be fetched, the
@@ -140,6 +147,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from catalog_versions import get, histories, older, version_of  # noqa: E402
+import same_program  # noqa: E402
 
 if len(sys.argv) < 3:
     sys.exit(__doc__.split("usage: ")[1])
@@ -255,6 +263,7 @@ FLATHUB_ID = re.compile(r"^[A-Za-z_-][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+){2,}$")
 SHA = re.compile(r"^[0-9a-f]{64}$")
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]")
 found = {"homebrew": 0, "flathub": 0, "aur": 0}
+aur_homepages = {}  # the AUR's packages' homepages, for same_program (aur())
 
 
 def plain(v, most):
@@ -427,6 +436,7 @@ def aur():
         votes = p.get("NumVotes")
         votes = votes if isinstance(votes, int) and not isinstance(votes, bool) and votes > 0 else 0
         rows[name] = name + (f"\t{votes or ''}\to" if p.get("OutOfDate") else f"\t{votes}" if votes else "")
+        aur_homepages[name] = web(p.get("URL"))
     return "\n".join(rows[n] for n in sorted(rows))
 
 
@@ -580,6 +590,7 @@ if shared:
     write(os.path.join(folder, live["community"]), text)
     for name, t in texts.items():
         write(os.path.join(folder, name), t)
+listed_rows = {}
 for kind, made in (("homebrew", casks), ("flathub", flathub)):
     try:
         rows = made()
@@ -591,20 +602,33 @@ for kind, made in (("homebrew", casks), ("flathub", flathub)):
         live[kind] = f"{kind}-{hashlib.sha256(text.encode()).hexdigest()[:12]}.json"
         write(os.path.join(folder, live[kind]), text)
     found[kind] = len(rows)
+    listed_rows[kind] = rows
 try:
     listed = aur()
 except (OSError, ValueError, KeyError, TypeError, AttributeError, EOFError) as e:
     print(f"package search: the AUR's packages can't be fetched ({e}); keeping the live search's")
     listed = previous("aur", str)
+    aur_homepages.clear()
 if listed:
     text = json.dumps(listed)
     live["aur"] = f"aur-{hashlib.sha256(text.encode()).hexdigest()[:12]}.json"
     write(os.path.join(folder, live["aur"]), text)
     found["aur"] = listed.count("\n") + 1
+# The same program from more than one source (packaging/same_program.py).
+same = same_program.groups(
+    [same_program.nixpkgs(a, pages.get(a, {}).get("title", ""), clean(entry[a].get("homepage"))) for a in attrs],
+    [same_program.flathub(r[0], r[1], r[3]) for r in listed_rows.get("flathub", []) if isinstance(r, list) and len(r) > 3],
+    [same_program.cask(r[0], r[1], r[4]) for r in listed_rows.get("homebrew", []) if isinstance(r, list) and len(r) > 4],
+    [same_program.aur(n, u) for n, u in aur_homepages.items()],
+    None if aur_homepages else same_program.carry(previous("same", str)))
+if same:
+    text = json.dumps(same_program.text(same))
+    live["same"] = f"same-{hashlib.sha256(text.encode()).hexdigest()[:12]}.json"
+    write(os.path.join(folder, live["same"]), text)
 # How many each other source has, for the page's counts (nixpkgs' is "count").
 others_ = {k: n for k, n in (("community", sum(1 for e in shared if not e.get("under"))), ("homebrew", found["homebrew"]), ("flathub", found["flathub"]), ("aur", found["aur"])) if n}
 if others_:
     live["counts"] = others_
 write(os.path.join(out, "live"), json.dumps(live))
 counts = ", ".join(f"{sum(1 for a in attrs if where[a] & bit):,} on {system}" for system, bit, _, _ in catalogs)
-print(f"package search {v}: {len(names):,} packages ({counts}), {len(pages)} with an app page, {len(shared)} community packages, {found['homebrew']:,} casks, {found['flathub']:,} Flathub apps, {found['aur']:,} AUR packages")
+print(f"package search {v}: {len(names):,} packages ({counts}), {len(pages)} with an app page, {len(shared)} community packages, {found['homebrew']:,} casks, {found['flathub']:,} Flathub apps, {found['aur']:,} AUR packages, {len(same):,} programs from more than one source")

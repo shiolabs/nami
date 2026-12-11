@@ -494,8 +494,15 @@ impl<'a> Aur<'a> {
                 tools.push(dep);
             }
         }
+        // What it names to run with (its own depends, not a sibling's): its programs look in
+        // these for what they load as they run, not only for what they link (winit's
+        // libwayland-client, glutin's libEGL).
+        let mut runtime = Vec::new();
         for d in pkg.build_depends.iter().filter(|d| !multilib.contains(d)) {
             if let Some(dep) = self.dependency(d, what, false, &mut unmatched)? {
+                if pkg.depends.contains(d) && !dep.run.is_empty() {
+                    runtime.push(dep.run.clone());
+                }
                 libs.push(dep);
             }
         }
@@ -606,7 +613,7 @@ impl<'a> Aur<'a> {
         let _ = remove_tree(&tmp);
         let (unpacked, src, unfound) = result?;
         let deps: Vec<String> = libs.iter().map(|d| d.run.clone()).chain(libs.iter().map(|d| d.build.clone())).filter(|p| !p.is_empty()).collect();
-        let built = make::fixup(self.builder, self.index, &job_name, &version, &src, &unpacked.redirects, &deps, !pkg.options.iter().any(|o| o == "!strip"), &unfound).with_context(|| format!("making {what}'s programs run here; nothing was installed"))?;
+        let built = make::fixup(self.builder, self.index, &job_name, &version, &src, &unpacked.redirects, &deps, &runtime, !pkg.options.iter().any(|o| o == "!strip"), &unfound).with_context(|| format!("making {what}'s programs run here; nothing was installed"))?;
         let out = built.install_paths().into_iter().next().context("the build gave nothing")?;
         // (A plugin's library found nowhere was said already.)
         let missing: Vec<(String, String)> = make::unresolved(self.store, &out)?.into_iter().filter(|(l, _)| !unfound.contains(l)).collect();
@@ -951,7 +958,7 @@ impl<'a> Aur<'a> {
             return Ok((Dep { shown, with, ..Default::default() }, pkginfo.provides));
         }
         let deps: Vec<String> = libs.iter().map(|d| d.run.clone()).chain(libs.iter().map(|d| d.build.clone())).filter(|p| !p.is_empty()).collect();
-        let built = make::fixup(self.builder, self.index, &format!("arch-{}", store_name(name)), &version, &src, &unpacked.redirects, &deps, true, &unfound)
+        let built = make::fixup(self.builder, self.index, &format!("arch-{}", store_name(name)), &version, &src, &unpacked.redirects, &deps, &[], true, &unfound)
             .with_context(|| format!("making Arch's {name} run here, for {what}"))?;
         let out = built.install_paths().into_iter().next().context("the build gave nothing")?;
         Ok((Dep { build: out.clone(), run: out, shown, with }, pkginfo.provides))

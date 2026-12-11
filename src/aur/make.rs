@@ -283,10 +283,12 @@ done
 
 /// Job 2: files laid out at `src` (a store path) made to run here: autoPatchelf to `deps`'
 /// libraries, paths into /usr redirected. `strip`: unless the PKGBUILD says `!strip`.
+/// `runtime`: the packages it names to run with (store paths): each one's lib folder goes in
+/// its programs' RUNPATH, for what they load as they run (dlopen) rather than link.
 /// `unfound`: libraries known to be nowhere (said already): autoPatchelf leaves what it can't
 /// find as it is, rather than stopping.
 #[allow(clippy::too_many_arguments)]
-pub fn fixup(builder: &Builder, index: &Index, name: &str, version: &str, src: &str, redirects: &[String], deps: &[String], strip: bool, unfound: &[String]) -> Result<Built> {
+pub fn fixup(builder: &Builder, index: &Index, name: &str, version: &str, src: &str, redirects: &[String], deps: &[String], runtime: &[String], strip: bool, unfound: &[String]) -> Result<Built> {
     let store = builder.store();
     let stdenv = attr_path(index, "stdenv")?;
     // The libraries are only looked in, never set up: their packages' setup hooks aren't run
@@ -317,6 +319,12 @@ pub fn fixup(builder: &Builder, index: &Index, name: &str, version: &str, src: &
     env.insert("dontBuild".into(), "1".into());
     env.insert("installPhase".into(), "runHook preInstall\nmkdir -p $out\ncp -a . $out/\nrunHook postInstall\n".into());
     env.insert("namiLibDirs".into(), lib_dirs.join(" "));
+    // (autoPatchelf puts each one's lib in its programs' RUNPATH, as nixpkgs does for a winit
+    // or glutin program: they dlopen libwayland-client, libxkbcommon, libEGL and libX11.)
+    let runtime = runtime_dependencies(store, runtime);
+    if !runtime.is_empty() {
+        env.insert("runtimeDependencies".into(), runtime.join(" "));
+    }
     // What its programs say they may dlopen (.note.dlopen: Steam's API, an old GLES) is looked
     // for too, but one not found isn't missing: the program runs without it.
     // (And what its files for Android or musl, carried along, link: not run here.)
@@ -347,6 +355,17 @@ pub fn fixup(builder: &Builder, index: &Index, name: &str, version: &str, src: &
         files: vec![(".builder.sh".into(), "source \"$stdenv/setup\"\ngenericBuild\n".into())],
         inputs,
     })
+}
+
+/// Of `runtime` (store paths), those with a lib folder, once each.
+fn runtime_dependencies(store: &Store, runtime: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for p in runtime {
+        if store.phys(p).join("lib").is_dir() && !out.contains(p) {
+            out.push(p.clone());
+        }
+    }
+    out
 }
 
 /// A package built on Arch Linux (onarch.rs), its files at `src` with Arch's libraries in
@@ -711,6 +730,10 @@ mod tests {
         fs::write(store.phys(out).join("lib/libown.so.1"), program(&[], "")).unwrap();
         assert!(own_libraries(&store.phys(out)).unwrap().contains("libown.so.1"));
         assert!(has_library(&store, &[lib.to_string()], "libfoo.so.1") && !has_library(&store, &[lib.to_string()], "libbar.so.2"));
+        // What it runs with: those with a lib folder (where what it dlopens is), once each.
+        let data = "/nix/store/22222222222222222222222222222222-data-1";
+        fs::create_dir_all(store.phys(data).join("share")).unwrap();
+        assert_eq!(runtime_dependencies(&store, &[lib.to_string(), data.to_string(), lib.to_string()]), [lib.to_string()]);
         fs::remove_dir_all(&root).unwrap();
     }
 }

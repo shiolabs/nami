@@ -348,6 +348,117 @@ class PackagesData(unittest.TestCase):
         self.assertNotIn("aur", none)
         self.assertNotIn("counts", none)
 
+    def test_the_same_program_from_each_source(self):
+        catalog = {
+            "spotify": {"name": "spotify-1.2.95", "mainProgram": "spotify", "homepage": "https://www.spotify.com/", "popularity": 9},
+            "spotify-player": {"name": "spotify-player-0.21.0", "homepage": "https://github.com/aome510/spotify-player", "popularity": 3},
+            "code": {"name": "code-0.6.196", "homepage": "https://github.com/just-every/code", "popularity": 1},
+        }
+        with open(os.path.join(self.site, "menu", "rev1", "index-x86_64-linux.json.xz"), "wb") as f:
+            f.write(lzma.compress(json.dumps(catalog).encode()))
+        with open(self.apps, "w") as f:
+            json.dump({"spotify": ["Spotify", "spotify.png", "spotify"]}, f)
+        casks = self.fixture("spotify-casks.json", [
+            {"token": "spotify", "name": ["Spotify"], "desc": "Music streaming service", "homepage": "https://www.spotify.com/", "version": "1.3"},
+            {"token": "spotify-soloist", "name": ["Spotify Soloist"], "desc": "Headless Spotify client", "homepage": "https://developer.spotify.com/documentation/soloist", "version": "latest"},
+        ])
+        api = os.path.join(self.dir, "flathub")
+        self.fixture("flathub/search-1.json", {"totalPages": 1, "hits": [
+            {"app_id": "com.spotify.Client", "name": "Spotify", "summary": "Online music streaming service", "urls": {"homepage": "https://www.spotify.com"}},
+        ]})
+        self.fixture("flathub/appstream.json", [])
+        meta = self.aur_meta("aur.json.gz", [
+            {"Name": "spotify", "NumVotes": 275, "URL": "https://www.spotify.com"},
+            {"Name": "spotify-player-git", "URL": "https://github.com/aome510/spotify-player"},
+            {"Name": "spotify-adblock", "URL": "https://github.com/abba23/spotify-adblock"},
+            {"Name": "code", "URL": "https://github.com/microsoft/vscode"},
+        ])
+        env = {"HOMEBREW_CASKS": casks, "FLATHUB_API": api, "AUR_META": meta}
+        live, files = self.run_it("same", env=env)
+        self.assertRegex(live["same"], r"^same-[0-9a-f]{12}\.json$")
+        # Spotify from all four; spotify-soloist, spotify-adblock, a -git build and another program named code from none.
+        self.assertEqual(json.loads(files[live["same"]]), "spotify\tflathub:com.spotify.Client\tcask:spotify\taur:spotify")
+        # The AUR can't be reached: its package stays with the program as the live search's file had it.
+        os.makedirs(os.path.join(self.site, "search", live["v"]))
+        for name, data in files.items():
+            with open(os.path.join(self.site, "search", live["v"], name), "wb") as f:
+                f.write(data)
+        with open(os.path.join(self.site, "search", "live"), "w") as f:
+            json.dump(live, f)
+        kept, more = self.run_it("same-kept", env={**env, "AUR_META": os.path.join(self.dir, "nowhere")})
+        self.assertEqual(kept["same"], live["same"])
+
+
+sys.path.insert(0, os.path.dirname(SCRIPT))
+import same_program as sp  # noqa: E402
+
+
+class SameProgram(unittest.TestCase):
+    def found(self, nix=(), flat=(), casks=(), aurs=()):
+        return sp.groups([sp.nixpkgs(*a) for a in nix], [sp.flathub(*a) for a in flat], [sp.cask(*a) for a in casks], [sp.aur(*a) for a in aurs])
+
+    def test_homepages(self):
+        self.assertEqual(sp.homepage("https://www.Spotify.com/"), ("spotify.com", "spotify"))
+        self.assertEqual(sp.homepage("http://www.mozilla.com/en-US/firefox/")[1], sp.homepage("https://www.mozilla.org/firefox/")[1])
+        self.assertEqual(sp.homepage("https://example.co.uk/x/index.html"), ("example.co.uk/x", "example"))
+        # A project on a code host is its owner and repository, not the host.
+        self.assertEqual(sp.homepage("https://github.com/aome510/spotify-player/"), ("github.com/aome510/spotify-player", "github.com/aome510/spotify-player"))
+        self.assertEqual(sp.homepage("https://github.com/aome510"), ("github.com/aome510", ""))
+        self.assertEqual(sp.homepage("https://ada.github.io/tool/"), ("ada.github.io/tool", "ada.github.io/tool"))
+        for u in ("", "javascript:alert(1)", "ftp://x.org", "https://localhost/", None):
+            self.assertEqual(sp.homepage(u), ("", ""))
+
+    def test_same_name_and_site(self):
+        self.assertEqual(self.found(
+            nix=[("spotify", "Spotify", "https://www.spotify.com/"), ("firefox", "Firefox", "http://www.mozilla.com/en-US/firefox/")],
+            flat=[("com.spotify.Client", "Spotify", "https://www.spotify.com"), ("org.mozilla.firefox", "Firefox", "https://www.mozilla.org/firefox/")],
+            casks=[("spotify", "Spotify", "https://www.spotify.com/"), ("firefox", "Mozilla Firefox", "https://www.mozilla.org/firefox/")],
+            aurs=[("spotify", "https://www.spotify.com"), ("firefox-bin", "https://www.mozilla.org/en-US/firefox/new/")]),
+            [["spotify", "flathub:com.spotify.Client", "cask:spotify", "aur:spotify"],
+             ["firefox", "flathub:org.mozilla.firefox", "cask:firefox", "aur:firefox-bin"]])
+
+    def test_same_address_and_title(self):
+        # vscode and visual-studio-code: their names differ, their address and titles don't;
+        # the AUR's -bin joins through the cask's name.
+        self.assertEqual(self.found(
+            nix=[("vscode", "Visual Studio Code", "https://code.visualstudio.com/")],
+            flat=[("com.visualstudio.code", "Visual Studio Code", "https://code.visualstudio.com"), ("com.visualstudio.code-oss", "Code - OSS", "https://code.visualstudio.com")],
+            casks=[("visual-studio-code", "Microsoft Visual Studio Code", "https://code.visualstudio.com/"), ("visual-studio-code@insiders", "Microsoft Visual Studio Code Insiders", "https://code.visualstudio.com/insiders/")],
+            aurs=[("visual-studio-code-bin", "https://code.visualstudio.com/"), ("visual-studio-code-insiders-bin", "https://code.visualstudio.com/insiders")]),
+            [["vscode", "flathub:com.visualstudio.code", "cask:visual-studio-code", "aur:visual-studio-code-bin"]])
+
+    def test_a_similar_name_is_another_program(self):
+        self.assertEqual(self.found(
+            nix=[("spotify", "Spotify", "https://www.spotify.com/"), ("code", "", "https://github.com/just-every/code"), ("gimp", "GIMP", "https://www.gimp.org/"),
+                 ("python313Packages.spotify", "", "https://www.spotify.com/")],
+            casks=[("spotify-soloist", "Spotify Soloist", "https://developer.spotify.com/documentation/soloist"), ("gimp@dev", "GIMP development version", "https://www.gimp.org/")],
+            # The same name, another project; the same site, another name; a -git build.
+            aurs=[("code", "https://github.com/microsoft/vscode"), ("spotify-adblock", "https://www.spotify.com"), ("gimp-git", "https://www.gimp.org")]),
+            [])
+        # The same homepage alone isn't enough: a title of one word inside another isn't the same title.
+        self.assertEqual(self.found(nix=[("notes", "Notes", "https://apps.example.org/notes")], casks=[("quick-notes", "Quick Notes", "https://apps.example.org/notes")]), [])
+
+    def test_two_that_fit_as_well_are_neither(self):
+        # Two Flathub apps fit nixpkgs' kate as well: neither joins it.
+        self.assertEqual(self.found(
+            nix=[("kate", "Kate", "https://kate-editor.org")],
+            flat=[("org.kde.kate", "Kate", "https://kate-editor.org/"), ("org.kde.Kate", "Kate", "https://kate-editor.org/")]), [])
+        # One fits better (its id's last part is the very name): it joins.
+        self.assertEqual(self.found(
+            nix=[("kate", "Kate", "https://kate-editor.org")],
+            flat=[("org.kde.kate", "Kate", "https://kate-editor.org/"), ("org.kde.KateNightly", "Kate", "https://kate-editor.org/")]),
+            [["kate", "flathub:org.kde.kate"]])
+
+    def test_without_nixpkgs(self):
+        self.assertEqual(self.found(
+            flat=[("com.discordapp.Discord", "Discord", "https://discord.com/")], casks=[("discord", "Discord", "https://discord.com/")]),
+            [["flathub:com.discordapp.Discord", "cask:discord"]])
+
+    def test_carried(self):
+        carried = sp.carry("spotify\tcask:spotify\taur:spotify\nfirefox\tcask:firefox")
+        self.assertEqual(carried, {"spotify": "aur:spotify", "cask:spotify": "aur:spotify"})
+        self.assertEqual(sp.groups([sp.nixpkgs("spotify", "Spotify", "https://www.spotify.com/")], [], [], [], carried), [["spotify", "aur:spotify"]])
+
 
 if __name__ == "__main__":
     unittest.main()
