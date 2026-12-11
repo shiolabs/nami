@@ -5,7 +5,7 @@ description: "Use nami without a terminal: find apps, keep your setup, run proje
 
 The nami app reads and edits the same files as the `nami` command, keeping your comments, so you can switch between the window, the terminal and your editor at any time. Each page below names the command it runs.
 
-![The nami app on Discover](https://namios.dev/screens/app/discover.webp)
+![The nami app on Apps, at Get Apps](https://namios.dev/screens/app/discover.webp)
 
 ## Open the app
 
@@ -13,10 +13,10 @@ On your distribution, open **nami** from the app menu, or start it from a termin
 
 ```sh
 nami-gui                    # the app
-nami-gui --page installed   # straight to a page: discover, installed, setup, projects, history, sync
+nami-gui --page installed   # straight to a page: get-apps, installed, setup, projects, history, sync
 ```
 
-On a Mac, open **nami** from Applications, Launchpad or Spotlight. It shows what nami does on a Mac: Discover, Installed, Your Setup, Projects and History ([Install on a Mac](install.md#install-on-a-mac)). Discover has Mac apps from Homebrew's casks too, like Google Chrome and Visual Studio Code ([Mac apps from Homebrew's casks](install.md#mac-apps-from-homebrews-casks)).
+On a Mac, open **nami** from Applications, Launchpad or Spotlight. It shows what nami does on a Mac: Apps, Your Setup, Projects and History ([Install on a Mac](install.md#install-on-a-mac)). Get Apps has Mac apps from Homebrew's casks too, like Google Chrome and Visual Studio Code ([Mac apps from Homebrew's casks](install.md#mac-apps-from-homebrews-casks)).
 
 The installer adds the app when the computer has a desktop. Don't want the app? Install with `curl -fsSL https://namios.dev/install | sh -s -- --no-app`. To remove the app: `sudo nami remove nami-gui`. Updates leave it out. To add it later: `sudo nami install nami-gui`.
 
@@ -24,7 +24,7 @@ There's no Apply button: what you change takes effect at once. A change for ever
 
 ## Find and install an app
 
-Search **Discover** for apps and command-line tools, with apps from Flathub below. **Get** installs an app at once.
+**Apps** has two parts at its top: **Get Apps** finds new apps, and **Installed** lists the ones you have. Search **Get Apps** for apps and command-line tools, with apps from Flathub below. **Get** installs an app at once.
 
 On an app's page, choose **Just me** or **System**, and pick an older release under **Version** if you need one. **In Your File** shows the lines the install writes:
 
@@ -35,7 +35,7 @@ packages:
 
 ## Update your apps
 
-**Installed** lists everything you have, with the updates waiting at the top.
+In **Apps**, **Installed** lists everything you have, with the updates waiting at the top.
 
 ![Installed, with the apps you have and the updates waiting](https://namios.dev/screens/app/installed.webp)
 
@@ -53,7 +53,7 @@ On **Installed**, **Storage** opens how full the disk is and how much of it nami
 
 ![Your Setup, with your settings files and the apps they're for](https://namios.dev/screens/app/setup.webp)
 
-Under **Found in your home**, **Keep in nami** adopts a file such as `.bashrc` (`nami home adopt`). When an app changes a file nami keeps, choose **Keep** or **Undo** ([user.nami.yaml](user-nami.md)).
+Under **Found in your home** are the settings files worth keeping: **Keep** adopts one, such as `.bashrc` (`nami home adopt`), and **Keep All** adopts them all. A file with a secret in it says so. When an app changes a file nami keeps, choose **Keep** or **Undo** ([user.nami.yaml](user-nami.md)).
 
 ## Work on a project
 
@@ -82,4 +82,4 @@ On **Sync**, **Keep This Setup on All Your Computers** puts your user.nami.yaml 
 
 ## Uninstall nami
 
-To take nami off your computer, click **Installed**, then **Uninstall nami…** at the bottom. On a Mac, it's also in the menu bar: **nami > Uninstall nami…**. The app tells you what it removes, every app you installed with nami included, and what stays. Then it asks for your password ([Uninstall nami](install.md#uninstall-nami)). On namiOS, nami is the system itself, so there's nothing to uninstall.
+To take nami off your computer, click **Apps**, then **Installed**, then **Uninstall nami…** at the bottom. On a Mac, it's also in the menu bar: **nami > Uninstall nami…**. The app tells you what it removes, every app you installed with nami included, and what stays. Then it asks for your password ([Uninstall nami](install.md#uninstall-nami)). On namiOS, nami is the system itself, so there's nothing to uninstall.

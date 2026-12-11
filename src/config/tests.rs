@@ -1582,3 +1582,46 @@ fn nixpkgs_prefix_is_the_bare_name() {
     assert_eq!(said, [(3, "nothing-like-it isn't in the catalog".to_string())]);
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// A config repo's home/ folders: shared/home/ on every computer, the computer's own over it
+/// file by file, nothing in the YAML; and a computer's etc/ as its /etc files.
+#[test]
+fn home_folders_of_a_config_repo() {
+    let d = std::env::temp_dir().join(format!("nami-home-layout-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    let put = |rel: &str, text: &str| {
+        let p = d.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    };
+    put("shared/user.nami.yaml", "packages: [jq]\n");
+    put("shared/home/.gitconfig", "[user]\n\tname = Ada\n");
+    put("shared/home/.vimrc", "set number\n");
+    put("laptop/ada/user.nami.yaml", "packages:\n  - ../../shared/user.nami.yaml\n  - ripgrep\nfiles:\n  ~/.inputrc: { source: ./mine/inputrc }\n");
+    put("laptop/ada/home/.vimrc", "set number\nset mouse=a\n");
+    put("laptop/ada/home/.inputrc", "ignored: the file says ~/.inputrc itself\n");
+    put("laptop/ada/home/.config/kitty/kitty.conf", "font_size 12\n");
+    put("laptop/ada/mine/inputrc", "set editing-mode vi\n");
+    put("laptop/system.nami.yaml", "packages: [htop]\n");
+    put("laptop/etc/ssh/sshd_config.d/10-mine.conf", "PasswordAuthentication no\n");
+    let d = d.canonicalize().unwrap();
+    let c = load(&d.join("laptop/ada/user.nami.yaml")).unwrap();
+    let files = c.home.unwrap().files;
+    let src = |rel: &str| files.get(rel).and_then(|v| v.get("source")).and_then(serde_yaml::Value::as_str).map(String::from);
+    let mut keys: Vec<&str> = files.keys().filter_map(serde_yaml::Value::as_str).collect();
+    keys.sort();
+    assert_eq!(keys, [".config/kitty/kitty.conf", ".gitconfig", ".inputrc", ".vimrc"]);
+    assert_eq!(src(".gitconfig").as_deref(), Some("../../shared/home/.gitconfig"));
+    // The computer's own file wins over the shared one.
+    assert_eq!(src(".vimrc").as_deref(), Some("./home/.vimrc"));
+    assert_eq!(src(".config/kitty/kitty.conf").as_deref(), Some("./home/.config/kitty/kitty.conf"));
+    // What the file says itself wins over home/.
+    assert_eq!(src(".inputrc").as_deref(), Some("./mine/inputrc"));
+    // The paths are read from the user file's folder, as apply reads them.
+    assert_eq!(std::fs::read_to_string(d.join("laptop/ada").join(src(".gitconfig").unwrap())).unwrap(), "[user]\n\tname = Ada\n");
+
+    // The computer's etc/.
+    let c = load(&d.join("laptop/system.nami.yaml")).unwrap();
+    assert_eq!(c.files.get("/etc/ssh/sshd_config.d/10-mine.conf").and_then(|v| v.get("source")).and_then(serde_yaml::Value::as_str), Some("./etc/ssh/sshd_config.d/10-mine.conf"));
+    let _ = std::fs::remove_dir_all(&d);
+}

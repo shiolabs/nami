@@ -344,10 +344,12 @@ pub fn icon(path: Option<&std::path::Path>, name: &str, size: f32) -> gpui::AnyE
     icon_named(path, name, None, size)
 }
 
-/// A found app's icon: a cask or Flathub app without a picture gets its title's first letter.
+/// A found app's icon: a cask or Flathub app without a picture gets its title's first letter,
+/// an AUR package its name's.
 pub fn app_icon(f: &crate::nami::Found, size: f32) -> gpui::AnyElement {
     let title = if f.cask() || f.flathub() { f.title.as_deref() } else { None };
-    icon_named(f.icon.as_deref(), &f.attr, title, size)
+    let attr = if f.aur() { f.attr.trim_start_matches("aur:") } else { &f.attr };
+    icon_named(f.icon.as_deref(), attr, title, size)
 }
 
 fn from_elsewhere(name: &str) -> bool {
@@ -467,17 +469,63 @@ pub fn app_row(id: ElementId, f: &crate::nami::Found, action: Result<Stateful<Di
 /// A small grey tag: what a package does besides installing its program ("service",
 /// "system files", "shell init", "builds"), or "Community" where a trust word is needed.
 pub fn effect_tag(label: impl Into<gpui::SharedString>) -> Div {
-    div().flex_none().h(px(18.)).px(px(6.)).flex().items_center().rounded(px(5.)).border_1().border_color(color::hairline()).text_size(px(text::CAPTION)).font_weight(FontWeight::MEDIUM).text_color(rgb(color::muted())).child(label.into())
+    let label = tag_said(label.into());
+    div().flex_none().h(px(18.)).px(px(6.)).flex().items_center().rounded(px(5.)).border_1().border_color(color::hairline()).text_size(px(text::CAPTION)).font_weight(FontWeight::MEDIUM).text_color(rgb(color::muted())).child(label)
+}
+
+/// A tag as it's shown: nami's word, with "experimental" (an AUR package's) said as a label.
+pub fn tag_said(t: gpui::SharedString) -> gpui::SharedString {
+    if t.as_ref() == "experimental" { "Experimental".into() } else { t }
 }
 
 /// After a name: where it comes from (its source's mark; a community package's repo too), and
 /// its effects' tags when it has any. `key` keeps each mark's tooltip its own.
 pub fn marks(key: &str, f: &crate::nami::Found) -> Div {
+    marks_picking(key, f, None)
+}
+
+/// A source picked among a program's marks: its package's address.
+pub type Pick = std::rc::Rc<dyn Fn(&str, &mut gpui::Window, &mut gpui::App)>;
+
+/// What a program from more than one source says on its AUR mark.
+pub const AUR_MARK_SAID: &str = "From the AUR · Experimental";
+
+/// `marks`; a program from more than one source has each source's mark, the recommended
+/// first, and with `pick` a mark opens that source's page.
+pub fn marks_picking(key: &str, f: &crate::nami::Found, pick: Option<Pick>) -> Div {
+    let quiet = color::muted();
+    if f.same.len() > 1 {
+        let marks = f.same.iter().map(|a| {
+            let origin = crate::nami::origin_of(a);
+            let said = if origin == crate::nami::Origin::Aur { AUR_MARK_SAID } else { origin.said() };
+            let mark = crate::icons::source_mark(ElementId::Name(format!("src-{key}-{a}").into()), origin.mark(), said, 13., quiet);
+            match pick.clone() {
+                Some(pick) => {
+                    let a = a.clone();
+                    mark.cursor_pointer().on_click(move |_, window, cx| {
+                        cx.stop_propagation();
+                        pick(&a, window, cx);
+                    })
+                }
+                None => mark,
+            }
+        });
+        return div().flex().min_w_0().items_center().gap(px(6.)).child(div().flex().flex_none().items_center().gap(px(4.)).children(marks)).when(!f.effect_tags.is_empty(), |d| d.child(tags_line(f.effect_tags.iter().map(|t| effect_tag(t.clone())))));
+    }
     let origin = f.origin();
-    let mark = crate::icons::source_mark(ElementId::Name(format!("src-{key}-{}", f.attr).into()), origin.mark(), origin.said(), 13., color::muted());
-    div().flex().flex_none().items_center().gap(px(6.)).child(mark)
-        .when(f.community(), |d| d.children(f.repo().map(|r| div().text_size(px(text::META)).text_color(rgb(color::muted())).child(r))))
-        .children(f.effect_tags.iter().map(|t| effect_tag(t.clone())))
+    let mark = crate::icons::source_mark(ElementId::Name(format!("src-{key}-{}", f.attr).into()), origin.mark(), origin.said(), 13., quiet);
+    // (They give way to the name before it: the repo shortens, and the tags that don't fit on
+    // the line go to a second one that's never shown, so a tag is whole or not there.)
+    div().flex().min_w_0().items_center().gap(px(6.)).child(div().flex_none().flex().child(mark))
+        .when(f.community(), |d| d.children(f.repo().map(|r| div().min_w_0().truncate().text_size(px(text::META)).text_color(rgb(quiet)).child(r))))
+        .when(!f.effect_tags.is_empty(), |d| d.child(tags_line(f.effect_tags.iter().map(|t| effect_tag(t.clone())))))
+}
+
+/// Tags on one line, as many as fit whole: the rest wrap to a line that's cut off.
+pub fn tags_line(tags: impl IntoIterator<Item = Div>) -> Div {
+    // (Led by nothing, so even the first wraps away when it doesn't fit whole.)
+    let tags = tags.into_iter().enumerate().map(|(i, t)| t.when(i > 0, |t| t.ml(px(6.))));
+    div().min_w_0().h(px(18.)).overflow_hidden().flex().flex_wrap().items_center().gap_y(px(8.)).child(div().w(px(0.)).h(px(18.))).children(tags)
 }
 
 /// The small label on an app from Flathub.
@@ -486,6 +534,11 @@ pub fn flathub_label() -> Div {
 }
 
 pub fn app_row_with(id: ElementId, f: &crate::nami::Found, line: Option<gpui::AnyElement>, action: gpui::AnyElement) -> Stateful<Div> {
+    app_row_picking(id, f, line, action, None)
+}
+
+/// `app_row_with`, its marks picking a source (`marks_picking`).
+pub fn app_row_picking(id: ElementId, f: &crate::nami::Found, line: Option<gpui::AnyElement>, action: gpui::AnyElement, pick: Option<Pick>) -> Stateful<Div> {
     let line = line.unwrap_or_else(|| div().truncate().child(f.line()).into_any_element());
     div()
         .id(id)
@@ -507,10 +560,11 @@ pub fn app_row_with(id: ElementId, f: &crate::nami::Found, line: Option<gpui::An
                 .flex_col()
                 .child(
                     div().flex().items_center().gap(px(8.)).min_w_0()
-                        .child(div().text_size(px(text::BODY)).font_weight(FontWeight::SEMIBOLD).min_w_0().child(crate::tip::cut(f.name())))
+                        .child(div().flex_none().max_w_full().text_size(px(text::BODY)).font_weight(FontWeight::SEMIBOLD).child(crate::tip::cut(f.name())))
                         .when(!f.flathub() && f.title.as_ref().is_some_and(|t| !t.eq_ignore_ascii_case(&f.attr)), |d| d.child(div().text_size(px(text::META)).text_color(rgb(color::muted())).child(f.attr.clone())))
-                        .child(marks("row", f))
-                        .when(!f.app && !f.community(), |d| d.child(div().text_size(px(text::CAPTION)).px(px(6.)).rounded(px(4.)).bg(color::push()).text_color(rgb(color::muted())).child("command"))),
+                        .child(marks_picking("row", f, pick))
+                        // (An AUR package may be an app or a command: the AUR doesn't say.)
+                        .when(!f.app && !f.community() && !f.aur(), |d| d.child(div().text_size(px(text::CAPTION)).px(px(6.)).rounded(px(4.)).bg(color::push()).text_color(rgb(color::muted())).child("command"))),
                 )
                 .child(div().text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).min_w_0().child(line)),
         )

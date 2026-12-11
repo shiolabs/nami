@@ -175,6 +175,10 @@ pub fn open<V: Explorer>(g: &mut V, found: Option<Found>, attr: String, cx: &mut
                 cx.notify();
             }
         });
+        // The AUR's: the AUR's word on it alone (no kinds, no versions of nixpkgs').
+        if nami::is_aur(&attr) {
+            return;
+        }
         if let Some(kind) = kind {
             let similar = cx.background_executor().spawn(async move { nami::popular(Some(&kind)) }).await.unwrap_or_default();
             let _ = this.update(cx, |g, cx| {
@@ -430,7 +434,7 @@ impl Explorer for Shell {
             crate::Page::Apps => "System Apps",
             crate::Page::Installed => "Installed",
             crate::Page::Storage => "Storage",
-            _ => "Discover",
+            _ => "Get Apps",
         }
         .into()
     }
@@ -506,7 +510,7 @@ pub fn card<V: Explorer>(g: &V, n: usize, f: &Found, cx: &mut Context<V>) -> Sta
         .child(app_icon(f, 44.))
         .child(
             div().flex_1().min_w_0().flex().flex_col().gap(px(2.))
-                .child(div().flex().items_center().gap(px(6.)).min_w_0().child(div().min_w_0().text_size(px(text::BODY)).font_weight(FontWeight::SEMIBOLD).child(crate::tip::cut(f.name()))).child(crate::ui::marks(&format!("card-{n}"), f)))
+                .child(div().flex().items_center().gap(px(6.)).min_w_0().child(div().flex_none().max_w_full().text_size(px(text::BODY)).font_weight(FontWeight::SEMIBOLD).child(crate::tip::cut(f.name()))).child(crate::ui::marks(&format!("card-{n}"), f)))
                 .child(div().text_size(px(text::META)).text_color(rgb(color::muted())).truncate().child(line_of_app(g, ElementId::NamedInteger("card-line".into(), n as u64), f, false, cx))),
         )
         .child(action)
@@ -514,13 +518,29 @@ pub fn card<V: Explorer>(g: &V, n: usize, f: &Found, cx: &mut Context<V>) -> Sta
 }
 
 /// Today's app: one of the most used with screenshots, a different one each day.
+/// Not for Today's App: what only makes sense on another system. Another distribution's
+/// installer or USB writer (Fedora Media Writer writes Fedora), or another distribution's (or
+/// Flathub's) own way to install apps, where nami installs them.
+pub fn for_another_system(f: &Found) -> bool {
+    const PROGRAMS: [&str; 14] = ["mediawriter", "fedora-media-writer", "rpi-imager", "usb-creator", "mintstick", "mintinstall", "pamac", "octopi", "synaptic", "gnome-software", "discover", "bazaar", "warehouse", "ventoy"];
+    const SYSTEMS: [&str; 10] = ["fedora", "ubuntu", "debian", "arch linux", "manjaro", "linux mint", "raspberry pi os", "opensuse", "pop!_os", "elementary os"];
+    let last = |s: &str| s.rsplit(['.', ':', '/']).next().unwrap_or(s).to_lowercase();
+    let (attr, name) = (last(&f.attr), f.name().to_lowercase());
+    let ids: Vec<String> = f.desktop.iter().map(|d| last(d.trim_end_matches(".desktop"))).collect();
+    if PROGRAMS.iter().any(|p| attr == *p || name == *p || name.replace(' ', "-") == *p || ids.iter().any(|i| i == p)) {
+        return true;
+    }
+    let said = format!("{} {}", f.name(), f.line()).to_lowercase();
+    SYSTEMS.iter().any(|s| said.contains(s))
+}
+
 pub fn feature<V: Explorer>(g: &mut V, list: &[Found], cx: &mut Context<V>) {
     let e = g.explore();
     if e.featured.is_some() || e.featuring {
         return;
     }
-    // A cask has no about text; its screenshots are enough.
-    let picks: Vec<&Found> = list.iter().take(40).filter(|f| !f.screenshots.is_empty() && (f.about.is_some() || f.cask())).collect();
+    // A cask has no about text; its screenshots are enough. (Not what's only for another system.)
+    let picks: Vec<&Found> = list.iter().take(40).filter(|f| !f.screenshots.is_empty() && (f.about.is_some() || f.cask()) && !for_another_system(f)).collect();
     let day = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() / 86400).unwrap_or(0) as usize;
     let Some(pick) = picks.get(day % picks.len().max(1)).map(|f| f.attr.clone()) else { return };
     e.featuring = true;
@@ -665,7 +685,7 @@ fn tile<V: Explorer>(g: &V, id: &str, n: usize, f: &Found, cx: &mut Context<V>) 
         .child(app_icon(f, 48.))
         .child(
             div().flex().flex_col().gap(px(2.)).min_w_0()
-                .child(div().flex().items_center().gap(px(6.)).min_w_0().child(div().min_w_0().text_size(px(text::BODY)).font_weight(FontWeight::SEMIBOLD).child(crate::tip::cut(f.name()))).child(crate::ui::marks(&format!("{id}-{n}"), f)))
+                .child(div().flex().items_center().gap(px(6.)).min_w_0().child(div().flex_none().max_w_full().text_size(px(text::BODY)).font_weight(FontWeight::SEMIBOLD).child(crate::tip::cut(f.name()))).child(crate::ui::marks(&format!("{id}-{n}"), f)))
                 .child(match g.doing(f) {
                     Some(Doing::Going { note: Some(_), .. } | Doing::Failed { .. } | Doing::Done { .. }) => div().h(px(36.)).text_size(px(text::META)).line_height(px(18.)).text_color(rgb(color::muted())).child(line_of_app(g, ElementId::NamedInteger(format!("{id}-line").into(), n as u64), f, true, cx)),
                     _ => div().h(px(36.)).text_size(px(text::META)).line_height(px(18.)).text_color(rgb(color::muted())).line_clamp(2).text_ellipsis().child(f.line()),
@@ -691,7 +711,7 @@ fn row_head<V: Explorer>(title: &str, kind: Option<&'static str>, n: usize, cx: 
 pub fn browse<V: Explorer>(g: &mut V, cx: &mut Context<V>) -> Div {
     load(g, cx);
     let kind = g.explore().kind;
-    let kinds = std::iter::once((None, "Discover")).chain(KINDS.iter().map(|(k, n)| (Some(*k), *n))).enumerate().map(|(i, (k, name))| {
+    let kinds = std::iter::once((None, "Featured")).chain(KINDS.iter().map(|(k, n)| (Some(*k), *n))).enumerate().map(|(i, (k, name))| {
         pill(ElementId::NamedInteger("kind".into(), i as u64), name, kind == k).h(px(28.)).text_size(px(text::META)).on_click(cx.listener(move |this, _, _, cx| {
             this.explore().kind = k;
             this.explore().shown = PAGE;
@@ -871,13 +891,19 @@ fn quiet_popup(id: &'static str, label: &str, choices: Vec<(String, String)>, cu
         }))
 }
 
-/// The sources an app's page offers, nixpkgs' first: its own attr and `also`'s.
+/// The sources an app's page offers, nixpkgs' first, then Flathub's, Homebrew's and the
+/// AUR's: its own attr, `same`'s and `also`'s.
 pub fn sources_of(f: &Found) -> Vec<String> {
-    let mut all: Vec<String> = std::iter::once(f.attr.clone()).chain(f.also.iter().cloned()).collect();
-    all.dedup();
+    let mut all: Vec<String> = Vec::new();
+    for s in std::iter::once(&f.attr).chain(&f.same).chain(&f.also) {
+        if !all.contains(s) {
+            all.push(s.clone());
+        }
+    }
     all.sort_by_key(|s| match s {
         s if s.starts_with("flathub:") => 1,
         s if s.starts_with("cask:") => 2,
+        s if nami::is_aur(s) => 3,
         _ => 0,
     });
     all
@@ -889,6 +915,8 @@ pub fn source_name(attr: &str) -> &'static str {
         nami::Origin::Flathub.name()
     } else if attr.starts_with("cask:") {
         nami::Origin::Homebrew.name()
+    } else if nami::is_aur(attr) {
+        nami::Origin::Aur.name()
     } else {
         nami::Origin::Nixpkgs.name()
     }
@@ -914,11 +942,13 @@ pub fn other_source(f: &Found, attr: &str) -> Found {
     let mut o = f.clone();
     o.also = sources_of(f).into_iter().filter(|s| s != attr).collect();
     o.attr = attr.to_string();
-    o.source = match source_name(attr) {
-        "Flathub" => Some("flathub".into()),
-        "Homebrew" => Some("cask".into()),
+    o.source = match nami::origin_of(attr) {
+        nami::Origin::Flathub => Some("flathub".into()),
+        nami::Origin::Homebrew => Some("cask".into()),
+        nami::Origin::Aur => Some("aur".into()),
         _ => None,
     };
+    o.same = Vec::new();
     (o.version, o.publisher, o.license, o.installed, o.builds_here, o.unavailable) = (String::new(), None, None, false, false, None);
     (o.effects, o.effect_tags, o.screenshots) = (Vec::new(), Vec::new(), Vec::new());
     o
@@ -960,6 +990,9 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     }
     if f.also.is_empty() {
         f.also = view.first.as_ref().map(|first| first.also.clone()).unwrap_or_default();
+    }
+    if f.same.is_empty() {
+        f.same = view.first.as_ref().map(|first| first.same.clone()).unwrap_or_default();
     }
     let listed = g.listed(&attr);
     let pinned: Option<String> = listed.clone().flatten();
@@ -1125,9 +1158,9 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
 
     let licence = if f.unfree { "Not free software" } else { "Free software" };
     // Where it's from, first, with its source's mark; then what it does besides, as tags.
-    let by = f.publisher.as_ref().filter(|_| f.flathub()).map(|p| format!("by {p}"));
-    // Casks don't say their licence.
-    let rest = [by, (!f.version.is_empty()).then(|| format!("Version {}", f.version)), (!f.cask()).then(|| licence.to_string())].into_iter().flatten().collect::<Vec<_>>();
+    let by = f.publisher.as_ref().filter(|_| f.flathub()).map(|p| format!("by {p}")).or_else(|| f.publisher.as_ref().filter(|_| f.aur()).map(|p| format!("maintained by {p}")));
+    // Casks don't say their licence; the AUR's say theirs in their own words.
+    let rest = [by, (!f.version.is_empty()).then(|| format!("Version {}", f.version)), (!f.cask() && !f.aur()).then(|| licence.to_string())].into_iter().flatten().collect::<Vec<_>>();
     let origin = f.origin();
     let meta = div().flex().flex_wrap().items_center().gap(px(6.))
         .child(crate::icons::source_mark("app-src", origin.mark(), origin.said(), 14., color::muted()))
@@ -1161,6 +1194,10 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
         None => false,
     };
     match &view.versions {
+        _ if f.aur() => {
+            let now = if f.version.is_empty() { String::new() } else { format!("Version {}. ", f.version) };
+            versions = versions.child(quiet(format!("{now}The AUR has only the newest version of a package.")));
+        }
         _ if f.cask() => {
             let now = if f.version.is_empty() { String::new() } else { format!("Version {}. ", f.version) };
             versions = versions.child(quiet(format!("{now}Homebrew's casks have only the newest version of an app.")));
@@ -1335,6 +1372,17 @@ mod tests {
 
     fn found(attr: &str, also: &[&str]) -> Found {
         serde_json::from_value(json!({ "attr": attr, "also": also })).unwrap()
+    }
+
+    #[test]
+    fn todays_app_is_never_for_another_system() {
+        let app = |attr: &str, summary: &str| -> Found { serde_json::from_value(json!({ "attr": attr, "summary": summary })).unwrap() };
+        assert!(for_another_system(&app("mediawriter", "Create a Fedora live USB drive")));
+        assert!(for_another_system(&app("flathub:org.fedoraproject.MediaWriter", "A tool to write images")));
+        assert!(for_another_system(&app("flathub:io.github.kolunmi.Bazaar", "Discover and install apps")));
+        assert!(for_another_system(&app("rpi-imager", "Raspberry Pi imaging utility")));
+        assert!(!for_another_system(&app("firefox", "Fast, Private & Safe Web Browser")));
+        assert!(!for_another_system(&app("flathub:org.kicad.KiCad", "An EDA suite for schematic and circuit board design")));
     }
 
     #[test]

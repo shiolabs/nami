@@ -1091,7 +1091,7 @@
     "after_help": null,
     "aliases": [],
     "args": [
-      "Arg { id: \"config\", help: Some(StyledStr(\"The nami file to write kept changes into\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(2), long: Some(\"config\"), disp_ord: Some(4), val_names: [\"CONFIG\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+      "Arg { id: \"config\", help: Some(StyledStr(\"The nami file to write kept changes into\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(2), long: Some(\"config\"), disp_ord: Some(6), val_names: [\"CONFIG\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
@@ -1099,13 +1099,17 @@
     "long_about": "Keep or undo what apps changed in their settings\n\nSettings files apps change: the ones linked from your config repo and the ones marked mutable. What apps changed, keeping or undoing it, and moving a file into your repo (adopt)",
     "subcommands": {
       "adopt": {
-        "about": "Keep an app's settings file in your config repo: it moves to files/ next to your nami file and is linked back, then apply",
+        "about": "Keep files or whole folders of your home in your setup: each is copied into home/ next to your nami file and linked back, then apply. Without files: what's worth keeping here",
         "after_help": null,
         "aliases": [],
         "args": [
           "Arg { id: \"files\", action: Some(Append), value_parser: Some(ValueParser::string), settings: ArgFlags(0), val_names: [\"FILES\"], num_vals: Some(1..), index: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"dry_run\", help: Some(StyledStr(\"Show what would move and what your nami file would say, change nothing\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"dry-run\"), disp_ord: Some(0), val_names: [\"DRY_RUN\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
-          "Arg { id: \"config\", help: Some(StyledStr(\"The nami file to write kept changes into\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(2), long: Some(\"config\"), disp_ord: Some(4), val_names: [\"CONFIG\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"dry_run\", help: Some(StyledStr(\"Show what would be kept, change nothing\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"dry-run\"), disp_ord: Some(0), val_names: [\"DRY_RUN\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"this_computer\", help: Some(StyledStr(\"In a config repo: this computer's home/ (<computer>/<login>/home), not shared/home\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"this-computer\"), disp_ord: Some(1), val_names: [\"THIS_COMPUTER\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"all\", help: Some(StyledStr(\"Without files: keep everything listed (asks first)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"all\"), disp_ord: Some(2), val_names: [\"ALL\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"yes\", help: Some(StyledStr(\"With --all: don't ask\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), short: Some('y'), long: Some(\"yes\"), disp_ord: Some(3), val_names: [\"YES\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"json\", help: Some(StyledStr(\"Without files: what's worth keeping, as JSON\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"json\"), disp_ord: Some(4), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"config\", help: Some(StyledStr(\"The nami file to write kept changes into\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(2), long: Some(\"config\"), disp_ord: Some(6), val_names: [\"CONFIG\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
@@ -1119,7 +1123,7 @@
         "aliases": [],
         "args": [
           "Arg { id: \"json\", action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"json\"), disp_ord: Some(0), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
-          "Arg { id: \"config\", help: Some(StyledStr(\"The nami file to write kept changes into\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(2), long: Some(\"config\"), disp_ord: Some(4), val_names: [\"CONFIG\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"config\", help: Some(StyledStr(\"The nami file to write kept changes into\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(2), long: Some(\"config\"), disp_ord: Some(6), val_names: [\"CONFIG\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
@@ -1142,7 +1146,35 @@
         "aliases": [],
         "args": [
           "Arg { id: \"files\", action: Some(Append), value_parser: Some(ValueParser::string), settings: ArgFlags(0), val_names: [\"FILES\"], num_vals: Some(1..), index: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"config\", help: Some(StyledStr(\"The nami file to write kept changes into\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(2), long: Some(\"config\"), disp_ord: Some(4), val_names: [\"CONFIG\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"config\", help: Some(StyledStr(\"The nami file to write kept changes into\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(2), long: Some(\"config\"), disp_ord: Some(6), val_names: [\"CONFIG\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
+        ],
+        "hidden": false,
+        "long_about": null,
+        "subcommands": {}
+      },
+      "list": {
+        "about": "What your setup's home/ folders link, and what's worth keeping",
+        "after_help": null,
+        "aliases": [],
+        "args": [
+          "Arg { id: \"json\", action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"json\"), disp_ord: Some(0), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"config\", help: Some(StyledStr(\"The nami file to write kept changes into\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(2), long: Some(\"config\"), disp_ord: Some(6), val_names: [\"CONFIG\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
+        ],
+        "hidden": false,
+        "long_about": null,
+        "subcommands": {}
+      },
+      "move": {
+        "about": "Move files your nami file gives with source: (files/, from nami 0.26.3) into home/, and take those lines out, then apply",
+        "after_help": null,
+        "aliases": [],
+        "args": [
+          "Arg { id: \"dry_run\", help: Some(StyledStr(\"Show what would move and what your nami file would say, change nothing\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"dry-run\"), disp_ord: Some(0), val_names: [\"DRY_RUN\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"config\", help: Some(StyledStr(\"The nami file to write kept changes into\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(2), long: Some(\"config\"), disp_ord: Some(6), val_names: [\"CONFIG\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
@@ -1156,7 +1188,7 @@
         "aliases": [],
         "args": [
           "Arg { id: \"files\", action: Some(Append), value_parser: Some(ValueParser::string), settings: ArgFlags(0), val_names: [\"FILES\"], num_vals: Some(1..), index: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"config\", help: Some(StyledStr(\"The nami file to write kept changes into\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(2), long: Some(\"config\"), disp_ord: Some(4), val_names: [\"CONFIG\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"config\", help: Some(StyledStr(\"The nami file to write kept changes into\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(2), long: Some(\"config\"), disp_ord: Some(6), val_names: [\"CONFIG\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
@@ -1197,7 +1229,7 @@
     "after_help": null,
     "aliases": [],
     "args": [
-      "Arg { id: \"path\", help: Some(StyledStr(\"A flake (its directory or flake.nix), shell.nix, a home-manager file (home.nix or a module), a NixOS configuration.nix; or a computer: / (Ubuntu, Debian), or Windows' disk\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(1), val_names: [\"PATH\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
+      "Arg { id: \"path\", help: Some(StyledStr(\"A flake (its directory or flake.nix), shell.nix, a home-manager file (home.nix or a module), a NixOS configuration.nix; a dotfiles repo or Stow folder (its files go into home/); or a computer: / (Ubuntu, Debian), or Windows' disk\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(1), val_names: [\"PATH\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"out\", help: Some(StyledStr(\"A computer: the config repo to write (default ~/nami-config); run again, it merges\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(0), long: Some(\"out\"), disp_ord: Some(0), val_names: [\"OUT\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"user\", help: Some(StyledStr(\"A computer: whose settings, when several people use it\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"user\"), disp_ord: Some(1), val_names: [\"USER\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"repo\", help: Some(StyledStr(\"A computer: the repo's address once pushed (github:you/nami-config), for your first login\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"repo\"), disp_ord: Some(2), val_names: [\"REPO\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
@@ -1878,6 +1910,19 @@
         "long_about": null,
         "subcommands": {}
       },
+      "clean": {
+        "about": "git's filter for home/ and etc/ files: their secrets sealed as git takes them in (stdin to stdout)",
+        "after_help": null,
+        "aliases": [],
+        "args": [
+          "Arg { id: \"path\", action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(1), val_names: [\"PATH\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
+        ],
+        "hidden": true,
+        "long_about": null,
+        "subcommands": {}
+      },
       "edit": {
         "about": "Edit a nami file in $EDITOR with its secrets opened; they're sealed again after",
         "after_help": null,
@@ -1948,6 +1993,19 @@
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
         "hidden": false,
+        "long_about": null,
+        "subcommands": {}
+      },
+      "smudge": {
+        "about": "git's filter for home/ and etc/ files: their secrets opened as git writes them out",
+        "after_help": null,
+        "aliases": [],
+        "args": [
+          "Arg { id: \"path\", action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(1), val_names: [\"PATH\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
+        ],
+        "hidden": true,
         "long_about": null,
         "subcommands": {}
       }

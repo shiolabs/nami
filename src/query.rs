@@ -56,6 +56,24 @@ pub struct Item {
     /// or the catalog's name on a cask's.
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
     pub also: Vec<String>,
+    /// The same program from each source this computer installs from, the recommended first
+    /// (nixpkgs', Flathub's, Homebrew's, the AUR's), this one among them: as namios.dev's
+    /// search has it (same.rs). Empty when it's from one source alone.
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub same: Vec<String>,
+}
+
+impl Item {
+    /// One with nothing known but its attr (tests).
+    #[cfg(test)]
+    pub fn bare(attr: &str) -> Item {
+        Item {
+            attr: attr.to_string(), name: attr.to_string(), version: String::new(), description: None, homepage: None, license: None, app: false, installed: false,
+            program: None, icon: None, unfree: false, builds_here: false, publisher: None, title: None, summary: None, about: None, categories: Vec::new(),
+            screenshots: Vec::new(), popularity: None, desktop: Vec::new(), source: None, unavailable: None, community: None, effects: Vec::new(),
+            effect_tags: Vec::new(), also: Vec::new(), same: Vec::new(),
+        }
+    }
 }
 
 /// The kinds of app people browse: key, name, and the freedesktop categories each takes in.
@@ -154,7 +172,7 @@ pub fn item(attr: &str, pkg: Option<&Package>, name: &str, installed: &[Entry], 
         unavailable: None,
         community: None,
         effects: Vec::new(),
-        effect_tags: Vec::new(), also: Vec::new(),
+        effect_tags: Vec::new(), also: Vec::new(), same: Vec::new(),
     }
 }
 

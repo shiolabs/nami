@@ -1,4 +1,5 @@
-//! Your setup on all your computers (`nami sync`): your user.nami.yaml kept the same on each through a
+//! Your setup on all your computers (`nami sync`): your user.nami.yaml, and the home/ folder beside
+//! it (your dotfiles, their secrets sealed), kept the same on each through a
 //! private git repo of your own. Nothing of ours in between, and no password in any file: git's
 //! own sign-in (gh's, SSH keys, a credential helper) does that.
 //!
@@ -356,13 +357,17 @@ pub fn summary(before: &str, after: &str) -> String {
 pub struct Place {
     pub user_file: PathBuf,
     pub state: PathBuf,
+    /// Your home: where a file's version that lost a clash is kept.
+    pub home: PathBuf,
+    /// The age key to seal and open home/'s secrets with, instead of yours (tests).
+    pub key: Option<PathBuf>,
 }
 
 impl Place {
     pub fn mine() -> Place {
         let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
         let state = std::env::var_os("XDG_STATE_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| home.join(".local/state"));
-        Place { user_file: crate::config::user_file(), state: state.join("nami/setup-sync") }
+        Place { user_file: crate::config::user_file(), state: state.join("nami/setup-sync"), home, key: None }
     }
     fn settings(&self) -> PathBuf {
         self.state.join("settings.json")
@@ -491,6 +496,204 @@ pub fn this_computer() -> (String, String, String) {
     (name, id, system)
 }
 
+
+// ---------- home/: your dotfiles, file by file ----------
+
+/// What syncing home/ decided for one file.
+#[derive(Debug, Default)]
+struct HomeSync {
+    /// Files to write in the repo (sealed), or None to take out.
+    send: Vec<(String, Option<Vec<u8>>)>,
+    /// What changed here, said.
+    took: Vec<String>,
+    /// What was sent, said.
+    sent: Vec<String>,
+    clashes: Vec<Clash>,
+    notes: Vec<String>,
+}
+
+/// home/ beside the user file: the folder a sync carries.
+fn home_dir_of(place: &Place) -> PathBuf {
+    let real = std::fs::canonicalize(&place.user_file).unwrap_or_else(|_| place.user_file.clone());
+    real.parent().unwrap_or(Path::new(".")).join(crate::dotfiles::HOME)
+}
+
+/// The keys that open secrets here, and who secrets are sealed for (made the first time one
+/// is sealed: your key, as `nami secret seal` does it).
+struct Sealing<'a> {
+    place: &'a Place,
+    keys: crate::secrets::Keys,
+    recipients: std::cell::OnceCell<Result<Vec<(String, String)>, String>>,
+}
+
+impl Sealing<'_> {
+    fn new(place: &Place) -> Sealing<'_> {
+        let keys = match &place.key {
+            Some(k) => crate::secrets::Keys::file(k).unwrap_or_else(|_| crate::secrets::Keys::without_asking().0),
+            None => crate::secrets::Keys::without_asking().0,
+        };
+        Sealing { place, keys, recipients: std::cell::OnceCell::new() }
+    }
+
+    fn recipients(&self) -> Result<Vec<(String, String)>> {
+        let r = self.recipients.get_or_init(|| match &self.place.key {
+            Some(k) => crate::secrets::public_of(k).map(|p| vec![("me".to_string(), p)]).map_err(|e| format!("{e:#}")),
+            None => crate::secrets::recipients_for_sealing(&self.place.user_file).map_err(|e| format!("{e:#}")),
+        });
+        r.clone().map_err(|e| anyhow::anyhow!(e))
+    }
+}
+
+fn read_bytes(p: &Path) -> Option<Vec<u8>> {
+    p.symlink_metadata().ok().filter(|m| m.is_file())?;
+    std::fs::read(p).ok()
+}
+
+/// A file's time, in seconds.
+fn mtime(p: &Path) -> u64 {
+    std::fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs())
+}
+
+/// A free `<file>.nami-backup` beside ~/<rel>, for the version that lost.
+fn kept_beside(home: &Path, rel: &str, bytes: &[u8]) -> Result<String> {
+    let first = home.join(format!("{rel}.nami-backup"));
+    let at = if first.symlink_metadata().is_err() { first } else { (1..).map(|n| home.join(format!("{rel}.nami-backup-{n}"))).find(|p| p.symlink_metadata().is_err()).unwrap() };
+    std::fs::create_dir_all(at.parent().unwrap())?;
+    crate::secrets::install_file(&at, bytes, 0o600)?;
+    Ok(format!("~/{}", at.strip_prefix(home).unwrap_or(&at).display()))
+}
+
+/// Each file of home/ against the repo's and the last agreed one: one side's change is
+/// taken; both sides' are merged setting by setting where nami reads the format, the newer
+/// winning a setting both changed; any other file the newer wins whole. The version that lost
+/// is kept beside your file (`~/<file>.nami-backup`). What goes to the repo is sealed.
+fn sync_home(place: &Place, git: &Git, dir: &Path, remote: &str, head: Option<&str>, seal: &Sealing) -> Result<HomeSync> {
+    let mine = home_dir_of(place);
+    let base_dir = place.state.join("base-home");
+    let mut out = HomeSync::default();
+    let theirs_list: Vec<String> = match head {
+        Some(_) => git.out(dir, &["ls-tree", "-r", "--name-only", remote, "--", &format!("{}/", crate::dotfiles::HOME)]).unwrap_or_default().lines().filter_map(|l| l.strip_prefix(&format!("{}/", crate::dotfiles::HOME)).map(String::from)).collect(),
+        None => Vec::new(),
+    };
+    let mut all: Vec<String> = crate::dotfiles::files_in(&mine).into_iter().chain(theirs_list.iter().cloned()).chain(crate::dotfiles::files_in(&base_dir)).filter(|r| crate::home::check_rel(r).is_ok()).collect();
+    all.sort();
+    all.dedup();
+    for rel in all {
+        let here = mine.join(&rel);
+        if here.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink()) {
+            continue;
+        }
+        let ours = read_bytes(&here);
+        let base = read_bytes(&base_dir.join(&rel));
+        let sealed: Option<Vec<u8>> = theirs_list.contains(&rel).then(|| git.bytes(dir, &["show", &format!("{remote}:{}/{rel}", crate::dotfiles::HOME)])).flatten();
+        let theirs = match &sealed {
+            None => None,
+            Some(b) => match std::str::from_utf8(b) {
+                Ok(t) if crate::home_secrets::has_sealed(t) => match crate::home_secrets::open(&rel, t, &seal.keys) {
+                    Ok(o) => Some(o.into_bytes()),
+                    Err(e) => {
+                        // Never replaced by what can't be read: this one's stays, here and there.
+                        out.notes.push(format!("~/{rel}: {e:#}; this computer's stays as it is ({})", crate::secrets::access_hint()));
+                        continue;
+                    }
+                },
+                _ => Some(b.clone()),
+            },
+        };
+        let theirs_time = || git.out(dir, &["log", "-1", "--format=%ct", remote, "--", &format!("{}/{rel}", crate::dotfiles::HOME)]).and_then(|t| t.trim().parse::<u64>().ok()).unwrap_or(0);
+        let now: Option<Vec<u8>> = if ours == theirs {
+            ours.clone()
+        } else if ours == base {
+            theirs.clone()
+        } else if theirs == base {
+            ours.clone()
+        } else {
+            // Both changed it. A change wins over taking it out.
+            match (&ours, &theirs) {
+                (Some(o), None) => Some(o.clone()),
+                (None, Some(t)) => Some(t.clone()),
+                (None, None) => None,
+                (Some(o), Some(t)) => {
+                    let ours_newer = mtime(&here) > theirs_time();
+                    let (newer, older) = if ours_newer { (o, t) } else { (t, o) };
+                    let merged = base.as_ref().and_then(|b| merge_file(&rel, b, newer, older));
+                    match merged {
+                        Some((text, conflicts)) => {
+                            if !conflicts.is_empty() {
+                                let at = kept_beside(&place.home, &rel, older)?;
+                                for c in conflicts {
+                                    out.clashes.push(Clash { path: format!("~/{rel}: {}", c.join(".")), ours: Some(if ours_newer { "this computer's" } else { "the other's" }.into()), theirs: Some(at.clone()), took_theirs: !ours_newer });
+                                }
+                            }
+                            Some(text.into_bytes())
+                        }
+                        None => {
+                            let at = kept_beside(&place.home, &rel, older)?;
+                            out.clashes.push(Clash { path: format!("~/{rel}"), ours: Some(if ours_newer { "this computer's" } else { "the other's" }.into()), theirs: Some(at), took_theirs: !ours_newer });
+                            Some(newer.clone())
+                        }
+                    }
+                }
+            }
+        };
+        if now != ours {
+            match &now {
+                Some(b) => write_file(&here, b)?,
+                None => {
+                    let _ = std::fs::remove_file(&here);
+                }
+            }
+            out.took.push(rel.clone());
+        }
+        if now != theirs {
+            let send = match &now {
+                None => None,
+                Some(b) => {
+                    let reuse = sealed.as_deref().and_then(|s| std::str::from_utf8(s).ok()).map(|s| crate::home_secrets::reuse_from(s, &seal.keys)).unwrap_or_default();
+                    let needs = std::str::from_utf8(b).map(|t| !crate::home_secrets::find(&rel, t).is_empty()).unwrap_or(true);
+                    let recipients = if needs { seal.recipients() } else { Ok(Vec::new()) };
+                    match recipients.and_then(|r| crate::home_secrets::seal_bytes(&rel, b, &r, &reuse)) {
+                        Ok((bytes, spots)) => {
+                            if !spots.is_empty() && reuse.len() < spots.len() {
+                                out.notes.push(format!("~/{rel}: {} sealed before it was sent ({}); this computer's file keeps it", if spots.len() == 1 { "a secret is" } else { "its secrets are" }, spots.iter().map(crate::home_secrets::Spot::said).collect::<Vec<_>>().join("; ")));
+                            }
+                            Some(bytes)
+                        }
+                        Err(e) => {
+                            out.notes.push(format!("~/{rel} isn't sent: {e:#}"));
+                            // The last agreed version stays what it was, so it's tried again.
+                            continue;
+                        }
+                    }
+                }
+            };
+            out.send.push((rel.clone(), send));
+            out.sent.push(rel.clone());
+        }
+        // What both agree on now: private, it has secrets in it plainly.
+        let b = base_dir.join(&rel);
+        match &now {
+            Some(bytes) => {
+                std::fs::create_dir_all(&base_dir)?;
+                std::fs::set_permissions(&base_dir, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
+                crate::secrets::install_file(&b, bytes, 0o600)?;
+            }
+            None => {
+                let _ = std::fs::remove_file(&b);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Both sides of a file merged setting by setting from what they last agreed on: `newer`
+/// wins a setting both changed (returned as a conflict). None when nami can't read it as settings.
+fn merge_file(rel: &str, base: &[u8], newer: &[u8], older: &[u8]) -> Option<(String, Vec<Vec<String>>)> {
+    let parse = |b: &[u8]| crate::drift::parse(rel, std::str::from_utf8(b).ok()?).ok().flatten();
+    let (merged, conflicts) = crate::drift::merge(&parse(base)?, &parse(newer)?, &parse(older)?);
+    Some((crate::home::render(rel, &merged).ok()?, conflicts))
+}
+
 // ---------- git ----------
 
 /// git that never asks on a terminal, as a timer runs it, with gh's sign-in for GitHub.
@@ -529,6 +732,11 @@ impl Git {
         let o = self.cmd(dir).args(args).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
         o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
     }
+
+    fn bytes(&self, dir: &Path, args: &[&str]) -> Option<Vec<u8>> {
+        let o = self.cmd(dir).args(args).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+        o.status.success().then_some(o.stdout)
+    }
 }
 
 pub fn url_of(repo: &str) -> Result<String> {
@@ -562,6 +770,14 @@ pub struct Done {
     pub came_in: Option<u64>,
     pub sent: bool,
     pub clashes: Vec<Clash>,
+    /// home/'s files that came in, and that were sent, as paths in your home.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub home_in: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub home_out: Vec<String>,
+    /// Said of home/'s files: secrets sealed, files not sent and why.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
 }
 
 struct Lock(#[allow(dead_code)] std::fs::File);
@@ -659,6 +875,14 @@ fn once(place: &Place, git: &Git, system: &str, apply: &dyn Fn(&Path) -> Result<
 
     let mut done = Done::default();
     let mut apply_error = None;
+    // home/, file by file, before the file: what comes in is linked by the apply.
+    let sealing = Sealing::new(place);
+    let home = sync_home(place, git, &dir, &remote, head.as_deref(), &sealing)?;
+    done.clashes.extend(home.clashes.iter().cloned());
+    done.home_in = home.took.clone();
+    done.home_out = home.sent.clone();
+    done.notes = home.notes.clone();
+    let mut applied = false;
     let merged_text = match &theirs_text {
         None => ours_text.clone(),
         Some(tt) => {
@@ -667,7 +891,7 @@ fn once(place: &Place, git: &Git, system: &str, apply: &dyn Fn(&Path) -> Result<
             let theirs_time: u64 = git.out(&dir, &["log", "-1", "--format=%ct", &remote]).and_then(|t| t.trim().parse().ok()).unwrap_or(0);
             let prefer_theirs = base.is_none() || theirs_time >= ours_time;
             let m = merge(base.as_ref(), &ours, &theirs, prefer_theirs);
-            done.clashes = m.clashes.clone();
+            done.clashes.extend(m.clashes.iter().cloned());
             if same(&m.value, &ours) {
                 ours_text.clone()
             } else {
@@ -682,6 +906,7 @@ fn once(place: &Place, git: &Git, system: &str, apply: &dyn Fn(&Path) -> Result<
                 let from = computers_since(git, &dir, s.synced.as_deref(), &remote, &s.computer);
                 let entry = log_entry(place, Entry { id: 0, when: epoch(), from, summary: summary(&ours_text, &text), clashes: m.clashes.clone(), before: ours_text.clone(), after: text.clone(), undone: false })?;
                 done.came_in = Some(entry);
+                applied = true;
                 if let Err(e) = apply(&place.user_file) {
                     apply_error = Some(format!("{e:#}"));
                 }
@@ -690,14 +915,20 @@ fn once(place: &Place, git: &Git, system: &str, apply: &dyn Fn(&Path) -> Result<
         }
     };
 
+    if !home.took.is_empty() && !applied
+        && let Err(e) = apply(&place.user_file)
+    {
+        apply_error = Some(format!("{e:#}"));
+    }
     // This computer's own settings aren't a reason to send.
     let merged = doc(&merged_text)?;
     let theirs_now = theirs_text.as_deref().map(doc).transpose()?;
     let heartbeat_due = computer_line(git, &dir, &remote, &s.id).is_none_or(|c| c.last + 24 * 3600 < epoch() || c.name != s.computer || c.system != system);
-    let differs = theirs_now.as_ref().is_none_or(|t| !same(&strip_local(t), &strip_local(&merged)));
+    let file_differs = theirs_now.as_ref().is_none_or(|t| !same(&strip_local(t), &strip_local(&merged)));
+    let differs = file_differs || !home.send.is_empty();
     let shared_text = rewrite(&merged_text, &strip_local(&merged));
     if differs || heartbeat_due {
-        if differs {
+        if file_differs {
             let found = crate::secrets::find(&merged_text).unwrap_or_default();
             if let Some(f) = found.iter().find(|f| !f.sealed) {
                 bail!("{} line {}: {} is a secret that isn't sealed, so your file isn't sent anywhere until it is (`nami secret seal {}`)", place.user_file.display(), f.line, f.path, place.user_file.display());
@@ -711,8 +942,20 @@ fn once(place: &Place, git: &Git, system: &str, apply: &dyn Fn(&Path) -> Result<
             }
         }
         git.run(&dir, &["reset", "--quiet", "--hard"]).ok();
-        if differs {
+        if file_differs {
             std::fs::write(crate::oldnames::find(&dir.join(crate::config::USER_FILE)), &shared_text)?;
+        }
+        for (rel, bytes) in &home.send {
+            let at = dir.join(crate::dotfiles::HOME).join(rel);
+            match bytes {
+                Some(b) => {
+                    std::fs::create_dir_all(at.parent().unwrap())?;
+                    std::fs::write(&at, b)?;
+                }
+                None => {
+                    let _ = std::fs::remove_file(&at);
+                }
+            }
         }
         if !dir.join("README.md").exists() {
             std::fs::write(dir.join("README.md"), README)?;
@@ -721,7 +964,20 @@ fn once(place: &Place, git: &Git, system: &str, apply: &dyn Fn(&Path) -> Result<
         std::fs::create_dir_all(dir.join("computers"))?;
         std::fs::write(dir.join("computers").join(format!("{}.yaml", s.id)), format!("name: {}\nsystem: {}\nlast: {}\n", yaml_word(&line.name), yaml_word(&line.system), line.last))?;
         git.run(&dir, &["add", "-A"])?;
-        let what = if differs { theirs_text.as_deref().map(|t| summary(t, &shared_text)).unwrap_or_else(|| "first copy of your setup".into()) } else { "still here".into() };
+        // Nothing of home/ goes with a secret in it plainly: what's staged is checked again.
+        for (rel, _) in home.send.iter().filter(|(_, b)| b.is_some()) {
+            let staged = git.bytes(&dir, &["show", &format!(":{}/{rel}", crate::dotfiles::HOME)]).unwrap_or_default();
+            if !crate::home_secrets::find(rel, &String::from_utf8_lossy(&staged)).is_empty() {
+                let _ = git.run(&dir, &["reset", "--quiet", "--hard"]);
+                bail!("~/{rel}: a secret would have been sent plainly (a bug); nothing was sent");
+            }
+        }
+        let mut what = if file_differs { theirs_text.as_deref().map(|t| summary(t, &shared_text)).unwrap_or_else(|| "first copy of your setup".into()) } else if differs { String::new() } else { "still here".into() };
+        if !home.sent.is_empty() {
+            let files: Vec<String> = home.sent.iter().map(|r| format!("~/{r}")).collect();
+            let said = format!("changed {}", crate::cmd::files::and_list(&files));
+            what = if what.is_empty() { said } else { format!("{what}; {said}") };
+        }
         let message = format!("{}: {what}\n\nComputer: {}\n", s.computer, s.computer);
         let ident = format!("user.name={}", s.computer);
         let mail = format!("user.email=nami@{}.invalid", s.id);
@@ -738,7 +994,7 @@ fn once(place: &Place, git: &Git, system: &str, apply: &dyn Fn(&Path) -> Result<
     Ok((done, apply_error))
 }
 
-const README: &str = "# Your setup\n\nYour apps and settings (user.nami.yaml), kept the same on each of your computers by nami\n(Settings → Sync → Keep This Setup on All Your Computers, or `nami sync`).\nKeep this repository private. Secrets in it are sealed (`nami secret seal`).\n";
+const README: &str = "# Your setup\n\nYour apps and settings (user.nami.yaml) and your settings files (home/), kept the same on each of\nyour computers by nami (Settings → Sync → Keep This Setup on All Your Computers, or `nami sync`).\nKeep this repository private. Secrets in it are sealed (`nami secret seal`; in home/, `nami-sealed:`).\n";
 
 fn yaml_word(s: &str) -> String {
     serde_yaml::to_string(&Value::from(s)).unwrap_or_default().trim().to_string()
@@ -945,7 +1201,7 @@ pub fn units_on(nami: &Path) -> Result<()> {
     let t = nami.display();
     std::fs::write(dir.join(format!("{UNIT}.service")), format!("[Unit]\nDescription=Keep your setup the same on your computers (nami sync)\nAfter=network-online.target\n\n[Service]\nType=oneshot\nExecStart={t} sync now --quiet --settle 5\nNice=10\n"))?;
     std::fs::write(dir.join(format!("{UNIT}.timer")), format!("[Unit]\nDescription=Keep your setup the same on your computers, every 15 minutes and at login\n\n[Timer]\nOnStartupSec=1min\nOnUnitActiveSec=15min\nRandomizedDelaySec=1min\n\n[Install]\nWantedBy=timers.target\n"))?;
-    std::fs::write(dir.join(format!("{UNIT}.path")), format!("[Unit]\nDescription=Keep your setup the same on your computers, as soon as it changes\n\n[Path]\nPathChanged={}\nUnit={UNIT}.service\nTriggerLimitIntervalSec=60\nTriggerLimitBurst=6\n\n[Install]\nWantedBy=default.target\n", watched(&crate::config::user_file())))?;
+    std::fs::write(dir.join(format!("{UNIT}.path")), format!("[Unit]\nDescription=Keep your setup the same on your computers, as soon as it changes\n\n[Path]\nPathChanged={}\nPathChanged={}\nUnit={UNIT}.service\nTriggerLimitIntervalSec=60\nTriggerLimitBurst=6\n\n[Install]\nWantedBy=default.target\n", watched(&crate::config::user_file()), watched(&home_dir_of(&Place::mine()))))?;
     if std::env::var_os("NAMI_SYNC_NO_UNITS").is_some() {
         return Ok(());
     }
@@ -1109,8 +1365,20 @@ pub fn cli(command: SyncCommand) -> Result<()> {
                     None if done.sent => eprintln!("Sent this computer's changes."),
                     None => eprintln!("Up to date."),
                 }
+                if !done.home_in.is_empty() {
+                    eprintln!("Settings files from your other computers: {}", done.home_in.iter().map(|r| format!("~/{r}")).collect::<Vec<_>>().join(", "));
+                }
                 for c in &done.clashes {
-                    eprintln!("  both computers changed {}: kept {} ({})", c.path, if c.took_theirs { "the other's" } else { "this one's" }, if c.took_theirs { c.theirs.clone() } else { c.ours.clone() }.unwrap_or_else(|| "taken out".into()));
+                    match c.path.starts_with("~/") {
+                        // A settings file: the newer one won, the other is kept beside it.
+                        true => eprintln!("  both computers changed {}: kept {}; the other version is in {}", c.path, if c.took_theirs { "the other's, the newer" } else { "this one's, the newer" }, c.theirs.clone().unwrap_or_default()),
+                        false => eprintln!("  both computers changed {}: kept {} ({})", c.path, if c.took_theirs { "the other's" } else { "this one's" }, if c.took_theirs { c.theirs.clone() } else { c.ours.clone() }.unwrap_or_else(|| "taken out".into())),
+                    }
+                }
+            }
+            if !quiet {
+                for n in &done.notes {
+                    eprintln!("  {n}");
                 }
             }
             if let Some(e) = read_json::<Last>(&place.last()).and_then(|l| l.apply_error) {
@@ -1193,6 +1461,7 @@ pub fn cli(command: SyncCommand) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use age::secrecy::ExposeSecret;
 
     fn v(s: &str) -> Value {
         doc(s).unwrap()
@@ -1320,12 +1589,14 @@ mod tests {
             let _ = std::fs::remove_dir_all(&tmp);
             std::fs::create_dir_all(&tmp).unwrap();
             assert!(Command::new(&bin).arg("init").arg("-q").arg("--bare").arg("-b").arg("main").arg(tmp.join("setup.git")).status().unwrap().success());
+            // One key for both: the person's, copied to each computer.
+            std::fs::write(tmp.join("age.key"), age::x25519::Identity::generate().to_string().expose_secret()).unwrap();
             Some(World { repo: tmp.join("setup.git").display().to_string(), tmp, git: Git::new(crate::machine::Git::at(bin), None) })
         }
         fn home(&self, name: &str) -> Place {
             let home = self.tmp.join(name);
             std::fs::create_dir_all(&home).unwrap();
-            Place { user_file: home.join("user.nami.yaml"), state: home.join(".local/state/nami/setup-sync") }
+            Place { user_file: home.join("user.nami.yaml"), state: home.join(".local/state/nami/setup-sync"), home: home.clone(), key: Some(self.tmp.join("age.key")) }
         }
     }
 
@@ -1441,6 +1712,136 @@ mod tests {
         write(&p, "env:\n  TOKEN: !secret hunter2\n");
         let err = on(&p, &w.git, &w.repo, ("one", "111", "Linux"), &|_| Ok(())).unwrap_err();
         assert!(format!("{err:#}").contains("isn't sealed"), "{err:#}");
+    }
+
+
+    fn put(p: &Place, rel: &str, text: &str) {
+        let at = p.user_file.parent().unwrap().join("home").join(rel);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, text).unwrap();
+    }
+
+    fn get(p: &Place, rel: &str) -> Option<String> {
+        std::fs::read_to_string(p.user_file.parent().unwrap().join("home").join(rel)).ok()
+    }
+
+    /// Everything the bare repo has ever had, in every commit: what a leak would be in.
+    fn everything_sent(w: &World) -> String {
+        let bin = git_bin().unwrap();
+        let out = Command::new(&bin).arg("-C").arg(&w.repo).args(["log", "--all", "-p", "--format=%H"]).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    }
+
+    /// home/ goes with the file: each computer's change reaches the other, both changing one
+    /// file merge setting by setting (the newer wins a setting both changed, the other kept
+    /// beside), a file nami can't merge goes to the newer whole, and secrets are never sent.
+    #[test]
+    #[cfg_attr(not(target_os = "linux"), ignore = "nami sync is Linux's for now")]
+    fn settings_files_go_with_it() {
+        let Some(w) = World::new("home") else { return };
+        let applied = std::cell::RefCell::new(0);
+        let apply = |_: &Path| -> Result<()> {
+            *applied.borrow_mut() += 1;
+            Ok(())
+        };
+        let laptop = w.home("laptop");
+        let desktop = w.home("desktop");
+        write(&laptop, "packages: [jq]\n");
+        put(&laptop, ".config/zed/settings.json", "{\n  \"vim_mode\": true,\n  \"theme\": \"One Dark\"\n}\n");
+        put(&laptop, ".config/gh/hosts.yml", "github.com:\n    oauth_token: gh\x6f_16C7e42F292c6912E7710c838347Ae178B4a\n    user: ada\n");
+        put(&laptop, ".vimrc", "set number\n");
+        let d = on(&laptop, &w.git, &w.repo, ("laptop", "aaa", "Linux"), &apply).unwrap();
+        assert!(d.sent && d.home_out.len() == 3, "{d:?}");
+        assert!(d.notes.iter().any(|n| n.contains("~/.config/gh/hosts.yml: a secret is sealed")), "{:?}", d.notes);
+        // The token never left: not in any commit, in any form git keeps.
+        let sent = everything_sent(&w);
+        assert!(sent.contains("oauth_token: nami-sealed:") && !sent.contains("gho_16C7e42F") && sent.contains("user: ada"), "{sent}");
+
+        // The desktop joins: the files come in, opened, and it's applied to link them.
+        on(&desktop, &w.git, &w.repo, ("desktop", "bbb", "Linux"), &apply).unwrap();
+        assert_eq!(get(&desktop, ".config/gh/hosts.yml").unwrap(), "github.com:\n    oauth_token: gh\x6f_16C7e42F292c6912E7710c838347Ae178B4a\n    user: ada\n");
+        assert_eq!(get(&desktop, ".vimrc").as_deref(), Some("set number\n"));
+        assert!(*applied.borrow() >= 1);
+
+        // One side's change is taken; nothing sent back for it.
+        put(&desktop, ".vimrc", "set number\nset relativenumber\n");
+        let d = now(&desktop, &w.git, "Linux", &apply).unwrap();
+        assert_eq!(d.home_out, [".vimrc"]);
+        let d = now(&laptop, &w.git, "Linux", &apply).unwrap();
+        assert_eq!((d.home_in.as_slice(), d.home_out.is_empty()), ([".vimrc".to_string()].as_slice(), true));
+        assert_eq!(get(&laptop, ".vimrc").as_deref(), Some("set number\nset relativenumber\n"));
+
+        // Both change settings.json, different settings: merged, on both.
+        put(&laptop, ".config/zed/settings.json", "{\n  \"vim_mode\": false,\n  \"theme\": \"One Dark\"\n}\n");
+        put(&desktop, ".config/zed/settings.json", "{\n  \"vim_mode\": true,\n  \"theme\": \"Ayu\"\n}\n");
+        now(&laptop, &w.git, "Linux", &apply).unwrap();
+        let d = now(&desktop, &w.git, "Linux", &apply).unwrap();
+        assert!(d.clashes.is_empty(), "{:?}", d.clashes);
+        // (Merged settings come out in the order nami reads JSON in: by name.)
+        let merged = "{\n  \"theme\": \"Ayu\",\n  \"vim_mode\": false\n}\n";
+        assert_eq!(get(&desktop, ".config/zed/settings.json").as_deref(), Some(merged));
+        now(&laptop, &w.git, "Linux", &apply).unwrap();
+        assert_eq!(get(&laptop, ".config/zed/settings.json").as_deref(), Some(merged));
+
+        // Both change the same setting: the newer wins, the other is kept beside, and said.
+        put(&laptop, ".config/zed/settings.json", "{\n  \"vim_mode\": false,\n  \"theme\": \"Light\"\n}\n");
+        now(&laptop, &w.git, "Linux", &apply).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        put(&desktop, ".config/zed/settings.json", "{\n  \"vim_mode\": false,\n  \"theme\": \"Dark\"\n}\n");
+        let d = now(&desktop, &w.git, "Linux", &apply).unwrap();
+        assert_eq!(d.clashes.len(), 1, "{:?}", d.clashes);
+        assert_eq!(d.clashes[0].path, "~/.config/zed/settings.json: theme");
+        assert!(!d.clashes[0].took_theirs);
+        assert_eq!(get(&desktop, ".config/zed/settings.json").as_deref(), Some("{\n  \"theme\": \"Dark\",\n  \"vim_mode\": false\n}\n"));
+        let beside = std::fs::read_to_string(w.tmp.join("desktop/.config/zed/settings.json.nami-backup")).unwrap();
+        assert!(beside.contains("Light"), "{beside}");
+
+        // A file nami can't merge, changed on both: the newer whole, the other beside.
+        put(&laptop, ".vimrc", "set number\n\" laptop\n");
+        now(&laptop, &w.git, "Linux", &apply).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        put(&desktop, ".vimrc", "set number\n\" desktop\n");
+        let d = now(&desktop, &w.git, "Linux", &apply).unwrap();
+        assert_eq!(d.clashes.iter().map(|c| c.path.as_str()).collect::<Vec<_>>(), ["~/.vimrc"]);
+        assert_eq!(get(&desktop, ".vimrc").as_deref(), Some("set number\n\" desktop\n"));
+        assert_eq!(std::fs::read_to_string(w.tmp.join("desktop/.vimrc.nami-backup")).unwrap(), "set number\n\" laptop\n");
+
+        // A new token on one: sealed again, never sent plainly; a file taken out goes on both
+        // (once the laptop has the desktop's version: a change wins over taking it out).
+        now(&laptop, &w.git, "Linux", &apply).unwrap();
+        assert_eq!(get(&laptop, ".vimrc").as_deref(), Some("set number\n\" desktop\n"));
+        put(&laptop, ".npmrc", "//registry.npmjs.org/:_authToken=npm_abcdefghijklmnopqrstuvwxyz0123456789AB\n");
+        std::fs::remove_file(laptop.user_file.parent().unwrap().join("home/.vimrc")).unwrap();
+        now(&laptop, &w.git, "Linux", &apply).unwrap();
+        now(&desktop, &w.git, "Linux", &apply).unwrap();
+        assert!(get(&desktop, ".vimrc").is_none());
+        assert_eq!(get(&desktop, ".npmrc").as_deref(), Some("//registry.npmjs.org/:_authToken=npm_abcdefghijklmnopqrstuvwxyz0123456789AB\n"));
+        let sent = everything_sent(&w);
+        assert!(!sent.contains("npm_abcdefghij") && !sent.contains("gho_16C7e42F"), "{sent}");
+        // In step: nothing more to send.
+        for p in [&laptop, &desktop] {
+            let d = now(p, &w.git, "Linux", &apply).unwrap();
+            assert!(!d.sent && d.home_in.is_empty(), "{d:?}");
+        }
+    }
+
+    /// A computer without the key: what it can't open never replaces its own file.
+    #[test]
+    #[cfg_attr(not(target_os = "linux"), ignore = "nami sync is Linux's for now")]
+    fn a_secret_it_cant_open_stays_sealed_there() {
+        let Some(w) = World::new("nokey") else { return };
+        let a = w.home("a");
+        let mut b = w.home("b");
+        std::fs::write(w.tmp.join("other.key"), age::x25519::Identity::generate().to_string().expose_secret()).unwrap();
+        b.key = Some(w.tmp.join("other.key"));
+        write(&a, "packages: [jq]\n");
+        put(&a, ".config/gh/hosts.yml", "github.com:\n    oauth_token: gh\x6f_16C7e42F292c6912E7710c838347Ae178B4a\n");
+        on(&a, &w.git, &w.repo, ("a", "aa", "Linux"), &|_| Ok(())).unwrap();
+        let d = on(&b, &w.git, &w.repo, ("b", "bb", "Linux"), &|_| Ok(())).unwrap();
+        assert!(get(&b, ".config/gh/hosts.yml").is_none());
+        assert!(d.notes.iter().any(|n| n.contains("can't open its secret")), "{:?}", d.notes);
+        // Nor does it send anything in its place.
+        assert!(!d.home_out.contains(&".config/gh/hosts.yml".to_string()));
     }
 
     /// Apps added on each between syncs: both kept, on both.

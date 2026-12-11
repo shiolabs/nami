@@ -1,17 +1,10 @@
-# AeroSpace, the tiling window manager for macOS. Keep its own aerospace.toml
-# in your config repo:
+# AeroSpace, the tiling window manager for macOS. Its aerospace.toml is kept
+# in your setup, in home/ next to your user.nami.yaml, and linked back: once
+# AeroSpace writes it, or now with
 #
 #   nami home adopt ~/.config/aerospace/aerospace.toml
-#
-# moves the file to files/aerospace/aerospace.toml, next to your
-# user.nami.yaml, links it back, and adds:
-#
-#   packages:
-#     - aerospace:
-#         ~/.config/aerospace/aerospace.toml:
-#           source: ./files/aerospace/aerospace.toml
 extends: aerospace
-# Where AeroSpace reads its file, for `nami home adopt` and `nami import`.
+# Where AeroSpace reads its file, for nami to keep them and `nami import`.
 settings-files:
   settings:
     path: ~/.config/aerospace/aerospace.toml

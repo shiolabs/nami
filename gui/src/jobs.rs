@@ -177,7 +177,7 @@ impl Shell {
 
     fn seen(&self, attr: &str) -> Option<crate::nami::Found> {
         let e = &self.explore;
-        let found = self.found.as_ref().and_then(|(_, r)| r.as_ref().ok()).into_iter().flatten().chain(self.found_flathub.iter().flat_map(|(_, f)| f));
+        let found = self.found.as_ref().and_then(|(_, r)| r.as_ref().ok()).into_iter().flatten().chain(self.found_flathub.iter().flat_map(|(_, f)| f)).chain(self.found_aur.iter().flat_map(|(_, f)| f));
         let listed = e.list.as_ref().and_then(|(_, r)| r.as_ref().ok()).into_iter().flatten();
         let page = e.app.iter().flat_map(|v| v.info.as_ref().and_then(|r| r.as_ref().ok()).into_iter().chain(v.first.as_ref()).chain(&v.similar));
         found.chain(listed).chain(e.featured.as_ref()).chain(page).find(|f| f.attr == attr).cloned()

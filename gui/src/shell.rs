@@ -236,6 +236,8 @@ pub struct Shell {
     pub searching: Option<String>,
     /// Flathub's apps for the same words, when they come (after the catalog's).
     pub found_flathub: Option<(String, Vec<Found>)>,
+    /// The AUR's for the same words, when they come (asked of the AUR, after the catalog's).
+    pub found_aur: Option<(String, Vec<Found>)>,
     /// New people's passwords, given to `nami apply`.
     pub passwords: Vec<(String, String)>,
     pub run: Option<Run>,
@@ -466,6 +468,7 @@ impl Shell {
             found: None,
             searching: None,
             found_flathub: None,
+            found_aur: None,
             passwords: Vec::new(),
             run: None,
             report: pages::report::Report::new(cx),
@@ -577,7 +580,7 @@ impl Shell {
                 self.page = Page::Apps;
                 None
             }
-            Some("apps") | Some("discover") => {
+            Some("apps") | Some("discover") | Some("get-apps") | Some("store") => {
                 self.page = Page::Discover;
                 None
             }
@@ -710,8 +713,14 @@ impl Shell {
     /// "find:<words>" is the launcher's More in Settings; "app:<attr>", after a failed install.
     pub(crate) fn go_asked(&mut self, page: &str, cx: &mut Context<Self>) {
         match page {
-            // Only brings the window up.
-            "show" => {}
+            // Only brings the window up: Settings (its own entry, the Dock's Settings). On
+            // namiOS, where Apps is an app of its own, the window showing Apps goes back to
+            // Settings' own pages.
+            "show" => {
+                if !pages::store_mode() && !crate::look::MAC && pages::apps_page(self.page) {
+                    Active::route(self, "settings", cx);
+                }
+            }
             "undo" => self.undo_last(cx),
             // The power menu's Restart to an Earlier Version…: History, its Start an Earlier
             // Version… sheet open (where it's offered; else History alone).
@@ -1390,7 +1399,8 @@ pub(crate) fn app_page(name: &str, store: bool) -> Option<Page> {
         // (On namiOS, Apps: User; System by its own names.)
         "apps" if !store => Page::Installed,
         "system-apps" | "everyone" | "for-everyone" | "system" if !store => Page::Apps,
-        "apps" | "discover" => Page::Discover,
+        // (Apps' Get Apps: the Dock's and the launcher's Apps, `nami-gui --apps`.)
+        "apps" | "discover" | "get-apps" | "store" => Page::Discover,
         "updates" if store => Page::Installed,
         "updates" => Page::Updates,
         "history" => Page::History,
@@ -1472,6 +1482,8 @@ pub const CHANGING: &str = "This changes a setting for everyone on this computer
 /// Without the catalog's name: a recipe by its folder's name, nami's own window as it's
 /// called here.
 fn plain_name(attr: &str) -> String {
+    // An AUR package by its own name.
+    let attr = attr.strip_prefix("aur:").unwrap_or(attr);
     let name = if attr.contains('/') { attr.trim_end_matches('/').rsplit('/').next().unwrap_or(attr) } else { attr };
     match name {
         "nami-gui" if look::own_frame() || look::MAC => "nami".into(),

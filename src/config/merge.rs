@@ -27,6 +27,12 @@ pub(super) fn load_whole(text: &str, name: &str, base: &Path) -> anyhow::Result<
     // A program's settings under its package, as the files they are.
     crate::package_settings::expand(&mut value, name, base)?;
     crate::package_settings::expand(&mut mine, name, base)?;
+    // home/'s files of a program that isn't installed: linked once it is.
+    if Scope::of(name, &mine) == Scope::User {
+        let waiting = crate::dotfiles::leave_out_uninstalled(&mut value, base);
+        crate::dotfiles::leave_out_uninstalled(&mut mine, base);
+        crate::dotfiles::set_waiting(waiting);
+    }
     let order: Vec<Value> = mine.as_mapping().map(|m| m.keys().cloned().collect()).unwrap_or_default();
     let mut value = complete(value, name, &mine)?;
     if let Some(m) = value.as_mapping_mut() {
@@ -282,6 +288,10 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
     let scope = scope.unwrap_or_else(|| Scope::of(name, &own));
     if kind != Kind::Project {
         check_keys(&own, name, scope)?;
+    }
+    // The files of the home/ (a person's) or etc/ (the computer's) folder beside it.
+    if kind == Kind::Nami && repo.is_none() && !is_package_nami(name) {
+        crate::dotfiles::folder_entries(&mut own, base, scope == Scope::User);
     }
     if let Some(d) = own.get_mut("desktop").filter(|d| d.is_string()) {
         *d = Value::Sequence(vec![d.clone()]);

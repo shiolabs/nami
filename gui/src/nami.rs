@@ -49,55 +49,42 @@ pub fn catalog_count() -> Option<u32> {
 /// A computer whose catalog has packages it can't install: a Mac, and ARM Linux.
 const SOME_NOT_INSTALLABLE: bool = cfg!(target_os = "macos") || cfg!(all(target_os = "linux", target_arch = "aarch64"));
 
-/// Said when the catalog doesn't say (November 2026: 146,202 on x86_64 Linux, 87,731 on ARM
-/// Linux, 73,502 on an Apple silicon Mac, 66,872 on an Intel one).
-const SIZE_SAID_BEFORE: &str = if cfg!(target_os = "macos") {
-    if cfg!(target_arch = "aarch64") { "over 70,000" } else { "over 60,000" }
-} else if cfg!(target_arch = "aarch64") {
-    "over 80,000"
-} else {
-    "over 140,000"
-};
-
-/// A catalog's size as said to people: "over 140,000" for 146,202 (two figures past 100,000,
-/// one below). None for one too small to be the real catalog (a test's).
-pub fn friendly_count(n: u32) -> Option<String> {
+/// A catalog's size as said to people, counted: "146,202". None for one too small to be the
+/// real catalog (a test's).
+pub fn count_said(n: u32) -> Option<String> {
     if n < 1000 {
         return None;
     }
-    let digits = n.ilog10() + 1;
-    let step = 10u32.pow(digits - 2).max(10_000u32.min(10u32.pow(digits - 1)));
-    let floor = n / step * step;
-    let mut s = String::new();
-    for (i, c) in floor.to_string().chars().enumerate() {
-        if i > 0 && (digits as usize - i) % 3 == 0 {
-            s.push(',');
+    let digits = n.to_string();
+    let mut said = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            said.push(',');
         }
-        s.push(c);
+        said.push(c);
     }
-    Some(if floor < n { format!("over {s}") } else { s })
+    Some(said)
 }
 
-/// "over 140,000", from this computer's catalog, or the usual figure when it doesn't say.
-pub fn catalog_size_said() -> String {
-    catalog_count().and_then(friendly_count).unwrap_or_else(|| SIZE_SAID_BEFORE.into())
+/// This computer's catalog, counted ("146,202"); None when it doesn't say (a figure from before
+/// would be a guess).
+pub fn catalog_size_said() -> Option<String> {
+    catalog_count().and_then(count_said)
 }
 
 pub fn search_said() -> String {
-    let size = catalog_size_said();
-    if crate::look::MAC { format!("Search {size} apps and tools, and Mac apps") } else { format!("Search {size} apps and tools") }
+    let size = catalog_size_said().map(|s| format!("{s} ")).unwrap_or_default();
+    if crate::look::MAC { format!("Search {size}apps and tools, and Mac apps") } else { format!("Search {size}apps and tools") }
 }
 
 #[cfg(test)]
 #[test]
-fn a_catalogs_size_rounded_down() {
-    assert_eq!(friendly_count(146_202).as_deref(), Some("over 140,000"));
-    assert_eq!(friendly_count(96_811).as_deref(), Some("over 90,000"));
-    assert_eq!(friendly_count(12_345).as_deref(), Some("over 10,000"));
-    assert_eq!(friendly_count(5_432).as_deref(), Some("over 5,000"));
-    assert_eq!(friendly_count(1_460_000).as_deref(), Some("over 1,400,000"));
-    assert_eq!(friendly_count(140_000).as_deref(), Some("140,000"));
-    assert_eq!(friendly_count(12), None);
+fn a_catalogs_size_counted() {
+    assert_eq!(count_said(146_202).as_deref(), Some("146,202"));
+    assert_eq!(count_said(87_731).as_deref(), Some("87,731"));
+    assert_eq!(count_said(1_460_000).as_deref(), Some("1,460,000"));
+    assert_eq!(count_said(1_000).as_deref(), Some("1,000"));
+    assert_eq!(count_said(12), None);
 }
 
 /// A nami file's endings, the one nami writes first (src/oldnames.rs).
@@ -265,6 +252,56 @@ pub struct Found {
     /// those, the catalog's name. Its page offers each.
     #[serde(default)]
     pub also: Vec<String>,
+    /// The same program from each source this computer installs from, the recommended first
+    /// (nixpkgs', Flathub's, Homebrew's, the AUR's), as namios.dev's search has it (`nami
+    /// search`'s `same`). Empty: it's from one source alone.
+    #[serde(default)]
+    pub same: Vec<String>,
+}
+
+/// Where the package at `address` comes from: `flathub:`, `cask:`, `aur:` or the catalog's.
+pub fn origin_of(address: &str) -> Origin {
+    if address.starts_with("flathub:") {
+        Origin::Flathub
+    } else if address.starts_with("cask:") {
+        Origin::Homebrew
+    } else if is_aur(address) {
+        Origin::Aur
+    } else {
+        Origin::Nixpkgs
+    }
+}
+
+/// Each program from more than one source once (`same`, by its recommended package), where
+/// the first of its packages is: the recommended one's row when the list has it, else that
+/// first one's. `of` gives each its address and its program's packages.
+pub fn one_each<T>(list: Vec<T>, of: impl Fn(&T) -> (&str, &[String])) -> Vec<T> {
+    let mut out: Vec<T> = Vec::new();
+    let mut at: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for t in list {
+        let (key, recommended) = {
+            let (address, same) = of(&t);
+            match same.first().filter(|_| same.len() > 1) {
+                Some(first) => (first.clone(), address == first),
+                None => {
+                    out.push(t);
+                    continue;
+                }
+            }
+        };
+        match at.get(&key) {
+            Some(&k) => {
+                if recommended && of(&out[k]).0 != key {
+                    out[k] = t;
+                }
+            }
+            None => {
+                at.insert(key, out.len());
+                out.push(t);
+            }
+        }
+    }
+    out
 }
 
 /// What the community index says of a package (`nami search`'s `community`).
@@ -312,6 +349,8 @@ pub enum Origin {
     Community,
     /// Apps the catalog's publisher builds and serves.
     Nami,
+    /// The Arch User Repository: built here from someone's PKGBUILD (experimental).
+    Aur,
 }
 
 impl Origin {
@@ -323,6 +362,7 @@ impl Origin {
             Origin::Flathub => "flathub",
             Origin::Community => "github",
             Origin::Nami => "mark",
+            Origin::Aur => "arch",
         }
     }
 
@@ -334,6 +374,7 @@ impl Origin {
             Origin::Flathub => "From Flathub",
             Origin::Community => "From the community, on GitHub",
             Origin::Nami => "From nami",
+            Origin::Aur => "From the AUR",
         }
     }
 
@@ -345,6 +386,7 @@ impl Origin {
             Origin::Flathub => "Flathub",
             Origin::Community => "Community",
             Origin::Nami => "nami",
+            Origin::Aur => "AUR",
         }
     }
 }
@@ -522,6 +564,7 @@ impl Found {
             _ if self.community() => Origin::Community,
             _ if self.cask() => Origin::Homebrew,
             _ if self.flathub() => Origin::Flathub,
+            _ if self.aur() => Origin::Aur,
             None if self.publisher.is_some() => Origin::Nami,
             _ => Origin::Nixpkgs,
         }
@@ -531,6 +574,7 @@ impl Found {
     pub fn from_said(&self) -> String {
         match self.origin() {
             Origin::Community => format!("Community · {}", self.repo().unwrap_or_default()),
+            Origin::Aur => "From the AUR".into(),
             o => format!("From {}", o.name()),
         }
     }
@@ -559,6 +603,11 @@ impl Found {
         self.source.as_deref() == Some("flathub") || self.attr.starts_with("flathub:")
     }
 
+    /// From the AUR (`aur:<name>`): built here from its PKGBUILD, which nami hasn't reviewed.
+    pub fn aur(&self) -> bool {
+        is_aur(&self.attr) || self.source.as_deref() == Some("aur")
+    }
+
     pub fn cask(&self) -> bool {
         self.source.as_deref() == Some("cask") || self.attr.starts_with("cask:")
     }
@@ -567,7 +616,9 @@ impl Found {
         // A community package's folder's name (`fzf` in github:ada/nami-packages/packages/fzf).
         let folder = || self.attr.trim_end_matches('/').rsplit('/').next().map(String::from);
         let own = self.package.clone().or_else(folder).filter(|_| self.community());
-        self.title.clone().or(own).unwrap_or_else(|| self.attr.clone())
+        // An AUR package by its name (`spotifast-bin`); its mark says it's the AUR's.
+        let aur = self.attr.strip_prefix("aur:").filter(|_| self.aur()).map(String::from);
+        self.title.clone().or(own).or(aur).unwrap_or_else(|| self.attr.clone())
     }
 
     pub fn line(&self) -> String {
@@ -612,6 +663,27 @@ pub fn search_flathub(term: &str) -> Result<Vec<Found>, String> {
     }
     let found: Vec<Found> = json(&["search", term, "--flathub", "--json"])?;
     Ok(found.into_iter().filter(Found::flathub).collect())
+}
+
+/// The AUR's packages for `term` (`nami search --source aur`: the AUR's own search), minus
+/// those of a name the catalog has. Only where nami builds them (x86_64 Linux); slower than
+/// the catalog, so asked after it.
+pub fn search_aur(term: &str) -> Result<Vec<Found>, String> {
+    if !aur_here() {
+        return Ok(Vec::new());
+    }
+    let found: Vec<Found> = json(&["search", term, "--source", "aur", "--json"])?;
+    Ok(found.into_iter().filter(Found::aur).collect())
+}
+
+/// Whether this computer builds AUR packages: x86_64 Linux.
+pub fn aur_here() -> bool {
+    cfg!(target_os = "linux") && std::env::consts::ARCH == "x86_64"
+}
+
+/// `aur:<name>`, as nami lists an AUR package.
+pub fn is_aur(attr: &str) -> bool {
+    attr.starts_with("aur:")
 }
 
 /// What a package does, before it's installed or removed (`nami package show`): a catalog
@@ -744,6 +816,10 @@ fn a_community_package_is_read_from_search_and_show() {
     let flat = of(serde_json::json!({ "attr": "flathub:org.gimp.GIMP", "source": "flathub", "publisher": "GIMP team" }));
     assert!(flat.origin() == Origin::Flathub && flat.from_said() == "From Flathub");
     assert_eq!(of(serde_json::json!({ "attr": "cask:firefox", "source": "cask" })).origin(), Origin::Homebrew);
+    // The AUR's: its own mark, said as nami's search says it.
+    let aur = of(serde_json::json!({ "attr": "aur:spotifast-bin", "source": "aur", "publisher": "someone", "effect_tags": ["experimental", "builds with nami"] }));
+    assert!(aur.aur() && aur.origin() == Origin::Aur && aur.from_said() == "From the AUR" && !aur.community());
+    assert_eq!(aur.name(), "spotifast-bin");
     // An address without the index's word: its repo from the address.
     let bare: Found = serde_json::from_value(serde_json::json!({ "attr": "github:bob/packages/packages/x" })).unwrap();
     assert!(bare.community() && bare.repo().as_deref() == Some("bob/packages") && bare.name() == "x");

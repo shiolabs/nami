@@ -53,6 +53,21 @@ pub(crate) fn secret_command(command: SecretCommand) -> Result<()> {
         }
         SecretCommand::Key => secrets::key(),
         SecretCommand::Hook => secrets::hook(),
+        SecretCommand::Clean { path } => {
+            use std::io::{Read, Write};
+            let mut input = Vec::new();
+            std::io::stdin().read_to_end(&mut input)?;
+            let out = crate::home_secrets::git_clean(&path, &input)?;
+            std::io::stdout().write_all(&out)?;
+            Ok(())
+        }
+        SecretCommand::Smudge { path } => {
+            use std::io::{Read, Write};
+            let mut input = Vec::new();
+            std::io::stdin().read_to_end(&mut input)?;
+            std::io::stdout().write_all(&crate::home_secrets::git_smudge(&path, &input))?;
+            Ok(())
+        }
         SecretCommand::Check { files, staged } => {
             let problems = secrets::check(&files, staged)?;
             for p in &problems {
@@ -93,6 +108,14 @@ pub(crate) fn import(root: &std::path::Path, path: PathBuf, to: Option<import::T
         return import::moving::run(import::moving::Options { root: path, out, user, repo, recipes, home, only, json, dry_run }, index.as_ref(), Some(&make));
     }
     anyhow::ensure!(out.is_none() && user.is_none() && repo.is_none() && !recipes && home.is_none() && only.is_none(), "--out, --user, --repo, --recipes, --home and --only are for moving from a computer (`nami import /`)");
+    // A dotfiles repo or a Stow folder (no Nix in it): its files into home/, linked.
+    if path.is_dir() && import::detect(&path, to).is_err() && !matches!(to, Some(import::Tier::System | import::Tier::Project)) {
+        anyhow::ensure!(!json, "--json is for a Nix setup; a dotfiles folder's files are listed with --dry-run");
+        let store = Store::open(&root)?;
+        let profiles = crate::profile::Profiles::personal(&store)?;
+        let file = file.unwrap_or_else(crate::cmd::files::personal_config);
+        return crate::cmd::desktop::import_folder(&store, &profiles, &path, &file, false, dry_run);
+    }
     // No Nix here: a flake is evaluated with Nix from the catalog, fetched through the daemon.
     nix_from_catalog(&root, "to read the flake");
     import::run(import::Options { path, to, file, dry_run, json }, index.as_ref())

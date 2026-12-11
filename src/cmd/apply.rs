@@ -147,6 +147,35 @@ fn check_can_be_had(store: &Store, lock: &lock::Lock, listed: &[String], file: &
     ))
 }
 
+/// A person's apply: a settings file an installed program wrote as a file of its own moves
+/// into home/ and is linked on this apply (unless `keep-settings: false`), and the repo's git
+/// seals the secrets of home/'s files.
+fn keep_settings(config: Config, file: &std::path::Path, text: &str, base: &std::path::Path) -> Result<Config> {
+    let Some(home_dir) = std::env::var_os("HOME").map(PathBuf::from) else { return Ok(config) };
+    let (own, shared) = crate::dotfiles::home_dirs(file);
+    for dir in shared.iter().chain([&own]).filter(|d| d.is_dir()) {
+        if let Err(e) = crate::home_secrets::guard_repo(dir) {
+            eprintln!("{}", style::err().dim(&format!("{}: git can't be set up to seal its secrets: {e:#}", dir.display())));
+        }
+    }
+    if config.home.as_ref().and_then(|h| h.keep_settings) == Some(false) {
+        return Ok(config);
+    }
+    match crate::home_keep::auto_keep(&home_dir, file, &config.packages, &crate::dotfiles::home_dir_for(file, false)) {
+        Ok(moved) if !moved.is_empty() => {
+            if let Some(dir) = shared.as_ref().filter(|d| d.is_dir()).or(Some(&own)).filter(|d| d.is_dir()) {
+                let _ = crate::home_secrets::guard_repo(dir);
+            }
+            config::load_text(text, &file.display().to_string(), base)
+        }
+        Ok(_) => Ok(config),
+        Err(e) => {
+            eprintln!("{}", style::err().dim(&format!("programs' settings files: {e:#}")));
+            Ok(config)
+        }
+    }
+}
+
 pub(crate) fn apply_config(store: &Store, profiles: &Profiles, file: &std::path::Path, locked: bool, upgrade: bool) -> Result<()> {
     apply_config_with(store, profiles, file, locked, upgrade, false)
 }
@@ -224,7 +253,16 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
         }
         return Err(errors::coded_hint(errors::Code::InvalidFile, format!("{} has {} problem(s); nothing was changed", file.display(), problems.len()), format!("`nami check {} --json` lists them, by line.", file.display())));
     }
-    let config: Config = config::load_text(&text, &file.display().to_string(), &base)?;
+    let mut config: Config = config::load_text(&text, &file.display().to_string(), &base)?;
+    if tier == config::Tier::User && !dry_run && !profile::is_root() {
+        // A file an app saved over its link: what it saved goes into your setup's file first.
+        if let Some(home) = std::env::var_os("HOME")
+            && let Err(e) = crate::home::relink(std::path::Path::new(&home), &profiles.home_link_base(), None)
+        {
+            eprintln!("{}", style::err().dim(&format!("your linked settings files: {e:#}")));
+        }
+        config = keep_settings(config, file, &text, &base)?;
+    }
     // keep: copies of what's from outside nixpkgs, taken before the websites and added to.
     crate::keep::set_current(config.keep.as_deref().map(|k| crate::keep::Keep::open(k, &base)).transpose().with_context(|| format!("{}: keep:", file.display()))?);
     if locked && !dry_run {

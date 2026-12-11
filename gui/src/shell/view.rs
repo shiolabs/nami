@@ -122,7 +122,7 @@ impl Shell {
             _ => false,
         }).map(|(i, _)| i).collect();
         let here = stops.iter().position(|i| match lines[*i] {
-            Line::To(.., page, _) => page == self.page || (page == Page::Installed && self.page == Page::Apps && !pages::store_mode()),
+            Line::To(.., page, _) => page == self.page || (page == Page::Discover && pages::apps_page(self.page)),
             Line::Os(l) => Active::line_lit(self, l),
             _ => false,
         });
@@ -195,6 +195,16 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // On namiOS, Apps is an app of its own (the Dock's, the launcher's): the window is
+        // titled as what it shows, so the Dock and the bar can tell Apps from Settings.
+        if let Some(title) = window_title(self.page) {
+            TITLED.with(|t| {
+                if t.get() != title {
+                    t.set(title);
+                    window.set_window_title(title);
+                }
+            });
+        }
         // `NAMI_PAGE_END=1`, for screenshots of a long page: scrolled to its end, once it's laid out.
         if page_end() {
             let most = self.page_scroll.max_offset().y;
@@ -266,7 +276,8 @@ impl Shell {
         let store = pages::store_mode();
         let item = |id: &'static str, glyph: &str, label: &str, page: Page, here: Page, on: bool, cx: &mut Context<Self>| {
             let count = match page {
-                Page::Installed => installed_n,
+                // (Apps' line: Installed is in it.)
+                Page::Discover | Page::Installed => installed_n,
                 Page::YourSetup => setup_n,
                 _ => 0,
             };
@@ -292,9 +303,9 @@ impl Shell {
         let waiting = self.requests.waiting();
         let requests_label = if waiting > 0 { format!("Requests · {waiting}") } else { "Requests".to_string() };
         let group = |t: &'static str| crate::look::side_heading(t);
-        // Storage belongs to Installed, which stays lit.
-        // And on namiOS, Apps' System is Apps' line, as User (Installed) is.
-        let here = if self.page == Page::Storage || (self.page == Page::Apps && !store) { Page::Installed } else { self.page };
+        // Apps is one line: Get Apps (Discover) and Installed, with Storage (Installed's) and on
+        // namiOS Apps' System, are all lit on it.
+        let here = if pages::apps_page(self.page) { Page::Discover } else { self.page };
         let sidebar_top = || div()
             .w(px(crate::look::shape::SIDEBAR))
             .flex_none()
@@ -751,6 +762,20 @@ impl Shell {
     }
 }
 
+thread_local! {
+    /// The window's title as last set (main.rs opens it as Settings).
+    static TITLED: std::cell::Cell<&'static str> = const { std::cell::Cell::new("Settings") };
+}
+
+/// Settings' window's title for a page, where it follows the page: on namiOS (niri frames it),
+/// Apps on Apps' pages and Settings elsewhere. None where it stays as it opened.
+pub fn window_title(page: Page) -> Option<&'static str> {
+    if look::MAC || look::own_frame() || pages::store_mode() {
+        return None;
+    }
+    Some(if pages::apps_page(page) { "Apps" } else { "Settings" })
+}
+
 #[derive(Clone, Copy, Default)]
 pub struct Side {
     pub have_nami: bool,
@@ -784,10 +809,10 @@ pub(crate) fn own_lines(s: Side) -> Vec<Line> {
     lines
 }
 
-pub(crate) fn own_pages(have_nami: bool) -> [Line; 6] {
+pub(crate) fn own_pages(have_nami: bool) -> [Line; 5] {
     [
-        Line::To("discover", "compass", "Discover", Page::Discover, have_nami),
-        Line::To("installed", "apps", "Installed", Page::Installed, have_nami),
+        // One line for apps: getting them and the ones you have (Get Apps and Installed, in the page).
+        Line::To("apps", "bag", "Apps", Page::Discover, have_nami),
         Line::To("your-setup", "file", "Your Setup", Page::YourSetup, have_nami),
         Line::To("projects", "folder", "Projects", Page::Projects, have_nami),
         Line::To("history", "history", "History", Page::History, have_nami),
@@ -918,7 +943,7 @@ mod tests {
     #[test]
     fn the_sidebar_off_namios_is_namis_own() {
         let plain = Side { have_nami: true, store: true, ..Default::default() };
-        let own = ["discover", "installed", "your-setup", "projects", "history", "sync"];
+        let own = ["apps", "your-setup", "projects", "history", "sync"];
         assert_eq!(ids(plain), [&own[..], &["-", "report"]].concat());
         assert_eq!(ids(Side { requests: true, move_to: true, ..plain }), [&own[..], &["requests", "-", "move-to-namios", "report"]].concat());
         assert_eq!(ids(Side { desktop: true, namios: true, ..plain }), ids(plain));
@@ -927,6 +952,6 @@ mod tests {
     #[test]
     fn the_sidebar_on_a_mac_has_what_works_there() {
         let mac = Side { have_nami: true, store: true, mac: true, move_to: true, ..Default::default() };
-        assert_eq!(ids(mac), ["discover", "installed", "your-setup", "projects", "history", "-", "report"]);
+        assert_eq!(ids(mac), ["apps", "your-setup", "projects", "history", "-", "report"]);
     }
 }

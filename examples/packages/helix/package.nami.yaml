@@ -1,19 +1,10 @@
-# Helix, the editor. Keep its own config.toml and languages.toml in your
-# config repo:
+# Helix, the editor. Its config.toml and languages.toml are kept in your
+# setup, in home/ next to your user.nami.yaml, and linked back: once Helix
+# writes them, or now with
 #
 #   nami home adopt ~/.config/helix/config.toml ~/.config/helix/languages.toml
-#
-# moves them to files/helix/, next to your user.nami.yaml, links them back,
-# and adds:
-#
-#   packages:
-#     - helix:
-#         ~/.config/helix/config.toml:
-#           source: ./files/helix/config.toml
-#         ~/.config/helix/languages.toml:
-#           source: ./files/helix/languages.toml
 extends: helix
-# Where Helix reads its files, for `nami home adopt` and `nami import`.
+# Where Helix reads its files, for nami to keep them and `nami import`.
 settings-files:
   settings:
     path: ~/.config/helix/config.toml

@@ -29,8 +29,8 @@ icons/source/ (src/icons.rs, SOURCES)
   one colour. The Nix snowflake (nixos.svg) is the NixOS logo, designed by
   Tim Cuthbertson, from the NixOS artwork (github.com/NixOS/nixos-artwork),
   licensed under Creative Commons Attribution 4.0 (CC BY 4.0). Homebrew,
-  Flathub and GitHub's marks are their owners' trademarks, shown only to say
-  that a package comes from them.
+  Flathub, GitHub and Arch Linux's marks (arch.svg, for the AUR) are their
+  owners' trademarks, shown only to say that a package comes from them.
 
 assets/move-to/
   Screenshots of namiOS, for Move to namiOS. The photos in them are NASA's,

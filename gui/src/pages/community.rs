@@ -191,6 +191,7 @@ pub fn featured(g: &mut Shell, cx: &mut Context<Shell>) -> Option<Div> {
 /// Said where a search found nothing (from one source, or any).
 pub fn nothing_found(q: &str, from: Option<Origin>) -> Div {
     let title = match from {
+        Some(Origin::Aur) => format!("No Results from the AUR for “{q}”"),
         Some(o) => format!("No Results from {} for “{q}”", o.name()),
         None => format!("No Results for “{q}”"),
     };
@@ -244,7 +245,7 @@ fn from_line(key: &str, f: &Found) -> Div {
 /// What's known of `attr` here (its page, a search, Discover's), for its icon and effects.
 fn known(g: &Shell, attr: &str) -> Option<Found> {
     let page = g.explore.app.iter().flat_map(|v| v.first.iter().chain(v.info.as_ref().and_then(|r| r.as_ref().ok())));
-    let found = g.found.as_ref().and_then(|(_, r)| r.as_ref().ok()).into_iter().flatten();
+    let found = g.found.as_ref().and_then(|(_, r)| r.as_ref().ok()).into_iter().flatten().chain(g.found_aur.iter().flat_map(|(_, f)| f));
     let listed = g.explore.community.as_ref().and_then(|r| r.as_ref().ok()).into_iter().flatten();
     let catalog = g.catalog.get(attr);
     let mut all = page.chain(found).chain(listed).chain(catalog).filter(|f| f.attr == attr);
@@ -259,10 +260,11 @@ fn known_or_bare(g: &Shell, attr: &str) -> Found {
 
 // ---- The question before it's installed ----
 
-/// Whether installing `attr` asks first: a community package, or one that does more than
-/// install its program. A plain package installs at once.
+/// Whether installing `attr` asks first: a community package, an AUR package (built here from
+/// someone's PKGBUILD, as `nami install` asks), or one that does more than install its
+/// program. A plain package installs at once.
 pub fn asks(g: &Shell, attr: &str) -> bool {
-    attr.starts_with("github:") || known(g, attr).is_some_and(|f| f.community() || f.has_effects())
+    attr.starts_with("github:") || nami::is_aur(attr) || known(g, attr).is_some_and(|f| f.community() || f.has_effects())
 }
 
 /// Install pressed on a package that asks: ask, with what nami says it does.
@@ -293,7 +295,7 @@ pub fn enter(g: &mut Shell, cx: &mut Context<Shell>) -> bool {
         return true;
     }
     let Some(a) = g.explore.asking.as_ref() else { return false };
-    if default_is_cancel(a.community) {
+    if default_is_cancel(a.community || nami::is_aur(&a.attr)) {
         g.explore.asking = None;
         cx.notify();
     } else if matches!(a.shown, Some(Ok(_))) {
@@ -302,10 +304,14 @@ pub fn enter(g: &mut Shell, cx: &mut Context<Shell>) -> bool {
     true
 }
 
-/// A community package's question defaults to Cancel; others' to Install.
-pub fn default_is_cancel(community: bool) -> bool {
-    community
+/// A community or AUR package's question defaults to Cancel (No, as `nami install` asks);
+/// others' to Install.
+pub fn default_is_cancel(unreviewed: bool) -> bool {
+    unreviewed
 }
+
+/// Said in an AUR package's question, under where it's from.
+pub const AUR_ASKED: &str = "Experimental. It's built on this computer from its PKGBUILD, which nami hasn't reviewed.";
 
 fn install(g: &mut Shell, cx: &mut Context<Shell>) {
     let Some(a) = g.explore.asking.take() else { return };
@@ -346,6 +352,9 @@ fn asking_overlay(g: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
     if a.community {
         card = card.child(div().pt(px(4.)).child(note(trust_line(listed))));
     }
+    if nami::is_aur(&a.attr) {
+        card = card.child(div().pt(px(4.)).child(note(AUR_ASKED)));
+    }
     let lines = effects_of(&a.shown, &a.known);
     match &a.shown {
         Some(Err(why)) => card = card.child(crate::pages::trouble("package-failed", "Couldn't read what it does.", why.clone(), cx)),
@@ -361,7 +370,7 @@ fn asking_overlay(g: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
         }
     }
     // The default is the filled one, and Return's.
-    let cancel_first = default_is_cancel(a.community);
+    let cancel_first = default_is_cancel(a.community || nami::is_aur(&a.attr));
     let buttons = div().flex().justify_end().gap(px(8.)).mt(px(10.))
         .child(button("package-cancel", "Cancel", cancel_first, true).on_click(cx.listener(|g, _, _, cx| {
             g.explore.asking = None;

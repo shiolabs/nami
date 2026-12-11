@@ -47,6 +47,10 @@ pub struct Home {
     /// (no root, no chsh); while it isn't installed, bash stays.
     #[serde(default, rename = "login-shell")]
     pub login_shell: Option<String>,
+    /// Whether an installed program's settings file, once it writes one, moves into home/
+    /// beside your nami file and is linked back (true unless said otherwise).
+    #[serde(default, rename = "keep-settings")]
+    pub keep_settings: Option<bool>,
     #[serde(default)]
     pub files: Mapping,
 }

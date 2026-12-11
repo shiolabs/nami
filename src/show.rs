@@ -706,7 +706,7 @@ mod tests {
             unavailable: None,
             community: None,
             effects: Vec::new(),
-            effect_tags: Vec::new(), also: Vec::new(),
+            effect_tags: Vec::new(), also: Vec::new(), same: Vec::new(),
         }
     }
 

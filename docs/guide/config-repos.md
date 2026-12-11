@@ -11,12 +11,15 @@ nami-config/
 ├── packages/            # your own package folders
 ├── shared/
 │   ├── system.nami.yaml  # what every computer has
-│   └── user.nami.yaml   # you, on every computer
+│   ├── user.nami.yaml   # you, on every computer
+│   └── home/            # your dotfiles, on every computer
 └── laptop/              # named after the computer's hostname
     ├── system.nami.yaml
+    ├── etc/             # this computer's own files in /etc
     ├── nami.lock
     └── ada/
-        └── user.nami.yaml  # named after the login
+        ├── user.nami.yaml  # named after the login
+        └── home/        # your dotfiles on this computer alone
 ```
 
 Either file can be left out. On a distribution where nami doesn't manage the computer, `laptop/ada/user.nami.yaml` on its own is a fine repo.
@@ -36,6 +39,8 @@ ln -s $(hostname)/$USER/user.nami.yaml user.nami.yaml
 If your file is `~/user.nami.yaml`, from an earlier nami, move that one instead: `mv ~/user.nami.yaml ~/.config/nami/$(hostname)/$USER/`.
 
 nami keeps files that belong to this computer alone out of git for you, in `.git/info/exclude`: your secrets key `age.key`, and the link to your file at the top, with the line `/user.nami*`. Back up `age.key` somewhere safe.
+
+Your dotfiles go in `home/` next to your user.nami.yaml (`$(hostname)/$USER/home`), or in `shared/home/` for every computer.
 
 ## Share what your computers have in common
 
@@ -58,6 +63,19 @@ packages:
 ```
 
 A file listed this way is a set. A set can list a set of its own, up to eight deep, but each file builds on one set at most, so it's always clear which one wins. Paths are read from the file they're written in.
+
+## Share your dotfiles
+
+Each nami file's `home/` folder mirrors your home, and every file in it is linked into place ([Keep a program's settings](program-settings.md)). A set's `home/` comes along with the set, so `shared/home/` is on every computer, and `laptop/ada/home/` on the laptop. When both have a file, the laptop's own is linked.
+
+```sh
+nami home adopt ~/.gitconfig                  # into shared/home/
+nami home adopt --this-computer ~/.config/kitty/kitty.conf   # into laptop/ada/home/
+```
+
+A computer's `etc/` folder, next to its `system.nami.yaml`, mirrors `/etc` the same way.
+
+The secrets in these files stay out of git. nami sets up the repo's git to seal them as it takes a file in and to open them as it writes one out, and to check each commit. That setup is in `.git/`, on each computer, so nothing about it is committed.
 
 ## See the whole file
 

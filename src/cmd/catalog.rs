@@ -196,6 +196,17 @@ pub(crate) fn push(store: &Store, profiles: &Profiles, dest: PathBuf, targets: V
 /// `nami recipe show <address>`: what a recipe in a repo does, before it's installed.
 pub(crate) fn recipe_show(root: &std::path::Path, address: &str, system: bool, json: bool) -> Result<()> {
     let store = Store::open_to_look(root)?;
+    // An AUR package: its PKGBUILD at its newest commit (or the one said yes to), as the
+    // install asks about it.
+    if crate::aur::is_aur(address) {
+        let (entry, commit) = crate::aur::split_approved(address);
+        if json {
+            println!("{}", serde_json::to_string(&crate::aur::shown(&store, entry, commit, system)?)?);
+        } else {
+            print!("{}", crate::aur::question(&store, entry, commit, if system { crate::config::SYSTEM_FILE } else { crate::config::USER_FILE }, style::out())?.0);
+        }
+        return Ok(());
+    }
     let shown = if crate::community::is_recipe_address(address) { crate::community::show(&store, address, system)? } else { crate::community::show_catalog(&store, address, system)? };
     if json {
         println!("{}", serde_json::to_string(&shown)?);

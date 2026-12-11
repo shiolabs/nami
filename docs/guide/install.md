@@ -118,7 +118,7 @@ Some things work differently on a Mac, or aren't there yet:
 
 - Every package comes ready-built from the binary cache. nami doesn't build packages on a Mac, so a package without a Mac build, an app that isn't free software, or a package of your own says it isn't ready-built for Mac. For many Mac apps, Homebrew's casks have one.
 - Desktop `settings:`, Flathub apps and bundles are Linux features. nami leaves them out and says so, so one user.nami.yaml works on both.
-- The nami app shows what nami does on a Mac: Discover, Installed, Your Setup, Projects and History. Sync and a project's services aren't on a Mac yet.
+- The nami app shows what nami does on a Mac: Apps, Your Setup, Projects and History. Sync and a project's services aren't on a Mac yet.
 - The nami app isn't notarized by Apple yet. Installed with the installer, it opens without a warning. A copy downloaded with a browser is stopped the first time: open **System Settings > Privacy & Security** and click **Open Anyway** under the message about nami.
 - Earlier versions, like `nami install nodejs@22`, aren't in the Mac catalog yet.
 - Apps for everyone on the Mac need `sudo`: `sudo nami install --system vlc`. Everything for you works without it.
@@ -264,14 +264,14 @@ sudo nami import /etc/nixos/configuration.nix    # NixOS → /etc/nami/system.na
 nami import ~/dotfiles --to user --dry-run       # show what it would write
 ```
 
-A module's options become the program's own file, in its own format, when its package says where the file is: Zed's settings and keymap, Helix's config and languages, Go's env and telemetry, Git's config and ignores, Claude Code's settings, memory and rules, and AeroSpace's settings. Each file is written into `files/`, next to your user.nami.yaml, and linked under its package, as in [Keep a program's settings](program-settings.md). `lib.getExe pkgs.gopls` becomes the program's name, `gopls`, never a path in the store that changes with each update.
+A module's options become the program's own file, in its own format, when its package says where the file is: Zed's settings and keymap, Helix's config and languages, Go's env and telemetry, Git's config and ignores, Claude Code's settings, memory and rules, and AeroSpace's settings. Each file is written into `home/`, next to your user.nami.yaml, and linked from there, as in [Keep a program's settings](program-settings.md); the program is listed in your file. `lib.getExe pkgs.gopls` becomes the program's name, `gopls`, never a path in the store that changes with each update.
 
 ```yaml file="~/.config/nami/user.nami.yaml" diff
   packages:
-+   - go:
-+       ~/.config/go/env:
-+         source: ./files/go/env
++   - go
 ```
+
+A dotfiles repo with no Nix in it, or a GNU Stow folder, comes in as its files: `nami import ~/dotfiles` copies them into `home/` and links them.
 
 Import merges into the file and applies nothing, so run `nami apply` next. What has no nami equivalent, like overlays or the bootloader, is listed at the end of the file. If you're leaving home-manager, remove it and switch first, so its links in your home go away.
 
@@ -293,8 +293,8 @@ Uninstalling removes nami itself: the nami app, every app and tool you installed
 
 ### In the nami app
 
-- **On Linux:** open nami and click **Installed**. At the bottom, under **nami**, click **Uninstall nami…**.
-- **On a Mac:** choose **nami > Uninstall nami…** in the menu bar. It's also at the bottom of **Installed**.
+- **On Linux:** open nami, click **Apps**, then **Installed**. At the bottom, under **nami**, click **Uninstall nami…**.
+- **On a Mac:** choose **nami > Uninstall nami…** in the menu bar. It's also at the bottom of **Apps › Installed**.
 
 The app tells you what it removes and what stays. Click **Uninstall nami**, then enter your password. When it's done, click **Quit**.
 

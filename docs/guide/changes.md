@@ -120,7 +120,7 @@ nami gc                     # keep every change, remove only what none uses
 ✓ Freed 2.4 GB · 327 packages no longer used · changes 1, 2 and 3 removed
 ```
 
-`nami gc --now` keeps what `cleanup:` keeps (the newest 3 and the current one) and removes the rest of the computer's changes. Add `--user` for your own changes, without an administrator. `nami storage` shows what each part of nami takes and what cleaning up now frees; the nami app shows the same under **Installed › Storage**.
+`nami gc --now` keeps what `cleanup:` keeps (the newest 3 and the current one) and removes the rest of the computer's changes. Add `--user` for your own changes, without an administrator. `nami storage` shows what each part of nami takes and what cleaning up now frees; the nami app shows the same under **Apps › Installed › Storage**.
 
 ## Get the same apps on another computer
 

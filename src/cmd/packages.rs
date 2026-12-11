@@ -375,6 +375,9 @@ pub(crate) fn info(root: &std::path::Path, packages: Vec<String>, json: bool, sc
                 i.also.push(format!("{}{}", casks::PREFIX, i.attr));
             }
         }
+        if let Some(same) = crate::same::load() {
+            crate::same::add_to(&mut items, &same);
+        }
         println!("{}", serde_json::to_string(&items)?);
     } else {
         let t = show::Term::out();
@@ -464,6 +467,10 @@ pub(crate) fn search(root: &std::path::Path, term: String, all: bool, category: 
         });
     }
     if json {
+        // The same program from more than one source, as namios.dev's search has it.
+        if let Some(same) = crate::same::load() {
+            crate::same::add_to(&mut items, &same);
+        }
         println!("{}", serde_json::to_string(&items)?);
     } else {
         let t = show::Term::out();

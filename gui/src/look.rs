@@ -260,6 +260,24 @@ pub mod color {
     /// What's on `accent_fill`.
     #[allow(dead_code)]
     pub fn on_accent() -> u32 { 0xffffff }
+    /// Whether the accent is the theme's own: none picked (slate), with namiOS's own colours.
+    fn own_accent() -> bool {
+        let slot = THEME[0][11].load(Ordering::Relaxed);
+        slot == OWN || slot == SLATE.0
+    }
+    /// The default button's (Continue, Done, Save): the accent picked; with none, the theme's
+    /// own ink, as the first start's setup, the namiOS site's main button and the USB Writer
+    /// have it (near-black; near-white in dark), not slate's blue. (Another theme's own accent
+    /// is its ink already: Nord's, Gruvbox's.)
+    #[allow(dead_code)]
+    pub fn default_fill() -> u32 {
+        if own_accent() { fill() } else { accent_fill() }
+    }
+    /// What's on `default_fill`.
+    #[allow(dead_code)]
+    pub fn on_default() -> u32 {
+        if own_accent() { on_text() } else { on_accent() }
+    }
     /// A soft tint of it, mixed into the panel.
     pub fn accent_soft() -> u32 {
         let accent = match THEME[0][11].load(Ordering::Relaxed) {
@@ -678,7 +696,7 @@ pub fn push_button(id: impl Into<ElementId>, label: impl Into<SharedString>, pri
         .text_size(px(text::CALLOUT))
         .font_weight(FontWeight::MEDIUM)
         .child(label.into());
-    let b = if primary { b.bg(rgb(color::accent_fill())).text_color(rgb(color::on_accent())) } else { b.bg(color::push()).text_color(rgb(color::text())) };
+    let b = if primary { b.bg(rgb(color::default_fill())).text_color(rgb(color::on_default())) } else { b.bg(color::push()).text_color(rgb(color::text())) };
     match (enabled, primary) {
         (false, _) => b.opacity(0.4),
         (true, true) => b.cursor_pointer().hover(|s| s.opacity(0.88)).press(),
@@ -1680,7 +1698,7 @@ pub fn button(id: &'static str, label: impl Into<SharedString>, primary: bool, e
         .font_weight(FontWeight::MEDIUM)
         .child(label.into());
     let b = if primary {
-        b.bg(rgb(color::accent_fill())).text_color(rgb(color::on_accent()))
+        b.bg(rgb(color::default_fill())).text_color(rgb(color::on_default()))
     } else {
         b.border_1().border_color(rgb(color::line())).bg(rgb(color::panel())).text_color(rgb(color::text()))
     };

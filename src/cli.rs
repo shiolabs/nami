@@ -182,7 +182,7 @@ pub(crate) enum Command {
     /// (sealed; `sudo` reads them), settings, shell and dotfiles. Your files
     /// stay out of it: `--home` says how to move them.
     Import {
-        /// A flake (its directory or flake.nix), shell.nix, a home-manager file (home.nix or a module), a NixOS configuration.nix; or a computer: / (Ubuntu, Debian), or Windows' disk
+        /// A flake (its directory or flake.nix), shell.nix, a home-manager file (home.nix or a module), a NixOS configuration.nix; a dotfiles repo or Stow folder (its files go into home/); or a computer: / (Ubuntu, Debian), or Windows' disk
         path: PathBuf,
         /// A computer: the config repo to write (default ~/nami-config); run again, it merges
         #[arg(long)]
@@ -1367,10 +1367,34 @@ pub(crate) enum HomeCommand {
     Keep { files: Vec<String> },
     /// Put the spec's version back, throwing away what the app changed
     Undo { files: Vec<String> },
-    /// Keep an app's settings file in your config repo: it moves to files/ next to your
-    /// nami file and is linked back, then apply
+    /// Keep files or whole folders of your home in your setup: each is copied into home/ next
+    /// to your nami file and linked back, then apply. Without files: what's worth keeping here
     Adopt {
         files: Vec<String>,
+        /// Show what would be kept, change nothing
+        #[arg(long)]
+        dry_run: bool,
+        /// In a config repo: this computer's home/ (<computer>/<login>/home), not shared/home
+        #[arg(long)]
+        this_computer: bool,
+        /// Without files: keep everything listed (asks first)
+        #[arg(long)]
+        all: bool,
+        /// With --all: don't ask
+        #[arg(long, short)]
+        yes: bool,
+        /// Without files: what's worth keeping, as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// What your setup's home/ folders link, and what's worth keeping
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Move files your nami file gives with source: (files/, from nami 0.26.3) into home/,
+    /// and take those lines out, then apply
+    Move {
         /// Show what would move and what your nami file would say, change nothing
         #[arg(long)]
         dry_run: bool,
@@ -1404,6 +1428,12 @@ pub(crate) enum SecretCommand {
         #[arg(long)]
         staged: bool,
     },
+    /// git's filter for home/ and etc/ files: their secrets sealed as git takes them in (stdin to stdout)
+    #[command(hide = true)]
+    Clean { path: String },
+    /// git's filter for home/ and etc/ files: their secrets opened as git writes them out
+    #[command(hide = true)]
+    Smudge { path: String },
 }
 
 /// nami's command line, with namiOS's commands when its part is built in.

@@ -1,23 +1,13 @@
-# Claude Code. Keep its own files in your config repo:
+# Claude Code. Its own files are kept in your setup, in home/ next to your
+# user.nami.yaml, and linked back: settings.json once Claude Code writes it,
+# or all of them now with
 #
 #   nami home adopt ~/.claude/settings.json ~/.claude/CLAUDE.md ~/.claude/rules
 #
-# moves them to files/claude/, next to your user.nami.yaml, links them back,
-# and adds:
-#
-#   packages:
-#     - claude-code:
-#         ~/.claude/settings.json:
-#           source: ./files/claude/settings.json
-#         ~/.claude/CLAUDE.md:
-#           source: ./files/claude/CLAUDE.md
-#         ~/.claude/rules:
-#           source: ./files/claude/rules
-#
 # Claude Code saves to settings.json itself (/config, permissions you allow):
-# through the link, its changes land in your repo's file.
+# through the link, its changes land in your setup's file.
 extends: claude-code
-# Where Claude Code reads its files, for `nami home adopt` and `nami import`.
+# Where Claude Code reads its files, for nami to keep them and `nami import`.
 settings-files:
   settings:
     path: ~/.claude/settings.json

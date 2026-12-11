@@ -565,7 +565,7 @@ pub(crate) fn item(lang: Lang, name: &str, version: &str, description: Option<St
         community: None,
         effects: Vec::new(),
         effect_tags: Vec::new(),
-        also: Vec::new(),
+        also: Vec::new(), same: Vec::new(),
     }
 }
 

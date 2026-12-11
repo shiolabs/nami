@@ -45,9 +45,20 @@ nami reads three files with the same keys. The file decides whose setup it is.
 
 `nami apply` applies your user.nami.yaml, and `nami undo` takes back your last change, admin or not. `sudo nami apply` and `sudo nami undo` are for the computer's file, system.nami.yaml. `nami apply <file>` applies just that file.
 
-## Keep a dotfile
+## Keep your dotfiles
 
-Put a program's settings under its package, so they go when the package goes. Nested YAML is written in the file's own format.
+Your settings files go in a `home/` folder next to your nami file, laid out as your home is: `home/.gitconfig` is linked at `~/.gitconfig`, `home/.config/zed/settings.json` at `~/.config/zed/settings.json`. Nothing in your nami file lists them.
+
+```sh
+nami home adopt ~/.gitconfig ~/.config/fish     # files and folders you have
+nami home adopt                                 # what's worth keeping here
+```
+
+A program nami knows has its settings file kept by itself once it writes one, and linked while the program is installed. [Keep a program's settings](program-settings.md) has all of it: what's left out of a folder, secrets, config repos and Stow.
+
+## Write a dotfile in your nami file
+
+A short file can be written right in your nami file instead. Put a program's settings under its package, so they go when the package goes. Nested YAML is written in the file's own format.
 
 ```yaml file="~/.config/nami/user.nami.yaml"
 packages:
@@ -65,18 +76,18 @@ files:
 
 nami writes JSON, TOML, YAML, INI, gitconfig and `.env` files from settings. Anything else, like a vimrc or a shell script, is text. Every path starts with `~/`.
 
-## Link a folder from your repo
+## Link a file of another name
 
-`source:` takes a file or folder next to your nami file.
+`source:` takes a file or folder next to your nami file, for one whose name differs from its place in your home, or one file in two places. It wins over `home/` for its path.
 
 ```yaml file="~/.config/nami/user.nami.yaml"
 packages:
   - neovim:
       ~/.config/nvim:
-        source: ./files/nvim
+        source: ./shared/nvim
 ```
 
-When the source is inside your home, nami links straight to it, so an edit is live at once and ready to commit. A file already at that path is moved to `.nami-backup`, never deleted.
+When the source is inside your home, nami links straight to it, so an edit is live at once and ready to commit. A file already at that path is moved to `.nami-backup`, never deleted. `nami home move` moves files given this way into `home/`.
 
 ## Let an app change its settings file
 
@@ -108,21 +119,13 @@ nami home keep
 +           workbench.colorTheme: Solarized Light
 ```
 
-To keep a settings file that's already there, adopt it. It moves into your repo, next to your nami file, and is linked back:
+To keep a settings file that's already there as the file it is, adopt it. It's copied into `home/`, next to your nami file, and linked back:
 
 ```sh
 nami home adopt ~/.config/zed/settings.json
 ```
 
-```yaml file="~/.config/nami/user.nami.yaml" diff
-  packages:
--   - zed-editor
-+   - zed-editor:
-+       ~/.config/zed/settings.json:
-+         source: ./files/zed/settings.json
-```
-
-What Zed saves lands in your repo's file. [Keep a program's settings](program-settings.md) has where files go and what happens when an app saves over the link.
+What Zed saves lands in that file. [Keep a program's settings](program-settings.md) has what happens when an app saves over the link.
 
 ## Set your environment and aliases
 

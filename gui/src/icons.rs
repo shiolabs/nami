@@ -19,6 +19,8 @@ const ICONS: &[(&str, &str)] = &[
     ("computer", r#"<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>"#),
     ("report", r#"<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/><path d="M12 8v4"/><path d="M12 16h.01"/>"#),
     ("disk", r#"<line x1="22" x2="2" y1="12" y2="12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" x2="6.01" y1="16" y2="16"/><line x1="10" x2="10.01" y1="16" y2="16"/>"#),
+    // Apps (getting apps and the ones you have): a shopping bag.
+    ("bag", r#"<path d="M16 10a4 4 0 0 1-8 0"/><path d="M3.103 6.034h17.794"/><path d="M3.4 5.467a2 2 0 0 0-.4 1.2V20a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6.667a2 2 0 0 0-.4-1.2l-2-2.667A2 2 0 0 0 17 2H7a2 2 0 0 0-1.6.8z"/>"#),
     ("compass", r#"<circle cx="12" cy="12" r="10"/><path d="m16.24 7.76-2.12 6.36-6.36 2.12 2.12-6.36 6.36-2.12z"/>"#),
     ("plus", r#"<path d="M5 12h14"/><path d="M12 5v14"/>"#),
     ("clock", r#"<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>"#),
@@ -205,9 +207,10 @@ const SOURCES: &[(&str, &str)] = &[
     ("homebrew", include_str!("../icons/source/homebrew.svg")),
     ("flathub", include_str!("../icons/source/flathub.svg")),
     ("github", include_str!("../icons/source/github.svg")),
+    ("arch", include_str!("../icons/source/arch.svg")),
 ];
 
-/// Where a package comes from: its source's mark (`nixos`, `homebrew`, `flathub`, `github`,
+/// Where a package comes from: its source's mark (`nixos`, `homebrew`, `flathub`, `github`, `arch`,
 /// or nami's `mark`), small, in `colour`, saying `said` ("From nixpkgs") as a tooltip and to a
 /// screen reader. `id` keeps its tooltip its own.
 pub fn source_mark(id: impl Into<gpui::ElementId>, mark: &str, said: &'static str, size: f32, colour: u32) -> gpui::Stateful<gpui::Div> {

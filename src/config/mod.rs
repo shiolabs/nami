@@ -377,7 +377,7 @@ pub fn is_plain_entry(p: &str) -> bool {
     !(p.starts_with("./") || p.starts_with("../") || p.starts_with('/') || p.starts_with("github:") || crate::aur::is_aur(p) || crate::langs::is_lang(p) || crate::flathub::is_flathub(p) || crate::casks::is_cask(p) || crate::bundle_app::is_entry(p) || crate::python_env::parse(p).is_some())
 }
 
-pub const USER_KEYS: &[&str] = &["env", "aliases", "shell", "login-shell", "namios"];
+pub const USER_KEYS: &[&str] = &["env", "aliases", "shell", "login-shell", "keep-settings", "namios"];
 
 /// Keys only a package.nami.yaml has: parts of Linux many packages add to.
 pub const PACKAGE_KEYS: &[&str] = &["login", "setuid", "groups", "name-lookup", "drivers", "boot", "secure-boot", "hardware", "libraries"];

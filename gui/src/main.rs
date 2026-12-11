@@ -144,10 +144,10 @@ fn niri(request: Value) -> Option<Value> {
     serde_json::from_str(&line).ok()
 }
 
-/// Settings' window id, if it's open (only niri can say).
+/// Settings' window id, if it's open (only niri can say). (Titled Apps while it shows Apps.)
 fn already_open() -> Option<u64> {
     let answer = niri(serde_json::json!("Windows"))?;
-    answer["Ok"]["Windows"].as_array()?.iter().find(|w| w["app_id"] == "nami-gui" && w["title"] == "Settings")?["id"].as_u64()
+    answer["Ok"]["Windows"].as_array()?.iter().find(|w| w["app_id"] == "nami-gui" && (w["title"] == "Settings" || w["title"] == "Apps"))?["id"].as_u64()
 }
 
 /// Settings is one window: whether this is it. A second start hands its page to the first and
@@ -174,7 +174,7 @@ fn the_only_settings() -> bool {
     } else if std::env::args().any(|a| a == "--install") {
         Some("install".into())
     } else if std::env::args().any(|a| a == "--apps") {
-        // (The welcome's Find Apps: Discover.)
+        // (Apps' Get Apps: the Dock's and the launcher's Apps, the welcome's.)
         Some("discover".into())
     } else {
         std::env::args().skip_while(|a| a != "--page").nth(1)

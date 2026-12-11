@@ -94,7 +94,7 @@ nami remove vlc
 
 Removing an app takes its settings out of your file too.
 
-If an install fails, nami puts your file back as it was. The [nami app](nami-app.md) does the same on its Discover and Installed pages.
+If an install fails, nami puts your file back as it was. The [nami app](nami-app.md) does the same in **Apps**, on **Get Apps** and **Installed**.
 
 ## Install for everyone
 

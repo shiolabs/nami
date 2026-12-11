@@ -1187,6 +1187,18 @@ fn install_functions(text: &str) -> Vec<String> {
 /// The question before an install: what it is, who made it, what it runs, what's left out.
 /// Returns the text and the commit it's about.
 pub fn question(store: &Store, entry: &str, commit: Option<&str>, file: &str, paint: crate::style::Paint) -> Result<(String, String)> {
+    read_at(store, entry, commit, |i, repo, pkg, commits| said(i, repo, pkg, commits, file, paint))
+}
+
+/// The same, as `nami package show --json` says it (for Settings' question): its effects one
+/// by one, at the commit that will be built.
+pub fn shown(store: &Store, entry: &str, commit: Option<&str>, system: bool) -> Result<crate::community::Shown> {
+    Ok(read_at(store, entry, commit, |i, repo, pkg, commits| shown_of(i, repo, pkg, commits, system))?.0)
+}
+
+/// `entry`'s AUR repo at `commit` (else its newest), read into a temporary folder and gone
+/// after `f` has looked at it; with the commit.
+fn read_at<T>(store: &Store, entry: &str, commit: Option<&str>, f: impl FnOnce(&Info, &Repo, &Package, &BTreeMap<String, String>) -> T) -> Result<(T, String)> {
     here()?;
     let name = name_of(entry).with_context(|| format!("{entry}: an AUR package is aur:<its name>, as aur:yay"))?;
     let i = info(store, &[name])?.into_iter().next().with_context(|| format!("the AUR has no package called {name}"))?;
@@ -1195,9 +1207,9 @@ pub fn question(store: &Store, entry: &str, commit: Option<&str>, file: &str, pa
         None => head(store, &i.package_base)?,
     };
     // Read, not kept: whoever asks may not be able to add to the store.
-    let tmp = std::env::temp_dir().join(format!("nami-aur-{}-{}", std::process::id(), &commit[..12]));
+    let tmp = std::env::temp_dir().join(format!("nami-aur-{}-{}", std::process::id(), &commit[..12.min(commit.len())]));
     let _ = remove_tree(&tmp);
-    let shown = (|| -> Result<String> {
+    let shown = (|| -> Result<T> {
         let url = snapshot_url(&i.package_base, &commit);
         ensure!(is_commit(&commit), "{commit:?} isn't a commit");
         let mut data = Vec::new();
@@ -1217,10 +1229,66 @@ pub fn question(store: &Store, entry: &str, commit: Option<&str>, file: &str, pa
                 vcs::resolve(store, None, &url, &follows).ok().map(|c| (s.location.clone(), c))
             })
             .collect();
-        Ok(said(&i, &repo, &pkg, &commits, file, paint))
+        Ok(f(&i, &repo, &pkg, &commits))
     })();
     let _ = remove_tree(&tmp);
     Ok((shown?, commit))
+}
+
+/// What `said` says, as effects: its build, each fetch, what it needs, what's left out, and
+/// its repo at the commit.
+fn shown_of(i: &Info, repo: &Repo, pkg: &Package, commits: &BTreeMap<String, String>, system: bool) -> crate::community::Shown {
+    use crate::effects::Effect;
+    let host = |u: &str| u.split_once("://").map(|(_, r)| r).unwrap_or(u).split(['/', '?', '#']).next().unwrap_or_default().rsplit('@').next().unwrap_or_default().to_string();
+    let mut effects = vec![Effect::Build { with: Some("makepkg".into()), extends: None }];
+    let mut downloads = Vec::new();
+    for s in &pkg.sources {
+        match s.kind {
+            SourceKind::Download => {
+                downloads.push(s.location.clone());
+                effects.push(Effect::Download { host: host(&s.location), url: s.location.clone() });
+            }
+            SourceKind::Vcs(_) => {
+                let text = match (srcinfo::git_source(&s.location), commits.get(&s.location)) {
+                    (Some(_), Some(c)) => format!("fetches {} with git at commit {}, pinned in nami.lock", s.location, &c[..12]),
+                    (Some(_), None) => format!("fetches {} with git at its newest commit, pinned in nami.lock", s.location),
+                    (None, _) => format!("builds from {}, which nami can't pin to one version: nami won't build it", s.location),
+                };
+                if srcinfo::git_source(&s.location).is_some() {
+                    downloads.push(s.location.clone());
+                }
+                effects.push(Effect::Setting { key: "source".into(), text });
+            }
+            SourceKind::Local => {}
+        }
+    }
+    let deps: Vec<String> = pkg.depends.iter().map(|d| srcinfo::dep_name(d).to_string()).collect();
+    if !deps.is_empty() {
+        effects.push(Effect::Setting { key: "depends".into(), text: format!("needs {} (nixpkgs' packages first; Arch's or the AUR's where nixpkgs has none)", deps.join(", ")) });
+    }
+    if let Some(inst) = &pkg.install {
+        let fs_ = install_functions(&fs::read_to_string(repo.dir.join(inst)).unwrap_or_default());
+        let named = if fs_.is_empty() { String::new() } else { format!(" ({})", fs_.join(", ")) };
+        effects.push(Effect::Setting { key: "install".into(), text: format!("leaves out {inst}{named}: pacman runs it as it installs the package, to change the system; nami doesn't") });
+    }
+    effects.push(Effect::Source { address: format!("{}/packages/{}", site(), pkg.pkgname), commit: repo.commit.clone(), reviewed: false });
+    crate::community::Shown {
+        address: format!("{PREFIX}{}", pkg.pkgname),
+        repo: format!("{}/packages/{}", site(), pkg.pkgbase),
+        commit: repo.commit.clone(),
+        name: pkg.pkgname.clone(),
+        version: pkg.version(),
+        listed: false,
+        builds: true,
+        build_system: Some("makepkg".into()),
+        downloads,
+        deps,
+        as_root: system,
+        file: if system { crate::config::SYSTEM_FILE.into() } else { crate::config::USER_FILE.into() },
+        effect_tags: ["experimental".to_string()].into_iter().chain(tested::tag(&i.name)).collect(),
+        effects,
+        ..Default::default()
+    }
 }
 
 /// `commits`: each git source's commit, by its location, where it could be looked up.
@@ -1322,7 +1390,7 @@ pub fn item(i: &Info, installed: bool) -> crate::query::Item {
         community: None,
         effects: Vec::new(),
         effect_tags: ["experimental".to_string()].into_iter().chain(tested::tag(&i.name)).collect(),
-        also: Vec::new(),
+        also: Vec::new(), same: Vec::new(),
     }
 }
 
@@ -1450,6 +1518,16 @@ mod tests {
         assert!(s.contains("  builds with go\n"), "{s}");
         assert!(s.contains("  leaves out foo.install (post_install): pacman runs it as it installs the package, to change the system; nami doesn't\n"), "{s}");
         assert!(s.contains("  source https://aur.archlinux.org/packages/foo @ a856562, not reviewed by nami\n"), "{s}");
+        // The same, as Settings asks it: each effect, at that commit.
+        let shown = shown_of(&i, &repo, &pkg, &commits, false);
+        assert_eq!((shown.address.as_str(), shown.version.as_str(), shown.commit.as_str()), ("aur:foo", "1.0-2", "a856562dc26bb1ea060e167983cd22ca6bcac9ec"));
+        assert_eq!(shown.deps, ["gtk3"]);
+        assert_eq!(shown.effect_tags[0], "experimental");
+        let kinds: Vec<String> = shown.effects.iter().map(|e| serde_json::to_value(e).unwrap()["kind"].as_str().unwrap().to_string()).collect();
+        assert_eq!(kinds, ["build", "download", "download", "setting", "setting", "setting", "setting", "source"]);
+        let json = serde_json::to_string(&shown.effects).unwrap();
+        assert!(json.contains("fetches git+https://x.org/foo.git#tag=v1 with git at commit dddddddddddd, pinned in nami.lock"), "{json}");
+        assert!(json.contains("leaves out foo.install (post_install)") && json.contains(r#""reviewed":false"#), "{json}");
         assert!(s.ends_with("Goes into user.nami.yaml\n"), "{s}");
         fs::remove_dir_all(&dir).unwrap();
     }

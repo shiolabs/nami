@@ -46,6 +46,35 @@ pub fn back(g: &mut crate::Shell, cx: &mut gpui::Context<crate::Shell>) -> bool 
     true
 }
 
+/// The pages of Apps' one line in the sidebar: Get Apps (Discover), Installed, Installed's
+/// Storage, and the computer's apps (namiOS's Apps: System; elsewhere System Apps).
+pub fn apps_page(page: crate::Page) -> bool {
+    use crate::Page;
+    matches!(page, Page::Discover | Page::Installed | Page::Storage | Page::Apps)
+}
+
+/// Apps' head: its name, and Get Apps or Installed (the white pill on grey, as a Mac's
+/// segmented control). Get Apps finds apps to install; Installed is what you have.
+pub fn apps_header(installed: bool, cx: &mut gpui::Context<crate::Shell>) -> gpui::Div {
+    use gpui::prelude::*;
+    let to = |page: crate::Page| move |this: &mut crate::Shell, _: &gpui::ClickEvent, window: &mut gpui::Window, cx: &mut gpui::Context<crate::Shell>| {
+        if this.page != page || this.explore.app.is_some() {
+            this.go(page, window, cx);
+        }
+    };
+    let toggled = |on: bool| if on { gpui::Toggled::True } else { gpui::Toggled::False };
+    gpui::div()
+        .flex()
+        .items_center()
+        .gap(crate::look::px(12.))
+        .child(crate::ui::page_title("Apps", None))
+        .child(
+            crate::ui::filters(true)
+                .child(crate::ui::filter("apps-get", "Get Apps", !installed, true).role(gpui::Role::RadioButton).aria_toggled(toggled(!installed)).on_click(cx.listener(to(crate::Page::Discover))))
+                .child(crate::ui::filter("apps-installed", "Installed", installed, true).role(gpui::Role::RadioButton).aria_toggled(toggled(installed)).on_click(cx.listener(to(crate::Page::Installed)))),
+        )
+}
+
 /// Apps' two sides on namiOS, one line in the sidebar: User (your user.nami.yaml: Installed's
 /// page) and System (system.nami.yaml: the computer's, for everyone on it). The white pill on grey, as a Mac's
 /// segmented control.

@@ -1,20 +1,13 @@
 # Go. `go env -w` and `go telemetry` write Go's own files, in your config
 # folder: ~/.config/go on Linux, ~/Library/Application Support/go on a Mac.
-# Keep them in your config repo:
+# They're kept in your setup, in home/ next to your user.nami.yaml, and linked
+# back: once Go writes them, or now with
 #
 #   nami home adopt ~/.config/go/env
 #
-# moves the file to files/go/env, next to your user.nami.yaml, links it back,
-# and adds:
-#
-#   packages:
-#     - go:
-#         ~/.config/go/env:
-#           source: ./files/go/env
-#
 # The go command reads the env file as it is, so its paths are full ones.
 extends: go
-# Where Go keeps its files, for `nami home adopt` and `nami import`.
+# Where Go keeps its files, for nami to keep them and `nami import`.
 settings-files:
   env:
     path:

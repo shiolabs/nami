@@ -275,7 +275,7 @@ fn value_type(kind: &str, k: &str) -> Map<String, Value> {
         ] } }),
         (_, "files" | "namios" | "settings" | "replace" | "aliases" | "login" | "groups" | "provides" | "build-env" | "bundle") => json!({ "type": "object" }),
         (_, "env") => json!({ "type": "object", "additionalProperties": scalar_or_secret() }),
-        (_, "unfree" | "develop") | ("package", "prerelease") => json!({ "type": "boolean" }),
+        (_, "unfree" | "develop" | "keep-settings") | ("package", "prerelease") => json!({ "type": "boolean" }),
         (_, "history") => json!({ "type": "integer", "minimum": 0 }),
         (_, "cleanup") => {
             let age = json!({ "type": "string", "pattern": "^(off|never|[0-9]+ *[smhdw]?)$" });

@@ -78,7 +78,7 @@ pub struct ProgramFile {
     pub setting: String,
     /// Its place in your home, without `~/`.
     pub home: String,
-    /// Its place next to the nami file: `files/zed/settings.json`.
+    /// Its place in home/ next to the nami file: the same as `home`.
     pub repo: String,
     pub text: Vec<u8>,
 }
@@ -98,8 +98,8 @@ pub struct Found {
     /// A program's settings, as its package file declares them: package -> setting -> value.
     /// For your user.nami.yaml they become [`ProgramFile`]s.
     pub package_settings: BTreeMap<String, BTreeMap<String, Value>>,
-    /// Programs' own settings files, written into files/ next to the nami file and linked
-    /// from under their packages: package -> its files.
+    /// Programs' own settings files, written into home/ next to the nami file and linked
+    /// from there: package -> its files.
     pub program_files: BTreeMap<String, Vec<ProgramFile>>,
     pub tasks: BTreeMap<String, String>,
     pub develop: bool,
@@ -110,7 +110,7 @@ pub struct Found {
     pub etc_files: BTreeMap<String, Value>,
     pub unfree: Option<bool>,
     /// Files home-manager generated that the mappings don't cover, copied to
-    /// `files/<path>` next to the nami file.
+    /// `home/<path>` next to a user.nami.yaml (`files/<path>` next to another nami file).
     pub generated: BTreeMap<String, generated::Generated>,
     pub top: Vec<(Vec<String>, Value)>,
     /// Nami files added to system.nami.yaml's `include:` (`ubuntu`, `docker`).
@@ -2259,7 +2259,7 @@ fn retarget(found: &mut Found, tier: Tier, target_dir: &Path) {
         found.skip(what, why);
     }
     if tier == Tier::User {
-        program_files(found, target_dir);
+        program_files(found, &target_dir.join(crate::dotfiles::HOME));
     }
     for v in found.files.values_mut().chain(found.etc_files.values_mut()) {
         if let Value::Mapping(m) = v
@@ -2270,11 +2270,12 @@ fn retarget(found: &mut Found, tier: Tier, target_dir: &Path) {
     }
 }
 
-/// Each program's settings as its own file, in its own format: named under files/ next to
-/// the nami file (`target_dir`) as `nami home adopt` names them (see dotfiles.rs).
-fn program_files(found: &mut Found, target_dir: &Path) {
+/// Each program's settings as its own file, in its own format, at its place in home/
+/// (`home_dir`), as `nami home adopt` keeps them (see dotfiles.rs). A file home/ has already
+/// with other text stays as it is.
+fn program_files(found: &mut Found, home_dir: &Path) {
     let all = crate::package_settings::builtins();
-    let mut taken = Vec::new();
+    let target_dir = home_dir.parent().unwrap_or(home_dir);
     for (pkg, settings) in std::mem::take(&mut found.package_settings) {
         let Some(d) = all.iter().find(|d| d.package == pkg) else { continue };
         for (name, value) in settings {
@@ -2286,8 +2287,16 @@ fn program_files(found: &mut Found, target_dir: &Path) {
             match crate::package_settings::file_texts(f, &value, &what, target_dir) {
                 Ok(files) => {
                     for (home, text) in files {
-                        let repo = crate::dotfiles::place(target_dir, &home, Some(&text), &mut taken);
-                        found.program_files.entry(pkg.clone()).or_default().push(ProgramFile { setting: name.clone(), home, repo, text });
+                        match std::fs::read(home_dir.join(&home)) {
+                            // There already, the same: nothing to do.
+                            Ok(b) if b == text => continue,
+                            Ok(_) => {
+                                found.skip(format!("{what}: ~/{home}"), format!("{}/{home} is in your setup already, so it stays as it is", crate::dotfiles::HOME));
+                                continue;
+                            }
+                            Err(_) => {}
+                        }
+                        found.program_files.entry(pkg.clone()).or_default().push(ProgramFile { setting: name.clone(), repo: home.clone(), home, text });
                     }
                 }
                 Err(e) => found.skip(what, format!("{e:#}")),
@@ -2321,7 +2330,7 @@ pub fn merge(text: &str, found: &Found, tier: Tier, source_name: &str) -> Result
         }
     }
     for (p, _) in &found.packages {
-        if !listed.contains(p) && found.login_shell.as_ref() != Some(p) && !found.program_files.contains_key(p) {
+        if !listed.contains(p) && found.login_shell.as_ref() != Some(p) {
             added.push(format!("package {p}"));
             ops.extend(crate::config::add_package(&text, p)?);
         }
@@ -2335,25 +2344,26 @@ pub fn merge(text: &str, found: &Found, tier: Tier, source_name: &str) -> Result
             added.push(format!("login-shell {sh} (terminals open it)"));
         }
     }
-    // A program's own file goes under its package, linked from the repo:
-    // `- zed-editor:`, with `~/.config/zed/settings.json: { source: ./files/zed/settings.json }`.
+    // A program's own file goes in home/, linked from there; its package is listed.
     for (pkg, files) in &found.program_files {
         let own = crate::config::listed_packages(&text).into_iter().find(|(n, _)| crate::index::split_version(n).0 == pkg).and_then(|(_, w)| w.get(pkg.as_str()).cloned());
-        let mut entries = Vec::new();
         for f in files {
             let key = format!("~/{}", f.home);
             match crate::drift::spec_entry(&existing, &f.home) {
                 Some((_, old)) => kept.push(format!("{pkg} {key}: kept {}", serde_yaml::to_string(old).unwrap_or_default().trim())),
                 // The settings the earlier way, under the package: they stay.
                 None if own.as_ref().and_then(|o| o.get(f.setting.as_str())).is_some() => kept.push(format!("{pkg}'s {}: kept as the file gives it", f.setting)),
-                None => {
-                    added.push(format!("{pkg}'s {key}, linked from ./{}", f.repo));
-                    entries.push((key, crate::dotfiles::source(&f.repo)));
-                }
+                None => added.push(format!("{pkg}'s {key}, linked from {}/{}", crate::dotfiles::HOME, f.repo)),
             }
         }
-        if !entries.is_empty() {
-            ops.extend(crate::dotfiles::entry_ops(&text, Some(pkg), &entries)?);
+        if !listed.contains(pkg) && !found.packages.iter().any(|(p, _)| p == pkg) && found.login_shell.as_ref() != Some(pkg) {
+            added.push(format!("package {pkg}"));
+            ops.extend(crate::config::add_package(&text, pkg)?);
+        }
+    }
+    if tier == Tier::User {
+        for (k, _) in found.generated.iter().filter(|(_, g)| !matches!(g, generated::Generated::Link(_))) {
+            added.push(format!("home file {k} (as home-manager made it), linked from {}/{k}", crate::dotfiles::HOME));
         }
     }
     let mut set = |p: Vec<String>, value: Value, label: String| match lookup(&existing, &p) {
@@ -2391,6 +2401,8 @@ pub fn merge(text: &str, found: &Found, tier: Tier, source_name: &str) -> Result
     for (k, g) in &found.generated {
         let from = match g {
             generated::Generated::Link(p) => p.clone(),
+            // A person's: in home/, linked from there with nothing in the file.
+            _ if tier == Tier::User => continue,
             _ => format!("./{GENERATED_DIR}/{k}"),
         };
         let src = Value::Mapping(Mapping::from_iter([(Value::String("source".into()), Value::String(from))]));
@@ -2564,7 +2576,7 @@ pub fn plan(opts: &Options, catalog: Option<&Catalog>) -> Result<Plan> {
         (None, Tier::User) => crate::config::user_file(),
         (None, Tier::System) => crate::config::system_file(),
     };
-    retarget(&mut found, tier, target.parent().unwrap_or(Path::new("/")));
+    retarget(&mut found, tier, &crate::cmd::files::base_of(&target));
     let text = std::fs::read_to_string(&target).unwrap_or_default();
     let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let (yaml, added, kept) = merge(&text, &found, tier, &name)?;
@@ -2587,7 +2599,7 @@ fn writes(text: &str, found: &Found) -> Vec<(String, Vec<u8>)> {
     out
 }
 
-/// Writes the program files into `dir`, the nami file's folder.
+/// Writes the program files into `dir`, the home/ folder next to the nami file.
 fn write_program_files(dir: &Path, writes: &[(String, Vec<u8>)]) -> Result<()> {
     for (repo, text) in writes {
         let to = dir.join(repo);
@@ -2625,11 +2637,13 @@ pub fn run(opts: Options, index: Option<&Index>) -> Result<()> {
         println!("{}", serde_json::to_string(&report)?);
     }
     if !opts.dry_run {
+        let base = crate::cmd::files::base_of(&plan.target);
         if !f.generated.is_empty() {
-            let dir = plan.target.parent().unwrap_or(Path::new(".")).join(GENERATED_DIR);
-            generated::write(&f.generated, &dir).with_context(|| format!("writing {}", dir.display()))?;
+            let dir = base.join(if plan.tier == Tier::User { crate::dotfiles::HOME } else { GENERATED_DIR });
+            let ours: BTreeMap<String, generated::Generated> = f.generated.iter().filter(|(k, g)| plan.tier != Tier::User || matches!(g, generated::Generated::Link(_)) || std::fs::symlink_metadata(dir.join(k)).is_err()).map(|(k, g)| (k.clone(), g.clone())).collect();
+            generated::write(&ours, &dir).with_context(|| format!("writing {}", dir.display()))?;
         }
-        write_program_files(plan.target.parent().unwrap_or(Path::new(".")), &plan.writes)?;
+        write_program_files(&base.join(crate::dotfiles::HOME), &plan.writes)?;
         if plan.target == crate::config::system_file() {
             crate::cmd::setup::system_dir(&crate::config::hostname().unwrap_or_else(|| "computer".into()))?;
         }
@@ -3100,7 +3114,7 @@ mod tests {
         let d = std::env::temp_dir().join(format!("nami-import-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
-        write_program_files(&d, &writes("", f)).unwrap();
+        write_program_files(&d.join(crate::dotfiles::HOME), &writes("", f)).unwrap();
         d
     }
 
@@ -3122,11 +3136,12 @@ mod tests {
         std::os::unix::fs::symlink(dir.join("dotfiles"), repo.join("dotfiles")).unwrap();
         let errors = errors_in(&text, &repo);
         assert!(errors.is_empty(), "{errors:?}\n{text}");
-        assert!(text.contains("  - git:\n      ~/.config/git/config:\n        source: ./files/git/config\n      ~/.config/git/ignore:\n        source: ./files/git/ignore\n"), "{text}");
-        assert!(!text.contains("  - git\n"), "git once, with its files: {text}");
-        let config = std::fs::read_to_string(repo.join("files/git/config")).unwrap();
+        // git's files in home/, nothing about them in the file: git listed once, by its name.
+        assert!(text.contains("  - git\n") && !text.contains("source: ./files/git") && !text.contains("home/.config/git"), "{text}");
+        assert_eq!(text.matches("- git").count(), 1, "{text}");
+        let config = std::fs::read_to_string(repo.join("home/.config/git/config")).unwrap();
         assert!(config.starts_with("[user]\n") && config.contains("\tname = Ada\n") && config.contains("\temail = ada@example.org\n"), "{config}");
-        assert_eq!(std::fs::read_to_string(repo.join("files/git/ignore")).unwrap(), ".direnv\nresult\n");
+        assert_eq!(std::fs::read_to_string(repo.join("home/.config/git/ignore")).unwrap(), ".direnv\nresult\n");
         assert!(text.contains("  ~/.vimrc: |\n    set number\n"), "{text}");
         assert!(text.contains("\nservices:\n") && text.contains("  - syncthing\n") && text.contains("  - notes-sync:\n      run: rclone bisync"), "{text}");
         std::fs::remove_dir_all(&repo).unwrap();
@@ -3152,37 +3167,40 @@ mod tests {
         }
         assert!(f.files.is_empty(), "{:?}", f.files);
 
-        // Written into user.nami.yaml: each program's file, linked under its package.
+        // Each program's file into home/, the program listed.
         check_packages(&mut f, None);
         let dir = fixture("issue2");
         retarget(&mut f, Tier::User, &dir);
         assert!(f.package_settings.is_empty());
         let (text, added, _) = merge("", &f, Tier::User, "default.nix").unwrap();
         let go = if crate::index::MAC { "Library/Application Support/go" } else { ".config/go" };
-        assert!(text.contains(&format!("  - go:\n      ~/{go}/env:\n        source: ./files/go/env\n      ~/{go}/telemetry/mode:\n        source: ./files/go/telemetry/mode\n")), "{text}");
-        assert!(text.contains("  - zed-editor:\n      ~/.config/zed/settings.json:\n        source: ./files/zed/settings.json\n"), "{text}");
-        assert!(text.contains("  - helix:\n      ~/.config/helix/languages.toml:\n        source: ./files/helix/languages.toml\n"), "{text}");
-        assert!(text.contains("  - claude-code:\n      ~/.claude/rules/go.md:\n        source: ./files/claude/rules/go.md\n"), "{text}");
-        assert!(!text.contains("settings:") && !text.contains("  - go\n"), "no settings: keys, go once: {text}");
-        assert!(added.contains(&"zed-editor's ~/.config/zed/settings.json, linked from ./files/zed/settings.json".to_string()), "{added:?}");
+        for p in ["go", "zed-editor", "helix", "claude-code"] {
+            assert_eq!(text.matches(&format!("  - {p}\n")).count(), 1, "{p} once: {text}");
+        }
+        assert!(!text.contains("settings:") && !text.contains("source:"), "no settings: keys, no source: lines: {text}");
+        assert!(added.contains(&"zed-editor's ~/.config/zed/settings.json, linked from home/.config/zed/settings.json".to_string()), "{added:?}");
         assert!(text.contains("#   programs.claude-code.plugins: nami doesn't install Claude Code plugins yet"), "{text}");
         let repo = repo_with("issue2", &f);
         let errors = errors_in(&text, &repo);
         assert!(errors.is_empty(), "{errors:?}\n{text}");
         let read = |p: &str| std::fs::read_to_string(repo.join(p)).unwrap();
         // Go reads its env file as it is: your home's full path.
-        assert_eq!(read("files/go/env"), format!("GOPATH={}/Developer/.go\n", home.trim_end_matches('/')));
-        assert_eq!(read("files/go/telemetry/mode"), "off");
-        let zed: serde_json::Value = serde_json::from_str(&read("files/zed/settings.json")).unwrap();
+        assert_eq!(read(&format!("home/{go}/env")), format!("GOPATH={}/Developer/.go\n", home.trim_end_matches('/')));
+        assert_eq!(read(&format!("home/{go}/telemetry/mode")), "off");
+        let zed: serde_json::Value = serde_json::from_str(&read("home/.config/zed/settings.json")).unwrap();
         assert_eq!(zed["lsp"]["gopls"]["initialization_options"]["gofumpt"], serde_json::Value::Bool(true));
         assert_eq!(zed["languages"]["Go"]["language_servers"], serde_json::json!(["gopls", "golangci-lint"]));
-        assert_eq!(read("files/helix/languages.toml"), "[language-server.gopls.config]\ngofumpt = true\n");
-        assert!(read("files/claude/rules/go.md").ends_with("- GOPATH is `~/Developer/.go`.\n"));
-        // It reads as nami reads it: the files linked from the repo.
-        let config = crate::config::parse_config_in(&text, crate::config::USER_FILE, Some(&repo)).unwrap();
+        assert_eq!(read("home/.config/helix/languages.toml"), "[language-server.gopls.config]\ngofumpt = true\n");
+        assert!(read("home/.claude/rules/go.md").ends_with("- GOPATH is `~/Developer/.go`.\n"));
+        // It reads as nami reads it: the files linked from home/.
+        std::fs::write(repo.join("user.nami.yaml"), &text).unwrap();
+        let config = crate::config::load(&repo.join("user.nami.yaml")).unwrap();
         let files = &config.home.unwrap().files;
-        assert_eq!(files[".config/zed/settings.json"], yv("source: ./files/zed/settings.json"));
-        // Again: nothing new, nothing written twice.
+        assert_eq!(files[".config/zed/settings.json"], yv("source: ./home/.config/zed/settings.json"));
+        // Again, into the same folder: nothing new, nothing written twice.
+        let (_, mut f) = super::tests::read("issue2/default.nix", None);
+        check_packages(&mut f, None);
+        retarget(&mut f, Tier::User, &repo);
         let (again, added, _) = merge(&text, &f, Tier::User, "default.nix").unwrap();
         assert_eq!(again, text);
         assert!(added.is_empty() && writes(&text, &f).is_empty(), "{added:?}");
@@ -3198,38 +3216,39 @@ mod tests {
         retarget(&mut f, Tier::User, &dir);
         assert!(f.unconverted.is_empty(), "{:?}", f.unconverted);
         let (text, _, _) = merge("", &f, Tier::User, "default.nix").unwrap();
-        let linked: Vec<&str> = text.lines().filter_map(|l| l.trim().strip_prefix("source: ./")).collect();
-        assert_eq!(
-            linked,
-            [
-                "files/claude/CLAUDE.md",
-                "files/claude/rules/go.md",
-                "files/claude/rules/review.md",
-                "files/claude/settings.json",
-                "files/git/config",
-                "files/git/ignore",
-                "files/helix/languages.toml",
-                "files/helix/config.toml",
-                "files/zed/keymap.json",
-                "files/zed/settings.json",
-            ],
-            "{text}"
-        );
+        assert!(!text.contains("source:"), "{text}");
         let repo = repo_with("programs", &f);
+        let mut written = crate::dotfiles::files_in(&repo.join("home"));
+        written.sort();
+        assert_eq!(
+            written,
+            [
+                ".claude/CLAUDE.md",
+                ".claude/rules/go.md",
+                ".claude/rules/review.md",
+                ".claude/settings.json",
+                ".config/git/config",
+                ".config/git/ignore",
+                ".config/helix/config.toml",
+                ".config/helix/languages.toml",
+                ".config/zed/keymap.json",
+                ".config/zed/settings.json",
+            ]
+        );
         let errors = errors_in(&text, &repo);
         assert!(errors.is_empty(), "{errors:?}\n{text}");
         let read = |p: &str| std::fs::read_to_string(repo.join(p)).unwrap();
-        assert_eq!(read("files/zed/settings.json"), "{\n  \"vim_mode\": true\n}\n");
-        let keymap: serde_json::Value = serde_json::from_str(&read("files/zed/keymap.json")).unwrap();
+        assert_eq!(read("home/.config/zed/settings.json"), "{\n  \"vim_mode\": true\n}\n");
+        let keymap: serde_json::Value = serde_json::from_str(&read("home/.config/zed/keymap.json")).unwrap();
         assert_eq!(keymap, serde_json::json!([{ "context": "Workspace", "bindings": { "ctrl-shift-t": "workspace::NewTerminal" } }]));
-        assert_eq!(read("files/helix/config.toml"), "theme = \"onedark\"\n\n[editor]\nline-number = \"relative\"\n");
-        assert!(read("files/git/config").contains("[init]\n\tdefaultBranch = main\n"));
-        assert_eq!(read("files/git/ignore"), ".direnv\n");
-        assert_eq!(read("files/claude/settings.json"), "{\n  \"includeCoAuthoredBy\": false\n}\n");
+        assert_eq!(read("home/.config/helix/config.toml"), "theme = \"onedark\"\n\n[editor]\nline-number = \"relative\"\n");
+        assert!(read("home/.config/git/config").contains("[init]\n\tdefaultBranch = main\n"));
+        assert_eq!(read("home/.config/git/ignore"), ".direnv\n");
+        assert_eq!(read("home/.claude/settings.json"), "{\n  \"includeCoAuthoredBy\": false\n}\n");
         // A file the module names is copied as it is.
-        assert_eq!(read("files/claude/CLAUDE.md"), "Answer in British English.\n");
-        assert_eq!(read("files/claude/rules/review.md"), "- Read the diff twice.\n");
-        assert_eq!(read("files/claude/rules/go.md"), "- Use gofumpt.\n");
+        assert_eq!(read("home/.claude/CLAUDE.md"), "Answer in British English.\n");
+        assert_eq!(read("home/.claude/rules/review.md"), "- Read the diff twice.\n");
+        assert_eq!(read("home/.claude/rules/go.md"), "- Use gofumpt.\n");
         std::fs::remove_dir_all(&repo).unwrap();
     }
 
@@ -3240,10 +3259,10 @@ mod tests {
         retarget(&mut f, Tier::User, &fixture("programs"));
         let before = "packages:\n  - zed-editor:\n      settings:\n        vim_mode: false\n";
         let (text, _, kept) = merge(before, &f, Tier::User, "default.nix").unwrap();
-        assert!(text.contains("      settings:\n        vim_mode: false\n      ~/.config/zed/keymap.json:\n        source: ./files/zed/keymap.json\n"), "{text}");
-        assert!(!text.contains("files/zed/settings.json"), "{text}");
+        assert!(text.starts_with("packages:\n  - zed-editor:\n      settings:\n        vim_mode: false\n") && !text.contains("source:"), "{text}");
         assert!(kept.contains(&"zed-editor's settings: kept as the file gives it".to_string()), "{kept:?}");
-        assert!(!writes(before, &f).iter().any(|(r, _)| r == "files/zed/settings.json"));
+        let w = writes(before, &f);
+        assert!(!w.iter().any(|(r, _)| r == ".config/zed/settings.json") && w.iter().any(|(r, _)| r == ".config/zed/keymap.json"), "{:?}", w.iter().map(|(r, _)| r).collect::<Vec<_>>());
     }
 
     #[test]

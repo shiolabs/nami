@@ -1,19 +1,12 @@
-# Git. Keep its own config file in your config repo:
+# Git. Its config file is kept in your setup, in home/ next to your
+# user.nami.yaml, and linked back: once git writes it, or now with
 #
 #   nami home adopt ~/.config/git/config
 #
-# moves the file to files/git/config, next to your user.nami.yaml, links it
-# back, and adds:
-#
-#   packages:
-#     - git:
-#         ~/.config/git/config:
-#           source: ./files/git/config
-#
 # `nami import` writes Home Manager's programs.git there too, and its ignores
-# to ~/.config/git/ignore.
+# to home/.config/git/ignore.
 extends: git
-# Where git reads its files, for `nami home adopt` and `nami import`.
+# Where git reads its files, for nami to keep them and `nami import`.
 settings-files:
   config:
     path: ~/.config/git/config

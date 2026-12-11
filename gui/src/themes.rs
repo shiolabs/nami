@@ -300,6 +300,21 @@ mod tests {
     }
 
     #[test]
+    fn the_default_button_is_the_themes_own_ink() {
+        // With no accent picked, the default button (`color::default_fill`) is namiOS's own
+        // theme's fill, its words its on-text: slate's swatch, as Settings and the welcome draw
+        // it, and the first start's setup's button; read at AA in light and dark.
+        let (light, dark) = (BUILT_IN[0].2, BUILT_IN[0].3);
+        let slate = ACCENTS.iter().find(|a| a.0 == DEFAULT_ACCENT).unwrap();
+        assert_eq!((light[6], dark[6]), (slate.2, slate.3));
+        for c in [light, dark] {
+            assert!(ratio(c[7], c[6]) >= 4.5, "words on the default button: {:.2}", ratio(c[7], c[6]));
+        }
+        // (The words' colours `color::on_text` has for namiOS's own.)
+        assert_eq!((light[7], dark[7]), (0xffffff, 0x13161d));
+    }
+
+    #[test]
     fn an_accent_leaves_high_contrast_alone() {
         let (light, _) = chosen(Some(HIGH_CONTRAST), Some("orange")).unwrap();
         assert_eq!(light[6], 0x00337a);

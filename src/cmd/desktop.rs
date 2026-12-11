@@ -55,11 +55,33 @@ pub(crate) fn home_command(store: &Store, profiles: &Profiles, command: HomeComm
                 println!("{}", style::out().line(&format!("✓ ~/{rel} is back to what your spec says")));
             }
         }
-        HomeCommand::Adopt { files, dry_run } => {
-            anyhow::ensure!(!files.is_empty(), "name the file(s), e.g. nami home adopt ~/.config/zed/settings.json");
+        HomeCommand::Adopt { files, dry_run, this_computer, all, yes, json } => {
             let file = config.or(profiles.managed_config()?).unwrap_or_else(personal_config);
-            let rels: Vec<String> = files.iter().map(|f| rel_of(f)).collect();
-            adopt(store, profiles, &home_dir, &link_base, &file, &rels, dry_run)?;
+            let rels: Vec<String> = if files.is_empty() {
+                let found = candidates(&home_dir, &file);
+                if json {
+                    println!("{}", serde_json::to_string(&found)?);
+                    return Ok(());
+                }
+                if !all || found.is_empty() {
+                    show_candidates(&found, all);
+                    return Ok(());
+                }
+                show_candidates(&found, true);
+                if !dry_run && !yes && !ask(&format!("Keep these {} files in your setup?", found.len()))? {
+                    println!("Nothing kept.");
+                    return Ok(());
+                }
+                found.into_iter().map(|c| c.file).collect()
+            } else {
+                files.iter().map(|f| rel_of(f)).collect()
+            };
+            adopt(store, profiles, &home_dir, &link_base, &file, &rels, this_computer, dry_run)?;
+        }
+        HomeCommand::List { json } => list(&home_dir, &config.or(profiles.managed_config()?).unwrap_or_else(personal_config), json)?,
+        HomeCommand::Move { dry_run } => {
+            let file = config.or(profiles.managed_config()?).unwrap_or_else(personal_config);
+            move_into_home(store, profiles, &home_dir, &file, dry_run)?;
         }
         HomeCommand::Keep { files } => {
             let todo = pick(&files);
@@ -102,222 +124,216 @@ pub(crate) fn home_command(store: &Store, profiles: &Profiles, command: HomeComm
     Ok(())
 }
 
-/// One file `nami home adopt` moves into the repo.
-#[derive(Debug, PartialEq)]
-struct Move {
-    /// In your home.
-    rel: String,
-    /// In the repo, `files/...`.
-    repo: String,
-    /// The package it goes under, as listed.
-    package: Option<String>,
-    /// The repo has this file with the same text already.
-    there: bool,
+/// Asks on the terminal; no terminal is a no.
+fn ask(question: &str) -> Result<bool> {
+    use std::io::{BufRead, IsTerminal, Write};
+    if !std::io::stdin().is_terminal() {
+        anyhow::bail!("{question} Say so with --yes (nothing here to answer)");
+    }
+    print!("{question} [y/N] ");
+    std::io::stdout().flush()?;
+    let mut line = String::new();
+    std::io::stdin().lock().read_line(&mut line)?;
+    Ok(matches!(line.trim(), "y" | "Y" | "yes" | "Yes"))
 }
 
-/// What adopting `rels` does: the files it moves into `base` (the nami file's folder), the
-/// edits to the nami file, and its new text.
-fn adopt_plan(home_dir: &Path, link_base: &Path, base: &Path, file: &Path, text: &str, rels: &[String]) -> Result<(Vec<Move>, Vec<config_edit::Op>, String)> {
-    let shown = |p: &Path| home::shown(home_dir, p);
-    let home_real = home_dir.canonicalize().unwrap_or_else(|_| home_dir.to_path_buf());
-    // Where the folder is, or would be, through any link.
-    let base_real = base.ancestors().find_map(|a| a.canonicalize().ok().map(|r| r.join(base.strip_prefix(a).unwrap_or(Path::new(""))))).unwrap_or_else(|| base.to_path_buf());
-    anyhow::ensure!(
-        base_real.starts_with(&home_real) && !base_real.starts_with(home_real.join(".cache")),
-        "your nami file is in {}, outside your home, so a file kept next to it can't be linked into your home: keep your nami file in a folder of your home, like ~/.config/nami",
-        base.display()
-    );
-    anyhow::ensure!(
-        crate::dotfiles::writable(&base.join(crate::dotfiles::DIR)),
-        "you can't write in {}, the folder of your nami file, so nothing can move there: adopt moves each file into its files/ folder",
-        shown(base)
-    );
-    let spec: serde_yaml::Value = yaml_text::from_str(text).unwrap_or_default();
-    let (mut moves, mut taken): (Vec<Move>, Vec<String>) = (Vec::new(), Vec::new());
-    for rel in rels {
-        let rel = home::check_rel(rel)?;
-        let at = home_dir.join(&rel);
-        let meta = at.symlink_metadata().map_err(|_| anyhow::anyhow!("~/{rel} isn't there"))?;
-        // nami's own link, to a file it wrote from settings under a package: that file is taken.
-        let namis = std::fs::read_link(&at).is_ok_and(|l| crate::oldnames::same_place(&l, &link_base.join(&rel))) && at.is_file();
-        anyhow::ensure!(!meta.file_type().is_symlink() || namis, "~/{rel} is a link already ({}): adopt takes a file or a folder", std::fs::read_link(&at).map(|t| t.display().to_string()).unwrap_or_default());
-        anyhow::ensure!(meta.is_file() || meta.is_dir() || namis, "~/{rel} isn't a file or a folder");
-        anyhow::ensure!(!at.canonicalize().is_ok_and(|r| r.starts_with(&base_real) || base_real.starts_with(&r)), "~/{rel} is in the folder of your nami file, or holds it");
-        anyhow::ensure!(drift::spec_entry(&spec, &rel).is_none(), "{} sets ~/{rel} already", shown(file));
-        anyhow::ensure!(!moves.iter().any(|m| m.rel == rel), "~/{rel} is named twice");
-        let same = if at.is_file() { std::fs::read(&at).ok() } else { None };
-        let repo = crate::dotfiles::place(base, &rel, same.as_deref(), &mut taken);
-        let there = base.join(&repo).exists();
-        let package = crate::dotfiles::listed_owner(text, base, &rel);
-        moves.push(Move { rel, repo, package, there });
-    }
-    // Settings under the package that nami wrote the file from (the earlier way) go.
-    let (mut ops, mut now, mut done) = (Vec::new(), text.to_string(), Vec::new());
-    for m in &moves {
-        let Some(pkg) = &m.package else { continue };
-        let Some(decl) = crate::package_settings::lookup(pkg, base).ok().flatten() else { continue };
-        let own = crate::config::listed_packages(&now).into_iter().find_map(|(_, w)| w.get(pkg.as_str()).cloned());
-        for f in decl.files.iter().filter(|f| crate::dotfiles::is_path(&f.path, &m.rel)) {
-            if own.as_ref().and_then(|o| o.get(f.name.as_str())).is_some() {
-                let op = config_edit::Op::Unset { path: vec!["packages".into(), format!("- {pkg}"), f.name.clone()] };
-                now = config_edit::apply(&now, &op)?;
-                ops.push(op);
-            }
-        }
-    }
-    // Each package's files together, in the order named.
-    for m in &moves {
-        if done.contains(&&m.package) {
-            continue;
-        }
-        done.push(&m.package);
-        let entries: Vec<(String, serde_yaml::Value)> = moves.iter().filter(|o| o.package == m.package).map(|o| (format!("~/{}", o.rel), crate::dotfiles::source(&o.repo))).collect();
-        for op in crate::dotfiles::entry_ops(&now, m.package.as_deref(), &entries)? {
-            now = config_edit::apply(&now, &op)?;
-            ops.push(op);
-        }
-    }
-    Ok((moves, ops, now))
-}
-
-/// `nami home adopt`: each file is copied into the config repo, next to the nami file, and
-/// linked from where it was. Applying keeps your own as `<file>.nami-backup`, and `nami undo`
-/// puts it back.
-fn adopt(store: &Store, profiles: &Profiles, home_dir: &Path, link_base: &Path, file: &Path, rels: &[String], dry_run: bool) -> Result<()> {
-    let base = crate::cmd::files::base_of(file);
+/// What's worth keeping on this computer, for `file`'s setup.
+fn candidates(home_dir: &Path, file: &Path) -> Vec<crate::dotfiles::Candidate> {
     let text = std::fs::read_to_string(file).unwrap_or_default();
-    let (moves, ops, after) = adopt_plan(home_dir, link_base, &base, file, &text, rels)?;
+    let base = crate::cmd::files::base_of(file);
+    let listed: Vec<String> = crate::config::load(file).map(|c| c.packages).unwrap_or_else(|_| crate::config::listed_packages(&text).into_iter().map(|(n, _)| n).collect());
+    let spec: serde_yaml::Value = yaml_text::from_str(&text).unwrap_or_default();
+    let kept = crate::home_keep::kept(file);
+    crate::dotfiles::candidates(home_dir, &kept, &listed, &base).into_iter().filter(|c| drift::spec_entry(&spec, &c.file).is_none()).collect()
+}
+
+fn show_candidates(found: &[crate::dotfiles::Candidate], all: bool) {
     let paint = style::out();
-    for m in &moves {
-        let under = m.package.as_deref().map(|p| format!(" (under {})", crate::config::entry_name(p))).unwrap_or_default();
-        let verb = if dry_run { "would move" } else { "moving" };
-        println!("{verb} ~/{} to {}, linked from where it was{under}", m.rel, home::shown(home_dir, &base.join(&m.repo)));
+    if found.is_empty() {
+        println!("{}", paint.line("✓ Nothing more to keep: your settings files are in your setup, or nami found none"));
+        return;
+    }
+    println!("{}", paint.bold("Worth keeping in your setup:"));
+    for c in found {
+        let what = match (c.kind, &c.package) {
+            ("settings", Some(p)) => format!("{p}'s settings"),
+            (_, Some(p)) => format!("{p}'s"),
+            ("folder", None) => "in a program's folder".into(),
+            _ => "a dotfile".into(),
+        };
+        let secret = if c.secrets.is_empty() { String::new() } else { format!(" · has a secret ({}): git only gets it sealed", c.secrets.join("; ")) };
+        println!("  ~/{}  {}", c.file, paint.dim(&format!("{what}{secret}")));
+    }
+    if !all {
+        println!("\n{}{}{}{}", paint.dim("Keep one: "), paint.accent("nami home adopt <file>"), paint.dim(" · Keep them all: "), paint.accent("nami home adopt --all"));
+    }
+}
+
+/// `nami home adopt`: each file is copied into home/ (the shared one in a config repo, or this
+/// computer's) and linked from where it was. Applying keeps your own as `<file>.nami-backup`,
+/// and `nami undo` puts it back.
+#[allow(clippy::too_many_arguments)]
+fn adopt(store: &Store, profiles: &Profiles, home_dir: &Path, link_base: &Path, file: &Path, rels: &[String], this_computer: bool, dry_run: bool) -> Result<()> {
+    let text = std::fs::read_to_string(file).unwrap_or_default();
+    let to_dir = crate::dotfiles::home_dir_for(file, this_computer);
+    let plan = crate::home_keep::plan(home_dir, link_base, file, &text, rels, &to_dir)?;
+    keep_files(store, profiles, home_dir, file, &text, &to_dir, plan, dry_run)
+}
+
+/// Copies a plan's files into home/, edits the nami file, applies; says what it does.
+#[allow(clippy::too_many_arguments)]
+fn keep_files(store: &Store, profiles: &Profiles, home_dir: &Path, file: &Path, text: &str, to_dir: &Path, plan: crate::home_keep::Plan, dry_run: bool) -> Result<()> {
+    let paint = style::out();
+    for k in &plan.keeps {
+        let under = k.package.as_deref().map(|p| format!(" ({p}'s)")).unwrap_or_default();
+        let verb = if dry_run { "would keep" } else { "keeping" };
+        let there = if k.there { ", there already" } else { "" };
+        println!("{verb} ~/{} in {}{under}{there}", k.rel, home::shown(home_dir, &k.to));
+    }
+    for l in &plan.old_links {
+        println!("{} {} (a link into the folder imported)", if dry_run { "would take away" } else { "taking away" }, home::shown(home_dir, l));
+    }
+    for (rel, why) in &plan.skipped {
+        println!("{}", paint.dim(&format!("left out ~/{rel}: {why}")));
+    }
+    for k in &plan.keeps {
+        if let Some(n) = crate::home_keep::secrets_note(&k.rel, &k.secrets) {
+            println!("{}", paint.changed(&n));
+        }
+    }
+    if plan.keeps.is_empty() {
+        println!("Nothing to keep.");
+        return Ok(());
     }
     if dry_run {
-        let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        print!("{}", crate::file_diff::unified(&text, &after, &format!("a/{name}"), &format!("b/{name}")));
+        if text != plan.after {
+            let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            print!("{}", crate::file_diff::unified(text, &plan.after, &format!("a/{name}"), &format!("b/{name}")));
+        }
         println!("{}", paint.dim("Nothing changed (--dry-run)."));
         return Ok(());
     }
-    let mut made = Vec::new();
+    let made = crate::home_keep::copy_in(&plan)?;
+    if let Ok(true) = crate::home_secrets::guard_repo(to_dir) {
+        println!("{}", paint.dim("This repo's git now seals the secrets in home/ and etc/ files as it takes them in."));
+    }
+    if plan.keeps.iter().any(|k| !k.secrets.is_empty())
+        && let Err(e) = crate::home_secrets::recipients_ready(to_dir)
+    {
+        println!("{}", paint.changed(&format!("Who can open the secrets isn't set up ({e:#}); git can't take these files in until it is: `nami secret key`")));
+    }
     let done = (|| -> Result<()> {
-        for m in moves.iter().filter(|m| !m.there) {
-            let to = base.join(&m.repo);
-            let dir = to.parent().unwrap_or(&base);
-            std::fs::create_dir_all(dir).with_context(|| format!("making {}", home::shown(home_dir, dir)))?;
-            made.push(to.clone());
-            let from = home_dir.join(&m.rel);
-            // A file through nami's own link is copied as its text.
-            let copied: Result<()> = if from.is_dir() { home::copy_tree(&from, &to) } else { std::fs::copy(&from, &to).map(|_| ()).map_err(Into::into) };
-            copied.with_context(|| format!("copying ~/{} to {}", m.rel, home::shown(home_dir, &to)))?;
-        }
         if !file.exists() {
             std::fs::create_dir_all(file.parent().unwrap_or(Path::new(".")))?;
             std::fs::write(file, "")?;
         }
-        edit_and_apply(store, profiles, file, &ops, false)
+        edit_and_apply(store, profiles, file, &plan.ops, false)
     })();
     if let Err(e) = done {
-        // Nothing moved after all: the copies go, and your files are where they were.
-        for to in &made {
-            let _ = if to.is_dir() { std::fs::remove_dir_all(to) } else { std::fs::remove_file(to) };
-        }
+        // Nothing kept after all: the copies go, and your files are where they were.
+        crate::home_keep::undo_copies(&made);
         return Err(e);
     }
-    for m in &moves {
-        println!("{}", paint.line(&format!("✓ ~/{} is {} in your repo now", m.rel, m.repo)));
+    let n = plan.keeps.len();
+    let what = if n == 1 { format!("~/{}", plan.keeps[0].rel) } else { format!("{n} files") };
+    println!("{}", paint.line(&format!("✓ {what} in your setup now, linked from {}", home::shown(home_dir, to_dir))));
+    Ok(())
+}
+
+/// `nami import <dotfiles folder>`: its files into home/, linked, Stow's links replaced.
+pub(crate) fn import_folder(store: &Store, profiles: &Profiles, src: &Path, file: &Path, this_computer: bool, dry_run: bool) -> Result<()> {
+    let home_dir = PathBuf::from(std::env::var_os("HOME").context("HOME isn't set")?);
+    let text = std::fs::read_to_string(file).unwrap_or_default();
+    let to_dir = crate::dotfiles::home_dir_for(file, this_computer);
+    let plan = crate::home_keep::import_plan(&home_dir, src, &to_dir)?;
+    keep_files(store, profiles, &home_dir, file, &text, &to_dir, plan, dry_run)
+}
+
+/// `nami home list`: each file home/ links, from which folder, and what it waits for.
+fn list(home_dir: &Path, file: &Path, json: bool) -> Result<()> {
+    let (own, shared) = crate::dotfiles::home_dirs(file);
+    let base = crate::cmd::files::base_of(file);
+    let listed: Vec<String> = crate::config::load(file).map(|c| c.packages).unwrap_or_default();
+    let waiting = crate::dotfiles::waiting();
+    let mut rows = Vec::new();
+    for (dir, is_shared) in shared.iter().map(|d| (d, true)).chain([(&own, false)]) {
+        for rel in crate::dotfiles::files_in(dir) {
+            if !crate::dotfiles::linkable(&rel) {
+                continue;
+            }
+            // The computer's own wins over the shared one.
+            let over = is_shared && own.join(&rel).symlink_metadata().is_ok();
+            let package = crate::dotfiles::owner(&rel, &listed, &base);
+            let wait = waiting.iter().find(|(r, _)| *r == rel).map(|(_, p)| p.clone());
+            let text = std::fs::read(dir.join(&rel)).ok().and_then(|b| String::from_utf8(b).ok()).unwrap_or_default();
+            let secrets: Vec<String> = crate::home_secrets::find(&rel, &text).iter().map(crate::home_secrets::Spot::said).collect();
+            rows.push(serde_json::json!({
+                "file": rel, "from": dir.join(&rel).display().to_string(), "shared": is_shared, "overridden": over,
+                "package": package, "waiting": wait, "secrets": secrets,
+            }));
+        }
+    }
+    if json {
+        let found = candidates(home_dir, file);
+        println!("{}", serde_json::json!({ "home": own.display().to_string(), "shared": shared.map(|s| s.display().to_string()), "files": rows, "candidates": found }));
+        return Ok(());
+    }
+    let paint = style::out();
+    if rows.is_empty() {
+        println!("Nothing in {} yet: `nami home adopt` lists what's worth keeping.", home::shown(home_dir, &own));
+        return Ok(());
+    }
+    for r in &rows {
+        let mut notes = Vec::new();
+        if let Some(p) = r["package"].as_str() {
+            notes.push(format!("{p}'s"));
+        }
+        if r["shared"] == true {
+            notes.push("shared".into());
+        }
+        if r["overridden"] == true {
+            notes.push("this computer's own is linked instead".into());
+        }
+        if let Some(p) = r["waiting"].as_str() {
+            notes.push(format!("linked once {p} is installed"));
+        }
+        if r["secrets"].as_array().is_some_and(|s| !s.is_empty()) {
+            notes.push("has a secret: git only gets it sealed".into());
+        }
+        println!("~/{}  {}", r["file"].as_str().unwrap_or_default(), paint.dim(&notes.join(" · ")));
     }
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn tmp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("nami-adopt-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d.canonicalize().unwrap()
+/// `nami home move`: files given by `source:` lines move into home/, the lines go.
+fn move_into_home(store: &Store, profiles: &Profiles, home_dir: &Path, file: &Path, dry_run: bool) -> Result<()> {
+    let text = std::fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
+    let (moves, after) = crate::home_keep::move_plan(file, &text)?;
+    let paint = style::out();
+    if moves.is_empty() {
+        println!("{}", paint.line("✓ Nothing to move: no source: line gives a file of your repo"));
+        return Ok(());
     }
-
-    #[test]
-    fn adopting_moves_files_into_the_repo() {
-        let home = tmp("move");
-        let generation = home.join("gen");
-        let base = home.join(".config/nami");
-        for d in [".config/zed", ".config/nvim", ".config/nami"] {
-            std::fs::create_dir_all(home.join(d)).unwrap();
+    for m in &moves {
+        println!("{} {} to {}", if dry_run { "would move" } else { "moving" }, home::shown(home_dir, &m.from), home::shown(home_dir, &m.to));
+    }
+    let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    print!("{}", crate::file_diff::unified(&text, &after, &format!("a/{name}"), &format!("b/{name}")));
+    if dry_run {
+        println!("{}", paint.dim("Nothing changed (--dry-run)."));
+        return Ok(());
+    }
+    crate::home_keep::do_moves(&moves)?;
+    std::fs::write(file, &after)?;
+    if let Err(e) = crate::cmd::apply::apply_config(store, profiles, file, false, false) {
+        // Back as they were.
+        for m in &moves {
+            let _ = std::fs::create_dir_all(m.from.parent().unwrap());
+            let _ = std::fs::rename(&m.to, &m.from);
         }
-        std::fs::write(home.join(".config/zed/settings.json"), "{ \"vim_mode\": true }\n").unwrap();
-        std::fs::write(home.join(".config/zed/keymap.json"), "[]\n").unwrap();
-        std::fs::write(home.join(".vimrc"), "set number\n").unwrap();
-        let file = base.join("user.nami.yaml");
-        let text = "packages:\n  - zed-editor\n  - jq\n";
-        let rels = [".config/zed/settings.json", "~/.config/zed/keymap.json", ".vimrc", ".config/nvim"].map(|r| r.trim_start_matches("~/").to_string());
-        let (moves, ops, after) = adopt_plan(&home, &generation, &base, &file, text, &rels).unwrap();
-        let repos: Vec<(&str, Option<&str>)> = moves.iter().map(|m| (m.repo.as_str(), m.package.as_deref())).collect();
-        assert_eq!(repos, [("files/zed/settings.json", Some("zed-editor")), ("files/zed/keymap.json", Some("zed-editor")), ("files/vimrc", None), ("files/nvim", None)]);
-        assert_eq!(
-            after,
-            "packages:\n  - jq\n  - zed-editor:\n      ~/.config/zed/settings.json:\n        source: ./files/zed/settings.json\n      ~/.config/zed/keymap.json:\n        source: ./files/zed/keymap.json\nfiles:\n  ~/.vimrc:\n    source: ./files/vimrc\n  ~/.config/nvim:\n    source: ./files/nvim\n"
-        );
-        // The edits make the same text from the file as it is.
-        assert_eq!(ops.iter().fold(text.to_string(), |t: String, op| config_edit::apply(&t, op).unwrap()), after);
-        // A taken name gets a number.
-        std::fs::create_dir_all(base.join("files/zed")).unwrap();
-        std::fs::write(base.join("files/zed/settings.json"), "{}").unwrap();
-        let (moves, _, _) = adopt_plan(&home, &generation, &base, &file, text, &rels[..1]).unwrap();
-        assert_eq!(moves[0].repo, "files/zed/settings-2.json");
-        // What it refuses, plainly.
-        let no = |text: &str, rel: &str| adopt_plan(&home, &generation, &base, &file, text, &[rel.to_string()]).unwrap_err().to_string();
-        assert!(no(text, ".config/nope.json").contains("isn't there"));
-        assert!(no(&after, ".vimrc").contains("sets ~/.vimrc already"), "{}", no(&after, ".vimrc"));
-        assert!(no(text, ".config/nami").contains("in the folder of your nami file"));
-        std::os::unix::fs::symlink("/x", home.join(".linked")).unwrap();
-        assert!(no(text, ".linked").contains("a link already"));
-        // A nami file outside your home: no link can reach its files.
-        let e = adopt_plan(&home, &generation, Path::new("/etc/nami"), Path::new("/etc/nami/system.nami.yaml"), "", &[".vimrc".into()]).unwrap_err().to_string();
-        assert!(e.contains("outside your home"), "{e}");
-        std::fs::remove_dir_all(&home).unwrap();
+        std::fs::write(file, &text)?;
+        return Err(e);
     }
-
-    #[test]
-    fn a_folder_you_cant_write_in_is_said() {
-        if crate::profile::is_root() {
-            return;
-        }
-        use std::os::unix::fs::PermissionsExt;
-        let home = tmp("ro");
-        let generation = home.join("gen");
-        let base = home.join("repo");
-        std::fs::create_dir_all(&base).unwrap();
-        std::fs::write(home.join(".vimrc"), "x").unwrap();
-        std::fs::set_permissions(&base, std::fs::Permissions::from_mode(0o555)).unwrap();
-        let e = adopt_plan(&home, &generation, &base, &base.join("user.nami.yaml"), "", &[".vimrc".into()]).unwrap_err().to_string();
-        std::fs::set_permissions(&base, std::fs::Permissions::from_mode(0o755)).unwrap();
-        assert!(e.contains("you can't write in"), "{e}");
-        std::fs::remove_dir_all(&home).unwrap();
-    }
-
-    /// A file nami wrote from settings under its package (0.25's way) becomes the repo's file,
-    /// and those settings go from the nami file.
-    #[test]
-    fn a_file_from_settings_under_a_package_is_adopted() {
-        let home = tmp("old");
-        let (generation, base) = (home.join("gen"), home.join(".config/nami"));
-        for d in [generation.join(".config/helix"), home.join(".config/helix"), base.clone()] {
-            std::fs::create_dir_all(d).unwrap();
-        }
-        std::fs::write(generation.join(".config/helix/config.toml"), "theme = \"onedark\"\n").unwrap();
-        std::os::unix::fs::symlink(generation.join(".config/helix/config.toml"), home.join(".config/helix/config.toml")).unwrap();
-        let text = "packages:\n  - helix:\n      settings:\n        theme: onedark\n      languages:\n        language: []\n";
-        let (moves, _, after) = adopt_plan(&home, &generation, &base, &base.join("user.nami.yaml"), text, &[".config/helix/config.toml".into()]).unwrap();
-        assert_eq!(moves[0].repo, "files/helix/config.toml");
-        assert_eq!(after, "packages:\n  - helix:\n      languages:\n        language: []\n      ~/.config/helix/config.toml:\n        source: ./files/helix/config.toml\n");
-        // Someone else's link is still refused.
-        std::os::unix::fs::symlink("/elsewhere", home.join(".config/helix/languages.toml")).unwrap();
-        assert!(adopt_plan(&home, &generation, &base, &base.join("user.nami.yaml"), text, &[".config/helix/languages.toml".into()]).is_err());
-        std::fs::remove_dir_all(&home).unwrap();
-    }
+    println!("{}", paint.line(&format!("✓ {} moved into home/, linked as before", moves.len())));
+    Ok(())
 }

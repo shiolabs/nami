@@ -2347,7 +2347,7 @@ pub fn item(s: &Summary, installed: Option<&str>) -> crate::query::Item {
         community: None,
         effects: s.effects.iter().map(|t| crate::effects::Effect::Setting { key: "cask".into(), text: t.clone() }).collect(),
         effect_tags: if s.effects.iter().any(|e| e.contains(" as root")) { vec!["installer as root".into()] } else { Vec::new() },
-        also: Vec::new(),
+        also: Vec::new(), same: Vec::new(),
     }
 }
 

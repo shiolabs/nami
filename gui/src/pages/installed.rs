@@ -12,7 +12,7 @@ use serde_json::Value;
 use super::explore::{self, small_action, Explorer as _};
 use super::{entry_name, is_folder, packages};
 use crate::input::TextInput;
-use crate::ui::{color, filter, filters, grey, icon, ink, letters, main_button, page_title, quiet, sheet, sheet_row, tag};
+use crate::ui::{color, filter, filters, grey, icon, ink, letters, main_button, quiet, sheet, sheet_row, tag};
 use crate::Shell;
 
 /// A Mac's nami, updated from here: there's no daemon to do it, so macOS's box asks for an
@@ -319,9 +319,9 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
         .border_color(ink(0x24))
         .child(crate::icons::glyph("search", 14., color::muted()))
         .child(div().flex_1().min_w_0().child(g.installed.filter.clone()));
-    // On namiOS, Apps (one line in the sidebar): User is yours, System the computer's.
+    // Apps' Installed; on namiOS, User is yours, System the computer's.
     let apps = !super::store_mode();
-    let mut page = div().flex().flex_col().gap(px(20.)).pt(px(20.)).child(div().flex().items_center().gap(px(12.)).child(page_title(if apps { "Apps" } else { "Installed" }, None)).child(field)).when(apps, |p| p.child(super::whose_apps(false, cx))).child(updates_box(g, cx)).children(super::storage::summary(g, cx));
+    let mut page = div().flex().flex_col().gap(px(20.)).pt(px(20.)).child(super::apps_header(true, cx)).child(div().flex().items_center().gap(px(12.)).when(apps, |r| r.child(super::whose_apps(false, cx))).child(div().flex_1()).child(field)).child(updates_box(g, cx)).children(super::storage::summary(g, cx));
 
     let dir = g.file(true).and_then(|f| f.parent().map(Path::to_path_buf));
     let for_downloads: Vec<String> = g.install_file.apps.iter().flat_map(|a| a.libraries.clone()).collect();
@@ -446,9 +446,9 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
         let said = if !words.is_empty() {
             format!("Nothing installed matches “{words}”.")
         } else if show == Show::Tools {
-            "No command-line tools are installed. Find them in Discover.".to_string()
+            "No command-line tools are installed. Find them in Get Apps.".to_string()
         } else {
-            "Nothing is installed yet. Find apps and tools in Discover.".to_string()
+            "Nothing is installed yet. Find apps and tools in Get Apps.".to_string()
         };
         page = page.child(quiet(said));
     } else {

@@ -505,7 +505,7 @@ framework of the Zed editor. It runs the `nami` command underneath and edits
 the same files, keeping their comments. One of nami's own modules is built
 into it as it is: `file_diff.rs`.
 
-- `src/main.rs` **nami-gui**: the nami app on any distribution · `pages/` a page each (Discover, Installed, Your Setup, Projects, History, Sync, Requests, Move to namiOS) · `shell.rs`, `shell/` the window: what the files say, the sidebar and the toolbar
+- `src/main.rs` **nami-gui**: the nami app on any distribution · `pages/` a page each (Apps: Get Apps (discover.rs) and Installed; Your Setup, Projects, History, Sync, Requests, Move to namiOS) · `shell.rs`, `shell/` the window: what the files say, the sidebar and the toolbar
 - `src/os.rs` where the window meets the system it's on: `Os`, what a system adds to it (its pages, sidebar lines, keys); `Plain`, nami's own window, adds nothing
 - `src/stick/` making a namiOS USB drive: the latest release (its signed checksums), the drives, the writer; the namiOS USB Writer's, and Move to namiOS's, which adds your files to the ISO's NAMIOS drive for Install namiOS (`seed.rs`, `gpt.rs`)
 - Shared: `look.rs` colours, type and controls · `nami.rs` running `nami` and reading its JSON · `editor.rs`, `editor_lang.rs` the text editor for nami files · `motion.rs` animation

@@ -5,7 +5,7 @@ description: "Keep your apps and settings the same on all your computers, and ke
 
 ## Sync your setup
 
-Add an app on your laptop, and it's on your desktop too. nami keeps your user.nami.yaml in a private git repository of yours.
+Add an app on your laptop, and it's on your desktop too. nami keeps your user.nami.yaml, and the settings files in the `home/` folder next to it, in a private git repository of yours.
 
 ```sh
 nami sync on                         # a private nami-setup repository on your GitHub
@@ -35,6 +35,18 @@ nami sync status    # your computers, the last sync, and what came in
 ```
 
 Changes merge key by key and app by app, so an app added on each computer keeps both. When two computers change the same thing, the newer change wins. Each computer keeps its own displays, graphics card, backup drive and sound.
+
+## Your settings files
+
+The files in `home/` next to your user.nami.yaml ([Keep a program's settings](program-settings.md)) sync too. A file changed on one computer comes to the others and is linked there.
+
+When two computers change the same file, nami merges it setting by setting, for JSON, TOML, YAML, INI, gitconfig and `.env` files. Where both changed the same setting, the newer change wins. Any other file, like a `.vimrc`, goes to the newer whole. The version that didn't win is kept next to your file as `<file>.nami-backup`, and `nami sync now` says so:
+
+```text
+  both computers changed ~/.config/zed/settings.json: theme: kept this one's, the newer; the other version is in ~/.config/zed/settings.json.nami-backup
+```
+
+The secrets in your settings files, like a token in `~/.config/gh/hosts.yml`, are sealed before anything is sent, and opened on your other computers. A computer that can't open them keeps its own file as it is. To let it, copy your key (`~/.config/nami/age.key`) to it, or see [Secrets](secrets.md).
 
 ## Undo a sync
 

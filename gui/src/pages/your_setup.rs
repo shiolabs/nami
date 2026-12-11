@@ -1,6 +1,6 @@
-//! Your Setup: the settings files your user.nami.yaml gives (a package's `~/…` entries, or `files:`),
-//! what apps changed in them (`nami home keep` / `undo`), files nami could keep (`nami home adopt`),
-//! and your shell's variables and aliases.
+//! Your Setup: your settings files (home/ beside your user.nami.yaml, linked into your home, and a
+//! package's `~/…` entries or `files:`), what apps changed in them (`nami home keep` / `undo`), files
+//! nami could keep (`nami home adopt`, Keep and Keep All), and your shell's variables and aliases.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -162,41 +162,57 @@ pub fn change_line(d: &Drift) -> String {
     parts.join(" · ")
 }
 
-/// Settings files people often have: those in your home that nami doesn't keep yet are
-/// offered, to keep in your file.
-const COMMON: &[&str] = &[
-    ".bashrc",
-    ".zshrc",
-    ".gitconfig",
-    ".config/git/config",
-    ".vimrc",
-    ".tmux.conf",
-    ".inputrc",
-    ".npmrc",
-    ".wezterm.lua",
-    ".ssh/config",
-    ".config/starship.toml",
-    ".config/nvim/init.lua",
-    ".config/nvim/init.vim",
-    ".config/helix/config.toml",
-    ".config/Code/User/settings.json",
-    ".config/zed/settings.json",
-    ".config/ghostty/config",
-    ".config/kitty/kitty.conf",
-    ".config/alacritty/alacritty.toml",
-    ".config/fish/config.fish",
-];
+/// A file in home/ (`nami home list --json`): linked into your home from your setup.
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+pub struct HomeFile {
+    /// In your home, without `~/`.
+    pub file: String,
+    /// The file in your setup.
+    pub from: String,
+    #[serde(default)]
+    pub package: Option<String>,
+    /// From the shared home/ of a config repo.
+    #[serde(default)]
+    pub shared: bool,
+    /// The package it waits for: linked once it's installed.
+    #[serde(default)]
+    pub waiting: Option<String>,
+    #[serde(default)]
+    pub secrets: Vec<String>,
+}
 
-/// Of `COMMON`, those that are in `home` as files of their own (not nami's links), and that
-/// neither nami keeps nor your file gives.
-pub fn found_in(home: &Path, kept: &[String], given: &[String]) -> Vec<String> {
-    COMMON
-        .iter()
-        .filter(|rel| {
-            let p = home.join(rel);
-            p.symlink_metadata().is_ok_and(|m| m.file_type().is_file()) && !kept.iter().any(|k| k == *rel) && !given.iter().any(|g| g.trim_start_matches("~/") == **rel)
+/// A file worth keeping that nami doesn't keep yet.
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+pub struct Candidate {
+    pub file: String,
+    #[serde(default)]
+    pub package: Option<String>,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub secrets: Vec<String>,
+}
+
+#[derive(Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct HomeList {
+    #[serde(default)]
+    pub files: Vec<HomeFile>,
+    #[serde(default)]
+    pub candidates: Vec<Candidate>,
+}
+
+/// home/'s files as the page lists them, after the ones your file names itself.
+pub fn home_files_of(list: &[HomeFile], given: &[SetupFile], home: &Path) -> Vec<SetupFile> {
+    let home = home.display().to_string();
+    list.iter()
+        .filter(|h| !given.iter().any(|g| g.path.trim_start_matches("~/") == h.file))
+        .map(|h| {
+            let from = match h.from.strip_prefix(&home) {
+                Some(rest) => format!("~{rest}"),
+                None => h.from.clone(),
+            };
+            SetupFile { path: format!("~/{}", h.file), app: h.package.clone(), at: Vec::new(), content: Value::Null, wrapped: false, mutable: false, source: Some(from) }
         })
-        .map(|rel| rel.to_string())
         .collect()
 }
 
@@ -211,7 +227,9 @@ pub struct YourSetup {
     pub drift: Option<Result<Vec<Drift>, String>>,
     /// The files nami keeps in your home (relative to it).
     pub kept: Vec<String>,
-    pub found: Vec<String>,
+    /// home/'s files, and what's worth keeping.
+    pub home: HomeList,
+    pub found: Vec<Candidate>,
     pub picked: Option<Picked>,
     pub as_text: bool,
     /// Keyed by file, keys and the value they were made with.
@@ -222,7 +240,7 @@ pub struct YourSetup {
 
 impl YourSetup {
     pub fn new(cx: &mut Context<Shell>) -> Self {
-        YourSetup { drift: None, kept: Vec::new(), found: Vec::new(), picked: None, as_text: false, fields: HashMap::new(), adding: false, add_path: cx.new(|cx| TextInput::new(cx, "~/.config/app/settings.toml", "", false)) }
+        YourSetup { drift: None, kept: Vec::new(), home: HomeList::default(), found: Vec::new(), picked: None, as_text: false, fields: HashMap::new(), adding: false, add_path: cx.new(|cx| TextInput::new(cx, "~/.config/app/settings.toml", "", false)) }
     }
 
     pub fn changed(&self) -> usize {
@@ -241,20 +259,19 @@ fn kept_files(home: &Path) -> Vec<String> {
 
 pub fn look(cx: &mut Context<Shell>) {
     cx.spawn(async move |this, cx| {
-        let given = this.update(cx, |g, _| files_of(&g.user).into_iter().map(|f| f.path).collect::<Vec<_>>()).unwrap_or_default();
-        let (drift, kept, found) = cx
+        let (drift, kept, list) = cx
             .background_executor()
             .spawn(async move {
-                let home = home();
-                let kept = kept_files(&home);
-                let found = found_in(&home, &kept, &given);
-                (crate::nami::json::<Vec<Drift>>(&["home", "diff", "--json"]), kept, found)
+                let kept = kept_files(&home());
+                let list = crate::nami::json::<HomeList>(&["home", "list", "--json"]).unwrap_or_default();
+                (crate::nami::json::<Vec<Drift>>(&["home", "diff", "--json"]), kept, list)
             })
             .await;
         let _ = this.update(cx, |g, cx| {
             g.your_setup.drift = Some(drift);
             g.your_setup.kept = kept;
-            g.your_setup.found = found;
+            g.your_setup.found = list.candidates.clone();
+            g.your_setup.home = list;
             cx.notify();
         });
     })
@@ -414,8 +431,13 @@ fn file_detail(g: &mut Shell, f: &SetupFile, cx: &mut Context<Shell>) -> Div {
         });
     let body = if let Some(src) = &f.source {
         let dir = g.file(false).and_then(|u| u.parent().map(Path::to_path_buf)).unwrap_or_else(home);
-        let at = dir.join(src);
-        div().flex().flex_col().gap(px(10.)).child(quiet(format!("This comes from your repo, at {src}. Change it there."))).child(div().flex().child(grey("open-source", "Show in Editor").on_click(cx.listener(move |g, _, _, cx| {
+        let at = match src.strip_prefix("~/") {
+            Some(rest) => home().join(rest),
+            None => dir.join(src),
+        };
+        let said = if f.at.is_empty() { format!("Kept in your setup, at {src}, and linked into your home. Change it in the app, or there.") } else { format!("This comes from your repo, at {src}. Change it there.") };
+        let waits = g.your_setup.home.files.iter().find(|h| format!("~/{}", h.file) == f.path).and_then(|h| h.waiting.clone());
+        div().flex().flex_col().gap(px(10.)).child(quiet(said)).children(waits.map(|p| quiet(format!("It's linked once {} is installed.", g.app_name(&p))))).child(div().flex().child(grey("open-source", "Show in Editor").on_click(cx.listener(move |g, _, _, cx| {
             g.problem = crate::launch::open_text_file(&at, None).err().map(crate::Problem::under("Couldn't open it."));
             cx.notify();
         }))))
@@ -475,15 +497,27 @@ fn shell_detail(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
         .child(div().flex().child(grey("shell-save", "Save").on_click(cx.listener(move |g, _, _, cx| save(g, Vec::new(), false, "shell".into(), fields.clone(), cx)))))
 }
 
+/// Under a file worth keeping: whose it is, and its secrets.
+pub fn found_line(c: &Candidate) -> String {
+    let whose = match (&c.package, c.kind.as_str()) {
+        (Some(p), "settings") => format!("{p}'s settings"),
+        (Some(p), _) => format!("{p}'s"),
+        _ => "Not kept by nami yet".to_string(),
+    };
+    if c.secrets.is_empty() { whose } else { format!("{whose} · Has a secret") }
+}
+
 fn found_detail(g: &Shell, rel: &str, cx: &mut Context<Shell>) -> Div {
+    let secrets = g.your_setup.found.iter().find(|c| c.file == rel).map(|c| c.secrets.clone()).unwrap_or_default();
     let text = std::fs::read_to_string(home().join(rel)).unwrap_or_default();
     let text: String = text.lines().take(40).collect::<Vec<_>>().join("\n");
     let path = format!("~/{rel}");
     let p = path.clone();
     sheet().flex_1().min_w_0().flex().flex_col().gap(px(14.)).px(px(20.)).py(px(18.))
-        .child(div().flex().items_center().gap(px(10.)).child(div().flex_1().min_w_0().child(div().text_size(px(text::HEADLINE)).font_weight(FontWeight::SEMIBOLD).child(path.clone())).child(div().text_size(px(text::META)).text_color(rgb(color::muted())).child("Not kept by nami yet"))).child(grey("keep-found-detail", "Keep in nami").when(!g.busy(), |b| b.on_click(cx.listener(move |g, _, _, cx| home_cmd(g, format!("Keeping {p} in nami"), &["adopt", &p], cx))))))
+        .child(div().flex().items_center().gap(px(10.)).child(div().flex_1().min_w_0().child(div().text_size(px(text::HEADLINE)).font_weight(FontWeight::SEMIBOLD).child(path.clone())).child(div().text_size(px(text::META)).text_color(rgb(color::muted())).child("Not kept by nami yet"))).child(grey("keep-found-detail", "Keep").when(!g.busy(), |b| b.on_click(cx.listener(move |g, _, _, cx| home_cmd(g, format!("Keeping {p}"), &["adopt", &p], cx))))))
         // A Mac has no Sync yet.
-        .child(quiet(if crate::look::MAC { "Keep it in nami to have it in your user.nami.yaml: it's then kept with every change, and can be undone." } else { "Keep it in nami to have it in your user.nami.yaml: it's then kept with every change, can be undone, and comes with you to your other computers with Sync." }))
+        .child(quiet(if crate::look::MAC { "Keep it, and it moves into your setup, next to your user.nami.yaml, and is linked back. Every change can be undone." } else { "Keep it, and it moves into your setup, next to your user.nami.yaml, and is linked back. Every change can be undone, and Sync brings it to your other computers." }))
+        .when(!secrets.is_empty(), |d| d.child(quiet(format!("It has a secret in it ({}). The file in your home keeps it; it's sealed before it goes anywhere else.", secrets.join("; "))).text_size(px(text::META))))
         .child(div().p(px(14.)).rounded(px(11.)).bg(ink(0x0a)).font_family("Geist Mono").text_size(px(text::META)).line_height(px(19.)).child(text))
 }
 
@@ -504,7 +538,9 @@ fn rename_line(file: &std::path::Path) -> Option<String> {
 }
 
 pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
-    let files = files_of(&g.user);
+    let mut files = files_of(&g.user);
+    let linked = home_files_of(&g.your_setup.home.files, &files, &home());
+    files.extend(linked);
     let user = g.file(false);
     let file = user.clone().unwrap_or_else(crate::nami::user_file);
     let line = div().child(intro(&crate::nami::shown_path(&file), crate::look::MAC)).children(rename_line(&file).map(|l| div().mt(px(2.)).text_size(px(text::META)).child(l)));
@@ -564,7 +600,7 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
 
     let picked = g.your_setup.picked.clone().filter(|p| match p {
         Picked::File(path) => files.iter().any(|f| f.path == *path),
-        Picked::Found(rel) => g.your_setup.found.contains(rel),
+        Picked::Found(rel) => g.your_setup.found.iter().any(|c| c.file == *rel),
         Picked::Shell => true,
     });
     let picked = picked.or_else(|| files.first().map(|f| Picked::File(f.path.clone()))).unwrap_or(Picked::Shell);
@@ -573,6 +609,7 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     let row_of = |g: &Shell, id: ElementId, f: &SetupFile, on: bool, cx: &mut Context<Shell>| {
         let path = f.path.clone();
         let sub = match &f.source {
+            Some(_) if f.at.is_empty() => f.path.clone(),
             Some(_) => format!("{} · from your repo", f.path),
             None => f.path.clone(),
         };
@@ -616,18 +653,26 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     );
     let found = g.your_setup.found.clone();
     if !found.is_empty() {
-        list = list.child(column_heading("Found in your home"));
-        for (i, rel) in found.iter().enumerate() {
+        let busy = g.busy();
+        let n = found.len();
+        list = list.child(
+            div().flex().items_center().child(div().flex_1().child(column_heading("Found in your home"))).when(n > 1, |d| {
+                d.child(grey("keep-all-found", "Keep All").h(px(24.)).text_size(px(text::META)).when(!busy, |b| b.on_click(cx.listener(move |g, _, _, cx| {
+                    home_cmd(g, format!("Keeping {n} files"), &["adopt", "--all", "--yes"], cx);
+                }))))
+            }),
+        );
+        for (i, c) in found.iter().enumerate() {
+            let rel = c.file.clone();
             let (r, p) = (rel.clone(), format!("~/{rel}"));
-            let busy = g.busy();
             list = list.child(
                 list_row(ElementId::NamedInteger("found".into(), i as u64), picked == Picked::Found(rel.clone()))
                     .border_1()
                     .border_color(ink(0x18))
-                    .child(div().flex_1().min_w_0().child(div().text_size(px(text::CALLOUT)).font_family("Geist Mono").truncate().child(format!("~/{rel}"))).child(div().text_size(px(text::META)).text_color(rgb(color::muted())).child("Not kept by nami yet")))
-                    .child(grey(ElementId::NamedInteger("keep-found".into(), i as u64), "Keep in nami").h(px(26.)).text_size(px(text::META)).when(!busy, |b| b.on_click(cx.listener(move |g, _, _, cx| {
+                    .child(div().flex_1().min_w_0().child(div().text_size(px(text::CALLOUT)).font_family("Geist Mono").truncate().child(format!("~/{rel}"))).child(div().text_size(px(text::META)).text_color(rgb(color::muted())).truncate().child(found_line(c))))
+                    .child(grey(ElementId::NamedInteger("keep-found".into(), i as u64), "Keep").h(px(26.)).text_size(px(text::META)).when(!busy, |b| b.on_click(cx.listener(move |g, _, _, cx| {
                         cx.stop_propagation();
-                        home_cmd(g, format!("Keeping {p} in nami"), &["adopt", &p], cx);
+                        home_cmd(g, format!("Keeping {p}"), &["adopt", &p], cx);
                     }))))
                     .on_click(cx.listener(move |g, _, _, cx| {
                         g.your_setup.picked = Some(Picked::Found(r.clone()));
@@ -733,16 +778,21 @@ mod tests {
     }
 
     #[test]
-    fn only_files_nami_doesnt_keep_are_offered() {
-        let home = std::env::temp_dir().join(format!("nami-gui-found-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&home);
-        std::fs::create_dir_all(home.join(".config")).unwrap();
-        std::fs::write(home.join(".bashrc"), "x").unwrap();
-        std::fs::write(home.join(".gitconfig"), "x").unwrap();
-        std::fs::write(home.join(".vimrc"), "x").unwrap();
-        std::os::unix::fs::symlink(home.join(".vimrc"), home.join(".tmux.conf")).unwrap();
-        let found = found_in(&home, &[".gitconfig".to_string()], &["~/.vimrc".to_string()]);
-        assert_eq!(found, vec![".bashrc".to_string()]);
-        let _ = std::fs::remove_dir_all(&home);
+    fn home_files_are_listed_after_the_files_given() {
+        let list: HomeList = serde_json::from_value(json!({
+            "files": [
+                { "file": ".gitconfig", "from": "/home/ada/.config/nami/home/.gitconfig", "shared": false },
+                { "file": ".config/zed/settings.json", "from": "/home/ada/repo/shared/home/.config/zed/settings.json", "package": "zed-editor", "shared": true, "waiting": "zed-editor" }
+            ],
+            "candidates": [{ "file": ".zshrc", "kind": "dotfile", "secrets": ["GITHUB_TOKEN, line 3"] }, { "file": ".config/helix/config.toml", "kind": "settings", "package": "helix" }]
+        })).unwrap();
+        let given = files_of(&user());
+        let files = home_files_of(&list.files, &given, Path::new("/home/ada"));
+        // The file names ~/.gitconfig itself: its entry stays the one shown.
+        assert_eq!(files.len(), 1);
+        assert_eq!((files[0].path.as_str(), files[0].app.as_deref(), files[0].source.as_deref()), ("~/.config/zed/settings.json", Some("zed-editor"), Some("~/repo/shared/home/.config/zed/settings.json")));
+        assert!(files[0].at.is_empty());
+        assert_eq!(found_line(&list.candidates[0]), "Not kept by nami yet · Has a secret");
+        assert_eq!(found_line(&list.candidates[1]), "helix's settings");
     }
 }

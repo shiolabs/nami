@@ -29,6 +29,7 @@ pub fn search_changed(g: &mut Shell, cx: &mut Context<Shell>) {
     let q = g.text(&g.search, cx);
     if q.chars().count() < 2 {
         g.found_flathub = None;
+        g.found_aur = None;
         if g.found.take().is_some() {
             cx.notify();
         }
@@ -54,11 +55,24 @@ pub fn search_changed(g: &mut Shell, cx: &mut Context<Shell>) {
                     g.found = Some((q.clone(), found));
                     cx.notify();
                 }
-                still && g.found_flathub.as_ref().is_none_or(|(w, _)| *w != q)
+                still
             })
             .unwrap_or(false);
-        // Then Flathub's, which take longer (asked of Flathub, kept a day).
         if still {
+            then_flathub_and_aur(this, q, cx);
+        }
+    })
+    .detach();
+}
+
+/// After the catalog's: Flathub's, which take longer (asked of Flathub, kept a day), and the
+/// AUR's (asked of the AUR each time), side by side. Each is shown as it comes.
+fn then_flathub_and_aur(this: gpui::WeakEntity<Shell>, q: String, cx: &mut gpui::AsyncApp) {
+    let flathub_known = this.update(cx, |g, _| g.found_flathub.as_ref().is_some_and(|(w, _)| *w == q)).unwrap_or(true);
+    let aur_known = this.update(cx, |g, _| g.found_aur.as_ref().is_some_and(|(w, _)| *w == q)).unwrap_or(true);
+    if !flathub_known {
+        let (this, q) = (this.clone(), q.clone());
+        cx.spawn(async move |cx| {
             let words = q.clone();
             let flathub = cx.background_executor().spawn(async move { nami::search_flathub(&words) }).await;
             let _ = this.update(cx, |g, cx| {
@@ -67,9 +81,22 @@ pub fn search_changed(g: &mut Shell, cx: &mut Context<Shell>) {
                     cx.notify();
                 }
             });
-        }
-    })
-    .detach();
+        })
+        .detach();
+    }
+    if !aur_known && nami::aur_here() {
+        cx.spawn(async move |cx| {
+            let words = q.clone();
+            let aur = cx.background_executor().spawn(async move { nami::search_aur(&words) }).await;
+            let _ = this.update(cx, |g, cx| {
+                if g.text(&g.search, cx) == q {
+                    g.found_aur = Some((q, aur.unwrap_or_default()));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
 }
 
 fn section(text: &str) -> Div {
@@ -214,9 +241,9 @@ pub fn render(g: &mut Shell, system: bool, cx: &mut Context<Shell>) -> Div {
     }
     let file = if system { g.system.clone() } else { g.user.clone() };
     let listed = packages(&file);
-    // On namiOS, Apps' System: titled as User is, with the way back to it.
+    // On namiOS, Apps' Installed, System: headed as User is, with the way back to it.
     let apps = system && !super::store_mode();
-    let mut page = div().flex().flex_col().gap(px(16.)).when(apps, |p| p.pt(px(20.)).child(div().flex().items_center().child(crate::ui::page_title("Apps", None))).child(super::whose_apps(true, cx).mt(px(4.))));
+    let mut page = div().flex().flex_col().gap(px(16.)).when(apps, |p| p.pt(px(20.)).child(super::apps_header(true, cx)).child(super::whose_apps(true, cx).mt(px(4.))));
     let heading = if apps { "Installed" } else { "System Apps" };
     // A non-admin can't read system.nami.yaml until it's unlocked; then it's theirs to change as an admin's.
     if system && !g.may_change() {
@@ -290,7 +317,7 @@ pub fn render(g: &mut Shell, system: bool, cx: &mut Context<Shell>) -> Div {
                 let action = explore::action_of(g, ElementId::NamedInteger("found-add".into(), n as u64), &f, cx);
                 let line = explore::line_of_app(g, ElementId::NamedInteger("found-line".into(), n as u64), &f, false, cx);
                 let (found, attr) = (f.clone(), f.attr.clone());
-                list = list.child(app_row_with(ElementId::NamedInteger("found".into(), n as u64), &f, Some(line), action).on_click(cx.listener(move |this, _, _, cx| explore::open(this, Some(found.clone()), attr.clone(), cx))));
+                list = list.child(crate::ui::app_row_picking(ElementId::NamedInteger("found".into(), n as u64), &f, Some(line), action, super::discover::pick_of(&f, cx)).on_click(cx.listener(move |this, _, _, cx| explore::open(this, Some(found.clone()), attr.clone(), cx))));
             }
             page = page.child(list);
         }
@@ -306,7 +333,13 @@ pub fn render(g: &mut Shell, system: bool, cx: &mut Context<Shell>) -> Div {
     }
     // Flathub's are each person's own, so only on yours.
     let words = g.text(&g.search, cx);
-    if let Some((_, flathub)) = g.found_flathub.clone().filter(|(w, f)| !system && *w == words && !f.is_empty()) {
+    // A program shown above with each source's mark isn't shown again under its other source.
+    let above: Vec<Found> = match &found_here {
+        Some((_, Ok(found))) => found.iter().take(10).cloned().collect(),
+        _ => Vec::new(),
+    };
+    let apart = |list: Option<(String, Vec<Found>)>| list.map(|(w, l)| (w, super::discover::not_shown(l, &above)));
+    if let Some((_, flathub)) = apart(g.found_flathub.clone()).filter(|(w, f)| !system && *w == words && !f.is_empty()) {
         let mut list = div().flex().flex_col();
         for (n, f) in flathub.into_iter().take(6).enumerate() {
             let action = explore::action_of(g, ElementId::NamedInteger("flathub-add".into(), n as u64), &f, cx);
@@ -323,6 +356,20 @@ pub fn render(g: &mut Shell, system: bool, cx: &mut Context<Shell>) -> Div {
         page = page
             .child(section(title).mt(px(6.)))
             .child(div().mt(px(-8.)).text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).child(said))
+            .child(list);
+    }
+    // The AUR's, last: experimental, each built here.
+    if let Some((_, aur)) = apart(g.found_aur.clone()).filter(|(w, f)| *w == words && !f.is_empty()) {
+        let mut list = div().flex().flex_col();
+        for (n, f) in aur.into_iter().take(6).enumerate() {
+            let action = explore::action_of(g, ElementId::NamedInteger("aur-add".into(), n as u64), &f, cx);
+            let line = explore::line_of_app(g, ElementId::NamedInteger("aur-line".into(), n as u64), &f, false, cx);
+            let (found, attr) = (f.clone(), f.attr.clone());
+            list = list.child(app_row_with(ElementId::NamedInteger("aur".into(), n as u64), &f, Some(line), action).on_click(cx.listener(move |this, _, _, cx| explore::open(this, Some(found.clone()), attr.clone(), cx))));
+        }
+        page = page
+            .child(section("From the AUR").mt(px(6.)))
+            .child(div().mt(px(-8.)).text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).child(super::discover::AUR_SAID))
             .child(list);
     }
     if system {

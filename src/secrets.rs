@@ -390,6 +390,17 @@ fn encrypt(plain: &[u8], recipients: &[(String, String)]) -> Result<String> {
     Ok(B64.encode(out))
 }
 
+/// `plain` sealed for `recipients`, as a `!secret` value's text.
+pub fn seal_bytes(plain: &[u8], recipients: &[(String, String)]) -> Result<String> {
+    encrypt(plain, recipients)
+}
+
+/// Who a secret in `path` is sealed for: the repo's .nami-recipients, made with your key
+/// when there's none.
+pub fn recipients_for_sealing(path: &Path) -> Result<Vec<(String, String)>> {
+    Ok(recipients_or_make(path)?.1)
+}
+
 #[cfg(test)]
 pub fn marked_for(plain: &str, key: &str) -> String {
     format!("{MARK}{}", encrypt(plain.as_bytes(), &[("k".into(), key.into())]).unwrap())
@@ -1180,15 +1191,23 @@ pub fn key() -> Result<()> {
 
 pub fn check(files: &[PathBuf], staged: bool) -> Result<Vec<String>> {
     let mut texts: Vec<(String, String)> = Vec::new();
+    let mut dotfile_problems = Vec::new();
     if staged {
         let out = std::process::Command::new("git").args(["diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"]).output().context("running git")?;
         ensure!(out.status.success(), "git diff failed: {}", String::from_utf8_lossy(&out.stderr).trim());
         for name in out.stdout.split(|b| *b == 0).filter(|n| !n.is_empty()) {
             let name = String::from_utf8_lossy(name).into_owned();
-            if !crate::oldnames::has_nami_extension(Path::new(&name)) {
+            let dotfile = crate::home_secrets::in_dotfiles(&name);
+            if !crate::oldnames::has_nami_extension(Path::new(&name)) && !dotfile {
                 continue;
             }
             let show = std::process::Command::new("git").arg("show").arg(format!(":{name}")).output()?;
+            // A home/ or etc/ file: what git is taking in must have no secret left plain.
+            if dotfile {
+                let text = String::from_utf8_lossy(&show.stdout);
+                dotfile_problems.extend(crate::home_secrets::find(&name, &text).iter().map(|s| format!("{name}: {} is a secret, and git would take it in plainly (nami's filter isn't set up in this repo: `nami apply` sets it up)", s.said())));
+                continue;
+            }
             texts.push((name, String::from_utf8_lossy(&show.stdout).into_owned()));
         }
     } else {
@@ -1197,7 +1216,7 @@ pub fn check(files: &[PathBuf], staged: bool) -> Result<Vec<String>> {
             texts.push((f.display().to_string(), fs::read_to_string(&f).with_context(|| format!("reading {}", f.display()))?));
         }
     }
-    let mut problems = Vec::new();
+    let mut problems = dotfile_problems;
     for (name, text) in texts {
         if !text.contains("!secret") {
             continue;

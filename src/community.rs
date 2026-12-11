@@ -436,7 +436,7 @@ pub fn item(r: &Recipe, installed: bool, index: Option<&crate::index::Index>) ->
         }),
         effects: r.effects.clone(),
         effect_tags: r.effect_tags.clone(),
-        also: Vec::new(),
+        also: Vec::new(), same: Vec::new(),
     }
 }
 

@@ -1,19 +1,12 @@
-# Zed, the code editor. Keep its own settings.json in your config repo:
+# Zed, the code editor. Its settings.json is kept in your setup, in home/
+# next to your user.nami.yaml, and linked back: once Zed writes it, or now with
 #
 #   nami home adopt ~/.config/zed/settings.json
 #
-# moves the file to files/zed/settings.json, next to your user.nami.yaml,
-# links it back, and adds:
-#
-#   packages:
-#     - zed-editor:
-#         ~/.config/zed/settings.json:
-#           source: ./files/zed/settings.json
-#
 # Zed saves to settings.json itself: through the link, its changes land in
-# your repo's file.
+# your setup's file.
 extends: zed-editor
-# Where Zed reads its files, for `nami home adopt` and `nami import`.
+# Where Zed reads its files, for nami to keep them and `nami import`.
 settings-files:
   settings:
     path: ~/.config/zed/settings.json
