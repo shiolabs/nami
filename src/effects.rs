@@ -24,8 +24,7 @@ pub enum Effect {
         /// Where its content is copied from (`source:`), as the package writes it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         source: Option<String>,
-        /// A program's settings file (`settings-files:`): its format, written from the settings
-        /// a person gives under the package.
+        /// A file its program reads (`settings-files:`), and its format.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         format: Option<String>,
     },
@@ -301,7 +300,7 @@ pub fn line(e: &Effect) -> String {
             s
         }
         Effect::Launchd { name, starts } => format!("launchd agent {name} — started at {starts}"),
-        Effect::File { path, format: Some(format), .. } => format!("writes {path} ({format}) from the settings you give under the package"),
+        Effect::File { path, format: Some(format), .. } => format!("its settings file: {path} ({format})"),
         Effect::File { path, mode, owner, dropin, source, .. } => {
             let from = source.as_deref().map(|s| format!(", copied from {s}")).unwrap_or_default();
             format!("{} {path} ({mode} {owner}){from}", if *dropin { "drop-in" } else { "writes" })

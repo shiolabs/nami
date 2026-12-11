@@ -264,14 +264,13 @@ sudo nami import /etc/nixos/configuration.nix    # NixOS → /etc/nami/system.na
 nami import ~/dotfiles --to user --dry-run       # show what it would write
 ```
 
-A module's options become the program's settings when its package says where they go: Zed's `userSettings` and `extensions`, Helix's `settings` and `languages`, Go's `env` and `telemetry`, Claude Code's `settings`, `memory` and `rules`, and AeroSpace's settings. They're written under the package, as in [Settings for your programs](program-settings.md), and `lib.getExe pkgs.gopls` becomes the program's name, `gopls`, never a path in the store that changes with each update.
+A module's options become the program's own file, in its own format, when its package says where the file is: Zed's settings and keymap, Helix's config and languages, Go's env and telemetry, Git's config and ignores, Claude Code's settings, memory and rules, and AeroSpace's settings. Each file is written into `files/`, next to your user.nami.yaml, and linked under its package, as in [Keep a program's settings](program-settings.md). `lib.getExe pkgs.gopls` becomes the program's name, `gopls`, never a path in the store that changes with each update.
 
 ```yaml file="~/.config/nami/user.nami.yaml" diff
   packages:
 +   - go:
-+       env:
-+         GOPATH: ~/Developer/.go
-+       telemetry: off
++       ~/.config/go/env:
++         source: ./files/go/env
 ```
 
 Import merges into the file and applies nothing, so run `nami apply` next. What has no nami equivalent, like overlays or the bootloader, is listed at the end of the file. If you're leaving home-manager, remove it and switch first, so its links in your home go away.

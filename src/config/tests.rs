@@ -1515,12 +1515,21 @@ fn settings_under_a_package_become_its_file() {
     assert!(errors(text).is_empty(), "{:?}", errors(text));
     assert_eq!(errors("packages:\n  - mytool:\n      config:\n        core: { color: purple }\n"), ["3: packages: mytool: config: core.color: \"purple\" is one of auto, always, never, not text"]);
     assert_eq!(errors("packages:\n  - helix:\n      setings: { theme: x }\n"), ["3: packages: helix: setings: isn't one of helix's settings (settings, languages)"]);
-    assert!(errors("packages:\n  - jq:\n      colour: auto\n")[0].contains("jq's declares none"));
+    assert!(errors("packages:\n  - jq:\n      colour: auto\n")[0].contains("under a package go its files"));
     // A person's file in their home: not in system.nami.yaml.
     let e = load_text("packages:\n  - helix:\n      settings: { theme: x }\n", SYSTEM_FILE, &d).unwrap_err().to_string();
     assert!(e.contains("in a person's home: give it in their user.nami.yaml"), "{e}");
     let e = load_text("packages:\n  - helix:\n      settings: { theme: x }\nfiles:\n  ~/.config/helix/config.toml: { theme: y }\n", USER_FILE, &d).unwrap_err().to_string();
     assert!(e.contains("is in files: too"), "{e}");
+    // A 0.25 setup with settings under nami's own packages still reads, and writes the same files.
+    let old = "packages:\n  - zed-editor:\n      settings:\n        vim_mode: true\n  - go:\n      env:\n        GOFLAGS: -mod=mod\n      telemetry: off\n  - claude-code:\n      rules:\n        go: |\n          - Use gofumpt.\n";
+    assert!(errors(old).is_empty(), "{:?}", errors(old));
+    let files = load_text(old, USER_FILE, &d).unwrap().home.unwrap().files;
+    assert_eq!(files[".config/zed/settings.json"]["content"]["vim_mode"], Value::Bool(true));
+    let go = if crate::index::MAC { "Library/Application Support/go" } else { ".config/go" };
+    assert_eq!(files[format!("{go}/env").as_str()], Value::String("GOFLAGS=-mod=mod\n".into()));
+    assert_eq!(files[format!("{go}/telemetry/mode").as_str()], Value::String("off".into()));
+    assert_eq!(files[".claude/rules/go.md"], Value::String("- Use gofumpt.\n".into()));
     let _ = std::fs::remove_dir_all(&d);
 }
 

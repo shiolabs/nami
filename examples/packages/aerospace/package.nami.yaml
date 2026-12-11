@@ -1,19 +1,21 @@
-# AeroSpace, the tiling window manager for macOS, with its settings written
-# by nami.
+# AeroSpace, the tiling window manager for macOS. Keep its own aerospace.toml
+# in your config repo:
+#
+#   nami home adopt ~/.config/aerospace/aerospace.toml
+#
+# moves the file to files/aerospace/aerospace.toml, next to your
+# user.nami.yaml, links it back, and adds:
 #
 #   packages:
 #     - aerospace:
-#         settings:                        # ~/.config/aerospace/aerospace.toml
-#           gaps: { inner: { horizontal: 8, vertical: 8 } }
-#           mode: { main: { binding: { alt-h: focus left } } }
+#         ~/.config/aerospace/aerospace.toml:
+#           source: ./files/aerospace/aerospace.toml
 extends: aerospace
+# Where AeroSpace reads its file, for `nami home adopt` and `nami import`.
 settings-files:
   settings:
     path: ~/.config/aerospace/aerospace.toml
     format: toml
-    keys:
-      gaps: map
-      mode: map
 # Home Manager's programs.aerospace (userSettings in its earlier releases),
 # for `nami import`.
 import:

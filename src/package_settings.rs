@@ -342,15 +342,19 @@ fn import_of(v: &Value, files: &[SettingsFile]) -> Result<Import> {
 
 /// nami's own package files with settings (examples/packages/<name>/).
 pub fn builtins() -> Vec<Declared> {
-    crate::new::example_packages()
-        .into_iter()
-        .filter_map(|(name, text)| {
-            let v: Value = crate::yaml_text::from_str(text).ok()?;
-            v.get(DECLARE)?;
-            let package = program_name(&v).unwrap_or(name);
-            declared_in(&v, &package).ok().flatten()
-        })
-        .collect()
+    static ALL: std::sync::OnceLock<Vec<Declared>> = std::sync::OnceLock::new();
+    ALL.get_or_init(|| {
+        crate::new::example_packages()
+            .into_iter()
+            .filter_map(|(name, text)| {
+                let v: Value = crate::yaml_text::from_str(text).ok()?;
+                v.get(DECLARE)?;
+                let package = program_name(&v).unwrap_or(name);
+                declared_in(&v, &package).ok().flatten()
+            })
+            .collect()
+    })
+    .clone()
 }
 
 /// The catalog's program a package file is: what `extends:` names, else its `name:`.
@@ -543,6 +547,30 @@ pub fn files_for(f: &SettingsFile, value: &Value, what: &str) -> Result<Vec<(Str
     Ok(vec![(f.path.clone(), content)])
 }
 
+/// The files one setting makes, each its path in a person's home (no `~/`) and its text in
+/// the program's own format: what `nami import` writes into a config repo. A file it names
+/// (`{ source: ... }`) is read from `base`.
+pub fn file_texts(f: &SettingsFile, value: &Value, what: &str, base: &Path) -> Result<Vec<(String, Vec<u8>)>> {
+    let mut out = Vec::new();
+    for (path, content) in files_for(f, value, what)? {
+        let rel = path.strip_prefix("~/").ok_or_else(|| anyhow!("{what}: {path} isn't in a person's home"))?.to_string();
+        let content = match content {
+            Value::Mapping(m) if m.contains_key("mutable") && m.contains_key("content") => m["content"].clone(),
+            c => c,
+        };
+        let text = match &content {
+            Value::Mapping(m) if m.len() == 1 && m.contains_key("source") => {
+                let src = m["source"].as_str().ok_or_else(|| anyhow!("{what}: source: a path"))?;
+                std::fs::read(base.join(src)).map_err(|e| anyhow!("{what}: can't read {src}: {e}"))?
+            }
+            Value::String(s) => s.clone().into_bytes(),
+            v => render(f.format, v).map_err(|e| anyhow!("{what}: {e:#}"))?.into_bytes(),
+        };
+        out.push((rel, text));
+    }
+    Ok(out)
+}
+
 /// The settings under each package in `value` (see [`KEY`]) as `files:` entries. `name` is
 /// the file's, for what's said; `base` its folder, to find package folders.
 pub fn expand(value: &mut Value, name: &str, base: &Path) -> Result<()> {
@@ -560,7 +588,7 @@ pub fn expand(value: &mut Value, name: &str, base: &Path) -> Result<()> {
             let key = k.as_str().unwrap_or_default();
             let what = format!("{name}: packages: {shown}: {key}");
             let Some(decl) = &decl else {
-                bail!("{what}: under a package go its files (~/... or /etc/...), its settings (by schema, like org.gnome.TextEditor), login-shell:, version:, replace:, a Python's with:, or the settings its package file declares ({shown}'s declares none)");
+                bail!("{what}: under a package go its files (~/... or /etc/...), its desktop settings (by schema, like org.gnome.TextEditor), login-shell:, version:, replace: or a Python's with:");
             };
             let Some(f) = decl.file(key) else {
                 let names: Vec<&str> = decl.files.iter().map(|f| f.name.as_str()).collect();
@@ -681,7 +709,7 @@ mod tests {
     #[test]
     fn settings_files_are_said_before_install() {
         let lines: Vec<String> = crate::effects::of_text(ZED, crate::effects::Scope::User, false).iter().map(crate::effects::line).collect();
-        assert_eq!(lines, ["writes ~/.config/zed/settings.json (json) from the settings you give under the package"]);
+        assert_eq!(lines, ["its settings file: ~/.config/zed/settings.json (json)"]);
     }
 
     #[test]

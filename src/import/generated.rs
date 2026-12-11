@@ -68,8 +68,8 @@ fn covered(found: &Found, fish: bool, rel: &str) -> bool {
         || rel == ".keep" || rel.ends_with("/.keep")
         || OURS_DIRS.iter().any(|d| rel == *d || rel.starts_with(&format!("{d}/")))
         || found.files.keys().any(|k| rel == k || rel.starts_with(&format!("{k}/")) || k.starts_with(&format!("{rel}/")))
-        // nami writes ~/.gitconfig from programs.git; home-manager ~/.config/git/config.
-        || (rel == ".config/git/config" && found.files.contains_key(".gitconfig"))
+        // A program's settings file nami writes itself, from the module's options.
+        || crate::dotfiles::program_of(rel).is_some_and(|p| found.package_settings.contains_key(&p))
         // fish functions are in shell.fish.
         || (rel.starts_with(".config/fish/functions/") && fish)
 }

@@ -1096,14 +1096,15 @@
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
     "hidden": false,
-    "long_about": "Keep or undo what apps changed in their settings\n\nSettings files apps may edit (mutable: true): what they changed, and keeping or undoing it",
+    "long_about": "Keep or undo what apps changed in their settings\n\nSettings files apps change: the ones linked from your config repo and the ones marked mutable. What apps changed, keeping or undoing it, and moving a file into your repo (adopt)",
     "subcommands": {
       "adopt": {
-        "about": "Start managing an app's settings file: its current settings go into nami file (as an editable file), then apply",
+        "about": "Keep an app's settings file in your config repo: it moves to files/ next to your nami file and is linked back, then apply",
         "after_help": null,
         "aliases": [],
         "args": [
           "Arg { id: \"files\", action: Some(Append), value_parser: Some(ValueParser::string), settings: ArgFlags(0), val_names: [\"FILES\"], num_vals: Some(1..), index: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"dry_run\", help: Some(StyledStr(\"Show what would move and what your nami file would say, change nothing\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"dry-run\"), disp_ord: Some(0), val_names: [\"DRY_RUN\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
           "Arg { id: \"config\", help: Some(StyledStr(\"The nami file to write kept changes into\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(2), long: Some(\"config\"), disp_ord: Some(4), val_names: [\"CONFIG\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"

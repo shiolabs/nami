@@ -237,7 +237,7 @@ pub fn write_entry(dest: &Path, rel: &str, value: &Value, base: &Path) -> Result
     }
 }
 
-fn copy_tree(src: &Path, dest: &Path) -> Result<()> {
+pub fn copy_tree(src: &Path, dest: &Path) -> Result<()> {
     let meta = fs::symlink_metadata(src)?;
     if meta.is_dir() {
         fs::create_dir_all(dest)?;
@@ -513,6 +513,10 @@ struct Managed {
     spec: Option<String>,
     #[serde(default)]
     secret: bool,
+    /// A file linked from your repo (`source:`): the repo's file, with its text then in
+    /// `spec`, so what an app saves over the link can go back into it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    linked: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -520,12 +524,29 @@ pub struct Drift {
     pub file: String,
     pub changes: Vec<crate::drift::Change>,
     pub whole: bool,
+    /// A file linked from your repo that an app saved as a file of its own: the repo's file
+    /// its changes go into.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub into: Option<String>,
 }
 
 pub fn drift(home_dir: &Path, link_base: &Path) -> Result<Vec<Drift>> {
     let state_file = home_dir.join(".local/state/nami/home-files.json");
     let managed: BTreeMap<String, Managed> = fs::read(&state_file).ok().and_then(|d| serde_json::from_slice(&d).ok()).unwrap_or_default();
     let mut out = Vec::new();
+    for (rel, m) in &managed {
+        let Some(repo) = m.linked.as_deref().map(Path::new) else { continue };
+        let dest = home_dir.join(rel);
+        if check_rel(rel).is_err() || linked_source(&link_base.join(rel), home_dir).as_deref() != Some(repo) || !dest.symlink_metadata().is_ok_and(|x| x.is_file()) {
+            continue;
+        }
+        let (Ok(mine), Ok(now)) = (fs::read_to_string(repo), fs::read_to_string(&dest)) else { continue };
+        let into = Some(shown(home_dir, repo));
+        match (crate::drift::parse(rel, &mine), crate::drift::parse(rel, &now)) {
+            (Ok(Some(a)), Ok(Some(b))) => out.push(Drift { file: rel.clone(), changes: crate::drift::diff(&a, &b), whole: false, into }),
+            _ => out.push(Drift { file: rel.clone(), changes: Vec::new(), whole: mine != now, into }),
+        }
+    }
     for (rel, _) in managed.iter().filter(|(_, m)| m.mutable) {
         let (Ok(spec), Ok(now)) = (fs::read_to_string(link_base.join(rel)), fs::read_to_string(home_dir.join(rel))) else { continue };
         if spec == now {
@@ -536,10 +557,10 @@ pub fn drift(home_dir: &Path, link_base: &Path) -> Result<Vec<Drift>> {
             (Ok(Some(a)), Ok(Some(b))) => {
                 let changes = crate::drift::diff(&a, &b);
                 if !changes.is_empty() {
-                    out.push(Drift { file: rel.clone(), changes, whole: false });
+                    out.push(Drift { file: rel.clone(), changes, whole: false, into: None });
                 }
             }
-            _ => out.push(Drift { file: rel.clone(), changes: Vec::new(), whole: true }),
+            _ => out.push(Drift { file: rel.clone(), changes: Vec::new(), whole: true, into: None }),
         }
     }
     Ok(out)
@@ -548,6 +569,18 @@ pub fn drift(home_dir: &Path, link_base: &Path) -> Result<Vec<Drift>> {
 pub fn undo(home_dir: &Path, link_base: &Path, rel: &str) -> Result<()> {
     let state_file = home_dir.join(".local/state/nami/home-files.json");
     let mut managed: BTreeMap<String, Managed> = fs::read(&state_file).ok().and_then(|d| serde_json::from_slice(&d).ok()).unwrap_or_default();
+    // Linked from your repo, saved over by an app: the app's file is kept aside, the link comes back.
+    if let Some(repo) = managed.get(rel).and_then(|m| m.linked.as_deref())
+        && linked_source(&link_base.join(rel), home_dir).as_deref() == Some(Path::new(repo))
+        && home_dir.join(rel).symlink_metadata().is_ok_and(|x| x.is_file())
+    {
+        let dest = home_dir.join(rel);
+        let backup = free_backup(&dest);
+        fs::rename(&dest, &backup)?;
+        symlink(link_base.join(rel), &dest)?;
+        crate::say!("~/{rel} is linked to {} again; what the app saved is in {}", shown(home_dir, Path::new(repo)), shown(home_dir, &backup));
+        return Ok(());
+    }
     let m = managed.get_mut(rel).filter(|m| m.mutable).ok_or_else(|| anyhow!("~/{rel} isn't an editable settings file from your spec"))?;
     let target = link_base.join(rel);
     let dest = home_dir.join(rel);
@@ -582,7 +615,7 @@ fn activate_with(home_dir: &Path, link_base: &Path, state: Option<&HomeState>, k
     let read = fs::read(&state_file).or_else(|_| fs::read(home_dir.join(".local/state/tray/home-files.json")));
     let previous: BTreeMap<String, Managed> = match read {
         Ok(d) => serde_json::from_slice(&d)
-            .or_else(|_| serde_json::from_slice::<Vec<String>>(&d).map(|v| v.into_iter().map(|f| (f, Managed { mutable: false, written: None, spec: None, secret: false })).collect()))
+            .or_else(|_| serde_json::from_slice::<Vec<String>>(&d).map(|v| v.into_iter().map(|f| (f, Managed { mutable: false, written: None, spec: None, secret: false, linked: None })).collect()))
             .unwrap_or_default(),
         Err(_) => BTreeMap::new(),
     };
@@ -635,7 +668,7 @@ fn activate_with(home_dir: &Path, link_base: &Path, state: Option<&HomeState>, k
             };
             if current.as_ref() == Some(&wanted) {
             } else if !ours_link && current.is_some() && was.is_none() && same_settings() {
-                now.insert(rel.clone(), Managed { mutable: true, written: current.clone(), spec: fs::read_to_string(&target).ok(), secret: false });
+                now.insert(rel.clone(), Managed { mutable: true, written: current.clone(), spec: fs::read_to_string(&target).ok(), secret: false, linked: None });
                 continue;
             } else if edited && !yaml_changed {
                 now.insert(rel.clone(), was.unwrap().clone());
@@ -654,7 +687,7 @@ fn activate_with(home_dir: &Path, link_base: &Path, state: Option<&HomeState>, k
                     fs::set_permissions(&dest, fs::Permissions::from_mode(*mode))?;
                 }
                 crate::say!("merged ~/{rel}: your spec's changes, and the app's");
-                now.insert(rel.clone(), Managed { mutable: true, written: hash(&dest), spec: fs::read_to_string(&target).ok(), secret: false });
+                now.insert(rel.clone(), Managed { mutable: true, written: hash(&dest), spec: fs::read_to_string(&target).ok(), secret: false, linked: None });
                 continue;
             } else {
                 if ours_link || untouched {
@@ -670,11 +703,23 @@ fn activate_with(home_dir: &Path, link_base: &Path, state: Option<&HomeState>, k
             if let Some(mode) = modes.get(rel) {
                 fs::set_permissions(&dest, fs::Permissions::from_mode(*mode))?;
             }
-            now.insert(rel.clone(), Managed { mutable: true, written: Some(wanted), spec: fs::read_to_string(&target).ok(), secret: false });
+            now.insert(rel.clone(), Managed { mutable: true, written: Some(wanted), spec: fs::read_to_string(&target).ok(), secret: false, linked: None });
             continue;
         }
 
-        now.insert(rel.clone(), Managed { mutable: false, written: None, spec: None, secret: false });
+        let repo = linked_source(&target, home_dir);
+        let record = |repo: &Option<PathBuf>| Managed { mutable: false, written: None, spec: repo.as_deref().and_then(small_text), secret: false, linked: repo.as_ref().map(|r| r.display().to_string()) };
+        // An app saved over the link to your repo's file: what it saved goes into that file.
+        if let (Some(repo), Some(w)) = (&repo, was)
+            && !ours_link
+            && w.linked.as_deref() == Some(&*repo.to_string_lossy())
+            && dest.symlink_metadata().is_ok_and(|m| m.is_file())
+        {
+            take_back(home_dir, rel, &dest, &target, repo, w.spec.as_deref())?;
+            now.insert(rel.clone(), record(&Some(repo.clone())));
+            continue;
+        }
+        now.insert(rel.clone(), record(&repo));
         if ours_link {
             if link.as_deref() == Some(target.as_path()) {
                 continue;
@@ -703,13 +748,13 @@ fn activate_with(home_dir: &Path, link_base: &Path, state: Option<&HomeState>, k
         }
         let data = sf.render(keys).map_err(|e| anyhow!("~/{}: can't open its secret: {e:#}; {}", sf.rel, crate::secrets::access_hint()))?;
         crate::secrets::install_file(&dest, &data, sf.mode)?;
-        now.insert(sf.rel.clone(), Managed { mutable: false, written: None, spec: None, secret: true });
+        now.insert(sf.rel.clone(), Managed { mutable: false, written: None, spec: None, secret: true, linked: None });
     }
     write_secret_env(home_dir, keys, state.map(|h| h.secret_env.as_slice()).unwrap_or(&[]))?;
 
     fs::create_dir_all(state_file.parent().unwrap())?;
     crate::store::write_atomic(&state_file, &serde_json::to_vec_pretty(&now)?)?;
-    hook_shell_rcs(home_dir, now.contains_key(".config/nami/env.sh"), now.contains_key(LOGIN_FILE), |sh| now.contains_key(&format!(".config/nami/shell.{sh}")))?;
+    hook_shell_rcs_in(home_dir, Some(link_base), now.contains_key(".config/nami/env.sh"), now.contains_key(LOGIN_FILE), |sh| now.contains_key(&format!(".config/nami/shell.{sh}")))?;
     let none = crate::settings::Settings::new();
     crate::settings::activate(home_dir, state.map(|h| &h.settings).unwrap_or(&none))
 }
@@ -759,6 +804,102 @@ fn write_secret_env(home_dir: &Path, keys: &crate::secrets::Keys, vars: &[(Strin
     }
     for (f, text) in files.iter().zip([sh, fish, envd]) {
         crate::secrets::install_file(f, text.as_bytes(), 0o600)?;
+    }
+    Ok(())
+}
+
+/// The file in your home a generation's entry links to (a `source:` from your repo): None for
+/// one nami wrote.
+fn linked_source(target: &Path, home_dir: &Path) -> Option<PathBuf> {
+    let to = fs::read_link(target).ok().filter(|t| t.is_absolute())?;
+    let home = home_dir.canonicalize().ok()?;
+    (to.starts_with(&home) && fs::metadata(&to).is_ok_and(|m| m.is_file())).then_some(to)
+}
+
+/// A file's text, to merge with later: up to a megabyte of it.
+fn small_text(path: &Path) -> Option<String> {
+    fs::metadata(path).ok().filter(|m| m.len() <= 1 << 20)?;
+    fs::read_to_string(path).ok()
+}
+
+/// `p` as said to you: `~/...` in your home.
+pub fn shown(home_dir: &Path, p: &Path) -> String {
+    let rel = p.strip_prefix(home_dir).ok().map(Path::to_path_buf).or_else(|| p.strip_prefix(home_dir.canonicalize().ok()?).ok().map(Path::to_path_buf));
+    match rel {
+        Some(r) if r.as_os_str().is_empty() => "~".into(),
+        Some(r) => format!("~/{}", r.display()),
+        None => p.display().to_string(),
+    }
+}
+
+/// An app that saves by writing a new file and renaming it over the old one leaves a file of
+/// its own where the link to your repo's file was. What it saved goes into the repo's file,
+/// merged setting by setting with what changed there since `base` (the repo's file wins where
+/// both changed one), and the link is put back. Nothing is lost: what can't be merged stays
+/// next to it as `<file>.nami-backup`.
+fn take_back(home_dir: &Path, rel: &str, dest: &Path, target: &Path, repo: &Path, base: Option<&str>) -> Result<()> {
+    let app = fs::read(dest)?;
+    let mine = fs::read(repo)?;
+    let into = shown(home_dir, repo);
+    let base = base.map(str::as_bytes);
+    let at = |b: &Path| shown(home_dir, b);
+    if app == mine || base == Some(&app[..]) {
+        // Nothing of the app's own: the repo's file is as new, or newer.
+    } else if base == Some(&mine[..]) {
+        fs::write(repo, &app)?;
+        crate::say!("took what an app saved in ~/{rel} into {into}");
+    } else if let Some((text, conflicts)) = base.and_then(|b| merge_texts(rel, b, &mine, &app)) {
+        if !conflicts.is_empty() {
+            let backup = free_backup(dest);
+            fs::copy(dest, &backup)?;
+            for c in &conflicts {
+                crate::say!("~/{rel}: {} changed in both the app and {into}; the repo's file wins (the app's version is in {})", c.join("."), at(&backup));
+            }
+        }
+        fs::write(repo, text)?;
+        crate::say!("merged what an app saved in ~/{rel} into {into}");
+    } else {
+        let backup = free_backup(dest);
+        fs::rename(dest, &backup)?;
+        crate::say!("~/{rel}: an app saved it as a file of its own, and {into} changed too: the repo's file stays, the app's is in {}", at(&backup));
+    }
+    if dest.symlink_metadata().is_ok() {
+        fs::remove_file(dest)?;
+    }
+    symlink(target, dest)?;
+    Ok(())
+}
+
+fn merge_texts(rel: &str, base: &[u8], mine: &[u8], app: &[u8]) -> Option<(String, Vec<Vec<String>>)> {
+    let parse = |b: &[u8]| crate::drift::parse(rel, std::str::from_utf8(b).ok()?).ok().flatten();
+    let (merged, conflicts) = crate::drift::merge(&parse(base)?, &parse(mine)?, &parse(app)?);
+    Some((render(rel, &merged).ok()?, conflicts))
+}
+
+/// Files linked from your repo that an app saved over (see [`take_back`]): their changes
+/// go into the repo's files and the links come back. All of them, or the ones in `only`.
+/// `nami status` and `nami home keep` do it; applying does it too.
+pub fn relink(home_dir: &Path, link_base: &Path, only: Option<&[String]>) -> Result<()> {
+    let state_file = home_dir.join(".local/state/nami/home-files.json");
+    let Ok(data) = fs::read(&state_file) else { return Ok(()) };
+    let mut managed: BTreeMap<String, Managed> = serde_json::from_slice(&data).unwrap_or_default();
+    let mut changed = false;
+    for (rel, m) in managed.iter_mut() {
+        let Some(linked) = m.linked.clone() else { continue };
+        if only.is_some_and(|o| !o.contains(rel)) || check_rel(rel).is_err() {
+            continue;
+        }
+        let (dest, target, repo) = (home_dir.join(rel), link_base.join(rel), PathBuf::from(&linked));
+        // Only while the generation in use links it there.
+        if linked_source(&target, home_dir).as_deref() != Some(repo.as_path()) || !dest.symlink_metadata().is_ok_and(|x| x.is_file()) {
+            continue;
+        }
+        take_back(home_dir, rel, &dest, &target, &repo, m.spec.as_deref())?;
+        m.spec = small_text(&repo);
+        changed = true;
+    }
+    if changed {
+        write_atomic(&state_file, &serde_json::to_vec_pretty(&managed)?)?;
     }
     Ok(())
 }
@@ -857,9 +998,17 @@ fn shell_line(sh: &str) -> String {
 /// login, so the profile never sources it there. home.shell's line creates its rc if needed.
 /// An rc that's a link belongs to someone else (home.files, a dotfiles manager) and is left
 /// alone; one left with only our lines is removed.
+#[cfg(test)]
 fn hook_shell_rcs(home_dir: &Path, env: bool, login: bool, shell: impl Fn(&str) -> bool) -> Result<()> {
+    hook_shell_rcs_in(home_dir, None, env, login, shell)
+}
+
+/// [`hook_shell_rcs`]: an rc nami links from your repo (`source:`) gets the lines in the
+/// repo's file.
+fn hook_shell_rcs_in(home_dir: &Path, link_base: Option<&Path>, env: bool, login: bool, shell: impl Fn(&str) -> bool) -> Result<()> {
     for (rc, sh) in [(".bashrc", "bash"), (".zshrc", "zsh")] {
-        let path = home_dir.join(rc);
+        let repo = link_base.and_then(|b| fs::read_link(home_dir.join(rc)).ok().filter(|l| crate::oldnames::same_place(l, &b.join(rc))).and(linked_source(&b.join(rc), home_dir)));
+        let path = repo.clone().unwrap_or_else(|| home_dir.join(rc));
         let login = login && sh == "bash";
         let want_shell = shell(sh) || login;
         let meta = fs::symlink_metadata(&path);
@@ -901,7 +1050,7 @@ fn hook_shell_rcs(home_dir: &Path, env: bool, login: bool, shell: impl Fn(&str) 
             continue;
         }
         if lines.is_empty() {
-            if meta.is_ok() {
+            if meta.is_ok() && repo.is_none() {
                 fs::remove_file(&path)?;
             }
             continue;
@@ -1096,6 +1245,99 @@ servers:
         let _ = fs::remove_dir_all(&tmp);
     }
 
+    /// Zed, Claude Code and many editors save by writing a new file and renaming it over the
+    /// old one, which leaves a file of their own where the link to your repo's file was.
+    #[test]
+    fn what_an_app_saves_over_a_link_goes_into_the_repo() {
+        let tmp = std::env::temp_dir().join(format!("nami-home-relink-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let home = tmp.join("home");
+        let (generation, repo_dir) = (tmp.join("gen"), home.join(".config/nami/files"));
+        for d in [generation.join(".config/zed"), repo_dir.join("zed"), home.join(".config/zed")] {
+            fs::create_dir_all(d).unwrap();
+        }
+        let home = home.canonicalize().unwrap();
+        let repo = home.join(".config/nami/files/zed/settings.json");
+        let notes = home.join(".config/nami/files/notes.txt");
+        fs::write(&repo, "{\n  \"a\": 1\n}\n").unwrap();
+        fs::write(&notes, "one\n").unwrap();
+        // The generation links each to the repo's file, as a `source:` in your home makes it.
+        symlink(&repo, generation.join(".config/zed/settings.json")).unwrap();
+        symlink(&notes, generation.join("notes.txt")).unwrap();
+        let keys = crate::secrets::Keys::of(age::x25519::Identity::generate());
+        let state = HomeState { path: String::new(), files: vec![".config/zed/settings.json".into(), "notes.txt".into()], mutable: Vec::new(), modes: Default::default(), secret_files: Vec::new(), secret_env: Vec::new(), settings: Default::default() };
+        let dest = home.join(".config/zed/settings.json");
+        let apply = || activate_with(&home, &generation, Some(&state), &keys).unwrap();
+        // The app saves over the link: a file of its own, as a rename leaves it.
+        let save = |path: &Path, text: &str| {
+            fs::remove_file(path).unwrap();
+            fs::write(path, text).unwrap();
+        };
+        let linked = |p: &Path, to: &Path| fs::read_link(p).ok().as_deref() == Some(to);
+        apply();
+        assert!(linked(&dest, &generation.join(".config/zed/settings.json")));
+
+        // Only the app changed it: its file is the repo's now, and the link is back.
+        save(&dest, "{\n  \"a\": 2\n}\n");
+        let d = drift(&home, &generation).unwrap();
+        assert_eq!(d.len(), 1, "{d:?}");
+        assert_eq!(d[0].into.as_deref(), Some("~/.config/nami/files/zed/settings.json"));
+        assert_eq!(crate::drift::describe(&d[0].changes[0]), "a: 1 -> 2");
+        apply();
+        assert_eq!(fs::read_to_string(&repo).unwrap(), "{\n  \"a\": 2\n}\n");
+        assert!(linked(&dest, &generation.join(".config/zed/settings.json")));
+        assert!(drift(&home, &generation).unwrap().is_empty());
+
+        // Both changed, different settings: merged into the repo's file (as `nami status` does it).
+        fs::write(&repo, "{\n  \"a\": 2,\n  \"b\": 1\n}\n").unwrap();
+        save(&dest, "{\n  \"a\": 3\n}\n");
+        relink(&home, &generation, None).unwrap();
+        assert_eq!(fs::read_to_string(&repo).unwrap(), "{\n  \"a\": 3,\n  \"b\": 1\n}\n");
+        assert!(linked(&dest, &generation.join(".config/zed/settings.json")));
+
+        // Both changed the same setting: the repo's file wins, the app's is kept aside.
+        fs::write(&repo, "{\n  \"a\": 4,\n  \"b\": 1\n}\n").unwrap();
+        save(&dest, "{\n  \"a\": 5,\n  \"b\": 1\n}\n");
+        relink(&home, &generation, None).unwrap();
+        assert_eq!(fs::read_to_string(&repo).unwrap(), "{\n  \"a\": 4,\n  \"b\": 1\n}\n");
+        assert_eq!(fs::read_to_string(home.join(".config/zed/settings.json.nami-backup")).unwrap(), "{\n  \"a\": 5,\n  \"b\": 1\n}\n");
+        assert!(linked(&dest, &generation.join(".config/zed/settings.json")));
+
+        // Text nami can't merge, changed on both sides: the repo's stays, the app's is kept aside.
+        fs::write(&notes, "two\n").unwrap();
+        save(&home.join("notes.txt"), "three\n");
+        apply();
+        assert_eq!(fs::read_to_string(&notes).unwrap(), "two\n");
+        assert_eq!(fs::read_to_string(home.join("notes.txt.nami-backup")).unwrap(), "three\n");
+        assert!(linked(&home.join("notes.txt"), &generation.join("notes.txt")));
+
+        // nami home undo: the link back, the app's file kept aside.
+        save(&dest, "{}\n");
+        undo(&home, &generation, ".config/zed/settings.json").unwrap();
+        assert!(linked(&dest, &generation.join(".config/zed/settings.json")));
+        assert_eq!(fs::read_to_string(home.join(".config/zed/settings.json.nami-backup-1")).unwrap(), "{}\n");
+        assert_eq!(fs::read_to_string(&repo).unwrap(), "{\n  \"a\": 4,\n  \"b\": 1\n}\n");
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    /// An rc linked from your repo gets nami's lines in the repo's file.
+    #[test]
+    fn a_linked_rc_gets_the_lines_in_the_repo() {
+        let tmp = std::env::temp_dir().join(format!("nami-home-rc-repo-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let (home, generation) = (tmp.join("home"), tmp.join("gen"));
+        fs::create_dir_all(home.join("repo")).unwrap();
+        fs::create_dir_all(&generation).unwrap();
+        let home = home.canonicalize().unwrap();
+        fs::write(home.join("repo/bashrc"), "set -o vi\n").unwrap();
+        symlink(home.join("repo/bashrc"), generation.join(".bashrc")).unwrap();
+        symlink(generation.join(".bashrc"), home.join(".bashrc")).unwrap();
+        hook_shell_rcs_in(&home, Some(&generation), true, false, |_| false).unwrap();
+        assert_eq!(fs::read_to_string(home.join("repo/bashrc")).unwrap(), format!("set -o vi\n{RC_LINE}\n"));
+        assert!(fs::read_link(home.join(".bashrc")).is_ok());
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
     #[test]
     fn secrets_open_into_private_files() {
         let tmp = std::env::temp_dir().join(format!("nami-home-secrets-{}", std::process::id()));
@@ -1183,7 +1425,7 @@ servers:
             fs::create_dir_all(home.join(d)).unwrap();
         }
         symlink(old_base.join(".config/app/conf"), home.join(".config/app/conf")).unwrap();
-        let listed: BTreeMap<&str, Managed> = [(".config/app/conf", Managed { mutable: false, written: None, spec: None, secret: false })].into_iter().collect();
+        let listed: BTreeMap<&str, Managed> = [(".config/app/conf", Managed { mutable: false, written: None, spec: None, secret: false, linked: None })].into_iter().collect();
         fs::write(home.join(".local/state/nami/home-files.json"), serde_json::to_vec(&listed).unwrap()).unwrap();
         let state = HomeState { path: String::new(), files: vec![".config/app/conf".into()], mutable: Vec::new(), modes: Default::default(), secret_files: Vec::new(), secret_env: Vec::new(), settings: Default::default() };
         let keys = crate::secrets::Keys::of(age::x25519::Identity::generate());
@@ -1216,7 +1458,7 @@ servers:
         let state = HomeState { path: String::new(), files: files.clone(), mutable: Vec::new(), modes: Default::default(), secret_files: Vec::new(), secret_env: Vec::new(), settings: Default::default() };
         let keys = crate::secrets::Keys::of(age::x25519::Identity::generate());
         let old_base = t.join("nix/var/tray/profiles/per-user/ada/default/.home");
-        let plain = || Managed { mutable: false, written: None, spec: None, secret: false };
+        let plain = || Managed { mutable: false, written: None, spec: None, secret: false, linked: None };
         let trays = [
             (".config/nami/env.sh", ".config/tray/env.sh"),
             (".config/nami/shell.bash", ".config/tray/shell.bash"),

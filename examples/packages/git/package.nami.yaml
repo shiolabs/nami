@@ -1,23 +1,23 @@
-# Git, with its settings written by nami.
+# Git. Keep its own config file in your config repo:
+#
+#   nami home adopt ~/.config/git/config
+#
+# moves the file to files/git/config, next to your user.nami.yaml, links it
+# back, and adds:
 #
 #   packages:
 #     - git:
-#         config:                          # ~/.config/git/config
-#           user: { name: Ada Lovelace, email: ada@example.org }
-#           init: { defaultBranch: main }
-#         ignore: [.DS_Store, "*.swp"]     # ~/.config/git/ignore
+#         ~/.config/git/config:
+#           source: ./files/git/config
 #
-# (`nami import` writes Home Manager's programs.git into ~/.gitconfig, as
-# before: git reads both.)
+# `nami import` writes Home Manager's programs.git there too, and its ignores
+# to ~/.config/git/ignore.
 extends: git
+# Where git reads its files, for `nami home adopt` and `nami import`.
 settings-files:
   config:
     path: ~/.config/git/config
     format: gitconfig
-    keys:
-      user: map
-      alias: map
   ignore:
     path: ~/.config/git/ignore
     format: lines
-    type: list

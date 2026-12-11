@@ -443,8 +443,9 @@ pub(crate) enum Command {
     Desktop(desktop_ctl::DesktopArgs),
     /// Keep or undo what apps changed in their settings
     ///
-    /// Settings files apps may edit (mutable: true): what they changed, and
-    /// keeping or undoing it
+    /// Settings files apps change: the ones linked from your config repo and the ones
+    /// marked mutable. What apps changed, keeping or undoing it, and moving a file into
+    /// your repo (adopt)
     Home {
         #[command(subcommand)]
         command: HomeCommand,
@@ -1366,9 +1367,14 @@ pub(crate) enum HomeCommand {
     Keep { files: Vec<String> },
     /// Put the spec's version back, throwing away what the app changed
     Undo { files: Vec<String> },
-    /// Start managing an app's settings file: its current settings go into
-    /// nami file (as an editable file), then apply
-    Adopt { files: Vec<String> },
+    /// Keep an app's settings file in your config repo: it moves to files/ next to your
+    /// nami file and is linked back, then apply
+    Adopt {
+        files: Vec<String>,
+        /// Show what would move and what your nami file would say, change nothing
+        #[arg(long)]
+        dry_run: bool,
+    },
 }
 
 #[derive(Subcommand)]

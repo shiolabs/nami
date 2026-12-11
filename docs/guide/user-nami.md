@@ -108,21 +108,21 @@ nami home keep
 +           workbench.colorTheme: Solarized Light
 ```
 
-To start managing a settings file that's already there, adopt it:
+To keep a settings file that's already there, adopt it. It moves into your repo, next to your nami file, and is linked back:
 
 ```sh
 nami home adopt ~/.config/zed/settings.json
 ```
 
 ```yaml file="~/.config/nami/user.nami.yaml" diff
-  …
-+ files:
-+   ~/.config/zed/settings.json:
-+     mutable: true
-+     content:
-+       theme: One Dark
-+       ui_font_size: 16
+  packages:
+-   - zed-editor
++   - zed-editor:
++       ~/.config/zed/settings.json:
++         source: ./files/zed/settings.json
 ```
+
+What Zed saves lands in your repo's file. [Keep a program's settings](program-settings.md) has where files go and what happens when an app saves over the link.
 
 ## Set your environment and aliases
 

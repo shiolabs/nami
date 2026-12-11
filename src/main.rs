@@ -41,6 +41,7 @@ mod foreign;
 mod follow;
 mod desktop;
 mod desktop_ctl;
+mod dotfiles;
 mod drift;
 mod duration;
 mod etc;

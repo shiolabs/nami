@@ -40,7 +40,7 @@ pub fn package_map(v: &mut Value, name: &str) -> anyhow::Result<()> {
     service_list(m, name)?;
     service_files(m, name)?;
     anyhow::ensure!(!m.contains_key("login-shell"), "{name}: login-shell: goes under its package: `- zsh:`, with `login-shell: true` under it");
-    anyhow::ensure!(!m.contains_key(crate::package_settings::KEY), "{name}: {}: isn't a key: a program's settings go under its package: `- zed-editor:`, with `settings:` under it", crate::package_settings::KEY);
+    anyhow::ensure!(!m.contains_key(crate::package_settings::KEY), "{name}: {}: isn't a key: a program's settings file goes under its package: `- zed-editor:`, with `~/.config/zed/settings.json: {{ source: ./files/zed/settings.json }}` under it", crate::package_settings::KEY);
     anyhow::ensure!(!m.contains_key("replace-in"), "{name}: replace-in: isn't a key: what's replaced in one package goes under it: `replace:` under `- firefox:`, with `libpng: ./libpng-fix` under that");
     let items = match m.get("packages") {
         None => return Ok(()),
@@ -104,7 +104,7 @@ pub fn package_map(v: &mut Value, name: &str) -> anyhow::Result<()> {
                                 own.insert(key, val);
                             }
                         }
-                        other => anyhow::bail!("{name}: packages: {pkg}: {other}: under a package go its files (~/... or /etc/...), its settings (by schema, like org.gnome.TextEditor), login-shell:, version:, replace:, a Python's with:, or the settings its package file declares"),
+                        other => anyhow::bail!("{name}: packages: {pkg}: {other}: under a package go its files (~/... or /etc/...), its desktop settings (by schema, like org.gnome.TextEditor), login-shell:, version:, replace: or a Python's with:"),
                     }
                 }
                 if let Some(with) = with {

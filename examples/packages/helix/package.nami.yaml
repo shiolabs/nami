@@ -1,27 +1,26 @@
-# Helix, the editor, with its settings written by nami.
+# Helix, the editor. Keep its own config.toml and languages.toml in your
+# config repo:
+#
+#   nami home adopt ~/.config/helix/config.toml ~/.config/helix/languages.toml
+#
+# moves them to files/helix/, next to your user.nami.yaml, links them back,
+# and adds:
 #
 #   packages:
 #     - helix:
-#         settings:                        # ~/.config/helix/config.toml
-#           theme: onedark
-#           editor: { line-number: relative }
-#         languages:                       # ~/.config/helix/languages.toml
-#           language-server: { gopls: { config: { gofumpt: true } } }
+#         ~/.config/helix/config.toml:
+#           source: ./files/helix/config.toml
+#         ~/.config/helix/languages.toml:
+#           source: ./files/helix/languages.toml
 extends: helix
+# Where Helix reads its files, for `nami home adopt` and `nami import`.
 settings-files:
   settings:
     path: ~/.config/helix/config.toml
     format: toml
-    keys:
-      theme: text
-      editor: map
-      keys: map
   languages:
     path: ~/.config/helix/languages.toml
     format: toml
-    keys:
-      language: list
-      language-server: map
 # Home Manager's programs.helix, for `nami import`.
 import:
   home-manager: programs.helix

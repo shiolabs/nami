@@ -38,8 +38,8 @@ const RECIPE: &[(&str, &str)] = &[
     ("check", "Shell commands that test the build."),
     ("install", "Shell commands that put the result in $out."),
     ("build-env", "Environment variables for the build."),
-    ("settings-files", "The config files its program reads, by the name a person writes its settings under in their nami file: each with `path:` (~/... or /etc/..., or `linux:` and `mac:`), `format:` (json, toml, yaml, ini, gitconfig, env or lines), and optionally `defaults:`, `at:` (where the person's settings go inside it), `mutable:`, `type:` and `keys:` (the kinds of values it takes)."),
-    ("import", "How `nami import` reads a Home Manager module into those settings: `home-manager: programs.<name>`, `options:` (each option -> the setting it goes to, or `{ to:, at:, each: }`) and `not-converted:` (option -> why)."),
+    ("settings-files", "The config files its program reads, each by a name: `path:` (~/... or /etc/..., or `linux:` and `mac:`) and `format:` (json, toml, yaml, ini, gitconfig, env or lines). `nami home adopt` and `nami import` put a person's file under the package by it."),
+    ("import", "How `nami import` writes a Home Manager module's options into those files: `home-manager: programs.<name>`, `options:` (each option -> the setting it goes to, or `{ to:, at:, each: }`) and `not-converted:` (option -> why)."),
     ("forked-from", "Where this package was copied from (`nami package fork` writes it): the repo's folder and commit, or the catalog's package and version. `nami package diff` shows what changed there since."),
 ];
 

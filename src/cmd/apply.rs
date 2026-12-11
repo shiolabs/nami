@@ -1012,6 +1012,13 @@ pub(crate) fn status(store: &Store, profiles: &Profiles, json: bool) -> Result<(
     let (packages, installable) = Index::load(&store).ok().map(|i| (i.len(), i.installable())).unzip();
     let installable = installable.flatten();
     let personal = Profiles::personal(&store).ok();
+    // A file linked from your repo that an app saved over: its changes go into the repo's file.
+    if !profile::is_root()
+        && let (Some(p), Some(home)) = (&personal, std::env::var_os("HOME"))
+        && let Err(e) = crate::home::relink(std::path::Path::new(&home), &p.home_link_base(), None)
+    {
+        eprintln!("{}", style::err().dim(&format!("your linked settings files: {e:#}")));
+    }
     let mut pending: Vec<serde_json::Value> = Vec::new();
     for p in [Some(profiles), personal.as_ref()].into_iter().flatten() {
         let Some(snap) = p.current().ok().flatten().and_then(|m| m.config) else { continue };
