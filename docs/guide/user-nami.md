@@ -47,7 +47,7 @@ nami reads three files with the same keys. The file decides whose setup it is.
 
 ## Keep your dotfiles
 
-Your settings files go in a `home/` folder next to your nami file, laid out as your home is: `home/.gitconfig` is linked at `~/.gitconfig`, `home/.config/zed/settings.json` at `~/.config/zed/settings.json`. Nothing in your nami file lists them.
+Your settings files go in a `home/` folder next to your nami file, each at its path in your home: `home/.gitconfig` is linked at `~/.gitconfig`, `home/.config/zed/settings.json` at `~/.config/zed/settings.json`. Nothing in your nami file lists them.
 
 ```sh
 nami home adopt ~/.gitconfig ~/.config/fish     # files and folders you have

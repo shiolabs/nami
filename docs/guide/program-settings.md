@@ -5,7 +5,7 @@ description: "Keep your dotfiles as the files they are, in a home/ folder next t
 
 ## Your dotfiles, as they are
 
-Your settings files stay whole, in each program's own format. Keep them in a `home/` folder next to your nami file, laid out as your home is, and nami links each one into place when you apply:
+Your settings files stay whole, in each program's own format. Keep them in a `home/` folder next to your nami file. When you apply, nami symlinks each one to the same path in your home:
 
 ```txt
 ~/.config/nami/
