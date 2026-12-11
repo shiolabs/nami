@@ -23,7 +23,7 @@
 <img src="docs/readme/sources.png" width="100%" alt="Every source, one file. A user.nami.yaml lists nixpkgs:ripgrep, nixpkgs:nodejs: 22, flathub:com.spotify.Client, cask:visual-studio-code, github:ada/nami-packages/syncthing, aur:google-chrome and ./packages/zed. Threads join each line to nami, and nami to its sources: nixpkgs (147,780 packages), Flathub (3,388 apps), Homebrew on a Mac (7,053 Mac apps), community packages (tested on every change), the AUR on Linux (experimental, built for you), GitHub releases on Linux (always the newest) and downloads (.deb, .rpm, AppImage).">
 
 <p align="center">
-  <img src="docs/readme/try.gif" width="100%" alt="A terminal on Ubuntu 24.04. nami search firefox lists firefox 160.0 and similar apps instantly. nami install firefox ripgrep downloads them and prints: Installed firefox 160.0 and ripgrep 15.2.0, in your user.nami. cat ~/user.nami shows the two lines nami wrote.">
+  <img src="docs/readme/try.gif" width="100%" alt="A terminal on Ubuntu 24.04. nami search firefox lists firefox and similar apps instantly. nami install firefox ripgrep downloads them and prints: Installed firefox 161.0.1 and ripgrep 16.0.0, in your user.nami.yaml. cat ~/.config/nami/user.nami.yaml shows the two lines nami wrote.">
 </p>
 
 ## Install
@@ -51,7 +51,7 @@ nami undo               # take that back
 
 What nami does, and the tools it does it instead of:
 
-<img src="docs/readme/replaces.png" width="100%" alt="One tool, instead of many. Install apps: apt, dnf, pacman, Flatpak, Homebrew, or nami install. Pick a version: PPAs, building it yourself, or firefox: 150. Give a project its tools: nvm, pyenv, rbenv, asdf, mise, devbox, direnv, or project.nami.yaml. Run a project's database: Docker Compose, or nami up. Try a tool once: npx, pipx run, nix-shell -p, or nami try. Keep your dotfiles: chezmoi, GNU Stow, yadm, or ~/.gitconfig:. Keep secrets in git: sops, agenix, or !secret. Set up every computer alike: setup scripts, Ansible, or nami sync. Ship your app to every distro: AppImage, Snap, a package per distro, or nami bundle. All in the same few YAML files, and every change can be undone.">
+<img src="docs/readme/replaces.png" width="100%" alt="One tool, instead of many. Install apps: apt, dnf, pacman, Flatpak, Homebrew, or nami install. Pick a version: PPAs, building it yourself, or firefox: 150. Give a project its tools: nvm, pyenv, rbenv, asdf, mise, devbox, direnv, or project.nami.yaml. Run a project's database: Docker Compose, or nami up. Try a tool once: npx, pipx run, nix-shell -p, or nami try. Keep your dotfiles: chezmoi, GNU Stow, yadm, or home/. Keep secrets in git: sops, agenix, or !secret. Set up every computer alike: setup scripts, Ansible, or nami sync. Ship your app to every distro: AppImage, Snap, a package per distro, or nami bundle. All in the same few YAML files, and every change can be undone.">
 
 ## Your setup is one file
 
@@ -77,7 +77,7 @@ env:
 Add a line, apply, and it's there. Here Ada adds `nodejs: 22` in nano:
 
 <p align="center">
-  <img src="docs/readme/apply.gif" width="100%" alt="nano edits ~/user.nami: under firefox and ripgrep, Ada types - nodejs: 22 and saves. nami apply downloads 10 packages and prints: Applied ~/user.nami in 2.3 s, change 2. node --version prints v22.23.5.">
+  <img src="docs/readme/apply.gif" width="100%" alt="nano edits ~/.config/nami/user.nami.yaml: under firefox and ripgrep, Ada types - nodejs: 22 and saves. nami apply downloads 10 packages and prints: Applied your user.nami.yaml in 6.8 s, change 2. node --version prints v22.23.5.">
 </p>
 
 ```sh
@@ -90,7 +90,7 @@ nami history            # every change, to go back to
 Every install, removal, upgrade and apply is a change you can take back, instantly and with nothing to download. Your file goes back too, so the computer and your user.nami.yaml always agree.
 
 <p align="center">
-  <img src="docs/readme/undo.gif" width="100%" alt="nami undo removes nodejs 22.23.5 and prints: Back at change 1, ~/user.nami and its nami.lock are as they were then; go forward again with nami undo 2. cat ~/user.nami shows firefox and ripgrep again.">
+  <img src="docs/readme/undo.gif" width="100%" alt="nami undo removes nodejs 22.23.5 and prints: Back at change 1, your user.nami.yaml and nami.lock are as they were then; go forward again with nami undo 2. cat ~/.config/nami/user.nami.yaml shows firefox and ripgrep again.">
 </p>
 
 ```sh
@@ -112,12 +112,38 @@ They take the same keys. Which file you write in decides whose apps and settings
 
 [Which file to use](docs/guide/user-nami.md#which-file-to-use) says more.
 
+## Your dotfiles, as they are
+
+Each settings file stays whole, in its program's own format, in a `home/` folder next to your user.nami.yaml. nami symlinks `home/.gitconfig` to `~/.gitconfig`, and every other file to the same path in your home.
+
+```txt
+~/.config/nami/
+├── user.nami.yaml                 # packages: [git, helix, zed-editor]
+└── home/
+    ├── .gitconfig                 # linked at ~/.gitconfig
+    └── .config/
+        ├── helix/config.toml      # linked at ~/.config/helix/config.toml
+        └── zed/settings.json      # linked at ~/.config/zed/settings.json
+```
+
+<p align="center">
+  <img src="docs/readme/dotfiles.gif" width="100%" alt="nami home adopt lists what's worth keeping: Helix's settings, ~/.bashrc, ~/.profile and ~/.gitconfig. nami home adopt ~/.gitconfig ~/.config/helix keeps both in ~/.config/nami/home, moves the originals to .nami-backup and prints: 2 files in your setup now, linked from ~/.config/nami/home. find lists the two files in home/, and readlink -f ~/.gitconfig prints /home/ada/.config/nami/home/.gitconfig.">
+</p>
+
+```sh
+nami home adopt                    # what's worth keeping on this computer
+nami home adopt ~/.config/helix    # keep files or whole folders
+nami import ~/dotfiles             # bring in a dotfiles repo or a Stow folder
+```
+
+A program's settings file is kept by itself once it writes one. `nami sync` brings `home/` to your other computers, merged setting by setting, and secrets in it are sealed before git or sync gets them. [Keep a program's settings](docs/guide/program-settings.md) says more.
+
 ## Give each project its own tools
 
 A `project.nami.yaml` in a project's folder lists the tools, tasks and services it needs. Everyone who clones it gets the same versions, pinned in `nami.lock`, and none of it is installed for the whole computer.
 
 <p align="center">
-  <img src="docs/readme/project.gif" width="100%" alt="In ~/hello, cat project.nami shows nodejs 22 under packages and a task, test: node test.mjs. nami run test downloads the project's Node.js, writes nami.lock and runs the tests: 2 tests passed. nami shell opens a shell with nodejs 22.23.5, and node --version prints v22.23.5.">
+  <img src="docs/readme/project.gif" width="100%" alt="In ~/hello, cat project.nami.yaml shows nodejs 22 under packages and a task, test: node test.mjs. nami run test downloads the project's Node.js, writes nami.lock and runs the tests: 2 tests passed. nami shell opens a shell with nodejs 22.23.5, and node --version prints v22.23.5.">
 </p>
 
 ```yaml
@@ -144,14 +170,14 @@ nami up                 # start its services
 The nami app finds apps, keeps your setup, runs projects and goes back to an earlier change, without a terminal. It edits the same files as the `nami` command. The installer adds it when your computer has a desktop.
 
 <p align="center">
-  <img src="docs/readme/app.gif" width="100%" alt="The nami app: Discover shows today's app and popular apps. A search for krita finds Krita; Get installs it. History lists Installed Krita and the change before it, and Undo Last Change takes it back.">
+  <img src="docs/readme/app.gif" width="100%" alt="The nami app on Apps, at Get Apps: today's app and popular apps. A search for krita finds Krita; Get installs it. History lists Installed Krita and the change before it, and Undo Last Change takes it back.">
 </p>
 
-Discover, and the apps you have:
+Get Apps, and the apps you have:
 
 <p>
-  <img src="docs/readme/app-discover.png" width="49%" alt="The nami app on Discover: a search for over 140,000 apps and tools, categories, today's app and popular apps.">
-  <img src="docs/readme/app-installed.png" width="49%" alt="The nami app on Installed: three updates waiting at the top, with Update All, and every installed app below.">
+  <img src="docs/readme/app-apps.png" width="49%" alt="The nami app on Apps, at Get Apps: a search for 147,231 apps and tools, categories, today's app and popular apps.">
+  <img src="docs/readme/app-installed.png" width="49%" alt="The nami app on Apps, at Installed: everything up to date, the storage nami uses, and every installed app below, for you or the whole system.">
 </p>
 
 ## Coming soon: namiOS
@@ -222,7 +248,7 @@ nami is its own package manager, written in Rust. It uses nixpkgs' packages and 
 | Installing it | Nix, then often home-manager and flakes | One program; nothing else to install or learn |
 | Finding a package | Evaluates nixpkgs on your computer | A signed catalog, already evaluated: search is instant and works offline |
 | Picking a version | Pin a nixpkgs revision, or an overlay | `nodejs: 22`: the newest of that line |
-| Dotfiles, settings, services | home-manager, NixOS modules | In the same file: `~/.gitconfig:`, `settings:`, `services:` |
+| Dotfiles, settings, services | home-manager, NixOS modules | Your files as they are, in `home/`; `settings:` and `services:` in the same file |
 | Going back | Generations of a whole profile | `nami undo`: each change, named, and what it changed |
 | Software that isn't packaged | Write a derivation | `nami recipe from-url` writes the recipe from a project's link |
 
