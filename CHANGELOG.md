@@ -3,7 +3,7 @@
 What's new in each release of nami, newest first. Each version links to its
 full notes, the ones the nami app shows in Updates.
 
-## [0.26.2](docs/releases/0.26.2.md) · 2026-12-10
+## [0.26.2](docs/releases/0.26.2.md) · 2026-12-11
 
 A fix for namiOS's first start, and a new namiOS ISO.
 

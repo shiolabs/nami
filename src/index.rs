@@ -204,6 +204,10 @@ pub fn version_matches(version: &str, wanted: &str) -> bool {
 struct History {
     source: Option<String>,
     cache: PathBuf,
+    /// The computer's own cache of them (root's), when this one is a person's: what a namiOS
+    /// image came with is there, so a package at an earlier version is found offline, and
+    /// once its catalog's folder is gone from the server.
+    shared: PathBuf,
     http: crate::net::Agent,
     trusted: crate::catalog::CatalogKeys,
     /// Accepted with `nami update --unsigned`: so are its histories.
@@ -219,14 +223,15 @@ impl History {
         let source = read("versions-source").or_else(|| read("index-resolved").and_then(|i| versions_next_to(&i)));
         let unsigned_ok = read("index-unsigned-ok").is_some_and(|u| Some(u) == read("index-source"));
         // Cached per catalog: another catalog's shards are other shards.
-        let cache = store.cache_dir().join("versions").join(&crate::catalog::sha256_hex(source.as_deref().unwrap_or("").as_bytes())[..16]);
-        History { source, cache, http: store.http().clone(), trusted: crate::catalog::CatalogKeys::of(store), unsigned_ok, picked: Default::default() }
+        let of = |dir: PathBuf| dir.join("versions").join(&crate::catalog::sha256_hex(source.as_deref().unwrap_or("").as_bytes())[..16]);
+        let (cache, shared) = (of(store.cache_dir()), of(crate::layout::cache(&store.var_dir())));
+        History { source, cache, shared, http: store.http().clone(), trusted: crate::catalog::CatalogKeys::of(store), unsigned_ok, picked: Default::default() }
     }
 
     /// Without the network: None when not cached yet.
     fn list_here(&self, attr: &str) -> Option<Vec<Version>> {
         let shard = format!("{}.json", &crate::catalog::sha256_hex(attr.as_bytes())[..3]);
-        let data = fs::read(self.cache.join(&shard)).ok().or_else(|| {
+        let data = self.cached(&shard).or_else(|| {
             let source = self.source.as_deref().filter(|s| !s.starts_with("https://") && !s.starts_with("http://"))?;
             fs::read(Path::new(source).join(&shard)).ok()
         })?;
@@ -237,9 +242,9 @@ impl History {
     fn list(&self, attr: &str) -> Result<Vec<Version>> {
         let shard = &crate::catalog::sha256_hex(attr.as_bytes())[..3];
         let cached = self.cache.join(format!("{shard}.json"));
-        let data = match fs::read(&cached) {
-            Ok(d) => d,
-            Err(_) => {
+        let data = match self.cached(&format!("{shard}.json")) {
+            Some(d) => d,
+            None => {
                 let source = self.source.as_deref().ok_or_else(|| anyhow!("this catalog has no version history to look in (nami update fetches it)"))?;
                 let Some(data) = self.fetch(source, &format!("{shard}.json"))? else { return Ok(Vec::new()) };
                 match self.fetch(source, &format!("{shard}.json.sig"))? {
@@ -257,6 +262,11 @@ impl History {
         Ok(shard.remove(attr).unwrap_or_default())
     }
 
+    /// A shard fetched before: by whoever runs this, or by the computer.
+    fn cached(&self, shard: &str) -> Option<Vec<u8>> {
+        fs::read(self.cache.join(shard)).or_else(|_| fs::read(self.shared.join(shard))).ok()
+    }
+
     fn fetch(&self, source: &str, file: &str) -> Result<Option<Vec<u8>>> {
         let mut data = Vec::new();
         if source.starts_with("https://") || source.starts_with("http://") {
@@ -270,6 +280,19 @@ impl History {
             Ok(fs::read(Path::new(source).join(file)).ok())
         }
     }
+}
+
+/// The catalog's version histories fetched so far (the shards' folders: whoever runs this'
+/// and the computer's): a namiOS image takes them along, so the computer finds a package at
+/// an earlier version (`fuse: 2`) as the image did, offline or once the catalog's folder is
+/// gone from the server.
+pub fn fetched_histories(store: &Store) -> Vec<PathBuf> {
+    let h = History::new(store);
+    let mut dirs = vec![h.cache];
+    if h.shared != dirs[0] {
+        dirs.push(h.shared);
+    }
+    dirs
 }
 
 fn versions_next_to(index: &str) -> Option<String> {
