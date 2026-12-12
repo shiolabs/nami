@@ -3,6 +3,10 @@
 What's new in each release of nami, newest first. Each version links to its
 full notes, the ones the nami app shows in Updates.
 
+## [0.26.5](docs/releases/0.26.5.md) · 2026-12-12
+
+Plainer words in nami, the nami app and namiOS.
+
 ## [0.26.4](docs/releases/0.26.4.md) · 2026-12-11
 
 Your dotfiles in a home folder, a new welcome, a calm start, and Apps in the Dock.
