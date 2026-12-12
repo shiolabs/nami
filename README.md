@@ -112,7 +112,7 @@ They take the same keys. Which file you write in decides whose apps and settings
 
 [Which file to use](docs/guide/user-nami.md#which-file-to-use) says more.
 
-## Your dotfiles, as they are
+## Manage your dotfiles
 
 Each settings file stays whole, in its program's own format, in a `home/` folder next to your user.nami.yaml. nami symlinks `home/.gitconfig` to `~/.gitconfig`, and every other file to the same path in your home.
 
@@ -248,7 +248,7 @@ nami is its own package manager, written in Rust. It uses nixpkgs' packages and 
 | Installing it | Nix, then often home-manager and flakes | One program; nothing else to install or learn |
 | Finding a package | Evaluates nixpkgs on your computer | A signed catalog, already evaluated: search is instant and works offline |
 | Picking a version | Pin a nixpkgs revision, or an overlay | `nodejs: 22`: the newest of that line |
-| Dotfiles, settings, services | home-manager, NixOS modules | Your files as they are, in `home/`; `settings:` and `services:` in the same file |
+| Dotfiles, settings, services | home-manager, NixOS modules | Your dotfiles in `home/`; `settings:` and `services:` in the same file |
 | Going back | Generations of a whole profile | `nami undo`: each change, named, and what it changed |
 | Software that isn't packaged | Write a derivation | `nami recipe from-url` writes the recipe from a project's link |
 

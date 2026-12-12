@@ -3,7 +3,7 @@ title: "Keep a program's settings"
 description: "Keep your dotfiles as the files they are, in a home/ folder next to your nami file that mirrors your home: linked automatically, merged setting by setting, synced, with their secrets sealed."
 ---
 
-## Your dotfiles, as they are
+## Manage your dotfiles
 
 Your settings files stay whole, in each program's own format. Keep them in a `home/` folder next to your nami file. When you apply, nami symlinks each one to the same path in your home:
 
