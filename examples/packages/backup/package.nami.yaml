@@ -113,7 +113,7 @@ files:
         touch "$mine/offered"
         day=$(date -d "$(at .before.time)" '+%B %-d' 2>/dev/null || at .before.time)
         a=$(notify-send --app-name=Backups --icon=document-revert --action=restore="Bring it back" --wait \
-          "Your files from $day are in a backup" "This computer was made again. Bring back your home as it was then?")
+          "Your files from $day are in a backup" "This computer was made again. Bring back your home from that backup?")
         if [ "$a" = restore ]; then
           if pkexec /run/current-system/sw/bin/nami-backup restore "$id" "$HOME"; then
             notify-send --app-name=Backups --icon=document-revert "Your files are back" "Log out and in again for your apps to see them."

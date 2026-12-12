@@ -207,7 +207,7 @@ pub fn put_checked<D: Read + Write + Seek>(disk: D, base: u64, size: u64, seed: 
     let mut disk = put(disk, base, size, seed)?;
     let back = read(&mut disk, base, size)?;
     if back != *seed {
-        return Err("Your files didn't read back as they were written to the USB drive. Try a different USB drive.".into());
+        return Err("Your files read back from the USB drive didn't match what was written. Try a different USB drive.".into());
     }
     Ok(disk)
 }
@@ -225,7 +225,7 @@ pub fn add(raw: &str, first: &[u8], seed: &Seed, progress: &Path) -> Result<(), 
     crate::write::forget_cache(&dev);
     let back = read(ReadOnly(&mut dev), drive.start, drive.size)?;
     if back != *seed {
-        return Err("Verification failed. Your files didn't read back as they were written. Try a different USB drive.".into());
+        return Err("Verification failed. Your files read back didn't match what was written. Try a different USB drive.".into());
     }
     Ok(())
 }

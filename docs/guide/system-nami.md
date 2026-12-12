@@ -55,7 +55,7 @@ The same entries in your user.nami.yaml run as your own services, in your sessio
 
 ### Change a package's service
 
-Settings under an entry go into a drop-in, and the package's own unit stays as it is:
+Settings under an entry go into a drop-in, and nami doesn't change the package's own unit:
 
 ```yaml file="/etc/nami/system.nami.yaml"
 services:

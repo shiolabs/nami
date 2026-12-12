@@ -963,7 +963,7 @@ pub fn install(store: &crate::store::Store, wanted: &[Wanted], old: &crate::lock
                 Some(commit) => match install_one(store, w, system, Some(&commit)) {
                     Ok(i) => done.push(i),
                     Err(e) => {
-                        crate::say!("warning: {} stays as it is: {e:#}", w.listed);
+                        crate::say!("warning: {} stays unchanged: {e:#}", w.listed);
                         done.push(Installed { entry: Entry { attr: w.listed.clone(), name: l.name.clone(), paths: l.paths.clone() }, lock: l.clone(), downloads: Vec::new() });
                     }
                 },
@@ -1029,7 +1029,7 @@ fn tap_moved(t: &tap::Tap, at: Option<&str>) -> Option<String> {
     let newest = match tap::newest_commit(t) {
         Ok(c) => c,
         Err(e) => {
-            crate::say!("warning: cask:{} stays as it is: {e:#}", t.address());
+            crate::say!("warning: cask:{} stays unchanged: {e:#}", t.address());
             return None;
         }
     };
@@ -1048,7 +1048,7 @@ fn tap_moved(t: &tap::Tap, at: Option<&str>) -> Option<String> {
     };
     let from = at.map(|c| format!(" since {}", &c[..c.len().min(12)])).unwrap_or_default();
     if changed.is_empty() {
-        crate::say!("The tap {} changed{from} (now at {}); cask:{} is as it was", t.name(), &newest[..12], t.address());
+        crate::say!("The tap {} changed{from} (now at {}); cask:{} didn't change", t.name(), &newest[..12], t.address());
         // The same cask: nothing to download again, the lock keeps its commit.
         if old.is_some() && old == new {
             return None;

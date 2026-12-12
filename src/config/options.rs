@@ -110,7 +110,7 @@ pub const OPTIONS: &[Option_] = &[
     Option_ {
         key: "files (user.nami.yaml: text)",
         kind: "path: text",
-        summary: "A file with exactly this text, for a format nami doesn't write itself (a vimrc, a script, Lua, KDL...). JSON, TOML, YAML, INI and gitconfig files are always settings (nested YAML), never text; to keep one as it is, put it in your repo and use `source: ./...` under the file's path.",
+        summary: "A file with exactly this text, for a format nami doesn't write itself (a vimrc, a script, Lua, KDL...). JSON, TOML, YAML, INI and gitconfig files are always settings (nested YAML), never text; to keep one byte for byte, put it in your repo and use `source: ./...` under the file's path.",
         example: "files:\n  ~/.vimrc: |\n    set number\n    syntax on",
     },
     Option_ {
@@ -182,7 +182,7 @@ pub const OPTIONS: &[Option_] = &[
     Option_ {
         key: "services (systemd keys)",
         kind: "name, with systemd: under it, and Unit, Service, Install or Timer under that, each with Key: value",
-        summary: "Any other systemd setting, written into the unit (or a package unit's drop-in) as it is; a list for a key that repeats. Your own User= or Restart= replaces nami's default; Install's WantedBy replaces the default target.",
+        summary: "Any other systemd setting, written word for word into the unit (or a package unit's drop-in); a list for a key that repeats. Your own User= or Restart= replaces nami's default; Install's WantedBy replaces the default target.",
         example: "services:\n  - backup:\n      script: restic backup /home\n      systemd:\n        Service:\n          Type: oneshot\n          Nice: 10\n          IOSchedulingClass: idle\n        Unit:\n          Before:\n            - sleep.target",
     },
     Option_ {
@@ -194,7 +194,7 @@ pub const OPTIONS: &[Option_] = &[
     Option_ {
         key: "files",
         kind: "/etc/path: text, settings or source:",
-        summary: "In system.nami.yaml: files under /etc, written as a person's are: text as is, settings in the file's own format, or a file or folder from next to the nami file. A file already there is kept as <file>.nami-backup and comes back when you remove the entry. /etc/passwd, shadow, sudoers, fstab and the like are refused.",
+        summary: "In system.nami.yaml: files under /etc, written as a person's are: text word for word, settings in the file's own format, or a file or folder from next to the nami file. A file already there is kept as <file>.nami-backup and comes back when you remove the entry. /etc/passwd, shadow, sudoers, fstab and the like are refused.",
         example: "files:\n  /etc/ssh/sshd_config.d/10-nami.conf: |\n    PasswordAuthentication no\n  /etc/myapp/config.toml:\n    port: 8080",
     },
     Option_ {

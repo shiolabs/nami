@@ -232,7 +232,7 @@ pub(crate) enum Command {
     ///
     /// As a person on a Mac (launchd's dev.namios.update runs it as each one with nami apps of
     /// their own): their apps from Homebrew's casks at their newest, except apps that update
-    /// themselves and apps that are open; the rest of their file stays as it is
+    /// themselves and apps that are open; nami doesn't change the rest of their file
     #[command(hide = true)]
     OsUpdateCasks,
     /// Undo what nami set up, when it's uninstalled
@@ -397,7 +397,7 @@ pub(crate) enum Command {
     },
     /// Let the cd hook load this project
     ///
-    /// Let `nami hook` load the project here (or in DIR) when you cd into it, as it is now:
+    /// Let `nami hook` load the project here (or in DIR) when you cd into it. nami remembers
     /// its file, its nami.lock and the local files it lists. When any of them changes, the
     /// hook asks again. --remove takes the permission back
     Allow {
@@ -1144,7 +1144,7 @@ pub(crate) enum ProposalsCommand {
     /// Approve one: an administrator's password is asked for, then system.nami.yaml is changed and applied
     Apply {
         id: String,
-        /// Only if it's still the proposal with this fingerprint (`show --json`), as it was shown
+        /// Only if it's still the proposal with this fingerprint (`show --json`)
         #[arg(long)]
         expect: Option<String>,
     },
@@ -1307,7 +1307,7 @@ pub(crate) enum ConfigCommand {
     Remove { path: String, value: String },
     /// Apply an edit given as JSON ({"set": {"path": [...], "value": ...}} and so on; `{"!secret": "..."}` is a secret, to `nami secret seal`); `-` reads it from stdin. For tools
     Json { op: String },
-    /// Replace the whole file with what's on stdin, as it is (for tools: an editor's save)
+    /// Replace the whole file with what's on stdin, word for word (for tools: an editor's save)
     Write {
         /// Only if the file is still this text (its sha256), else nothing is written
         #[arg(long, hide = true)]

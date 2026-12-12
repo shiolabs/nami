@@ -49,7 +49,7 @@ fn update_other_linux(store: &Store, profiles: &Profiles) -> Result<Vec<String>>
         }
     }
     if let Some(file) = not_applied(profiles)? {
-        println!("the system's apps stay as they are: {file} has changes not applied yet");
+        println!("the system's apps are unchanged: {file} has changes not applied yet");
         return Ok(Vec::new());
     }
     let index = Index::load(store)?;
@@ -144,7 +144,7 @@ fn update_peoples_casks(store: &Store) -> Vec<(u32, Vec<String>)> {
         }
         match c.status() {
             Ok(s) if s.success() => {}
-            Ok(_) => eprintln!("{login}'s apps stay as they are this time (the next update tries again)"),
+            Ok(_) => eprintln!("{login}'s apps are unchanged this time (the next update tries again)"),
             Err(e) => eprintln!("{login}'s apps: {e}"),
         }
         out.push((uid, updated(&before, &theirs.current_packages().unwrap_or_default())));
@@ -159,7 +159,7 @@ pub(crate) fn update_my_casks(store: &Store) -> Result<()> {
     let profiles = Profiles::personal(store)?;
     let Some(file) = profiles.managed_config()? else { return Ok(()) };
     if let Some(file) = not_applied(&profiles)? {
-        println!("your apps stay as they are: {file} has changes not applied yet");
+        println!("your apps are unchanged: {file} has changes not applied yet");
         return Ok(());
     }
     if let Err(e) = casks::refresh() {
@@ -179,7 +179,7 @@ pub(crate) fn update_nami_first(root: &std::path::Path) -> Result<()> {
     let newer = match selfupdate::check(&store).and_then(|c| selfupdate::run(&store).map(|_| c.newer)) {
         Ok(newer) => newer,
         Err(e) => {
-            eprintln!("nami itself stays as it is: {e:#}");
+            eprintln!("nami itself is unchanged: {e:#}");
             false
         }
     };

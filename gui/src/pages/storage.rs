@@ -171,7 +171,7 @@ pub fn ask_words(c: &Freeing, unused: u64, mac: bool) -> (String, String, String
     if unused > 0 && c.now {
         said += if said.is_empty() { "This deletes downloads nothing uses any more." } else { " Downloads nothing uses any more are deleted too." };
     }
-    let mut stays = format!("Your apps as they are now and your {} most recent changes stay.", c.keep);
+    let mut stays = format!("Your current apps and your {} most recent changes stay.", c.keep);
     if !c.now {
         stays += if c.yours.len() + c.computers.len() == 1 { " An administrator can then free the space it uses." } else { " An administrator can then free the space they use." };
     }
@@ -400,7 +400,7 @@ fn clean_sheet(g: &Shell, s: &Seen, cx: &mut Context<Shell>) -> Div {
                 let can = !g.busy();
                 row.child(words("Clean Up".into(), line)).child(main_button("storage-clean-up", "Clean Up…", can).stop(cx).when(can, |b| b.on_click(cx.listener(|g, _, _, cx| ask(g, cx)))))
             }
-            None => row.child(words("Nothing to Clean Up".into(), format!("Everything nami keeps is in use. Your apps as they are now and your {} most recent changes always stay.", s.cleanup.keep))),
+            None => row.child(words("Nothing to Clean Up".into(), format!("Everything nami keeps is in use. Your current apps and your {} most recent changes always stay.", s.cleanup.keep))),
         },
     };
     let mut out = sheet().flex().flex_col().child(body);
@@ -521,7 +521,7 @@ mod tests {
         let (title, goes, stays) = ask_words(&freeing(&[4, 5, 6, 7], &[2], 2_300_000_000, true), 80_000_000, false);
         assert_eq!(title, "Clean Up 2.3 GB?");
         assert_eq!(goes, "This removes your changes 4–7, the computer's change 2 and the files only they use. You can't undo back to them in History afterward. Downloads nothing uses any more are deleted too.");
-        assert_eq!(stays, "Your apps as they are now and your 3 most recent changes stay.");
+        assert_eq!(stays, "Your current apps and your 3 most recent changes stay.");
         let (_, goes, _) = ask_words(&freeing(&[1, 2, 3], &[], 445_000_000, true), 0, false);
         assert_eq!(goes, "This removes your changes 1–3 and the files only they use. You can't undo back to them in History afterward.");
         let (_, goes, stays) = ask_words(&freeing(&[], &[], 50_000_000, true), 50_000_000, true);

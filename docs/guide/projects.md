@@ -82,7 +82,7 @@ The hook loads only a project you allowed. A project you cloned could set anythi
 nami: /home/ada/code/shop has a project; `nami allow` loads it here
 ```
 
-Read its `project.nami.yaml`, then run `nami allow` in its folder. nami remembers the project as it is then: its file, its `nami.lock` and the local files and package folders it lists. If any of them changes, the hook stops loading it and asks again. Projects you make with `nami new` are allowed already. `nami allow --remove` takes the permission back. The hook passes by a project file that belongs to someone else, or that sits in a folder anyone can write to, such as `/tmp`.
+Read its `project.nami.yaml`, then run `nami allow` in its folder. nami remembers the project at that moment: its file, its `nami.lock` and the local files and package folders it lists. If any of them changes, the hook stops loading it and asks again. Projects you make with `nami new` are allowed already. `nami allow --remove` takes the permission back. The hook passes by a project file that belongs to someone else, or that sits in a folder anyone can write to, such as `/tmp`.
 
 Names under `env:` are variable names: letters, digits and `_`, not starting with a digit.
 

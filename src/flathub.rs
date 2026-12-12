@@ -280,7 +280,7 @@ fn follow_with(fp: &Flatpak, was: &[String], now: &[String], pins: Option<&BTree
     }
     for (id, pin) in pinned {
         if let Err(e) = put_back(fp, pin) {
-            crate::say!("warning: putting back {PREFIX}{id} as it was: {e:#}");
+            crate::say!("warning: putting back {PREFIX}{id}: {e:#}");
         }
     }
 }
@@ -562,7 +562,7 @@ fn put_back(fp: &Flatpak, pin: &crate::lock::FlathubPin) -> Result<()> {
     for r in pin.refs() {
         let done = put_at(fp, &pin.origin, &r).with_context(|| format!("{} at {}", r.reference, &r.commit[..r.commit.len().min(12)]));
         match done {
-            Err(e) if pin.extensions.contains(&r) => crate::say!("warning: {e:#}; it stays as it is"),
+            Err(e) if pin.extensions.contains(&r) => crate::say!("warning: {e:#}; it stays unchanged"),
             other => other?,
         }
     }
@@ -629,7 +629,7 @@ pub fn install_pinned(ids: &[String], pins: &BTreeMap<String, crate::lock::Flath
             // There, but not at nami.lock's commit: it stays as it is (taking it off would lose
             // more), and the lock keeps the commit it couldn't be put at.
             (Some(v), Some(w)) => {
-                crate::say!("warning: {PREFIX}{i} stays as it is here: {w}");
+                crate::say!("warning: {PREFIX}{i} stays unchanged here: {w}");
                 entries.push(entry(i, Some(v)));
                 if let Some(p) = pins.get(i) {
                     now.insert(i.clone(), p.clone());

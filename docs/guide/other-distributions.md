@@ -6,7 +6,7 @@ description: "Put an AppImage in your app menu, and turn a .deb into a package o
 
 ## Put an AppImage in the launcher
 
-An AppImage runs as it is.
+An AppImage runs without changes.
 To add it to your app menu with its own name and icon:
 
 ```sh

@@ -57,7 +57,7 @@ pub fn install_into(skills: &Path) -> Result<(Done, PathBuf)> {
     let want = text();
     let done = match std::fs::read_to_string(&file) {
         Ok(have) if have == want => return Ok((Done::Unchanged, file)),
-        Ok(have) if !is_ours(&have) => anyhow::bail!("{} is a skill of your own named nami: it's left as it is", file.display()),
+        Ok(have) if !is_ours(&have) => anyhow::bail!("{} is a skill of your own named nami: nami leaves it alone", file.display()),
         Ok(_) => Done::Updated,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Done::Written,
         Err(e) => return Err(e).with_context(|| format!("reading {}", file.display())),
@@ -74,7 +74,7 @@ pub fn install_into(skills: &Path) -> Result<(Done, PathBuf)> {
 pub fn remove_from(skills: &Path) -> Result<Option<PathBuf>> {
     let file = skills.join("nami/SKILL.md");
     match std::fs::read_to_string(&file) {
-        Ok(have) if !is_ours(&have) => anyhow::bail!("{} is a skill of your own named nami: it's left as it is", file.display()),
+        Ok(have) if !is_ours(&have) => anyhow::bail!("{} is a skill of your own named nami: nami leaves it alone", file.display()),
         Ok(_) => {
             std::fs::remove_file(&file).with_context(|| format!("removing {}", file.display()))?;
             // (The folder too, when nothing else of theirs is in it.)

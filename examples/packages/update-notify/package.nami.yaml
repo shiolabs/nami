@@ -118,7 +118,7 @@ files:
       echo "version $new is ready: telling $(id -un)"
       a=$(notify-send --app-name="Software Updates" --icon=system-software-update --hint=string:desktop-entry:nami-software-updates \
         --action=default=Open --action=restart=Restart --action=later=Later --wait \
-        "Restart to Finish Updating" "$said Your work stays as it is until you restart.")
+        "Restart to Finish Updating" "$said Nothing closes until you restart.")
       case $a in
         restart)
           echo "restarting, as $(id -un) asked"

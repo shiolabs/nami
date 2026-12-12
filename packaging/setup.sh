@@ -45,7 +45,7 @@ if [ -e /etc/NIXOS ]; then
   #   /etc/profile.local, /etc/bashrc.local, /etc/zshenv.local   PATH in shells
   #   /etc/environment.d/60-nami.conf    PATH and the app menu in graphical sessions
   #   /etc/systemd/system.control/       the daemon and the daily update (/etc/systemd/system is read-only)
-  echo "NixOS: installing nami (your configuration stays as it is)"
+  echo "NixOS: installing nami (nami doesn't change your configuration)"
   install -Dm755 nami "$T"
   mkdir -p $V/profiles/per-user && chmod 1777 $V/profiles/per-user
   U='$HOME/.local/state/nami/profile' P=$V/profiles/default

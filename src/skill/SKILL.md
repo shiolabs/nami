@@ -82,7 +82,7 @@ NAMI_NONINTERACTIVE=1 nami undo --user --json      # back to the change before
 NAMI_NONINTERACTIVE=1 nami undo 12 --user --json   # back to change 12, from nami history
 ```
 
-Undo puts back both their setup and their user.nami.yaml as they were.
+Undo puts back both their setup and their user.nami.yaml.
 
 ## A project's tools
 

@@ -283,7 +283,7 @@ pub(crate) fn rollback(profiles: &Profiles, generation: Option<u64>) -> Result<(
             if let Some(lock_text) = &snap.lock {
                 std::fs::write(lock::path_for(&file), lock_text)?;
             }
-            said += &format!(" · {} and nami.lock are as they were then", crate::cmd::apply::applied_file(&file, profiles));
+            said += &format!(" · {} and nami.lock restored", crate::cmd::apply::applied_file(&file, profiles));
             named = true;
         }
     } else if let Some(snap) = profiles.manifest(current)?.config {

@@ -26,7 +26,7 @@ project: Rust (Cargo.toml)
   Publish it, with updates: nami bundle . --update-url <where> --publish-dir release/
 ```
 
-nami builds the project with the tools `nami run` gives it, so you don't need any of them installed. A folder of programs you've already built is bundled as it is.
+nami builds the project with the tools `nami run` gives it, so you don't need any of them installed. A folder of programs you've already built is bundled without changes.
 
 | Project | nami looks for | What runs |
 |---|---|---|
@@ -265,7 +265,7 @@ nami bundle . --update-url github:ada/myapp --publish-dir release/
 
 The script downloads the bundle over HTTPS, checks it against the SHA-256 of that release, puts it in `~/.local/bin` and adds it to the app menu. Run it again and the copy already there updates itself, taking only an update signed with the key it trusts. With nami on the computer, the app is kept in the person's `user.nami.yaml` too.
 
-`release/` also gets `nami-download-button.html`: a Download for Linux button and the install line, styled to paste into your page as it is.
+`release/` also gets `nami-download-button.html`: a Download for Linux button and the install line, styled to paste straight into your page.
 
 ## Say who made it
 
@@ -409,5 +409,5 @@ On Ubuntu 20.04's and Debian 12's older software Mesa, Rnote's and Amberol's win
 
 - **glibc only**, so not musl distributions like Alpine. ARM bundles are for command-line programs from the catalog for now, and don't update themselves yet.
 - **The first start unpacks** what isn't there yet, a few seconds for a GTK app.
-- **`/tmp` must be writable**, as it is almost everywhere.
+- **`/tmp` must be writable**. It is on almost every system.
 - **It's sandboxed only if you say so,** and only where the computer has bubblewrap. Otherwise a bundle runs with the person's rights, so sign its updates. Bundle only software you may hand out.

@@ -30,7 +30,7 @@
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
     "hidden": false,
-    "long_about": "Let the cd hook load this project\n\nLet `nami hook` load the project here (or in DIR) when you cd into it, as it is now: its file, its nami.lock and the local files it lists. When any of them changes, the hook asks again. --remove takes the permission back",
+    "long_about": "Let the cd hook load this project\n\nLet `nami hook` load the project here (or in DIR) when you cd into it. nami remembers its file, its nami.lock and the local files it lists. When any of them changes, the hook asks again. --remove takes the permission back",
     "subcommands": {}
   },
   "apply": {
@@ -132,7 +132,7 @@
         "subcommands": {}
       },
       "restore": {
-        "about": "Bring a file or folder back as it was (default: the newest backup that has it)",
+        "about": "Bring back a file or folder from a backup (default: the newest backup that has it)",
         "after_help": null,
         "aliases": [],
         "args": [
@@ -146,7 +146,7 @@
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
         "hidden": false,
-        "long_about": "Bring a file or folder back as it was (default: the newest backup that has it)\n\n--from: an id from `nami backup list`, a day (2026-11-09: its last backup), a day and time (2026-11-09 10:00), `yesterday`, or a while ago (2h, 3d, 1w). If there's a file there now, both are kept (the one brought back is named for its time) unless --replace (the one there now goes to the Trash).",
+        "long_about": "Bring back a file or folder from a backup (default: the newest backup that has it)\n\n--from: an id from `nami backup list`, a day (2026-11-09: its last backup), a day and time (2026-11-09 10:00), `yesterday`, or a while ago (2h, 3d, 1w). If there's a file there now, both are kept (the one brought back is named for its time) unless --replace (the one there now goes to the Trash).",
         "subcommands": {}
       },
       "run": {
@@ -525,7 +525,7 @@
         "subcommands": {}
       },
       "write": {
-        "about": "Replace the whole file with what's on stdin, as it is (for tools: an editor's save)",
+        "about": "Replace the whole file with what's on stdin, word for word (for tools: an editor's save)",
         "after_help": null,
         "aliases": [],
         "args": [
@@ -1470,7 +1470,7 @@
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
     "hidden": true,
-    "long_about": "Run the daily update of your casks\n\nAs a person on a Mac (launchd's dev.namios.update runs it as each one with nami apps of their own): their apps from Homebrew's casks at their newest, except apps that update themselves and apps that are open; the rest of their file stays as it is",
+    "long_about": "Run the daily update of your casks\n\nAs a person on a Mac (launchd's dev.namios.update runs it as each one with nami apps of their own): their apps from Homebrew's casks at their newest, except apps that update themselves and apps that are open; nami doesn't change the rest of their file",
     "subcommands": {}
   },
   "package": {
@@ -1694,7 +1694,7 @@
         "aliases": [],
         "args": [
           "Arg { id: \"id\", action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(1), val_names: [\"ID\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"expect\", help: Some(StyledStr(\"Only if it's still the proposal with this fingerprint (`show --json`), as it was shown\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"expect\"), disp_ord: Some(0), val_names: [\"EXPECT\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"expect\", help: Some(StyledStr(\"Only if it's still the proposal with this fingerprint (`show --json`)\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"expect\"), disp_ord: Some(0), val_names: [\"EXPECT\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
@@ -2209,7 +2209,7 @@
         "subcommands": {}
       },
       "off": {
-        "about": "Turn it off on this computer (the repo, your file and your other computers stay as they are)",
+        "about": "Turn it off on this computer (nami doesn't change the repo, your file or your other computers)",
         "after_help": null,
         "aliases": [],
         "args": [

@@ -1030,7 +1030,7 @@ fn open_dir_unfollowed(path: &Path) -> std::io::Result<std::fs::File> {
         } else if st.st_mode & libc::S_IFMT == libc::S_IFLNK {
             let parent = dir.metadata()?;
             if st.st_uid != 0 || parent.uid() != 0 || parent.mode() & 0o022 != 0 {
-                return Err(bad(format!("{} is a link: leaving it as it is", next.display())));
+                return Err(bad(format!("{} is a link: nami leaves it alone", next.display())));
             }
             let real = fs::canonicalize(&next)?;
             dir = {
@@ -1044,7 +1044,7 @@ fn open_dir_unfollowed(path: &Path) -> std::io::Result<std::fs::File> {
         let fd = unsafe { libc::openat(dir.as_raw_fd(), cname.as_ptr(), flags) };
         if fd < 0 {
             let e = std::io::Error::last_os_error();
-            return Err(if e.raw_os_error() == Some(libc::ELOOP) { bad(format!("{} is a link: leaving it as it is", next.display())) } else { e });
+            return Err(if e.raw_os_error() == Some(libc::ELOOP) { bad(format!("{} is a link: nami leaves it alone", next.display())) } else { e });
         }
         dir = unsafe { fs::File::from_raw_fd(fd) };
         at = next;

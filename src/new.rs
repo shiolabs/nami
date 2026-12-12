@@ -273,7 +273,7 @@ fn files_in(dir: &Path) -> Result<Vec<(PathBuf, Vec<u8>)>> {
     let Ok(entries) = std::fs::read_dir(dir) else { return Ok(out) };
     for e in entries.flatten() {
         let (path, kind) = (e.path(), e.file_type()?);
-        anyhow::ensure!(!kind.is_symlink(), "{} is a link: leaving this folder as it is", path.display());
+        anyhow::ensure!(!kind.is_symlink(), "{} is a link: nami leaves this folder alone", path.display());
         if kind.is_dir() {
             out.extend(files_in(&path)?);
         } else {
@@ -307,7 +307,7 @@ fn write_unfollowed(path: &Path, bytes: &[u8]) -> Result<()> {
     let mut f = std::fs::OpenOptions::new().write(true).create(true).mode(0o644).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY)
         .open(path).with_context(|| format!("writing {}", path.display()))?;
     let m = f.metadata()?;
-    ensure!(m.is_file() && m.nlink() == 1, "{} isn't a plain file of its own: leaving it as it is", path.display());
+    ensure!(m.is_file() && m.nlink() == 1, "{} isn't a plain file of its own: nami leaves it alone", path.display());
     f.set_len(0)?;
     f.write_all(bytes).with_context(|| format!("writing {}", path.display()))?;
     Ok(())
@@ -321,7 +321,7 @@ fn real_folders(top: &Path, dir: &Path, owned: bool) -> Result<()> {
     for c in rel.components() {
         at.push(c);
         match std::fs::symlink_metadata(&at) {
-            Ok(m) => ensure!(m.is_dir(), "{} is a link or a file: leaving nami's packages as they are", at.display()),
+            Ok(m) => ensure!(m.is_dir(), "{} is a link or a file: nami leaves its packages alone", at.display()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 std::fs::create_dir(&at)?;
                 if owned {
@@ -400,7 +400,7 @@ pub fn refresh_packages(shared: &Path, computer: &Path) -> Result<Refreshed> {
         None => crate::oldnames::current(rel),
     };
     for n in [&note, &old_note] {
-        ensure!(std::fs::symlink_metadata(n).map_or(true, |m| m.is_file()), "{} is a link or a folder: leaving nami's packages as they are", n.display());
+        ensure!(std::fs::symlink_metadata(n).map_or(true, |m| m.is_file()), "{} is a link or a folder: nami leaves its packages alone", n.display());
     }
     let seen: Option<std::collections::BTreeMap<String, String>> = std::fs::read_to_string(&note)
         .or_else(|_| std::fs::read_to_string(&old_note))
@@ -418,7 +418,7 @@ pub fn refresh_packages(shared: &Path, computer: &Path) -> Result<Refreshed> {
     // Each package folder a real folder (or not there yet), never a link to somewhere else.
     for name in &here {
         let dir = shared.join(name);
-        ensure!(std::fs::symlink_metadata(&dir).map_or(true, |m| m.is_dir()), "{} is a link or a file: leaving nami's packages as they are", dir.display());
+        ensure!(std::fs::symlink_metadata(&dir).map_or(true, |m| m.is_dir()), "{} is a link or a file: nami leaves its packages alone", dir.display());
     }
     let mut done = Refreshed::default();
     let mut written = Vec::new();

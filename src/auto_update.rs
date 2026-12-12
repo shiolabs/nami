@@ -256,7 +256,7 @@ pub fn set_up_as_file_says(root: &Path) -> Result<()> {
     let text = std::fs::read_to_string(crate::config::system_file()).unwrap_or_default();
     let on = crate::config::updates_itself(&text);
     let changed = set_up(root, on)?;
-    println!("updates by themselves: {}{}", if on { "on, daily" } else { "off (updates: manual)" }, if changed { "" } else { " (as it was)" });
+    println!("updates by themselves: {}{}", if on { "on, daily" } else { "off (updates: manual)" }, if changed { "" } else { " (unchanged)" });
     Ok(())
 }
 

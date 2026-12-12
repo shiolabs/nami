@@ -530,7 +530,7 @@ pub fn look(places: &Places, file: &Path) -> Result<(Looked, Extra)> {
     let (sandbox, sandboxed) = sandbox_here(m);
     l.warnings.push(Warning {
         title: "A program from the internet".into(),
-        text: format!("Nobody has checked {name} for namiOS: it comes as it is from whoever made it, like a .deb or an AppImage. Install it if you trust where you got it."),
+        text: format!("Nobody has checked {name} for namiOS: it comes unchanged from whoever made it, like a .deb or an AppImage. Install it if you trust where you got it."),
         until_installed: true,
     });
     l.notes.push(sandbox.clone());
@@ -752,7 +752,7 @@ fn finish(places: &Places, b: &Opened, dest: &Path, looked: &Looked) -> Result<R
                     fs::remove_file(&link)?;
                 }
                 Ok(_) => {
-                    rec.notes.push(format!("{} is there already: it's left as it is", link.display()));
+                    rec.notes.push(format!("{} is there already: nami leaves it alone", link.display()));
                     continue;
                 }
                 Err(_) => {}

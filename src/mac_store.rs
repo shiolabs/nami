@@ -91,7 +91,7 @@ pub fn doctor_line(root: &Path) -> String {
         Layout::Folder => format!("✓ /nix · the folder {FOLDER}, on this Mac's own disk"),
         Layout::Volume => "✓ /nix · the Nix Store volume (made by an earlier nami; it keeps working, and sudo nami self-uninstall removes it)".into(),
         Layout::Nix => "✓ /nix · Nix's own".into(),
-        Layout::Other => "✓ /nix · made by hand: nami uses it as it is".into(),
+        Layout::Other => "✓ /nix · made by hand: nami uses it unchanged".into(),
     }
 }
 

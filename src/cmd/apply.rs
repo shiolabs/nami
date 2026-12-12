@@ -287,7 +287,7 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
     }
     if tier == config::Tier::System && !dry_run && profile::is_root() && !crate::nami_os::here() && is_system_config(file)
         && let Err(e) = auto_update::set_up(store.root(), config::updates_itself(&text)) {
-            eprintln!("{}: updates: the daily update's timer stays as it was ({e:#})", file.display());
+            eprintln!("{}: updates: the daily update's timer is unchanged ({e:#})", file.display());
         }
     if tier == config::Tier::User && profile::is_child() && (!config.packages.is_empty() || !config.services.is_empty()) {
         anyhow::bail!("{}: {CHILD_APPS}; take packages: and services: out of it", file.display());
@@ -784,7 +784,7 @@ pub(crate) fn edit_and_apply(store: &Store, profiles: &Profiles, file: &std::pat
         for (f, original) in &changed {
             std::fs::write(f, original)?;
             log::settle();
-            eprintln!("{}", style::err().dim(&format!("{} is as it was before", f.display())));
+            eprintln!("{}", style::err().dim(&format!("{} is unchanged", f.display())));
         }
         return Err(e);
     }

@@ -302,7 +302,7 @@ pub fn print(d: &FileDiff, out: &mut String) {
         let _ = writeln!(out, "  (can't be read as YAML: {e}; `--raw` shows its lines)");
     }
     for s in &d.sections {
-        let back = if d.restores.is_empty() || d.restores.iter().any(|r| *r == s.key.join(".")) { "" } else { "  (stays as it is now)" };
+        let back = if d.restores.is_empty() || d.restores.iter().any(|r| *r == s.key.join(".")) { "" } else { "  (unchanged)" };
         let _ = writeln!(out, "  {}{back}", s.title);
         for r in &s.rows {
             let mark = match r.mark {

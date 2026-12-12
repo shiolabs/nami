@@ -140,7 +140,7 @@ pub fn sync(folder: &Path, apps: &[App], root: &Path, user: bool) -> Result<()> 
         match had.get(&app.name) {
             Some(from) if from.source == app.source && there => continue,
             None if there => {
-                crate::say!("warning: {} isn't nami's copy, so nami leaves it as it is", dest.display());
+                crate::say!("warning: {} isn't nami's copy, so nami leaves it alone", dest.display());
                 continue;
             }
             _ => {}
@@ -546,7 +546,7 @@ pub fn sync_fonts(folder: &Path, list: &Path, fonts: &[(String, PathBuf)]) -> Re
         match had.get(name) {
             Some(s) if *s == from && there => continue,
             None if there => {
-                crate::say!("warning: {} isn't nami's copy, so nami leaves it as it is", dest.display());
+                crate::say!("warning: {} isn't nami's copy, so nami leaves it alone", dest.display());
                 continue;
             }
             _ => {}

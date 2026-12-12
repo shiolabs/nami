@@ -157,7 +157,7 @@ pub fn sort(var: &Path) {
                 eprintln!("warning: sorting nami's folder: {l} (it stays where it was, and works there)");
             }
         }
-        Err(e) => eprintln!("warning: sorting nami's folder {}: {e} (it stays as it was, and works so)", var.display()),
+        Err(e) => eprintln!("warning: sorting nami's folder {}: {e} (it stays unchanged and still works)", var.display()),
     }
 }
 

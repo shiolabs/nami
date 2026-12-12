@@ -1057,7 +1057,7 @@ pub fn edit(file: &Path) -> Result<()> {
         match seal_text(&edited, &recipients, &reuse) {
             Ok((new, _)) => break Ok(Some(new)),
             Err(e) if crate::errors::may_ask() => {
-                eprintln!("{e:#}\nPress Enter to edit it again (Ctrl-C leaves the file as it was).");
+                eprintln!("{e:#}\nPress Enter to edit it again (Ctrl-C leaves the file unchanged).");
                 let mut line = String::new();
                 std::io::stdin().read_line(&mut line)?;
                 current = edited;

@@ -39,7 +39,7 @@ pub const KINDS: &[(Kind, &str, &str)] = &[
     (Kind::Meson, "meson", "Meson and Ninja"),
     (Kind::CMake, "cmake", "CMake"),
     (Kind::Autotools, "autotools", "./configure && make (its configure made first when the source has only configure.ac)"),
-    (Kind::Make, "make", "make && make install, as it is"),
+    (Kind::Make, "make", "make && make install, with no other steps"),
 ];
 
 impl Kind {

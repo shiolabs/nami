@@ -739,7 +739,7 @@ impl Reader {
                 "nixpkgs" => {
                     if let Some(o) = self.ev.select(&v, "overlays")
                         && !self.ev.list(&o).is_empty() {
-                            self.found.skip("nixpkgs.overlays", "nami uses nixpkgs as it is; packages an overlay adds or changes aren't in the catalog");
+                            self.found.skip("nixpkgs.overlays", "nami uses nixpkgs without overlays; packages an overlay adds or changes aren't in the catalog");
                         }
                     if let Some(c) = self.ev.select(&v, "config") {
                         if let Some(Val::Bool(false)) = self.ev.select(&c, "allowUnfree") {
@@ -2291,7 +2291,7 @@ fn program_files(found: &mut Found, home_dir: &Path) {
                             // There already, the same: nothing to do.
                             Ok(b) if b == text => continue,
                             Ok(_) => {
-                                found.skip(format!("{what}: ~/{home}"), format!("{}/{home} is in your setup already, so it stays as it is", crate::dotfiles::HOME));
+                                found.skip(format!("{what}: ~/{home}"), format!("{}/{home} is in your setup already, so nami leaves it alone", crate::dotfiles::HOME));
                                 continue;
                             }
                             Err(_) => {}

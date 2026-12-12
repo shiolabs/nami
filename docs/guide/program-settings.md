@@ -101,7 +101,7 @@ nami home diff
 
 ## Secrets in your settings files
 
-Settings files hold tokens and passwords: `~/.config/gh/hosts.yml`, `~/.npmrc`, an `export GITHUB_TOKEN=...` in `~/.zshrc`. The file in your home keeps them, so your programs work. Git never gets them as they are.
+Settings files hold tokens and passwords: `~/.config/gh/hosts.yml`, `~/.npmrc`, an `export GITHUB_TOKEN=...` in `~/.zshrc`. The file in your home keeps them, so your programs work. Git never gets them in plain text.
 
 Before a `home/` file goes into git, nami seals each secret in it for the people in your repo's `.nami-recipients`, as it seals `!secret` values, and writes it as `nami-sealed:...`. Where the file comes out again, on your other computers, it's opened.
 
@@ -119,7 +119,7 @@ nami finds a secret three ways:
 
 In a config repo, nami sets up the repo's git to seal them as it takes a file in, and to check each commit. `nami sync` seals them before it sends anything. A file that isn't text and looks like it holds a secret isn't sent. When nami keeps a file with a secret in it, it says where the secret is.
 
-A computer that can't open a secret keeps its own file as it is. To let another computer open them, see [Secrets](secrets.md).
+A computer that can't open a secret keeps its own file unchanged. To let another computer open them, see [Secrets](secrets.md).
 
 ## Files of a config repo
 
@@ -172,7 +172,7 @@ home/.config/go/env
 home/.config/zed/settings.json
 ```
 
-It does this for Zed's settings and keymap, Helix's config and languages, Go's env and telemetry, Git's config and ignores, Claude Code's settings, memory, rules, agents and commands, and AeroSpace's settings. `--dry-run` lists the files it would write. A file `home/` has already stays as it is.
+It does this for Zed's settings and keymap, Helix's config and languages, Go's env and telemetry, Git's config and ignores, Claude Code's settings, memory, rules, agents and commands, and AeroSpace's settings. `--dry-run` lists the files it would write. nami doesn't change a file that's already in `home/`.
 
 ## A file of another name, or in two places
 
@@ -224,7 +224,7 @@ import:
 ```
 
 - `path:` is in a person's home (`~/...`) or the computer's `/etc` (`/etc/...`), or `linux:` and `mac:` with a path each. A `*` in the file's name makes one file per name, like Claude Code's rules.
-- `format:` is `json`, `toml`, `yaml`, `ini`, `gitconfig`, `env` (`NAME=value` lines, as `go env -w` writes them) or `lines` (the text as it is).
+- `format:` is `json`, `toml`, `yaml`, `ini`, `gitconfig`, `env` (`NAME=value` lines, as `go env -w` writes them) or `lines` (the text word for word).
 - `import:` says which Home Manager option goes in which file, optionally under a key path (`at:`). `each: true` makes a list's items keys set to true, as Home Manager does with Zed's extensions. What import can't bring is listed at the end of the file it writes, with the reason given in `not-converted:`.
 
 nami's own package files are in [examples/packages](https://github.com/shiolabs/nami/tree/main/examples/packages). To add a program, add its folder there with a pull request.

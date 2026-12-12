@@ -63,7 +63,7 @@ A short file can be written right in your nami file instead. Put a program's set
 ```yaml file="~/.config/nami/user.nami.yaml"
 packages:
   - vim:
-      ~/.vimrc: |                    # text, written as it is
+      ~/.vimrc: |                    # text, written exactly
         set number
   - alacritty:
       ~/.config/alacritty/alacritty.toml:   # settings, written as TOML

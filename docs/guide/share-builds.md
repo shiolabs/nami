@@ -40,7 +40,7 @@ The cache is plain files, so anything that serves files works.
 rclone sync ~/cache r2:my-cache     # an object store, or any static web host
 ```
 
-A shared folder, such as an NFS mount or a USB disk, works as it is. Nobody has to trust the host: every path is signed, and a computer refuses any path that doesn't match a key it lists.
+A shared folder, such as an NFS mount or a USB disk, works without any setup. Nobody has to trust the host: every path is signed, and a computer refuses any path that doesn't match a key it lists.
 
 Before you serve an app that isn't free from a public host, check its licence. Many don't let anyone but their maker hand them out.
 

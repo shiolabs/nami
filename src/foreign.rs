@@ -860,7 +860,7 @@ fn describe(places: &Places, file: &Path, format: Format, meta: &Meta, scan: &Sc
         if sandbox_works() && off {
             l.notes.push("Its own menu entry turns its sandbox off (--no-sandbox); namiOS starts it with the sandbox on, as this computer lets apps make their own.".into());
         } else if sandbox_works() {
-            l.notes.push("Its sandbox works as it is: namiOS lets apps make their own, without an admin's help.".into());
+            l.notes.push("Its sandbox works without changes: namiOS lets apps make their own, without an admin's help.".into());
         } else if off {
             l.warnings.push(Warning { title: "It runs without its sandbox".into(), text: format!("{name}'s own menu entry turns its sandbox off (--no-sandbox), and this computer can't give it one (user namespaces are off)."), ..Default::default() });
         } else {

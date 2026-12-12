@@ -230,7 +230,7 @@ fn setup_part(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     if g.sync.asking_off {
         card = card.child(div().flex().flex_col().gap(px(8.)).pt(px(10.)).border_t_1().border_color(color::hairline())
             .child(div().text_size(px(text::BODY)).font_weight(FontWeight::MEDIUM).child("Stop syncing this computer?"))
-            .child(muted("Your apps and settings stay as they are here. Your other computers keep syncing with each other."))
+            .child(muted("Your apps and settings here don't change. Your other computers keep syncing with each other."))
             .child(div().flex().gap(px(8.))
                 .child(button("setup-off-yes", "Turn Off", true, true).on_click(cx.listener(|g, _, _, cx| {
                     g.sync.asking_off = false;

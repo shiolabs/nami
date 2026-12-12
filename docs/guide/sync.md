@@ -46,7 +46,7 @@ When two computers change the same file, nami merges it setting by setting, for 
   both computers changed ~/.config/zed/settings.json: theme: kept this one's, the newer; the other version is in ~/.config/zed/settings.json.nami-backup
 ```
 
-The secrets in your settings files, like a token in `~/.config/gh/hosts.yml`, are sealed before anything is sent, and opened on your other computers. A computer that can't open them keeps its own file as it is. To let it, copy your key (`~/.config/nami/age.key`) to it, or see [Secrets](secrets.md).
+The secrets in your settings files, like a token in `~/.config/gh/hosts.yml`, are sealed before anything is sent, and opened on your other computers. A computer that can't open them keeps its own file unchanged. To let it, copy your key (`~/.config/nami/age.key`) to it, or see [Secrets](secrets.md).
 
 ## Undo a sync
 

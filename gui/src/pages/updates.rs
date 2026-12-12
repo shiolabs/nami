@@ -305,7 +305,7 @@ fn status(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
             let ready = if v.is_empty() { "An update for namiOS is ready.".to_string() } else { format!("namiOS {v} is ready.") };
             let can = std::path::Path::new(&script_at(RESTART)).exists();
             row(false)
-                .child(words("Restart to finish updating.".into(), format!("{ready} Your work stays as it is until you restart.")))
+                .child(words("Restart to finish updating.".into(), format!("{ready} Nothing closes until you restart.")))
                 .when(can, |d| d.child(crate::ui::main_button("updates-restart", "Restart Now", true).stop(cx).on_click(|_, _, _| {
                     let _ = std::process::Command::new(script_at(RESTART)).spawn();
                 })))
@@ -343,7 +343,7 @@ fn status(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                 .gap(px(10.))
                 .child(
                     row(false)
-                        .child(words("The update couldn't be installed.".into(), "Try again later. Your computer is as it was.".into()))
+                        .child(words("The update couldn't be installed.".into(), "Try again later. Nothing on your computer changed.".into()))
                         .child(crate::ui::main_button("updates-again", "Try Again", !busy).stop(cx).when(!busy, |b| b.on_click(cx.listener(|g, _, _, cx| update_now(g, cx))))),
                 )
                 .child(div().pl(px(58.)).child(details("updates-failed", why)));

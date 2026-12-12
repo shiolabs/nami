@@ -31,7 +31,7 @@ NVIDIA's graphics extensions (`org.freedesktop.Platform.GL.nvidia-550-54-14`, an
 
 ### Downloads you install
 
-When you install a .deb, .rpm or AppImage, your nami.lock records it by the file's sha256, and the keep keeps a copy of the file. `nami apply --locked` installs any that are missing again, from the file if it's still where it was, else from the keep. A plain `nami apply` leaves them as they are.
+When you install a .deb, .rpm or AppImage, your nami.lock records it by the file's sha256, and the keep keeps a copy of the file. `nami apply --locked` installs any that are missing again, from the file if it's still where it was, else from the keep. A plain `nami apply` doesn't touch them.
 
 They aren't listed in your user.nami.yaml. The file says what you want, by names that mean the same on any computer. A download is a file only you have: listed, it would be a sha256, or a path to a file in Downloads that may be gone. nami.lock already records exact versions, so they go there. Remove one with `nami remove`, and it leaves nami.lock too.
 

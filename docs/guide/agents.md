@@ -106,7 +106,7 @@ The status is `applied`, `rejected`, `stale`, `failed`, or `pending` if `--timeo
 ## What keeps it safe
 
 - **Only you approve.** A request is only a note in your `~/.local/state/nami/proposals`. Applying it asks for an administrator's password, there and then.
-- **It's checked twice.** At apply time, nami checks the change again, against the file as it is then.
+- **It's checked twice.** At apply time, nami checks the change again, against the file at that moment.
 - **Stale requests are refused.** If `system.nami.yaml` changed after the agent asked, Apply refuses: "system.nami.yaml changed since Claude asked: nothing was changed. Ask for the change again."
 - **No secrets.** A request can't carry a secret. Add one yourself, as in [Secrets](secrets.md).
 - **You apply what you saw.** If the request changes after you looked at it, nami refuses it.

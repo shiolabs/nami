@@ -559,7 +559,7 @@ fn check_package_unit(name: &str, file: &str, text: &str) -> Result<()> {
         let Some((_, cmd)) = line.split_once('=') else { continue };
         let at: Vec<&str> = cmd.split('@').collect();
         ensure!(!(at.len() >= 3 && at[1..at.len() - 1].iter().any(|w| !w.is_empty() && w.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))),
-            "services.{name}: {file} still has a build placeholder ({line}); the package's unit isn't usable as is, so write your own with `run:`");
+            "services.{name}: {file} still has a build placeholder ({line}); the package's unit can't be used, so write your own with `run:`");
         let program = cmd.trim_start_matches(|c: char| "-@:+!".contains(c)).split_whitespace().next().unwrap_or("");
         if !program.is_empty() && !program.starts_with('/') {
             crate::say!("warning: services.{name}: {file} runs {program:?} by name; systemd finds it only in /usr/bin and the like");

@@ -1204,7 +1204,7 @@ pub enum BackupCommand {
         #[arg(long)]
         place: Option<PathBuf>,
     },
-    /// Bring a file or folder back as it was (default: the newest backup that has it)
+    /// Bring back a file or folder from a backup (default: the newest backup that has it)
     ///
     /// --from: an id from `nami backup list`, a day (2026-11-09: its last backup), a day
     /// and time (2026-11-09 10:00), `yesterday`, or a while ago (2h, 3d, 1w). If there's
@@ -1305,7 +1305,7 @@ pub fn cli(command: BackupCommand) -> Result<()> {
             } else {
                 let paint = crate::style::out();
                 for v in &v {
-                    println!("{}  {:<22} {}{}", paint.dim(&v.id[..8.min(v.id.len())]), v.when, paint.dim(&format!("{:>9}", bytes(v.size))), if v.now { paint.added("  ✓ as it is now") } else { String::new() });
+                    println!("{}  {:<22} {}{}", paint.dim(&v.id[..8.min(v.id.len())]), v.when, paint.dim(&format!("{:>9}", bytes(v.size))), if v.now { paint.added("  ✓ the current version") } else { String::new() });
                 }
             }
             Ok(())
@@ -1326,7 +1326,7 @@ pub fn cli(command: BackupCommand) -> Result<()> {
                 let time = snaps.iter().find(|s| s.0 == id).map(|s| s.1).unwrap_or(0);
                 let dest = restore_one(&me, &place, &id, time, &p, to.as_deref(), if replace { IfThere::Replace } else { IfThere::KeepBoth })?;
                 if !json {
-                    println!("Brought back {} as it was {}{}", p.display(), when(time, t, local_offset).replacen("Today", "today", 1).replacen("Yesterday", "yesterday", 1), if dest != p { format!(", as {}", dest.display()) } else { String::new() });
+                    println!("Brought back {} from the backup of {}{}", p.display(), when(time, t, local_offset).replacen("Today", "today", 1).replacen("Yesterday", "yesterday", 1), if dest != p { format!(", as {}", dest.display()) } else { String::new() });
                 }
                 done.push(dest.to_string_lossy().into_owned());
             }

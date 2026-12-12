@@ -61,7 +61,7 @@ What a change did: nami diff 13 · Go back one: nami undo
 
 ## Go back
 
-`nami undo` goes back to the change before this one, and puts your file back as it was then:
+`nami undo` goes back to the change before this one, and puts your file back:
 
 ```sh
 nami undo
@@ -70,7 +70,7 @@ nami undo
 ```text
 Apps
   − ripgrep 15.2.0
-✓ Back at change 12 · your user.nami.yaml and nami.lock are as they were then
+✓ Back at change 12 · your user.nami.yaml and nami.lock restored
   Go forward again with nami undo 13
 ```
 

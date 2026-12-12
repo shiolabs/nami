@@ -76,7 +76,7 @@ In your user.nami.yaml, write `- cask:rectangle` under `packages:`, as you'd wri
 nami downloads each app from its developer and checks it against the checksum in Homebrew's cask. A few casks have no checksum, because the developer's link always has the newest version, like Google Chrome's. nami installs those only if Apple has notarized the app. The app goes in nami Apps, and macOS asks before you open it the first time, as it does for any app you download. nami keeps a copy of each app it installs, so undoing a removal doesn't download it again.
 
 - Casks have only the newest version of an app, so `nami install cask:rectangle@0.80` doesn't work.
-- `nami upgrade` moves casks to the newest version, and so does the daily update. Apps that update themselves, like Chrome or Rectangle, are left as they are.
+- `nami upgrade` moves casks to the newest version, and so does the daily update. nami doesn't upgrade apps that update themselves, like Chrome or Rectangle.
 - Command-line programs inside an app come with it: `code` for Visual Studio Code.
 - A cask that needs its own installer, steps run as it's installed, other casks, or a newer macOS says why when you try. `nami info cask:<token>` says it too.
 
@@ -108,7 +108,7 @@ Some developers publish their casks in a Homebrew tap of their own, a GitHub rep
 nami install cask:ada/tools/agy      # Casks/agy.rb in github.com/ada/homebrew-tools
 ```
 
-The first time, nami shows what the cask is and does, read from the tap's newest commit, and asks whether to install it and trust the tap from now on. Nobody at nami or Homebrew reviews a tap. nami.lock pins the tap's commit, so the same cask is installed again on another Mac. `nami upgrade` moves it to the tap's newest commit and says what changed: the version, where it downloads from, what it puts in place. The daily update leaves it as it is.
+The first time, nami shows what the cask is and does, read from the tap's newest commit, and asks whether to install it and trust the tap from now on. Nobody at nami or Homebrew reviews a tap. nami.lock pins the tap's commit, so the same cask is installed again on another Mac. `nami upgrade` moves it to the tap's newest commit and says what changed: the version, where it downloads from, what it puts in place. The daily update doesn't change it.
 
 A cask file is Ruby, and nami never runs it. It reads only plain lines: `version`, `sha256`, `url` (with `#{version}` in it, and nothing else), `name`, `desc`, `homepage`, `app`, `binary`, `font` and `depends_on macos:`. A cask with anything more, like `on_arm`, `if`, `preflight`, an uninstall script, or anything else in `#{...}`, isn't installed, and nami says what it couldn't read.
 
@@ -129,7 +129,7 @@ On an Intel Mac, packages come from nixpkgs 26.05, the last release that builds 
 
 nami keeps what it installs in `/nix`. macOS keeps the top of the disk read-only, so `/nix` is a link to a folder on your Mac's disk, `/System/Volumes/Data/nami/nix`. It isn't a separate volume: it shares your disk's free space, is encrypted with the rest of your disk when FileVault is on, and is left out of Time Machine backups. Installing needs no restart. If Nix is already on your Mac, nami uses its `/nix` and adds nothing. nami's own files are in `/nix/var/nami`, not in `/nami`.
 
-On a Mac where an earlier nami was installed, `/nix` may be an APFS volume of its own named Nix Store, the way the Nix installer makes it. It keeps working as it is, and uninstalling nami removes it. `nami doctor` shows which one your Mac has.
+On a Mac where an earlier nami was installed, `/nix` may be an APFS volume of its own named Nix Store, the way the Nix installer makes it. It keeps working. Uninstalling nami removes it. `nami doctor` shows which one your Mac has.
 
 To uninstall nami from a Mac, choose **nami > Uninstall nami…** in the nami app, or run `sudo nami self-uninstall` in Terminal. It removes nami's folder and its line in /etc/synthetic.conf (or the Nix Store volume), unless Nix uses them. The `/nix` link goes the next time your Mac restarts. Dragging the app to the Trash removes only the app. [Uninstall nami](#uninstall-nami) has the details.
 
@@ -214,7 +214,7 @@ Everything nami installs lives under `/nix`. On a read-only system like Fedora S
 
 ## Update nami
 
-nami updates itself once a day, with the apps in /etc/nami/system.nami.yaml, and says so in a notification. It checks each new release's signature before it installs it. Your files stay as they are.
+nami updates itself once a day, with the apps in /etc/nami/system.nami.yaml, and says so in a notification. It checks each new release's signature before it installs it. nami doesn't change your files.
 
 To update now, open nami and click **Updates**, then **Update Now**. Or run:
 
@@ -318,7 +318,7 @@ In a script, run it with `sh -s -- --yes`.
 
 ### What stays
 
-- Your nami files: your user.nami.yaml and `~/.config/nami`, and on Linux the system's files in `/etc/nami`. Install nami again and they set your computer up as it was.
+- Your nami files: your user.nami.yaml and `~/.config/nami`, and on Linux the system's files in `/etc/nami`. Install nami again and they set your computer up the same way.
 - Your home folder and everything in it.
 - Anything in `/nix/store` that isn't nami's, like the packages of a Nix you installed yourself.
 

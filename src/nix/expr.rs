@@ -1397,7 +1397,7 @@ impl Eval {
                 }
                 for suffix in [".override", ".overrideAttrs", ".overridePythonAttrs", ".overrideDerivation"] {
                     if let Some(base) = p.strip_suffix(suffix) {
-                        self.warn(format!("{p}: took {base} as it is; the override isn't imported"));
+                        self.warn(format!("{p}: took {base}; the override isn't imported"));
                         return self.pkg(base);
                     }
                 }
@@ -1582,7 +1582,7 @@ impl Eval {
                 if let Val::Attrs(m) = self.force(&args[0])
                     && let Some(o) = m.get("overlays")
                         && !self.list(&self.force(o)).is_empty() {
-                            self.skip("nixpkgs overlays", "nami uses nixpkgs as it is; packages an overlay adds or changes aren't in the catalog");
+                            self.skip("nixpkgs overlays", "nami uses nixpkgs without overlays; packages an overlay adds or changes aren't in the catalog");
                         }
                 Val::Pkg(String::new())
             }

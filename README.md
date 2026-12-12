@@ -234,7 +234,7 @@ Never run a nami you built with `sudo` on your own computer: try it in a contain
 ## Why nami
 
 - **Any app, in any version.** Over 140,000 packages from nixpkgs, each with its own libraries, so nothing clashes with your distro. Ask for `nodejs: 22` or `python3@3.12` and get the newest of that line.
-- **Your distro stays as it was.** Apps go in `/nix` and nami's own files in `/nami`, not `/usr`, so apt, dnf and your distribution's updates carry on as before.
+- **nami doesn't change your distro.** Apps go in `/nix` and nami's own files in `/nami`, not `/usr`, so apt, dnf and your distribution's updates carry on as before.
 - **The same setup on every computer.** Put your user.nami.yaml in git, or turn on `nami sync`, and add an app on your laptop to have it on your desktop too.
 - **Search is instant, and works offline.** The whole catalog is on your computer.
 

@@ -593,7 +593,7 @@ fn sync_home(place: &Place, git: &Git, dir: &Path, remote: &str, head: Option<&s
                     Ok(o) => Some(o.into_bytes()),
                     Err(e) => {
                         // Never replaced by what can't be read: this one's stays, here and there.
-                        out.notes.push(format!("~/{rel}: {e:#}; this computer's stays as it is ({})", crate::secrets::access_hint()));
+                        out.notes.push(format!("~/{rel}: {e:#}; this computer's copy is unchanged ({})", crate::secrets::access_hint()));
                         continue;
                     }
                 },
@@ -1273,7 +1273,7 @@ pub enum SyncCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Turn it off on this computer (the repo, your file and your other computers stay as they are)
+    /// Turn it off on this computer (nami doesn't change the repo, your file or your other computers)
     Off,
 }
 
@@ -1452,7 +1452,7 @@ pub fn cli(command: SyncCommand) -> Result<()> {
         SyncCommand::Off => {
             off(&place)?;
             units_off();
-            eprintln!("Off on this computer. Your file stays as it is.");
+            eprintln!("Off on this computer. nami doesn't change your file.");
             Ok(())
         }
     }
