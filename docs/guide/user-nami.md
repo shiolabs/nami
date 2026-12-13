@@ -31,6 +31,28 @@ nami files use a small, strict part of YAML, with each key and each list item on
 
 If you set `XDG_CONFIG_HOME`, your file is in `$XDG_CONFIG_HOME/nami/user.nami.yaml` instead. A `~/user.nami.yaml` you already have keeps working: nami uses it and moves nothing. `nami config path` prints which file nami uses.
 
+## Group packages by source
+
+A package from another source has its prefix: `cask:ghostty`, `npm:prettier`. Write the prefix once with a list under it to group them:
+
+```yaml file="~/.config/nami/user.nami.yaml"
+packages:
+  - cask:
+      - visual-studio-code
+      - ghostty
+  - nixpkgs:
+      - ripgrep
+      - nodejs: 22                   # a version
+      - fish:
+          login-shell: true          # its setup
+```
+
+That's `- cask:visual-studio-code`, `- cask:ghostty`, `- nixpkgs:ripgrep` and so on. Every prefix groups: nixpkgs, cask, formula, appstore, flathub, aur, github, pypi, npm, crates, go, gem, dotnet, hackage and luarocks.
+
+Only a list makes a group. `- go: 1.22` is the package go at 1.22, and `- go:` with settings under it is go's setup. `- go:` with a list under it is the go: registry's tools.
+
+`nami install cask:iina` adds iina to your `- cask:` group. `nami remove` takes a package out of its group, and an empty group goes with it.
+
 ## Which file to use
 
 nami reads three files with the same keys. The file decides whose setup it is.
@@ -73,6 +95,23 @@ files:
 ```
 
 nami writes JSON, TOML, YAML, INI, gitconfig and `.env` files from settings. Anything else, like a vimrc or a shell script, is text. Every path starts with `~/`.
+
+### Name a program's full path
+
+For a setting that needs a program's full path, write `{program.<command>}`. nami puts in the command's path in your profile, `~/.local/state/nami/profile/bin/<command>`, which stays the same from one change to the next:
+
+```yaml file="~/.config/nami/user.nami.yaml"
+packages:
+  - gopls
+files:
+  ~/.config/zed/settings.json:
+    lsp:
+      gopls:
+        binary:
+          path: "{program.gopls}"
+```
+
+It works in the text and settings nami writes. In system.nami.yaml it's the computer's profile, `/nix/var/nami/profiles/default/bin/<command>`. Files in `home/` and `source:` files are linked or copied byte for byte, so nami doesn't change them. A plain name (`path: gopls`) works wherever the program looks in PATH.
 
 ## Let an app change its settings file
 

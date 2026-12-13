@@ -33,11 +33,17 @@ packages:
   - gimp: "2.10"   # the same as nami install gimp@2.10
 ```
 
+When the same app comes from more than one source (nixpkgs, Flathub, Homebrew, the AUR), an installed app's page has **Source**, with the one you have ticked. Pick another, then **Switch**: the app's line in the file that lists it is replaced where it is (`- firefox` becomes `- flathub:org.mozilla.firefox`), as one change you can undo in History.
+
+At the bottom of the page, **Package** is the app's line exactly as a nami file has it (`cask:visual-studio-code`), with its **Version** and **Source**. Each has a copy button, and so does the `nami install` command under **In Your File**.
+
 ## Update your apps
 
 In **Apps**, **Installed** lists everything you have, with the updates waiting at the top.
 
 ![Installed, with the apps you have and the updates waiting](https://namios.dev/screens/app/installed.webp)
+
+Apps from the package folders your user.nami.yaml lists (`- ./dev`), and from the folders those list, are there too, each with the file it's in: `in dev/go/package.nami.yaml`. Removing one takes its line out of that file.
 
 **Update All** runs `nami upgrade`, and on Linux `nami self-update` too. On a Mac, apps from Homebrew's casks are among the updates, except apps that update themselves. **Check for Updates** runs `nami update --refresh`.
 
@@ -49,7 +55,7 @@ On **Installed**, **Storage** shows how full the disk is and what nami takes: yo
 
 ## Keep your settings files
 
-**Your Setup** is your user.nami.yaml apart from its apps: each settings file as fields, or **As Text**, and **Shell** for your `env:` and `aliases:`. **Show user.nami.yaml** opens the file itself, and **Show in Finder** (**Show in Files** on Linux) shows it in its folder, `~/.config/nami`.
+**Your Setup** is your user.nami.yaml apart from its apps: each settings file as fields, or **As Text**, and **Shell** for your `env:` and `aliases:`. A settings file from one of your package folders says which file it's in, and **Save** changes that file. **Show user.nami.yaml** opens the file itself, and **Show in Finder** (**Show in Files** on Linux) shows it in its folder, `~/.config/nami`.
 
 ![Your Setup, with your settings files and the apps they're for](https://namios.dev/screens/app/setup.webp)
 

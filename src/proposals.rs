@@ -126,7 +126,7 @@ fn has_secret(v: &Value) -> bool {
 
 fn op_path(op: &Op) -> &[String] {
     match op {
-        Op::Set { path, .. } | Op::Unset { path } | Op::Add { path, .. } | Op::Remove { path, .. } => path,
+        Op::Set { path, .. } | Op::Unset { path } | Op::Add { path, .. } | Op::Remove { path, .. } | Op::Replace { path, .. } => path,
     }
 }
 

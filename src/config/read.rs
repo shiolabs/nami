@@ -68,6 +68,7 @@ pub fn modern(v: &mut Value, name: &str) -> anyhow::Result<()> {
     if let Some(f) = m.remove("format") {
         format_is_known(&f, name)?;
     }
+    no_os_blocks(m, name)?;
     if !RENAMED_KEYS.iter().any(|(old, _)| m.contains_key(*old)) {
         return Ok(());
     }
@@ -85,6 +86,17 @@ pub fn modern(v: &mut Value, name: &str) -> anyhow::Result<()> {
         })
         .collect();
     Ok(())
+}
+
+/// Where a file's `mac:` or `linux:` goes instead: nami files have no keys for one kind of
+/// computer.
+pub const PER_COMPUTER_HINT: &str = "per-computer entries go in a config repo, one folder per computer: https://namios.dev/docs/nami/config-repos#share-what-your-computers-have-in-common";
+
+fn no_os_blocks(m: &serde_yaml::Mapping, name: &str) -> anyhow::Result<()> {
+    match ["mac", "linux"].into_iter().find(|k| m.contains_key(*k)) {
+        Some(k) => anyhow::bail!("{name}: {k}: isn't a key ({PER_COMPUTER_HINT})"),
+        None => Ok(()),
+    }
 }
 
 pub fn format_is_known(f: &Value, name: &str) -> anyhow::Result<()> {
@@ -651,7 +663,7 @@ fn with_login_screen(mut value: Value, mine: &Value) -> anyhow::Result<Value> {
         // In the flat view, it's the file that lists that login screen.
         if let Some(who) = crate::flat::lister(p) {
             let mark = crate::flat::mark();
-            crate::flat::record(&who, &serde_yaml::from_str(&format!("login-screen: {dm}")).unwrap_or_default());
+            crate::flat::record(&who, &serde_yaml::from_str(&format!("login-screen: {dm}")).unwrap_or_default(), Default::default());
             crate::flat::to_front(mark);
         }
         if let Some(m) = value.as_mapping_mut() {

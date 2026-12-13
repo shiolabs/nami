@@ -128,14 +128,16 @@ impl Shell {
     /// Install `value` (`gimp`, `{gimp: "3.0"}`) in `file`, in place of `old`.
     pub fn install(&mut self, file: PathBuf, attr: &str, value: Value, old: Option<Value>, cx: &mut Context<Self>) {
         let kind = if old.is_some() { Kind::Change } else { Kind::Install };
-        let mut ops: Vec<Value> = old.into_iter().map(|o| json!({ "remove": { "path": ["packages"], "value": o } })).collect();
+        let listed = self.value_of(&file);
+        let mut ops: Vec<Value> = old.into_iter().map(|o| crate::pages::remove_op(&listed, &o)).collect();
         ops.push(json!({ "add": { "path": ["packages"], "value": value } }));
         self.queue(file, attr, kind, ops, cx);
     }
 
     /// Remove an app `file` lists as `entry` (asked first, on its row).
     pub fn uninstall(&mut self, file: PathBuf, attr: &str, entry: Value, cx: &mut Context<Self>) {
-        self.queue(file, attr, Kind::Remove, vec![json!({ "remove": { "path": ["packages"], "value": entry } })], cx);
+        let op = crate::pages::remove_op(&self.value_of(&file), &entry);
+        self.queue(file, attr, Kind::Remove, vec![op], cx);
     }
 
     /// Any other change to an app's line (`without:` on the computer's file).
@@ -320,7 +322,8 @@ impl Shell {
             };
             return self.as_admin(&file, &about, |g, cx| g.next_job(cx), cx);
         }
-        let held = match self.set_aside(&file, &ops, file == user) {
+        let yours = file == user || self.yours(&file);
+        let held = match self.set_aside(&file, &ops, yours) {
             Ok(h) => h,
             Err(e) => {
                 self.jobs[i].state = State::Failed(e);
@@ -339,9 +342,9 @@ impl Shell {
 
     /// nami applying a job's file: yours alone, or the computer's (through nami's daemon).
     fn run_job(&mut self, id: u64, cx: &mut Context<Self>) {
-        let user = self.role.as_ref().map(|r| r.user.clone()).unwrap_or_default();
         let Some(file) = self.jobs.iter().find(|j| j.id == id).map(|j| j.file.clone()) else { return };
-        let args = if file == user { vec!["apply".to_string()] } else { vec!["apply".to_string(), "--system".to_string()] };
+        // Your file, or a package folder it lists: applied with your file.
+        let args = if self.yours(&file) { vec!["apply".to_string()] } else { vec!["apply".to_string(), "--system".to_string()] };
         cx.spawn(async move |this, cx| {
             let mut rx = nami::run(args, None);
             let mut end = Err("nami stopped".to_string());
@@ -383,10 +386,10 @@ impl Shell {
         let ok = nami::edit_text(&now, ops)?;
         let written = if applied == now { ok.clone() } else { nami::edit_text(&applied, ops)? };
         let mut held = vec![Held { file: file.to_path_buf(), written, applied, ok, failed: now }];
-        // The computer's apply reads all of its files: those waiting go as they were too.
-        let user = self.role.as_ref().map(|r| r.user.clone()).unwrap_or_default();
+        // An apply reads all of its side's files (the computer's; yours and your folders'):
+        // those waiting go as they were too.
         for (f, was) in &self.before {
-            let (Some(was), false, false) = (was, f == file, yours || *f == user) else { continue };
+            let (Some(was), false, true) = (was, f == file, self.yours(f) == yours) else { continue };
             let now = nami::read_text(f).unwrap_or_default();
             if now != *was {
                 held.push(Held { file: f.clone(), written: was.clone(), applied: was.clone(), ok: now.clone(), failed: now });

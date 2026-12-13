@@ -7,19 +7,73 @@ use std::cell::RefCell;
 
 use serde_yaml::Value;
 
+/// One file's own values, as recorded while a flat file is made.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Source {
+    pub name: String,
+    pub own: Value,
+    /// How it wrote the packages it lists, where nami reads them otherwise.
+    pub listed: Listed,
+}
+
+#[cfg(test)]
+impl Source {
+    pub fn new(name: &str, own: Value) -> Source {
+        Source { name: name.to_string(), own, listed: Listed::default() }
+    }
+}
+
+/// A file's `packages:` as written, beside the names nami reads them as.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct Listed {
+    /// A name and how the file wrote it: `go` as `nixpkgs:go`, `bat` as
+    /// `github:ada/pkgs/packages/bat`.
+    pub written: Vec<(String, String)>,
+    /// The names that are a package folder it lists (`./go` is read as `go`): it lists that
+    /// folder, not the package, so a file that lists `go` itself is the one shown.
+    pub folders: Vec<String>,
+}
+
+impl Listed {
+    /// `packages:` as the file wrote it (`raw`, before it's read): each `nixpkgs:` entry, by
+    /// itself or in a group.
+    pub fn of(raw: Option<&Value>) -> Listed {
+        let mut items: Vec<Value> = raw.and_then(Value::as_sequence).cloned().unwrap_or_default();
+        let _ = crate::config::ungroup(&mut items, "");
+        let mut out = Listed::default();
+        for item in &items {
+            let name = match item {
+                Value::Mapping(m) if m.len() == 1 => m.keys().next().and_then(crate::yaml_text::scalar_text),
+                v => crate::yaml_text::scalar_text(v),
+            };
+            let Some(name) = name else { continue };
+            let plain = crate::index::split_version(&name).0;
+            if let Some(read) = plain.strip_prefix("nixpkgs:") {
+                out.written.push((read.to_string(), plain.to_string()));
+            }
+        }
+        out
+    }
+
+    /// `name` (without its version) as the file wrote it.
+    fn written(&self, name: &str) -> Option<&str> {
+        self.written.iter().find(|(n, _)| n == name).map(|(_, w)| w.as_str())
+    }
+}
+
 thread_local! {
     /// Each file's own values, lowest first, while a flat file is made.
-    static SOURCES: RefCell<Option<Vec<(String, Value)>>> = const { RefCell::new(None) };
+    static SOURCES: RefCell<Option<Vec<Source>>> = const { RefCell::new(None) };
 }
 
 pub(crate) fn recording() -> bool {
     SOURCES.with(|s| s.borrow().is_some())
 }
 
-pub(crate) fn record(source: &str, own: &Value) {
+pub(crate) fn record(source: &str, own: &Value, listed: Listed) {
     SOURCES.with(|s| {
         if let Some(list) = s.borrow_mut().as_mut() {
-            list.push((source.to_string(), own.clone()));
+            list.push(Source { name: source.to_string(), own: own.clone(), listed });
         }
     })
 }
@@ -28,7 +82,7 @@ pub(crate) fn record(source: &str, own: &Value) {
 pub(crate) fn lister(item: &str) -> Option<String> {
     SOURCES.with(|s| {
         let s = s.borrow();
-        s.as_ref()?.iter().rev().find(|(_, v)| v.get("packages").and_then(Value::as_sequence).is_some_and(|l| l.iter().any(|p| p.as_str() == Some(item)))).map(|(n, _)| n.clone())
+        s.as_ref()?.iter().rev().find(|s| s.own.get("packages").and_then(Value::as_sequence).is_some_and(|l| l.iter().any(|p| p.as_str() == Some(item)))).map(|s| s.name.clone())
     })
 }
 
@@ -54,7 +108,7 @@ pub(crate) fn to_front(from: usize) {
     })
 }
 
-pub(crate) fn recorded<T>(f: impl FnOnce() -> T) -> (T, Vec<(String, Value)>) {
+pub(crate) fn recorded<T>(f: impl FnOnce() -> T) -> (T, Vec<Source>) {
     SOURCES.with(|s| *s.borrow_mut() = Some(Vec::new()));
     let out = f();
     (out, SOURCES.with(|s| s.borrow_mut().take().unwrap_or_default()))
@@ -80,19 +134,37 @@ fn has(v: &Value, path: &[Step]) -> bool {
 }
 
 struct Writer<'a> {
-    sources: &'a [(String, Value)],
+    sources: &'a [Source],
     out: String,
+}
+
+/// A `packages:` item's name, without its version: `firefox` for `firefox@150`.
+fn plain_name(item: &Value) -> Option<&str> {
+    let name = match item {
+        Value::Mapping(m) if m.len() == 1 => m.keys().next()?.as_str()?,
+        v => v.as_str()?,
+    };
+    Some(crate::index::split_version(name).0)
 }
 
 impl Writer<'_> {
     /// The file the value at `path` came from: the last that has it, or for a value nami
     /// made, what it's under.
     fn blame(&self, path: &[Step]) -> &str {
-        self.winner(path).map_or("?", |i| &self.sources[i].0)
+        self.winner(path).map_or("?", |i| &self.sources[i].name)
     }
 
     fn winner(&self, path: &[Step]) -> Option<usize> {
-        (0..=path.len()).rev().find_map(|len| self.sources.iter().rposition(|(_, v)| has(v, &path[..len])))
+        // A package is the file's that lists it, before one that lists a folder of its name.
+        if let [Step::Key(k), Step::Item(i)] = path
+            && k.as_str() == Some("packages")
+        {
+            let by_folder = |s: &Source| plain_name(i).is_some_and(|n| s.listed.folders.iter().any(|f| f == n));
+            if let Some(at) = self.sources.iter().rposition(|s| has(&s.own, path) && !by_folder(s)) {
+                return Some(at);
+            }
+        }
+        (0..=path.len()).rev().find_map(|len| self.sources.iter().rposition(|s| has(&s.own, &path[..len])))
     }
 
     /// A map's keys, the winning file's first.
@@ -170,15 +242,17 @@ impl Writer<'_> {
                 self.out.push_str(lead);
                 self.out.push('\n');
                 for it in s {
+                    path.push(Step::Item(it));
+                    // As the file it's from wrote it: `nixpkgs:go`, a package's address.
+                    let written = self.winner(path).zip(plain_name(it)).and_then(|(w, n)| self.sources[w].listed.written(n));
                     let entry = match it.as_str().map(crate::index::split_version) {
-                        Some((name, Some(v))) => format!("{pad}- {name}: {v}"),
-                        Some((name, None)) => format!("{pad}- {name}"),
+                        Some((name, Some(v))) => format!("{pad}- {}: {v}", written.unwrap_or(name)),
+                        Some((name, None)) => format!("{pad}- {}", written.unwrap_or(name)),
                         None => match it.as_mapping().and_then(|m| m.iter().next()) {
-                            Some((name, own)) => format!("{pad}- {}: {}", scalar(name), flow(own)),
+                            Some((name, own)) => format!("{pad}- {}: {}", written.map_or_else(|| scalar(name), String::from), flow(own)),
                             None => format!("{pad}- {}", scalar(it)),
                         },
                     };
-                    path.push(Step::Item(it));
                     self.line(&entry, path);
                     path.pop();
                 }
@@ -248,7 +322,7 @@ fn scalar(v: &Value) -> String {
 }
 
 /// `merged` as YAML, each value's line ending in the file it came from.
-pub(crate) fn text(merged: &Value, sources: &[(String, Value)]) -> String {
+pub(crate) fn text(merged: &Value, sources: &[Source]) -> String {
     let mut w = Writer { sources, out: String::new() };
     match merged {
         Value::Mapping(m) => {
@@ -273,8 +347,8 @@ mod tests {
     #[test]
     fn each_value_says_its_file() {
         let sources = vec![
-            ("packages/base/package.nami.yaml".to_string(), y("{ hostname: nami, timezone: UTC, packages: [bash, sudo] }")),
-            ("system.nami.yaml".to_string(), y("{ hostname: laptop, packages: [git, bash, firefox@150] }")),
+            Source::new("packages/base/package.nami.yaml", y("{ hostname: nami, timezone: UTC, packages: [bash, sudo] }")),
+            Source::new("system.nami.yaml", y("{ hostname: laptop, packages: [git, bash, firefox@150] }")),
         ];
         let merged = y("{ hostname: laptop, timezone: UTC, packages: [git, bash, firefox@150, sudo] }");
         let t = text(&merged, &sources);
@@ -295,7 +369,7 @@ mod tests {
         let sealed = format!("{}YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBhYmMKZGVm", crate::secrets::MARK);
         merged.as_mapping_mut().unwrap().insert("wifi".into(), y("{ home: { password: x } }"));
         merged["wifi"]["home"]["password"] = sealed.clone().into();
-        let sources = vec![("layers/x.nami.yaml".to_string(), merged.clone())];
+        let sources = vec![Source::new("layers/x.nami.yaml", merged.clone())];
         let t = text(&merged, &sources);
         assert!(t.contains("  a.service: |  # layers/x.nami.yaml\n    [Service]\n"), "{t}");
         assert!(t.contains("    password: !secret \"YWdl"), "{t}");
@@ -303,15 +377,15 @@ mod tests {
         assert_eq!(back["units"], merged["units"]);
         // A user's password hash isn't for everyone's eyes.
         let merged = y("users: { ada: { admin: true, password: \"$6$salt$hash\" } }");
-        let t = text(&merged, &[("system.nami.yaml".to_string(), merged.clone())]);
+        let t = text(&merged, &[Source::new("system.nami.yaml", merged.clone())]);
         assert!(t.contains("password: (a hash; not shown)") && !t.contains("$6$"), "{t}");
     }
 
     #[test]
     fn file_options_come_from_the_file() {
         let sources = vec![
-            ("layers/a.nami.yaml".to_string(), y("files: { /etc/x: \"hi\\n\" }")),
-            ("system.nami.yaml".to_string(), y("files: { /etc/x: { restart: x.service } }")),
+            Source::new("layers/a.nami.yaml", y("files: { /etc/x: \"hi\\n\" }")),
+            Source::new("system.nami.yaml", y("files: { /etc/x: { restart: x.service } }")),
         ];
         let merged = y("files: { /etc/x: { content: \"hi\\n\", restart: x.service } }");
         let t = text(&merged, &sources);

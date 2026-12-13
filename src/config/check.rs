@@ -253,7 +253,11 @@ fn read_config(text: &str, name: &str, base: &Path) -> Result<Config, Diagnostic
     let mut value: Value = crate::yaml_text::from_str(text).map_err(mistake)?;
     modern(&mut value, "file").map_err(|e| {
         let msg = e.to_string().trim_start_matches("file: ").to_string();
-        diag(find_line(text, None, msg.split(':').next().unwrap_or("")), Severity::Error, msg, None)
+        let (msg, hint) = match msg.strip_suffix(&format!(" ({PER_COMPUTER_HINT})")) {
+            Some(m) => (m.to_string(), Some(PER_COMPUTER_HINT.to_string())),
+            None => (msg, None),
+        };
+        diag(find_line(text, None, msg.split(':').next().unwrap_or("")), Severity::Error, msg, hint)
     })?;
     package_map(&mut value, "file").map_err(|e| {
         let msg = e.to_string().trim_start_matches("file: ").to_string();
@@ -843,8 +847,11 @@ pub(super) fn old_outputs(value: &mut Value, name: &str) {
 fn package_line(text: &str, p: &str, nth: usize) -> usize {
     // Versions are written `nodejs: 22`, folders by name, a Python with packages by its Python.
     let python = crate::python_env::parse(p).map(|s| s.python);
+    // In a group, `- cask:` with `- ghostty` under it, a name is written without its prefix.
+    let grouped = source_of(p).map(|_| crate::index::split_version(p).0.split_once(':').map_or(p, |(_, n)| n));
     [p, crate::index::split_version(p).0, p.rsplit('/').next().unwrap_or(p)]
         .into_iter()
+        .chain(grouped)
         .chain(python.as_deref().into_iter().chain(python.is_some().then_some("python3")))
         .map(|w| find_nth_line(text, Some("packages"), w, nth))
         .find(|l| *l > 0)
@@ -971,7 +978,7 @@ fn check_packages_in(text: &str, packages: &[String], base: &Path, index: Option
 fn how_its_had(pkg: &crate::index::Package, p: &str, line: usize) -> Option<Diagnostic> {
     // Nothing's built on a Mac; its catalog says exactly which aren't cached.
     if crate::index::MAC {
-        return (pkg.cache.is_none() && pkg.uncached).then(|| diag(line, Severity::Warning, format!("{p}: it'll be left out: it isn't ready-built for Mac"), Some("nami doesn't build packages on a Mac yet".into())));
+        return (pkg.cache.is_none() && pkg.uncached).then(|| diag(line, Severity::Warning, format!("{p}: it'll be left out: it isn't ready-built for Mac"), Some(crate::casks::not_built_on_a_mac(p))));
     }
     if pkg.cache.is_some() || !(pkg.unfree || pkg.uncached) {
         return None;

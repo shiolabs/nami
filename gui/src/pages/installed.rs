@@ -110,6 +110,9 @@ pub struct Item {
     pub attr: String,
     pub whose: Whose,
     pub kept: Option<String>,
+    /// The package folder's file that lists it, as said (`dev/go/package.nami.yaml`); None:
+    /// your user.nami.yaml, or the computer's file.
+    pub listed_in: Option<String>,
 }
 
 /// The version a `packages:` entry keeps its app at: `python3: "3.12"`, or
@@ -138,22 +141,30 @@ pub fn source_of(item: &Item) -> Option<String> {
 }
 
 /// What your file and the computer's list (not a computer's own package folders, nor the
-/// libraries an app from a download needed: they go with it), yours first, each once.
-pub fn items(user: &Value, system: &Value, computer_dir: Option<&Path>, for_downloads: &[String]) -> Vec<Item> {
+/// libraries an app from a download needed: they go with it), yours first, each once. Your
+/// package folders' apps are yours, each with the folder's file; a folder of apps isn't one.
+pub fn items(user: &Value, user_dir: &Path, folders: &[crate::folders::Folder], system: &Value, computer_dir: Option<&Path>, for_downloads: &[String]) -> Vec<Item> {
     let mut out: Vec<Item> = Vec::new();
-    for e in packages(user) {
-        let attr = entry_name(&e);
-        if attr.is_empty() || for_downloads.contains(&attr) || out.iter().any(|i| i.attr == attr) {
-            continue;
+    let of_apps = |e: &Value, dir: &Path| crate::folders::file_for(e, dir).is_some_and(|file| folders.iter().any(|f| f.file == file && crate::folders::lists_apps(f)));
+    let take = |value: &Value, dir: &Path, listed_in: Option<&str>, out: &mut Vec<Item>| {
+        for e in packages(value) {
+            let attr = entry_name(&e);
+            if attr.is_empty() || for_downloads.contains(&attr) || out.iter().any(|i| i.attr == attr) || of_apps(&e, dir) {
+                continue;
+            }
+            out.push(Item { attr, whose: Whose::You, kept: kept_at(&e), listed_in: listed_in.map(String::from) });
         }
-        out.push(Item { attr, whose: Whose::You, kept: kept_at(&e) });
+    };
+    take(user, user_dir, None, &mut out);
+    for f in folders.iter().filter(|f| crate::folders::lists_apps(f)) {
+        take(&f.value, f.file.parent().unwrap_or(Path::new("")), Some(&f.shown), &mut out);
     }
     for e in packages(system) {
         let attr = entry_name(&e);
         if attr.is_empty() || is_folder(computer_dir, &e) || out.iter().any(|i| i.attr == attr) {
             continue;
         }
-        out.push(Item { attr, whose: Whose::System, kept: kept_at(&e) });
+        out.push(Item { attr, whose: Whose::System, kept: kept_at(&e), listed_in: None });
     }
     out
 }
@@ -190,7 +201,8 @@ pub(crate) fn mark(g: &Shell, attr: &str, size: f32) -> AnyElement {
 }
 
 fn whose_of(g: &Shell, attr: &str) -> Whose {
-    if packages(&g.user).iter().any(|e| entry_name(e) == attr) { Whose::You } else { Whose::System }
+    let yours = packages(&g.user).iter().chain(g.folders.iter().flat_map(|f| f.value.get("packages").and_then(Value::as_array).into_iter().flatten())).any(|e| entry_name(e) == attr);
+    if yours { Whose::You } else { Whose::System }
 }
 
 fn updates_box(g: &Shell, cx: &mut Context<Shell>) -> Div {
@@ -333,10 +345,11 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     let for_downloads: Vec<String> = g.install_file.apps.iter().flat_map(|a| a.libraries.clone()).collect();
     let words = g.text(&g.installed.filter, cx);
     let show = g.installed.show;
-    let all = items(&g.user, &g.system, dir.as_deref(), &for_downloads);
+    let user_dir = g.file(false).and_then(|f| f.parent().map(Path::to_path_buf)).unwrap_or_default();
+    let all = items(&g.user, &user_dir, &g.folders, &g.system, dir.as_deref(), &for_downloads);
     let is_tool = |g: &Shell, attr: &str| g.catalog.get(attr).is_some_and(|f| !f.app) && !g.launchers.contains_key(attr);
     let everyones: Vec<String> = packages(&g.system).iter().map(entry_name).collect();
-    let shown: Vec<Item> = all.into_iter().filter(|i| !apps || i.whose == Whose::You).filter(|i| matches(&words, &g.app_name(&i.attr), &i.attr)).filter(|i| match show {
+    let shown: Vec<Item> = all.into_iter().filter(|i| !apps || i.whose == Whose::You).filter(|i| matches(&words, &g.app_name(&i.attr), &i.attr) || i.listed_in.as_deref().is_some_and(|f| matches(&words, f, ""))).filter(|i| match show {
         Show::All => true,
         Show::Apps => !is_tool(g, &i.attr),
         Show::Tools => is_tool(g, &i.attr),
@@ -384,7 +397,9 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                     div().flex_1().min_w_0().flex().items_baseline().gap(px(8.))
                         .child(div().min_w_0().truncate().text_size(px(text::BODY)).font_weight(FontWeight::SEMIBOLD).when(tool, |d| d.font_family("Geist Mono")).child(name))
                         .children(version.map(|v| div().flex_none().text_size(px(text::META)).font_family("Geist Mono").text_color(rgb(color::muted())).child(v)))
-                        .children(source_of(item).map(|s| div().flex_none().text_size(px(text::META)).text_color(rgb(color::muted())).child(s))),
+                        .children(source_of(item).map(|s| div().flex_none().text_size(px(text::META)).text_color(rgb(color::muted())).child(s)))
+                        // From a package folder your file lists: the file it's in.
+                        .children(item.listed_in.clone().map(|f| div().min_w_0().truncate().text_size(px(text::META)).text_color(rgb(color::muted())).child(format!("in {f}")))),
                 )
                 // (On namiOS, User's are all yours: said only if System has it too.)
                 .when(!apps, |d| d.child(tag(item.whose.said())))
@@ -480,7 +495,7 @@ mod tests {
     fn yours_first_then_everyones_each_once() {
         let user = json!({ "packages": ["krita", { "python3": "3.12" }, "flathub:md.obsidian.Obsidian", "libfoo"] });
         let system = json!({ "packages": ["steam", "krita", { "firefox": { "version": "150" } }] });
-        let items = items(&user, &system, None, &["libfoo".to_string()]);
+        let items = items(&user, Path::new("/h/cfg"), &[], &system, None, &["libfoo".to_string()]);
         let said: Vec<(&str, Whose, Option<&str>)> = items.iter().map(|i| (i.attr.as_str(), i.whose, i.kept.as_deref())).collect();
         assert_eq!(said, vec![
             ("krita", Whose::You, None),
@@ -491,9 +506,34 @@ mod tests {
         ]);
     }
 
+    /// Apps from the package folders your file lists, nested too, each with the file that
+    /// lists it; the folders themselves aren't apps, nor a second listing of the same app.
+    #[test]
+    fn your_folders_apps_with_the_file_that_lists_them() {
+        use crate::folders::Folder;
+        let folder = |file: &str, shown: &str, value: Value| Folder { file: file.into(), shown: shown.into(), value };
+        let user = json!({ "packages": ["./apps", "./dev", "gimp", "./shared"] });
+        let folders = [
+            folder("/h/cfg/apps/package.nami.yaml", "apps/package.nami.yaml", json!({ "packages": ["cask:zen", "gimp"] })),
+            folder("/h/cfg/dev/package.nami.yaml", "dev/package.nami.yaml", json!({ "packages": ["./go"] })),
+            folder("/h/cfg/dev/go/package.nami.yaml", "dev/go/package.nami.yaml", json!({ "packages": ["nixpkgs:go", { "nixpkgs:gopls": "0.20" }] })),
+            // Setup alone, no apps of its own: it's listed itself, as before.
+            folder("/h/cfg/shared/package.nami.yaml", "shared/package.nami.yaml", json!({ "files": { "~/.x": "y" } })),
+        ];
+        let got: Vec<(String, Option<String>, Option<String>)> = items(&user, Path::new("/h/cfg"), &folders, &json!({}), None, &[]).into_iter().map(|i| (i.attr, i.kept, i.listed_in)).collect();
+        let at = |a: &str, k: Option<&str>, f: Option<&str>| (a.to_string(), k.map(String::from), f.map(String::from));
+        assert_eq!(got, vec![
+            at("gimp", None, None),
+            at("shared", None, None),
+            at("cask:zen", None, Some("apps/package.nami.yaml")),
+            at("go", None, Some("dev/go/package.nami.yaml")),
+            at("gopls", Some("0.20"), Some("dev/go/package.nami.yaml")),
+        ]);
+    }
+
     #[test]
     fn where_its_from_is_said() {
-        let item = |attr: &str, kept: Option<&str>| Item { attr: attr.into(), whose: Whose::You, kept: kept.map(String::from) };
+        let item = |attr: &str, kept: Option<&str>| Item { attr: attr.into(), whose: Whose::You, kept: kept.map(String::from), listed_in: None };
         assert_eq!(source_of(&item("flathub:org.x", None)).as_deref(), Some("from Flathub"));
         assert_eq!(source_of(&item("cask:rectangle", None)).as_deref(), Some("from Homebrew's casks"));
         assert_eq!(source_of(&item("python3", Some("3.12"))).as_deref(), Some("kept at 3.12"));

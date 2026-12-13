@@ -143,13 +143,20 @@ pub fn plan(home_dir: &Path, link_base: &Path, file: &Path, text: &str, rels: &[
     for m in &p.keeps {
         let Some(pkg) = dotfiles::listed_owner(&p.after, &base, &m.rel) else { continue };
         let Some(decl) = crate::package_settings::lookup(&pkg, &base).ok().flatten() else { continue };
-        let own = crate::config::listed_packages(&p.after).into_iter().find_map(|(_, w)| w.get(pkg.as_str()).cloned());
+        // Listed by itself or in a group (`- nixpkgs:` listing `- zed-editor:`).
         for f in decl.files.iter().filter(|f| dotfiles::is_path(&f.path, &m.rel)) {
-            if own.as_ref().and_then(|o| o.get(f.name.as_str())).is_some() {
-                let op = Op::Unset { path: vec!["packages".into(), format!("- {pkg}"), f.name.clone()] };
-                p.after = crate::config_edit::apply(&p.after, &op)?;
-                p.ops.push(op);
+            let now: Value = crate::yaml_text::from_str(&p.after).unwrap_or_default();
+            let Some(own) = crate::config::setups(&now).into_iter().find(|s| s.key == pkg) else { break };
+            if own.setup.get(f.name.as_str()).is_none() {
+                continue;
             }
+            // With nothing else under it, it's listed by its name again, where it is.
+            let op = match own.setup.len() {
+                1 => Op::Replace { path: own.list.clone(), value: own.item(), with: Value::String(own.key.clone()) },
+                _ => Op::Unset { path: [own.path(), vec![f.name.clone()]].concat() },
+            };
+            p.after = crate::config_edit::apply(&p.after, &op)?;
+            p.ops.push(op);
         }
     }
     Ok(p)
@@ -276,16 +283,16 @@ pub fn move_plan(file: &Path, text: &str) -> Result<(Vec<Move>, String)> {
             take(vec!["files".into(), k.as_str().unwrap_or_default().into()], k, v);
         }
     }
-    for p in spec.get("packages").and_then(Value::as_sequence).into_iter().flatten() {
-        let Some((name, setup)) = p.as_mapping().filter(|m| m.len() == 1).and_then(|m| m.iter().next()) else { continue };
-        let Some(setup) = setup.as_mapping() else { continue };
-        for (k, v) in setup {
-            take(vec!["packages".into(), format!("- {}", name.as_str().unwrap_or_default()), k.as_str().unwrap_or_default().into()], k, v);
+    // Under a package, listed by itself or in a group (`- nixpkgs:` listing `- fish:`).
+    let setups = crate::config::setups(&spec);
+    for s in &setups {
+        for (k, v) in s.setup {
+            take([s.path(), vec![k.as_str().unwrap_or_default().into()]].concat(), k, v);
         }
     }
     let mut moves = Vec::new();
     let mut after = text.to_string();
-    let mut emptied: Vec<String> = Vec::new();
+    let mut emptied: Vec<Vec<String>> = Vec::new();
     for (at, rel, src) in entries {
         let rel = home::check_rel(&rel)?;
         let from = base.join(&src);
@@ -298,26 +305,23 @@ pub fn move_plan(file: &Path, text: &str) -> Result<(Vec<Move>, String)> {
         ensure!(to.symlink_metadata().is_err(), "~/{rel}: {} is there already, so ./{src} can't move there", to.display());
         moves.push(Move { rel, from, to, at });
     }
-    // A package whose setup is only what moves is listed by its name again; else each line goes.
-    let now: Value = crate::yaml_text::from_str(&after).unwrap_or_default();
+    // A package whose setup is only what moves is listed by its name again, where it is; else
+    // each line goes.
     for m in &moves {
-        let Some(pkg) = m.at.get(1).and_then(|p| p.strip_prefix("- ")).filter(|_| m.at[0] == "packages") else {
+        let Some(s) = setups.iter().find(|s| m.at.len() == s.list.len() + 2 && m.at.starts_with(&s.path())) else {
             after = crate::config_edit::apply(&after, &Op::Unset { path: m.at.clone() })?;
             continue;
         };
-        if emptied.iter().any(|e| e == pkg) {
+        let item_path = s.path();
+        if emptied.contains(&item_path) {
             continue;
         }
-        let item = now.get("packages").and_then(Value::as_sequence).into_iter().flatten().find(|p| p.as_mapping().is_some_and(|x| x.len() == 1 && x.contains_key(pkg))).cloned();
-        let setup = item.as_ref().and_then(|i| i.get(pkg)).and_then(Value::as_mapping).cloned().unwrap_or_default();
-        let all_move = setup.keys().all(|k| moves.iter().any(|o| o.at.get(1).map(String::as_str) == Some(&format!("- {pkg}")) && o.at.get(2).map(String::as_str) == k.as_str()));
-        match item {
-            Some(item) if all_move => {
-                after = crate::config_edit::apply(&after, &Op::Remove { path: vec!["packages".into()], value: item })?;
-                after = crate::config_edit::apply(&after, &Op::Add { path: vec!["packages".into()], value: Value::String(pkg.into()) })?;
-                emptied.push(pkg.to_string());
-            }
-            _ => after = crate::config_edit::apply(&after, &Op::Unset { path: m.at.clone() })?,
+        let all_move = s.setup.keys().all(|k| moves.iter().any(|o| o.at.len() == item_path.len() + 1 && o.at.starts_with(&item_path) && o.at.last().map(String::as_str) == k.as_str()));
+        if all_move {
+            after = crate::config_edit::apply(&after, &Op::Replace { path: s.list.clone(), value: s.item(), with: Value::String(s.key.clone()) })?;
+            emptied.push(item_path);
+        } else {
+            after = crate::config_edit::apply(&after, &Op::Unset { path: m.at.clone() })?;
         }
     }
     Ok((moves, after))
@@ -521,6 +525,51 @@ mod tests {
         assert_eq!(std::fs::read_to_string(base.join("home/.config/nvim/init.lua")).unwrap(), "-- mine\n");
         assert_eq!(std::fs::read_to_string(base.join("home/.config/zed/settings.json")).unwrap(), "{}\n");
         assert!(!base.join("files").exists() && !base.join("dotfiles").exists(), "emptied folders go");
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn adopting_a_file_nami_wrote_from_settings_in_a_group() {
+        let home = tmp("adopt-group");
+        let (generation, base) = (home.join("gen"), home.join(".config/nami"));
+        let file = base.join("user.nami.yaml");
+        // The earlier way: settings under the package, nami's link to the file it wrote.
+        write(&generation.join(".config/zed/settings.json"), "{ \"vim_mode\": true }\n");
+        std::fs::create_dir_all(home.join(".config/zed")).unwrap();
+        std::os::unix::fs::symlink(generation.join(".config/zed/settings.json"), home.join(".config/zed/settings.json")).unwrap();
+        let rels = [".config/zed/settings.json".to_string()];
+        for (text, after) in [
+            (
+                "packages:\n  - nixpkgs:\n      - jq\n      - zed-editor:  # mine\n          settings:\n            vim_mode: true\n",
+                "packages:\n  - nixpkgs:\n      - jq\n      - zed-editor  # mine\n",
+            ),
+            (
+                "packages:\n  - nixpkgs:\n      - zed-editor:\n          settings:\n            vim_mode: true\n          version: '0.150'\n      - jq\n",
+                "packages:\n  - nixpkgs:\n      - zed-editor:\n          version: '0.150'\n      - jq\n",
+            ),
+        ] {
+            let p = plan(&home, &generation, &file, text, &rels, &base.join("home")).unwrap();
+            assert_eq!(p.keeps[0].package.as_deref(), Some("zed-editor"));
+            assert_eq!(p.after, after);
+        }
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn source_lines_in_a_group_move_into_home() {
+        let home = tmp("move-group");
+        let base = home.join(".config/nami");
+        let file = base.join("user.nami.yaml");
+        // fish has only what moves; zed-editor keeps its other setup.
+        let text = "packages:\n  - cask:\n      - ghostty\n  - nixpkgs:\n      - ripgrep\n      # my shell\n      - fish:  # mine\n          ~/.config/fish/config.fish:\n            source: ./files/config.fish\n      - zed-editor:\n          ~/.config/zed/keymap.json:\n            source: ./files/keymap.json\n          version: '0.150'\n";
+        write(&file, text);
+        write(&base.join("files/config.fish"), "set -g fish_greeting\n");
+        write(&base.join("files/keymap.json"), "[]\n");
+        let (moves, after) = move_plan(&file, text).unwrap();
+        let got: Vec<&str> = moves.iter().map(|m| m.rel.as_str()).collect();
+        assert_eq!(got, [".config/fish/config.fish", ".config/zed/keymap.json"]);
+        assert_eq!(moves[0].at, ["packages", "- nixpkgs", "- fish", "~/.config/fish/config.fish"]);
+        assert_eq!(after, "packages:\n  - cask:\n      - ghostty\n  - nixpkgs:\n      - ripgrep\n      # my shell\n      - fish  # mine\n      - zed-editor:\n          version: '0.150'\n");
         std::fs::remove_dir_all(&home).unwrap();
     }
 

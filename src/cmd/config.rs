@@ -11,7 +11,7 @@ use crate::{config, config_edit, daemon, oldnames, profile, proposals, secrets, 
 
 fn op_path(op: &config_edit::Op) -> &[String] {
     match op {
-        config_edit::Op::Set { path, .. } | config_edit::Op::Unset { path } | config_edit::Op::Add { path, .. } | config_edit::Op::Remove { path, .. } => path,
+        config_edit::Op::Set { path, .. } | config_edit::Op::Unset { path } | config_edit::Op::Add { path, .. } | config_edit::Op::Remove { path, .. } | config_edit::Op::Replace { path, .. } => path,
     }
 }
 

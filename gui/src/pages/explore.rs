@@ -101,8 +101,12 @@ pub struct Explore {
     pub file_all: bool,
     /// A search's source: None, all of them.
     pub source: Option<nami::Origin>,
-    /// An app's page: Switch asked, to the source the page is of (its attr).
+    /// An app's page: Switch asked, to the source the page is of (its attr), or on an
+    /// installed one's page, to the source picked.
     pub switching: Option<String>,
+    /// An app's page: what Copy copied a moment ago (its entry, version, source or command),
+    /// said Copied until it's gone.
+    pub copied: Option<String>,
 }
 
 #[derive(Clone)]
@@ -143,6 +147,10 @@ pub fn load<V: Explorer>(g: &mut V, cx: &mut Context<V>) {
 pub fn open<V: Explorer>(g: &mut V, found: Option<Found>, attr: String, cx: &mut Context<V>) {
     g.explore().for_system = false;
     g.explore().pick = None;
+    // A switch asked on the last page isn't this one's.
+    if g.explore().switching.as_deref() != Some(attr.as_str()) {
+        g.explore().switching = None;
+    }
     // A community package isn't in the catalog: what the search found is all there is.
     let community = found.as_ref().is_some_and(Found::community) || attr.starts_with("github:");
     g.explore().app = Some(AppView { attr: attr.clone(), first: found, info: None, versions: None, all: false, shot: 0, similar: Vec::new() });
@@ -210,6 +218,9 @@ pub struct Target {
     pub listed: Vec<Value>,
     /// system.nami.yaml from Your Apps: the app's everyone's already, or sets up the computer.
     pub for_system: bool,
+    /// A package folder's file your file lists, as said (`dev/go/package.nami.yaml`), when it's
+    /// the one that lists the app.
+    pub folder: Option<String>,
 }
 
 impl Target {
@@ -218,14 +229,35 @@ impl Target {
         if let Some(pick) = g.own_target.clone().filter(|_| system) {
             let file = dir.map(|d| nami::existing(d.join("../packages").join(&pick).join("package.nami.yaml")));
             let listed = file.as_ref().and_then(|f| nami::get(f).ok()).map(|v| packages(&v)).unwrap_or_default();
-            return Target { file, pick: Some(pick), listed, for_system: false };
+            return Target { file, pick: Some(pick), listed, for_system: false, folder: None };
         }
         Target::file(g, system)
     }
 
     pub fn file(g: &Shell, system: bool) -> Target {
         let file_v = if system { &g.system } else { &g.user };
-        Target { file: g.file(system), pick: None, listed: packages(file_v), for_system: false }
+        Target { file: g.file(system), pick: None, listed: packages(file_v), for_system: false, folder: None }
+    }
+
+    /// The package folder of yours that lists `attr` (folders.rs), the first that does.
+    pub fn in_folder(g: &Shell, attr: &str) -> Option<Target> {
+        Target::in_folders(&g.folders, attr)
+    }
+
+    pub fn in_folders(folders: &[crate::folders::Folder], attr: &str) -> Option<Target> {
+        folders.iter().filter(|f| crate::folders::lists_apps(f)).find_map(|f| {
+            let t = Target { file: Some(f.file.clone()), pick: None, listed: packages(&f.value), for_system: false, folder: Some(f.shown.clone()) };
+            t.entry(attr).filter(|e| !crate::folders::is_path(e)).map(|_| t)
+        })
+    }
+
+    /// The file it's in, as said: `user.nami.yaml`, `system.nami.yaml`, `dev/go/package.nami.yaml`.
+    pub fn said(&self, g: &Shell) -> String {
+        match &self.folder {
+            Some(f) => f.clone(),
+            None if self.file.is_some() && self.file == g.file(true) => "system.nami.yaml".into(),
+            None => "user.nami.yaml".into(),
+        }
     }
 
     /// On Apps, system.nami.yaml. On Your Apps, yours, unless it's everyone's already or sets up
@@ -235,7 +267,14 @@ impl Target {
             return Target::of(g, true);
         }
         let mine = Target::file(g, false);
-        if mine.entry(attr).is_some() || attr.starts_with("flathub:") {
+        if mine.entry(attr).is_some() {
+            return mine;
+        }
+        // Listed in one of your package folders: that file's.
+        if let Some(t) = Target::in_folder(g, attr) {
+            return t;
+        }
+        if attr.starts_with("flathub:") {
             return mine;
         }
         let for_system = Target::file(g, true);
@@ -286,7 +325,8 @@ pub fn put(g: &mut Shell, t: Target, attr: &str, value: Value, cx: &mut Context<
         return g.install(file, attr, value, old, cx);
     }
     if let Some(old) = old {
-        g.edit_file(file.clone(), json!({ "remove": { "path": ["packages"], "value": old } }), cx);
+        let op = super::remove_op(&g.value_of(&file), &old);
+        g.edit_file(file.clone(), op, cx);
     }
     g.edit_file(file, json!({ "add": { "path": ["packages"], "value": value } }), cx);
     g.apply_now(cx);
@@ -310,13 +350,101 @@ pub fn copy_setup(g: &mut Shell, attr: &str, cx: &mut Context<Shell>) -> bool {
     false
 }
 
+/// Why a package folder's line can't be changed here, and where to change it.
+pub fn unwritable(shown: &str, file: &std::path::Path) -> String {
+    format!("It's listed in {shown}, which you can't change. Edit {} to change it.", file.display())
+}
+
 pub fn take_off(g: &mut Shell, t: Target, attr: &str, cx: &mut Context<Shell>) {
-    let (Some(old), Some(file)) = (t.entry(attr), t.file) else { return };
+    let (Some(old), Some(file)) = (t.entry(attr), t.file.clone()) else { return };
+    // A package folder's file this person can't write: said, with the file to change.
+    if let Some(shown) = t.folder.as_ref().filter(|_| !nami::writable(&file)) {
+        g.problem = Some(crate::Problem::of(format!("Couldn't remove {}.", g.app_name(attr)), unwritable(shown, &file)));
+        cx.notify();
+        return;
+    }
     if t.pick.is_none() {
         return g.uninstall(file, attr, old, cx);
     }
-    g.edit_file(file, json!({ "remove": { "path": ["packages"], "value": old } }), cx);
+    let op = super::remove_op(&g.value_of(&file), &old);
+    g.edit_file(file, op, cx);
     g.apply_now(cx);
+}
+
+/// An entry from another source: `to` in place of its name, its setup kept; a version kept
+/// doesn't carry over (each source has its own).
+pub fn switched(old: &Value, to: &str) -> Value {
+    match old {
+        Value::Object(m) if m.len() == 1 => match m.values().next() {
+            Some(Value::Object(setup)) => {
+                let mut setup = setup.clone();
+                setup.remove("version");
+                if setup.is_empty() { json!(to) } else { json!({ to: setup }) }
+            }
+            _ => json!(to),
+        },
+        _ => json!(to),
+    }
+}
+
+/// The app from source `to` in place of `from`, in the file that lists it, where it's listed:
+/// one change, which `nami undo` takes back.
+pub fn switch_source(g: &mut Shell, from: &str, to: &str, cx: &mut Context<Shell>) {
+    let t = Target::for_app(g, from);
+    let (Some(old), Some(file)) = (t.entry(from), t.file.clone()) else { return };
+    if let Some(shown) = t.folder.as_ref().filter(|_| !nami::writable(&file)) {
+        g.problem = Some(crate::Problem::of(format!("Couldn't switch {}.", g.app_name(from)), unwritable(shown, &file)));
+        cx.notify();
+        return;
+    }
+    let with = g.written(&switched(&old, to));
+    let ops = super::replace_ops(&g.value_of(&file), &old, &with);
+    if t.pick.is_some() {
+        for op in ops {
+            g.edit_file(file.clone(), op, cx);
+        }
+        return g.apply_now(cx);
+    }
+    g.change_alone(file, to, crate::jobs::Kind::Install, ops, cx);
+}
+
+/// A small Copy button: `text` to the clipboard, then Copied for a moment.
+pub fn copy_button(g: &Shell, id: impl Into<ElementId>, what: &str, text: String, cx: &mut Context<Shell>) -> Stateful<Div> {
+    use crate::tip::Tip as _;
+    let done = g.explore.copied.as_deref() == Some(text.as_str());
+    let button = div()
+        .id(id)
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .h(px(22.))
+        .px(px(5.))
+        .rounded(px(crate::look::shape::SMALL))
+        .cursor_pointer()
+        .hover(|s| s.bg(color::hover_pill()))
+        .role(gpui::Role::Button)
+        .aria_label(format!("Copy {what}"))
+        .child(crate::icons::glyph(if done { "check" } else { "copy" }, 13., color::muted()))
+        .when(done, |d| d.child(div().text_size(px(text::META)).text_color(rgb(color::muted())).child("Copied")))
+        .on_click(cx.listener(move |g, _, _, cx| {
+            cx.stop_propagation();
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone()));
+            g.explore.copied = Some(text.clone());
+            cx.notify();
+            let was = text.clone();
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(std::time::Duration::from_millis(1500)).await;
+                let _ = this.update(cx, |g, cx| {
+                    if g.explore.copied.as_deref() == Some(was.as_str()) {
+                        g.explore.copied = None;
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }));
+    if done { button } else { button.tip("Copy") }
 }
 
 impl Explorer for Shell {
@@ -406,6 +534,7 @@ impl Explorer for Shell {
         match t.pick {
             Some(p) => format!("In {p}"),
             None if t.for_system => "System app".into(),
+            None if t.folder.is_some() => format!("Installed for you, from {}", t.folder.unwrap_or_default()),
             None if !self.computer_page() => "Installed for you".into(),
             None => "Installed".into(),
         }
@@ -1025,12 +1154,20 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     let sources = sources_of(&f);
     let installed_from = sources.iter().find(|s| source_listed(g, s)).cloned();
     let elsewhere = installed_from.clone().filter(|s| *s != attr && listed.is_none());
+    // Installed from this page's source: picking another asks to switch to it, in place.
+    let installed_here = listed.is_some() && installed_from.as_deref() == Some(attr.as_str());
+    let switching_to = g.explore.switching.clone().filter(|s| installed_here && *s != attr && sources.contains(s));
     let mut choices = Vec::new();
-    if sources.len() > 1 && !busy && !asking {
+    if sources.len() > 1 && !busy && !asking && switching_to.is_none() {
         let names: Vec<(String, String)> = sources.iter().map(|s| (s.clone(), source_name(s).to_string())).collect();
         let found = f.clone();
+        let label = if installed_here { "Source" } else { "From" };
         choices.push(
-            div().relative().flex().items_center().gap(px(6.)).child(small("From".into())).child(quiet_popup("app-from-pick", "From", names, &attr, move |this, s, cx| {
+            div().relative().flex().items_center().gap(px(6.)).child(small(label.into())).child(quiet_popup("app-from-pick", label, names, &attr, move |this, s, cx| {
+                if installed_here {
+                    this.explore.switching = Some(s).filter(|s| *s != found.attr);
+                    return cx.notify();
+                }
                 this.explore.switching = None;
                 let other = other_source(&found, &s);
                 crate::pages::explore::open(this, Some(other), s, cx);
@@ -1078,6 +1215,27 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                     })),
                 ));
         }
+        (Some(_), _) if switching_to.is_some() => {
+            let to = switching_to.clone().unwrap_or_default();
+            let (from_name, to_name) = (source_name(&attr), source_name(&to));
+            let file = Target::for_app(g, &attr).said(g);
+            let (a, t, found) = (attr.clone(), to.clone(), f.clone());
+            install = install
+                .child(div().text_size(px(text::BODY)).font_weight(FontWeight::SEMIBOLD).child(format!("Switch to {to_name}?")))
+                .child(small(format!("The {from_name} one is replaced in {file}. You can undo this in History.")))
+                .child(pair(
+                    grey_pill("app-switch-keep", "Cancel").on_click(cx.listener(|this, _, _, cx| {
+                        this.explore.switching = None;
+                        cx.notify();
+                    })),
+                    get_button("app-switch", "Switch", offline.is_none()).on_click(cx.listener(move |this, _, _, cx| {
+                        this.explore.switching = None;
+                        switch_source(this, &a, &t, cx);
+                        let other = other_source(&found, &t);
+                        self::open(this, Some(other), t.clone(), cx);
+                    })),
+                ));
+        }
         (Some(_), _) => {
             let a = attr.clone();
             let text = match &pinned {
@@ -1100,7 +1258,7 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                 let a = attr.clone();
                 install = install
                     .child(div().text_size(px(text::BODY)).font_weight(FontWeight::SEMIBOLD).child(format!("Switch to {to}?")))
-                    .child(small(format!("The {from} one is removed.")))
+                    .child(small(format!("The {from} one is replaced in {}. You can undo this in History.", Target::for_app(g, &old).said(g))))
                     .child(pair(
                         grey_pill("app-switch-keep", "Cancel").on_click(cx.listener(|this, _, _, cx| {
                             this.explore.switching = None;
@@ -1108,8 +1266,7 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                         })),
                         get_button("app-switch", "Switch", offline.is_none()).on_click(cx.listener(move |this, _, _, cx| {
                             this.explore.switching = None;
-                            this.take_off(&old, cx);
-                            this.put(&a, None, cx);
+                            switch_source(this, &old, &a, cx);
                         })),
                     ));
             } else {
@@ -1183,10 +1340,16 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     // A community package's page is laid out its own way (community::page), with this Install.
     let (mut page, community_install) = if f.community() { (page, Some(install)) } else { (if narrow { page.child(head).child(install) } else { page.child(head.child(install)) }, None) };
 
-    let file = if for_system { g.file(true) } else { g.file(false) }.map(|p| crate::nami::shown_path(&p)).unwrap_or_else(|| crate::nami::shown_path(&crate::nami::user_file()));
+    // Installed from another source: the file a switch changes.
+    let target = Target::for_app(g, elsewhere.as_deref().unwrap_or(&attr));
+    // Listed in one of your package folders: that file.
+    let file = match (&target.folder, &target.file) {
+        (Some(_), Some(f)) if listed.is_some() || elsewhere.is_some() => crate::nami::shown_path(f),
+        _ => if for_system { g.file(true) } else { g.file(false) }.map(|p| crate::nami::shown_path(&p)).unwrap_or_else(|| crate::nami::shown_path(&crate::nami::user_file())),
+    };
     let kept = if listed.is_some() { pinned.clone() } else { g.explore.pick.clone() };
     // Its line as the file has it, else as Install writes it (`nixpkgs:gimp`).
-    let line = match Target::for_app(g, &attr).entry(&attr) {
+    let line = match target.entry(&attr) {
         Some(Value::String(s)) => s,
         Some(Value::Object(m)) => m.keys().next().cloned().unwrap_or_else(|| attr.clone()),
         _ => g.written(&json!(attr)).as_str().map(String::from).unwrap_or_else(|| attr.clone()),
@@ -1273,10 +1436,11 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
         }
     }
     let mono = |t: String| div().font_family("Geist Mono").text_size(px(text::META)).child(t);
+    let command = command_for(&line, kept.as_deref(), for_system && !f.flathub());
     let in_file = sheet().when(!narrow, |d| d.flex_1()).min_w_0().p(px(18.)).flex().flex_col().gap(px(10.))
         .child(div().text_size(px(text::SECTION)).font_weight(FontWeight::SEMIBOLD).child("In Your File"))
         .child(crate::ui::code_block(file_lines(&file, &line, kept.as_deref())))
-        .child(div().flex().flex_wrap().items_center().gap(px(5.)).text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).child("The same as").child(mono(command_for(&line, kept.as_deref(), for_system && !f.flathub()))).child("in a terminal."));
+        .child(div().flex().flex_wrap().items_center().gap(px(5.)).text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).child("The same as").child(mono(command.clone())).child(copy_button(g, "copy-command", "command", command.clone(), cx)).child("in a terminal."));
     if let Some(install) = community_install {
         super::community::look(g, &attr, cx);
         return super::community::page(g, &f, page, install, in_file, narrow, cx);
@@ -1302,9 +1466,15 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     if f.builds_here {
         facts.push(fact("Built", text_el("On your computer, as it's installed".into())));
     }
-    if !f.flathub() {
-        facts.push(fact("Package", div().font_family("Geist Mono").child(attr.clone()).into_any_element()));
+    // Exactly as a nami file has it, its version and its source, each to copy.
+    let copyable = |g: &Shell, id: &'static str, what: &str, shown: String, mono: bool, cx: &mut Context<Shell>| {
+        div().flex().items_center().gap(px(2.)).child(div().when(mono, |d| d.font_family("Geist Mono")).child(shown.clone())).child(copy_button(g, id, what, shown, cx)).into_any_element()
+    };
+    facts.push(fact("Package", copyable(g, "copy-entry", "entry", line.clone(), true, cx)));
+    if !f.version.is_empty() {
+        facts.push(fact("Version", copyable(g, "copy-version", "version", f.version.clone(), true, cx)));
     }
+    facts.push(fact("Source", copyable(g, "copy-source", "source", source_name(&attr).to_string(), false, cx)));
     page = page.child(div().flex().flex_wrap().gap_x(px(28.)).gap_y(px(8.)).text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).children(facts));
     if crate::look::MAC {
         page = page.child(crate::look::footnote(if f.cask() { super::discover::MAC_CASKS } else { super::MAC_APPS }));
@@ -1385,6 +1555,48 @@ mod tests {
 
     fn found(attr: &str, also: &[&str]) -> Found {
         serde_json::from_value(json!({ "attr": attr, "also": also })).unwrap()
+    }
+
+    /// Switching an app a package folder lists changes that folder's file, its line where it
+    /// is, the comments kept; a kept version doesn't carry over, its setup does.
+    #[test]
+    fn a_switch_changes_the_line_in_the_file_that_lists_it() {
+        let dir = std::env::temp_dir().join(format!("nami-gui-switch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("dev/go")).unwrap();
+        let user = "packages:\n  - ./dev  # coding\n  - nixpkgs:gimp\n";
+        let dev = "packages:\n  - ./go\n";
+        let go = "# Go\npackages:\n  - nixpkgs:air\n  - nixpkgs:go  # the compiler\n  - nixpkgs:gopls:\n      version: \"0.20\"\n      ~/.config/gopls.json: {}\n\nenv:\n  GOPATH: x  # mine\n";
+        std::fs::write(dir.join("user.nami.yaml"), user).unwrap();
+        std::fs::write(dir.join("dev/package.nami.yaml"), dev).unwrap();
+        std::fs::write(dir.join("dev/go/package.nami.yaml"), go).unwrap();
+        let value = crate::folders::read(&dir.join("user.nami.yaml")).unwrap();
+        let folders = crate::folders::walk(&dir.join("user.nami.yaml"), &value, &dir, &crate::folders::read);
+        let switch = |attr: &str, to: &str| {
+            let t = Target::in_folders(&folders, attr).expect("listed in a folder");
+            assert_eq!(t.folder.as_deref(), Some("dev/go/package.nami.yaml"));
+            let old = t.entry(attr).unwrap();
+            let with = crate::pages::written_value(&switched(&old, to), false);
+            let op = json!({ "replace": { "path": ["packages"], "value": old, "with": with } });
+            let file = t.file.unwrap();
+            crate::config_edit::apply(&std::fs::read_to_string(&file).unwrap(), &crate::config_edit::Op::from_json(&op.to_string()).unwrap()).unwrap()
+        };
+        assert_eq!(switch("go", "aur:go"), go.replace("  - nixpkgs:go  # the compiler", "  - aur:go  # the compiler"));
+        let gopls = switch("gopls", "flathub:org.gopls.Gopls");
+        let parsed: Value = serde_json::to_value(crate::nami::yaml(&gopls).unwrap()).unwrap();
+        assert_eq!(parsed["packages"][2], json!({ "flathub:org.gopls.Gopls": { "~/.config/gopls.json": {} } }), "{gopls}");
+        assert!(gopls.ends_with("\n\nenv:\n  GOPATH: x  # mine\n"), "{gopls}");
+        assert!(gopls.starts_with("# Go\npackages:\n  - nixpkgs:air\n  - nixpkgs:go  # the compiler\n"), "{gopls}");
+        // In your own file: not a folder's.
+        assert!(Target::in_folders(&folders, "gimp").is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_kept_version_doesnt_carry_over_to_another_source() {
+        assert_eq!(switched(&json!("firefox"), "flathub:org.mozilla.firefox"), json!("flathub:org.mozilla.firefox"));
+        assert_eq!(switched(&json!({ "firefox": "150" }), "cask:firefox"), json!("cask:firefox"));
+        assert_eq!(switched(&json!({ "nixpkgs:fish": { "login-shell": true, "version": "4" } }), "aur:fish"), json!({ "aur:fish": { "login-shell": true } }));
     }
 
     #[test]

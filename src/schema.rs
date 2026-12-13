@@ -218,7 +218,8 @@ fn docs(kind: &str, k: &str) -> Option<String> {
     (!text.is_empty()).then(|| text.join("\n\n---\n\n"))
 }
 
-/// A name, or a name with settings: `- zsh: { login-shell: true }`, `- nodejs: 22`.
+/// A name, or a name with settings: `- zsh: { login-shell: true }`, `- nodejs: 22`, or a group
+/// of one source: `- cask: [ghostty]`.
 fn entries() -> Value {
     json!({ "type": "array", "items": { "anyOf": [
         { "type": "string" },

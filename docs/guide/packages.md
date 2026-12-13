@@ -252,7 +252,7 @@ On namiOS, all of a package's setup applies. On another Linux with systemd, such
 
 ### List other packages in a package
 
-A package can list other packages under `packages:`. Each one brings all of its setup, the same as a line in your file. So do the packages they list. Each package applies once. Packages that list each other in a circle are refused.
+A package can list other packages under `packages:`. Each one brings all of its setup, the same as a line in your file. So do the packages they list. Each package applies once. Packages that list each other in a circle are refused. Groups (`- nixpkgs:` with a list under it) work here as in any nami file ([user.nami.yaml](user-nami.md#group-packages-by-source)).
 
 ```yaml file="packages/stack/package.nami.yaml"
 packages:

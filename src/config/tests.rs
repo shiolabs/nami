@@ -1541,6 +1541,44 @@ fn flat_file_says_where_each_value_came_from() {
     std::fs::remove_dir_all(&d).ok();
 }
 
+#[test]
+fn flat_file_says_which_file_lists_each_package() {
+    // A folder of packages, one of them a folder named like a package it lists (./go, with go).
+    let d = std::env::temp_dir().join(format!("nami-flat-folders-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    let write = |p: &str, text: &str| {
+        std::fs::create_dir_all(d.join(p).parent().unwrap()).unwrap();
+        std::fs::write(d.join(p), text).unwrap();
+    };
+    write("dev/package.nami.yaml", "packages:\n  - ./go\n  - ./js\n");
+    write("dev/go/package.nami.yaml", "packages:\n  - nixpkgs:air\n  - nixpkgs:go\n  - gopls\n");
+    write("dev/js/package.nami.yaml", "packages:\n  - nixpkgs:\n      - bun\n      - biome\n");
+    write("shell/package.nami.yaml", "packages:\n  - nixpkgs:fish:\n      login-shell: true\n");
+    let top = "packages:\n  - ./dev\n  - ./shell\n  - jq\n";
+    let flat = flat_text(top, USER_FILE, &d).unwrap();
+    for line in [
+        "  - nixpkgs:air  # dev/go/package.nami.yaml\n",
+        "  - nixpkgs:go  # dev/go/package.nami.yaml\n",
+        "  - gopls  # dev/go/package.nami.yaml\n",
+        "  - nixpkgs:bun  # dev/js/package.nami.yaml\n",
+        "  - nixpkgs:biome  # dev/js/package.nami.yaml\n",
+        "  - nixpkgs:fish  # shell/package.nami.yaml\n",
+        "  - js  # dev/package.nami.yaml\n",
+        "  - dev  # user.nami.yaml\n",
+        "  - jq  # user.nami.yaml\n",
+    ] {
+        assert!(flat.contains(line), "{line:?} in:\n{flat}");
+    }
+    // Read again, it's the same packages.
+    let mut back: Value = serde_yaml::from_str(&flat).unwrap();
+    back.as_mapping_mut().unwrap().remove("login-shell");
+    package_map(&mut back, "flat").unwrap();
+    crate::config::versioned_packages(&mut back, "flat").unwrap();
+    let (v, sources) = crate::flat::recorded(|| load_whole(top, USER_FILE, &d));
+    assert_eq!(back.get("packages"), written_keys(v.unwrap().0, &sources).get("packages"));
+    std::fs::remove_dir_all(&d).ok();
+}
+
 /// Here rather than in config_edit.rs, which the namiOS Installer shares and which has no config/.
 mod edits {
     use super::super::{add_package, listed_packages, remove_package};
@@ -1779,5 +1817,112 @@ fn home_folders_of_a_config_repo() {
     // The computer's etc/.
     let c = load(&d.join("laptop/system.nami.yaml")).unwrap();
     assert_eq!(c.files.get("/etc/ssh/sshd_config.d/10-mine.conf").and_then(|v| v.get("source")).and_then(serde_yaml::Value::as_str), Some("./etc/ssh/sshd_config.d/10-mine.conf"));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// `- cask:` with a list under it is each of them with that prefix, versions and setup too.
+#[test]
+fn a_group_is_its_sources_entries() {
+    let grouped = "packages:\n  - cask:\n      - visual-studio-code\n      - ghostty\n  - nixpkgs:\n      - ripgrep\n      - nodejs: 22\n      - fish:\n          login-shell: true\n  - npm:\n    - prettier\n  - jq\n";
+    let flat = "packages:\n  - cask:visual-studio-code\n  - cask:ghostty\n  - nixpkgs:ripgrep\n  - nixpkgs:nodejs: 22\n  - nixpkgs:fish:\n      login-shell: true\n  - npm:prettier\n  - jq\n";
+    let a = load_text(grouped, USER_FILE, Path::new(".")).unwrap();
+    let b = load_text(flat, USER_FILE, Path::new(".")).unwrap();
+    assert_eq!(a.packages, ["cask:visual-studio-code", "cask:ghostty", "ripgrep", "nodejs@22", "fish", "npm:prettier", "jq"]);
+    assert_eq!(a.packages, b.packages);
+    assert_eq!(a.home.and_then(|h| h.login_shell).as_deref(), Some("fish"));
+    assert!(check(grouped, USER_FILE, Path::new("."), None).iter().all(|d| d.severity != Severity::Error));
+    assert_eq!(listed_packages(grouped).iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["cask:visual-studio-code", "cask:ghostty", "ripgrep", "nodejs@22", "fish", "npm:prettier", "jq"]);
+
+    // What `- go:` meant before stays: a version or setup is the package go's; a list, go:'s tools.
+    let go = |t: &str| load_text(t, USER_FILE, Path::new(".")).map(|c| c.packages);
+    assert_eq!(go("packages:\n  - go: 1.22\n").unwrap(), ["go@1.22"]);
+    assert_eq!(go("packages:\n  - go:\n").unwrap(), ["go"]);
+    assert_eq!(go("packages:\n  - go:\n      version: 1.22\n").unwrap(), ["go@1.22"]);
+    assert_eq!(go("packages:\n  - go:\n      - golang.org/x/tools/gopls\n").unwrap(), ["go:golang.org/x/tools/gopls"]);
+    assert_eq!(go("packages:\n  - cask: []\n  - jq\n").unwrap(), ["jq"]);
+
+    let err = |t: &str| load_text(t, USER_FILE, Path::new(".")).unwrap_err().to_string();
+    assert!(err("packages:\n  - ripgrep:\n      - fd\n").contains("ripgrep isn't a source"));
+    assert!(err("packages:\n  - cask:\n      - cask:ghostty\n").contains("each is a name alone, like `- ghostty`"));
+    assert!(err("packages:\n  - nixpkgs:\n      - ./mine\n").contains("each is a name alone"));
+    assert!(err("packages:\n  - nixpkgs:\n      - fd:\n          - x\n").contains("not of groups"));
+    let d = check("packages:\n  - flathub:\n      - flathub:org.gnome.Calculator\n", USER_FILE, Path::new("."), None);
+    assert!(d.iter().any(|d| d.severity == Severity::Error && d.line == 2), "{d:?}");
+}
+
+/// nami's edits find a package in its group, add to the group, and keep the file's comments.
+#[test]
+fn edits_in_a_group() {
+    let edit = |t: &str, ops: Vec<crate::config_edit::Op>| ops.iter().fold(t.to_string(), |t, op| crate::config_edit::apply(&t, op).unwrap());
+    let text = "packages:\n  # Mac apps\n  - cask:\n      - ghostty      # terminal\n      - rectangle\n  - jq\n";
+    let added = edit(text, add_package(text, "cask:iina").unwrap());
+    assert_eq!(added, "packages:\n  # Mac apps\n  - cask:\n      - ghostty      # terminal\n      - rectangle\n      - iina\n  - jq\n");
+    assert!(add_package(&added, "cask:iina").unwrap().is_empty(), "already there");
+    // No group of its source: at the end, as written.
+    assert_eq!(edit(text, add_package(text, "flathub:org.gnome.Calculator").unwrap()), format!("{text}  - flathub:org.gnome.Calculator\n"));
+    // A plain name stays out of a nixpkgs group (a name alone may be a package folder's).
+    let nix = "packages:\n  - nixpkgs:\n      - fd\n";
+    assert_eq!(edit(nix, add_package(nix, "ripgrep").unwrap()), "packages:\n  - nixpkgs:\n      - fd\n  - ripgrep\n");
+    assert_eq!(edit(nix, add_package(nix, "nixpkgs:ripgrep").unwrap()), "packages:\n  - nixpkgs:\n      - fd\n      - ripgrep\n");
+
+    let removed = edit(&added, remove_package(&added, "cask:rectangle"));
+    assert_eq!(removed, "packages:\n  # Mac apps\n  - cask:\n      - ghostty      # terminal\n      - iina\n  - jq\n");
+    // The last one out takes its group along.
+    let one = "packages:\n  - cask:\n      - ghostty\n  - jq\n";
+    assert_eq!(edit(one, remove_package(one, "cask:ghostty")), "packages:\n  - jq\n");
+    let only = "packages:\n  - cask:\n      - ghostty\n      - iina\nenv:\n  A: b\n";
+    assert_eq!(edit(only, [remove_package(only, "cask:ghostty"), remove_package(only, "cask:iina")].concat()), "env:\n  A: b\n");
+    // By path or name, like `nami remove`.
+    assert_eq!(edit(nix, remove_package_in(nix, "fd", Path::new("/nowhere"))), "");
+
+    // Another version, in its place in the group.
+    let ver = "packages:\n  - nixpkgs:\n      - nodejs: 20   # LTS\n";
+    assert_eq!(edit(ver, add_package(ver, "nodejs@22").unwrap()), "packages:\n  - nixpkgs:\n      - nodejs: 22\n");
+    // A group written with its items at its key's column, and one in brackets.
+    let flush = "packages:\n- cask:\n  - ghostty\n- jq\n";
+    assert_eq!(edit(flush, add_package(flush, "cask:iina").unwrap()), "packages:\n- cask:\n  - ghostty\n  - iina\n- jq\n");
+    assert_eq!(edit(flush, remove_package(flush, "cask:ghostty")), "packages:\n- jq\n");
+    let flow = "packages:\n  - cask: [ghostty, iina]\n";
+    assert_eq!(edit(flow, remove_package(flow, "cask:iina")), "packages:\n  - cask:\n      - ghostty\n");
+    assert_eq!(edit(flow, add_package(flow, "cask:stats").unwrap()), "packages:\n  - cask:\n      - ghostty\n      - iina\n      - stats\n");
+}
+
+/// A file has no `mac:` or `linux:`: what's one computer's goes in its folder of a config repo.
+#[test]
+fn no_keys_for_one_kind_of_computer() {
+    for text in ["packages: [jq]\nmac:\n  packages: [htop]\n", "linux:\n  env: { A: b }\n"] {
+        let err = load_text(text, USER_FILE, Path::new(".")).unwrap_err().to_string();
+        assert!(err.contains("isn't a key") && err.contains("one folder per computer"), "{err}");
+        let d = check(text, USER_FILE, Path::new("."), None);
+        let e = d.iter().find(|d| d.severity == Severity::Error).expect("an error");
+        assert!(e.message.ends_with(": isn't a key") && e.line > 0, "{e:?}");
+        assert!(e.hint.as_deref().is_some_and(|h| h.contains("config-repos#share-what-your-computers-have-in-common")), "{e:?}");
+    }
+}
+
+/// `{program.gopls}` is the profile's gopls, in the files nami writes.
+#[test]
+fn files_name_a_program() {
+    let d = std::env::temp_dir().join(format!("nami-program-paths-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(d.join("home/.config/nope")).unwrap();
+    std::fs::write(d.join("home/.config/nope/a.toml"), "x = {program.jq}\n").unwrap();
+    let text = "packages:\n  - jq\nfiles:\n  ~/.config/jq/c.json:\n    content:\n      path: \"{program.jq}\"\n      kept: \"${program.jq}\"\n  ~/.config/x/d.txt:\n    source: ./home/.config/nope/a.toml\n";
+    let c = load_text(text, USER_FILE, &d).unwrap();
+    let files = c.home.unwrap().files;
+    let c_json = &files[".config/jq/c.json"];
+    let home = std::env::var("HOME").unwrap();
+    assert_eq!(c_json["content"]["path"].as_str().unwrap(), format!("{}/.local/state/nami/profile/bin/jq", home.trim_end_matches('/')));
+    assert_eq!(c_json["content"]["kept"], "${program.jq}");
+    assert!(files[".config/x/d.txt"]["source"].as_str().is_some_and(|s| s.ends_with("home/.config/nope/a.toml")));
+    assert!(check(text, USER_FILE, &d, None).iter().all(|d| d.severity != Severity::Error), "{:?}", check(text, USER_FILE, &d, None));
+
+    // The computer's file: nami's own profile.
+    let sys = "files:\n  /etc/jq.conf: |\n    jq={program.jq}\n";
+    let c = load_text(sys, SYSTEM_FILE, &d).unwrap();
+    assert_eq!(c.files.get("/etc/jq.conf").and_then(serde_yaml::Value::as_str), Some(format!("jq=/{}/profiles/default/bin/jq\n", crate::migrate::VAR).as_str()));
+    // `when-installed:` isn't a file's option: under a file, it's that file's settings.
+    let c = load_text("files:\n  ~/.config/nope/z.json:\n    when-installed: jq\n", USER_FILE, &d).unwrap();
+    assert_eq!(c.home.unwrap().files[".config/nope/z.json"]["when-installed"], "jq");
     let _ = std::fs::remove_dir_all(&d);
 }

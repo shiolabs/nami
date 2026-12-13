@@ -411,7 +411,7 @@ fn removing_overlay(g: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
     use crate::look::{button, destructive_button};
     let r = g.explore.removing.as_ref()?;
     let it = known_or_bare(g, &r.attr);
-    let file = if for_system(g, &r.target) { "system.nami.yaml" } else { "user.nami.yaml" };
+    let file = r.target.said(g);
     let mut card = div()
         .child(div().pb(px(4.)).child(app_icon(&it, 56.)))
         .child(div().text_size(px(text::HEADLINE)).line_height(px(22.)).font_weight(FontWeight::SEMIBOLD).child(format!("Remove {}?", r.name)))

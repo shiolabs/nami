@@ -404,6 +404,11 @@ pub fn flat_packages(flat: &str) -> Vec<(String, String)> {
         let Some(item) = line.trim_start().strip_prefix("- ") else { continue };
         let (name, from) = item.split_once("  # ").unwrap_or((item, ""));
         let name = name.trim().trim_matches(|c| c == '\'' || c == '"');
+        // As nami reads it: `nixpkgs:go` is go, a package folder's address its name.
+        let name = match crate::community::is_recipe_address(name) {
+            true => crate::community::folder_name(name).unwrap_or_else(|| name.to_string()),
+            false => crate::index::strip_nixpkgs(name).to_string(),
+        };
         if !name.is_empty() {
             out.push((name.to_string(), from.trim().to_string()));
         }
@@ -430,6 +435,8 @@ mod tests {
             vec![("systemd".into(), "../packages/base/package.nami.yaml".into()), ("firefox@150".into(), "system.nami.yaml".into()), ("gimp".into(), "system.nami.yaml".into())]
         );
         assert!(flat_packages("hostname: t\n").is_empty());
+        let flat = "packages:\n  - nixpkgs:go  # dev/go/package.nami.yaml\n  - github:ada/pkgs/packages/bat  # shell/package.nami.yaml\n";
+        assert_eq!(flat_packages(flat), vec![("go".into(), "dev/go/package.nami.yaml".into()), ("bat".into(), "shell/package.nami.yaml".into())]);
     }
 
     #[test]

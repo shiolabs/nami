@@ -410,6 +410,11 @@ pub const HOME_KEYS: &[&str] = &["env", "aliases", "shell", "login-shell", "file
 
 /// A nami file with what it `include:`s. Included files come first and the file wins;
 /// lists are joined, the file's own entries first, and maps merged key by key.
+/// [`load`] without its notices, for a command that only looks.
+pub fn load_quietly(file: &Path) -> anyhow::Result<Config> {
+    quietly(|| load(file))
+}
+
 pub fn load(file: &Path) -> anyhow::Result<Config> {
     let text = std::fs::read_to_string(file).map_err(|e| crate::errors::coded(if e.kind() == std::io::ErrorKind::NotFound { crate::errors::Code::NotFound } else { crate::errors::Code::Failed }, format!("reading {}: {e}", file.display())))?;
     // A linked file's paths are its target's, such as a config repo's.
@@ -461,8 +466,8 @@ pub fn used(file: &Path) -> anyhow::Result<Used> {
     }
     let mut folders: Vec<PathBuf> = sources
         .iter()
-        .filter(|(s, _)| s.starts_with('/'))
-        .filter_map(|(s, _)| Path::new(s).parent()?.canonicalize().ok())
+        .filter(|s| s.name.starts_with('/'))
+        .filter_map(|s| Path::new(&s.name).parent()?.canonicalize().ok())
         .chain([computer.clone()])
         .collect();
     folders.sort();
@@ -479,7 +484,7 @@ pub fn flat_text(text: &str, name: &str, base: &Path) -> anyhow::Result<String> 
     let (value, mut sources) = crate::flat::recorded(|| load_whole(text, name, base));
     // Sources by their path from this file, like ../packages/x.
     let top = absolute(base);
-    for (s, _) in &mut sources {
+    for s in sources.iter_mut().map(|s| &mut s.name) {
         if !s.starts_with('/') {
             continue;
         }

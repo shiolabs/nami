@@ -67,7 +67,13 @@ When a program nami knows writes its settings file, the next apply, or the daily
 kept zed-editor's ~/.config/zed/settings.json in ~/.config/nami/home/.config/zed/settings.json: it's linked from there now
 ```
 
-A program's settings file is linked while the program is installed, by your setup, the computer's, or anything else on this computer. `nami home list` shows each file, and the ones waiting for their program.
+A program's settings file is linked while the program is in your setup or the computer's, or installed outside nami (git from your distribution). Take the program out of your setup, and the apply that removes it takes the file's link away too. The file stays in `home/`, linked again once the program is back. Apply names each file it leaves out:
+
+```text
+~/.config/nami/user.nami.yaml: leaving out ~/.config/zed/settings.json while zed-editor isn't installed
+```
+
+`nami status` lists them too, and `nami home list` shows each file with the ones waiting for their program.
 
 To keep them yourself instead:
 
@@ -167,7 +173,7 @@ It does this for Zed's settings and keymap, Helix's config and languages, Go's e
 
 ## Link a file of another name, or to two places
 
-`source:` links a file of your repo to a place in your home, for a file whose name differs from its place, or one file in two places. A `source:` line wins over `home/` for its path.
+`source:` links a file of your repo to a place in your home, for a file whose name differs from its place, or one file in two places. A `source:` line wins over `home/` for its path. A `{program.<command>}` in such a file stays in it unchanged: nami fills it in only in the text and settings it writes itself.
 
 ```yaml file="~/.config/nami/user.nami.yaml"
 packages:

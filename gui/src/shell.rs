@@ -282,6 +282,8 @@ pub struct Shell {
     took_early: bool,
     pub your_setup: pages::your_setup::YourSetup,
     pub installed: pages::installed::Installed,
+    /// The package folders your file lists, and theirs (folders.rs): their apps are yours too.
+    pub folders: Vec<crate::folders::Folder>,
     pub requests: pages::requests::Requests,
     pub os: <Active as Os>::State,
 }
@@ -508,6 +510,7 @@ impl Shell {
             history: None,
             your_setup: pages::your_setup::YourSetup::new(cx),
             installed: pages::installed::Installed::new(cx),
+            folders: Vec::new(),
             requests: Default::default(),
             os,
         }
@@ -925,6 +928,10 @@ impl Shell {
         match user {
             Ok(user) => {
                 self.user = user;
+                if let Ok(role) = &self.role {
+                    let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+                    self.folders = crate::folders::walk(&role.user, &self.user, &home, &crate::folders::read);
+                }
                 if self.problem.is_some() && self.problem.as_ref().map(|p| p.detail.as_str()) == self.unreadable.take().as_deref().map(str::trim) {
                     self.problem = None;
                 }
@@ -955,6 +962,7 @@ impl Shell {
         }
         Active::reloaded(self, cx);
         let mut attrs: Vec<String> = pages::packages(&self.user).iter().chain(&pages::packages(&self.system)).map(pages::entry_name).collect();
+        attrs.extend(self.folders.iter().flat_map(|f| pages::packages(&f.value)).filter(|e| !crate::folders::is_path(e)).map(|e| pages::entry_name(&e)));
         attrs.extend(history_attrs(&self.history));
         self.learn_names(attrs, cx);
     }
@@ -1044,6 +1052,20 @@ impl Shell {
 
     pub fn computer_page(&self) -> bool {
         self.page == Page::Apps
+    }
+
+    /// What a file says now: yours, the computer's, a package folder's of yours, else as read.
+    pub fn value_of(&self, file: &Path) -> Value {
+        match &self.role {
+            Ok(r) if r.user == file => self.user.clone(),
+            Ok(r) if r.system == file => self.system.clone(),
+            _ => self.folders.iter().find(|f| f.file == file).map(|f| f.value.clone()).or_else(|| nami::get(file).ok()).unwrap_or_default(),
+        }
+    }
+
+    /// Your file, or a package folder's it lists: `nami apply` without `--system` applies it.
+    pub fn yours(&self, file: &Path) -> bool {
+        self.role.as_ref().is_ok_and(|r| r.user == file) || self.folders.iter().any(|f| f.file == file)
     }
 
     pub fn file(&self, system: bool) -> Option<PathBuf> {
@@ -1362,10 +1384,12 @@ impl Shell {
     }
 
     pub fn apply(&mut self, cx: &mut Context<Self>) {
-        let Ok(role) = &self.role else { return };
+        if self.role.is_err() {
+            return;
+        }
         let mut cmds = Vec::new();
-        // Anything but your own file is the computer's (a person's file, a package folder).
-        if self.before.iter().any(|(f, _)| *f != role.user) {
+        // Anything but your own file and your package folders' is the computer's (a person's file, its package folders).
+        if self.before.iter().any(|(f, _)| !self.yours(f)) {
             // Named: for a non-admin, plain `apply` means their own file.
             let mut args = vec!["apply".to_string(), "--system".to_string()];
             let input = (!self.passwords.is_empty()).then(|| self.passwords.iter().map(|(l, p)| format!("{l}:{p}\n")).collect::<String>());
@@ -1374,7 +1398,7 @@ impl Shell {
             }
             cmds.push((args, input));
         }
-        if self.before.iter().any(|(f, _)| *f == role.user) {
+        if self.before.iter().any(|(f, _)| self.yours(f)) {
             cmds.push((vec!["apply".to_string()], None));
         }
         // Everything changed so far goes in this one.

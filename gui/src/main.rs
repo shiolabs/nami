@@ -28,6 +28,7 @@ mod config_edit;
 #[allow(dead_code)]
 mod format;
 mod file_lines;
+mod folders;
 mod icons;
 #[allow(dead_code)]
 mod themes;

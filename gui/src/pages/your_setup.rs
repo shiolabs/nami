@@ -49,9 +49,21 @@ pub struct SetupFile {
     pub wrapped: bool,
     pub mutable: bool,
     pub source: Option<String>,
+    /// From a package folder your file lists: its file, and that file as said
+    /// (`dev/go/package.nami.yaml`); `at` is in it. None: your user.nami.yaml.
+    pub folder: Option<(PathBuf, String)>,
 }
 
 impl SetupFile {
+    /// Which it is on the page: its path, and its folder's file when it's from one (more than
+    /// one folder may set up the same file).
+    pub fn key(&self) -> String {
+        match &self.folder {
+            Some((_, shown)) => format!("{}\u{1f}{shown}", self.path),
+            None => self.path.clone(),
+        }
+    }
+
     pub fn is_settings(&self) -> bool {
         self.content.is_object() && !is_secret(&self.content)
     }
@@ -70,7 +82,7 @@ pub fn files_of(user: &Value) -> Vec<SetupFile> {
             Some(m) => (m.get("content").cloned().unwrap_or(Value::Null), m.contains_key("content"), m.get("mutable").and_then(Value::as_bool).unwrap_or(false), m.get("source").and_then(Value::as_str).map(String::from)),
             None => (v.clone(), false, false, None),
         };
-        out.push(SetupFile { path: path.to_string(), app, at, content, wrapped, mutable, source });
+        out.push(SetupFile { path: path.to_string(), app, at, content, wrapped, mutable, source, folder: None });
     };
     for e in packages(user) {
         let Some((name, setup)) = e.as_object().and_then(|m| m.iter().next()) else { continue };
@@ -85,6 +97,11 @@ pub fn files_of(user: &Value) -> Vec<SetupFile> {
         }
     }
     out
+}
+
+/// [`files_of`] for each package folder your file lists, each with its folder's file.
+pub fn folder_files_of(folders: &[crate::folders::Folder]) -> Vec<SetupFile> {
+    folders.iter().flat_map(|f| files_of(&f.value).into_iter().map(|s| SetupFile { folder: Some((f.file.clone(), f.shown.clone())), ..s })).collect()
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -211,7 +228,7 @@ pub fn home_files_of(list: &[HomeFile], given: &[SetupFile], home: &Path) -> Vec
                 Some(rest) => format!("~{rest}"),
                 None => h.from.clone(),
             };
-            SetupFile { path: format!("~/{}", h.file), app: h.package.clone(), at: Vec::new(), content: Value::Null, wrapped: false, mutable: false, source: Some(from) }
+            SetupFile { path: format!("~/{}", h.file), app: h.package.clone(), at: Vec::new(), content: Value::Null, wrapped: false, mutable: false, source: Some(from), folder: None }
         })
         .collect()
 }
@@ -341,8 +358,8 @@ fn field_key(file: &str, keys: &[String], was: &Value) -> String {
 }
 
 /// Sets each changed field in your file, where its entry is, then applies.
-fn save(g: &mut Shell, at: Vec<String>, wrapped: bool, file: String, fields: Vec<Field>, cx: &mut Context<Shell>) {
-    let Some(user) = g.file(false) else { return };
+fn save(g: &mut Shell, at: Vec<String>, wrapped: bool, file: String, folder: Option<PathBuf>, fields: Vec<Field>, cx: &mut Context<Shell>) {
+    let Some(user) = folder.or_else(|| g.file(false)) else { return };
     let mut ops = Vec::new();
     for f in &fields {
         let Some(entity) = g.your_setup.fields.get(&field_key(&file, &f.keys, &f.value)) else { continue };
@@ -384,7 +401,7 @@ fn settings_view(g: &mut Shell, f: &SetupFile, cx: &mut Context<Shell>) -> Div {
         } else if fl.value.is_array() || fl.value.is_object() {
             well(div()).text_size(px(text::CALLOUT)).font_family("Geist Mono").text_color(rgb(color::muted())).truncate().child(fl.value.to_string()).into_any_element()
         } else {
-            let entity = field(g, field_key(&f.path, &fl.keys, &fl.value), &shown(&fl.value), cx);
+            let entity = field(g, field_key(&f.key(), &fl.keys, &fl.value), &shown(&fl.value), cx);
             well(div()).font_family("Geist Mono").child(div().flex_1().min_w_0().child(entity)).into_any_element()
         };
         list = list.child(
@@ -397,8 +414,8 @@ fn settings_view(g: &mut Shell, f: &SetupFile, cx: &mut Context<Shell>) -> Div {
     if fields.is_empty() {
         list = list.child(div().p(px(14.)).child(quiet("No settings yet.")));
     }
-    let (at, wrapped, file) = (f.at.clone(), f.wrapped, f.path.clone());
-    div().flex().flex_col().gap(px(12.)).child(list).child(div().flex().child(grey("setup-save", "Save").on_click(cx.listener(move |g, _, _, cx| save(g, at.clone(), wrapped, file.clone(), fields.clone(), cx)))))
+    let (at, wrapped, file, folder) = (f.at.clone(), f.wrapped, f.key(), f.folder.clone().map(|(f, _)| f));
+    div().flex().flex_col().gap(px(12.)).child(list).child(div().flex().child(grey("setup-save", "Save").on_click(cx.listener(move |g, _, _, cx| save(g, at.clone(), wrapped, file.clone(), folder.clone(), fields.clone(), cx)))))
 }
 
 fn text_view(f: &SetupFile) -> Div {
@@ -415,7 +432,10 @@ fn file_detail(g: &mut Shell, f: &SetupFile, cx: &mut Context<Shell>) -> Div {
     let settings = f.is_settings();
     let as_text = g.your_setup.as_text || !settings;
     let head = div().flex().items_center().gap(px(10.))
-        .child(div().flex_1().min_w_0().child(div().text_size(px(text::HEADLINE)).font_weight(FontWeight::SEMIBOLD).child(title_of(g, f))).child(div().text_size(px(text::META)).font_family("Geist Mono").text_color(rgb(color::muted())).child(f.path.clone())))
+        .child(div().flex_1().min_w_0().child(div().text_size(px(text::HEADLINE)).font_weight(FontWeight::SEMIBOLD).child(title_of(g, f))).child(div().text_size(px(text::META)).font_family("Geist Mono").text_color(rgb(color::muted())).child(match &f.folder {
+            Some((_, shown)) => format!("{} · in {shown}", f.path),
+            None => f.path.clone(),
+        })))
         .when(settings, |d| {
             d.child(
                 filters(false)
@@ -494,7 +514,7 @@ fn shell_detail(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     sheet().flex_1().min_w_0().flex().flex_col().gap(px(14.)).px(px(20.)).py(px(18.))
         .child(div().child(div().text_size(px(text::HEADLINE)).font_weight(FontWeight::SEMIBOLD).child("Variables and Aliases")).child(div().text_size(px(text::META)).text_color(rgb(color::muted())).child("In every terminal, and the desktop's variables in its apps too.")))
         .child(list)
-        .child(div().flex().child(grey("shell-save", "Save").on_click(cx.listener(move |g, _, _, cx| save(g, Vec::new(), false, "shell".into(), fields.clone(), cx)))))
+        .child(div().flex().child(grey("shell-save", "Save").on_click(cx.listener(move |g, _, _, cx| save(g, Vec::new(), false, "shell".into(), None, fields.clone(), cx)))))
 }
 
 /// Under a file worth keeping: whose it is, and its secrets.
@@ -539,6 +559,7 @@ fn rename_line(file: &std::path::Path) -> Option<String> {
 
 pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     let mut files = files_of(&g.user);
+    files.extend(folder_files_of(&g.folders));
     let linked = home_files_of(&g.your_setup.home.files, &files, &home());
     files.extend(linked);
     let user = g.file(false);
@@ -599,19 +620,20 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     let changed: Vec<String> = g.your_setup.drift.as_ref().and_then(|d| d.as_ref().ok()).map(|d| d.iter().map(|d| format!("~/{}", d.file)).collect()).unwrap_or_default();
 
     let picked = g.your_setup.picked.clone().filter(|p| match p {
-        Picked::File(path) => files.iter().any(|f| f.path == *path),
+        Picked::File(key) => files.iter().any(|f| f.key() == *key),
         Picked::Found(rel) => g.your_setup.found.iter().any(|c| c.file == *rel),
         Picked::Shell => true,
     });
-    let picked = picked.or_else(|| files.first().map(|f| Picked::File(f.path.clone()))).unwrap_or(Picked::Shell);
+    let picked = picked.or_else(|| files.first().map(|f| Picked::File(f.key()))).unwrap_or(Picked::Shell);
     let narrow = crate::fit::narrower(640.);
     let mut list = div().when(!narrow, |d| d.w(px(320.)).flex_none()).when(narrow, |d| d.w_full()).flex().flex_col().gap(px(4.));
     let row_of = |g: &Shell, id: ElementId, f: &SetupFile, on: bool, cx: &mut Context<Shell>| {
-        let path = f.path.clone();
-        let sub = match &f.source {
-            Some(_) if f.at.is_empty() => f.path.clone(),
-            Some(_) => format!("{} · from your repo", f.path),
-            None => f.path.clone(),
+        let path = f.key();
+        let sub = match (&f.source, &f.folder) {
+            (Some(_), _) if f.at.is_empty() => f.path.clone(),
+            (Some(_), _) => format!("{} · from your repo", f.path),
+            (None, Some((_, shown))) => format!("{} · in {shown}", f.path),
+            (None, None) => f.path.clone(),
         };
         list_row(id, on)
             .child(picture(f, 28.))
@@ -627,13 +649,13 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     if !theirs.is_empty() {
         list = list.child(column_heading("With their apps"));
         for (i, f) in theirs.iter().enumerate() {
-            list = list.child(row_of(g, ElementId::NamedInteger("app-file".into(), i as u64), f, picked == Picked::File(f.path.clone()), cx));
+            list = list.child(row_of(g, ElementId::NamedInteger("app-file".into(), i as u64), f, picked == Picked::File(f.key()), cx));
         }
     }
     if !others.is_empty() {
         list = list.child(column_heading("Other files"));
         for (i, f) in others.iter().enumerate() {
-            list = list.child(row_of(g, ElementId::NamedInteger("other-file".into(), i as u64), f, picked == Picked::File(f.path.clone()), cx));
+            list = list.child(row_of(g, ElementId::NamedInteger("other-file".into(), i as u64), f, picked == Picked::File(f.key()), cx));
         }
     }
     if files.is_empty() {
@@ -682,7 +704,7 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
         }
     }
     let detail = match &picked {
-        Picked::File(path) => match files.iter().find(|f| f.path == *path) {
+        Picked::File(key) => match files.iter().find(|f| f.key() == *key) {
             Some(f) => file_detail(g, f, cx),
             None => shell_detail(g, cx),
         },

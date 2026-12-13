@@ -3,7 +3,8 @@
 //! developer, checks it, and keeps it on the Mac's own volume with a store path that links to it.
 //!
 //! A cask's apps go in Applications (nami Apps), a suite (a folder of apps) too; its programs
-//! (`binary`) are linked into the profile's bin, so they're in PATH; its fonts are copied into
+//! (`binary`) are linked into the profile's bin, so they're in PATH, and a `command_wrapper` is
+//! a script there that runs its program; its fonts are copied into
 //! ~/Library/Fonts (/Library/Fonts for everyone's); an installer package (`pkg`) runs as root
 //! only after a question that shows what runs (pkg.rs). Removing the cask removes each of them.
 //! One that needs another installer, steps run as it's installed, other casks or formulae is
@@ -303,15 +304,87 @@ pub struct Link {
     pub name: String,
     pub app: String,
     pub rest: String,
-    pub wrapper: bool,
+    pub wrapper: Option<Wrap>,
 }
 
-/// A program from the download, outside any app, linked into the profile's bin as `name`.
-#[derive(Debug, Clone, PartialEq)]
+/// A program from the download, outside any app, in the profile's bin as `name`: a symlink, or
+/// a wrapper script when the cask has a `command_wrapper`.
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Program {
     pub name: String,
-    /// Where it is in the download.
+    /// Where it is in the download; for a wrapper of macOS's own program (`/usr/bin/open`) or
+    /// one found in PATH (`java`), that program.
     pub source: String,
+    pub wrapper: Option<Wrap>,
+    /// The wrapper runs macOS's program or one in PATH, not one from the download.
+    pub system: bool,
+}
+
+/// What a `command_wrapper` script sets and passes: Homebrew's `env:` and `args:`. Its
+/// arguments come before the person's own.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Wrap {
+    pub args: Vec<Word>,
+    pub env: Vec<(String, Word)>,
+}
+
+/// A word of a wrapper's script: as it's written, or a file in the cask's download after what
+/// comes before it (`-Djava.library.path=`, then `DynamoDBLocal_lib`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Word {
+    Lit(String),
+    File { before: String, path: String },
+}
+
+impl Word {
+    fn shown(&self) -> String {
+        match self {
+            Word::Lit(s) => s.clone(),
+            Word::File { before, path } => format!("{before}{path}"),
+        }
+    }
+}
+
+impl Wrap {
+    /// ` with --cli` and ` (AGY_CLI_DISABLE_AUTO_UPDATE=true)`, or nothing.
+    fn shown(&self) -> String {
+        let mut s = String::new();
+        if !self.args.is_empty() {
+            s += &format!(" with {}", self.args.iter().map(Word::shown).collect::<Vec<_>>().join(" "));
+        }
+        if !self.env.is_empty() {
+            s += &format!(" ({})", self.env.iter().map(|(k, v)| format!("{k}={}", v.shown())).collect::<Vec<_>>().join(" "));
+        }
+        s
+    }
+}
+
+/// A wrapper's script: it sets the variables, then runs `program` with the arguments and the
+/// person's own. Every word is quoted, so the shell reads nothing in it.
+fn wrapper_script(program: &str, w: &Wrap, files: &Path) -> String {
+    let q = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
+    let word = |w: &Word| match w {
+        Word::Lit(s) => q(s),
+        Word::File { before, path } => q(&format!("{before}{}", files.join(path).display())),
+    };
+    let mut s = String::from("#!/bin/sh\n");
+    for (k, v) in &w.env {
+        s += &format!("export {k}={}\n", word(v));
+    }
+    s += &format!("exec {}", q(program));
+    for a in &w.args {
+        s += " ";
+        s += &word(a);
+    }
+    s += " \"$@\"\n";
+    s
+}
+
+fn write_script(at: &Path, text: &str) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::write(at, text)?;
+    std::fs::set_permissions(at, std::fs::Permissions::from_mode(0o755))?;
+    Ok(())
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -350,7 +423,7 @@ impl Plan {
 
     /// Where each part is in the download.
     fn sources(&self) -> impl Iterator<Item = &str> {
-        self.apps.iter().chain(&self.suites).map(|a| a.source.as_str()).chain(self.programs.iter().map(|p| p.source.as_str())).chain(self.fonts.iter().map(String::as_str)).chain(self.pkgs.iter().map(String::as_str))
+        self.apps.iter().chain(&self.suites).map(|a| a.source.as_str()).chain(self.programs.iter().filter(|p| !p.system).map(|p| p.source.as_str())).chain(self.fonts.iter().map(String::as_str)).chain(self.pkgs.iter().map(String::as_str))
     }
 }
 
@@ -366,10 +439,18 @@ pub fn effects(plan: &Plan, system: bool) -> Vec<String> {
         out.push(format!("puts the folder {}, with its apps, in Applications (nami Apps)", s.target));
     }
     for l in &plan.links {
-        out.push(format!("links the program {} into {path}, from {}", l.name, l.app));
+        match &l.wrapper {
+            Some(w) => out.push(format!("puts the command {} in {path}: a script that runs {} from {}{}", l.name, file_name(&l.rest), l.app, w.shown())),
+            None => out.push(format!("links the program {} into {path}, from {}", l.name, l.app)),
+        }
     }
     for p in &plan.programs {
-        out.push(format!("links the program {} into {path}", p.name));
+        match &p.wrapper {
+            Some(w) if p.system && p.source.contains('/') => out.push(format!("puts the command {} in {path}: a script that runs this Mac's {}{}", p.name, p.source, w.shown())),
+            Some(w) if p.system => out.push(format!("puts the command {} in {path}: a script that runs the {} found in PATH{}", p.name, p.source, w.shown())),
+            Some(w) => out.push(format!("puts the command {} in {path}: a script that runs {} from its download{}", p.name, p.source, w.shown())),
+            None => out.push(format!("links the program {} into {path}", p.name)),
+        }
     }
     for f in &plan.fonts {
         out.push(format!("copies the font {} into {fonts}", file_name(f)));
@@ -405,6 +486,7 @@ fn needs(kind: &str) -> Option<&'static str> {
         "artifact" | "stage_only" => "files put outside Applications",
         "app_image" => "an AppImage",
         "preflight" | "postflight" | "preflight_steps" | "postflight_steps" => "steps run as it's installed",
+        "generated_script" => "a shell script the cask spells out, written into its download",
         "binary" => "programs from its download outside its app, put in your PATH",
         _ => return None,
     })
@@ -521,6 +603,8 @@ pub fn plan(c: &Cask, here: &Platform) -> std::result::Result<Plan, String> {
         Some(_) => None,
     };
     let (mut apps, mut wants, mut programs, mut suites, mut fonts, mut pkgs) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    // Wrappers nami doesn't set up, each said: the rest of the cask is installed without them.
+    let mut wrappers_left: Vec<String> = Vec::new();
     let named = |source: &str, target: Option<&str>| -> String {
         target.and_then(|t| Path::new(t).file_name()).or_else(|| Path::new(source).file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
     };
@@ -558,11 +642,33 @@ pub fn plan(c: &Cask, here: &Platform) -> std::result::Result<Plan, String> {
                 "binary" => {
                     let Some(source) = list.first().and_then(Value::as_str) else { continue };
                     let target = option(&list, "target").map(String::from);
-                    programs.push((source.to_string(), target, false));
+                    // A shell's completions or a manual page put elsewhere in Homebrew's prefix
+                    // aren't programs.
+                    if target.as_deref().is_some_and(|t| t.starts_with("$HOMEBREW_PREFIX/") && !t.starts_with("$HOMEBREW_PREFIX/bin/")) {
+                        continue;
+                    }
+                    programs.push((source.to_string(), target, None));
                 }
+                // Homebrew writes a script into its bin that runs a program (`executable`), with
+                // `args` and `env`; or one the cask spells out whole (`content`).
                 "command_wrapper" => {
-                    let (Some(name_), Some(exe)) = (list.first().and_then(Value::as_str), option(&list, "executable")) else { continue };
-                    programs.push((exe.to_string(), Some(name_.to_string()), true));
+                    let Some(command) = list.first().and_then(Value::as_str) else { continue };
+                    let opts = list.get(1).and_then(Value::as_object);
+                    if opts.and_then(|o| o.get("content")).is_some_and(|c| !c.is_null()) {
+                        wrappers_left.push(format!("its command {command} is a shell script the cask spells out (a command_wrapper with content:), which nami doesn't write"));
+                        continue;
+                    }
+                    let Some(exe) = option(&list, "executable") else { continue };
+                    let strings = |v: Option<&Value>| -> Vec<String> {
+                        match v {
+                            Some(Value::Array(a)) => a.iter().map(|x| x.as_str().map(String::from).unwrap_or_else(|| x.to_string())).collect(),
+                            Some(Value::String(s)) => vec![s.clone()],
+                            _ => Vec::new(),
+                        }
+                    };
+                    let args = strings(opts.and_then(|o| o.get("args")));
+                    let env: Vec<(String, String)> = opts.and_then(|o| o.get("env")).and_then(Value::as_object).into_iter().flatten().map(|(k, v)| (k.clone(), v.as_str().map(String::from).unwrap_or_else(|| v.to_string()))).collect();
+                    programs.push((exe.to_string(), Some(command.to_string()), Some((args, env))));
                 }
                 "font" => {
                     let Some(source) = list.first().and_then(Value::as_str) else { continue };
@@ -588,7 +694,7 @@ pub fn plan(c: &Cask, here: &Platform) -> std::result::Result<Plan, String> {
                     pkgs.push(source.to_string());
                 }
                 k if IGNORED.contains(&k) => {}
-                k => wants.push(needs(k).map(String::from).unwrap_or_else(|| format!("what Homebrew calls {k}"))),
+                k => wants.push(match needs(k) { Some(n) => format!("{n} ({k})"), None => format!("what Homebrew calls {k}") }),
             }
         }
     }
@@ -600,8 +706,47 @@ pub fn plan(c: &Cask, here: &Platform) -> std::result::Result<Plan, String> {
     // else in the download (Homebrew's staged path, `$HOMEBREW_PREFIX/Caskroom/<token>/<version>/`).
     let staged = format!("$HOMEBREW_PREFIX/Caskroom/{}/{version}/", c.token);
     let (mut links, mut outside) = (Vec::new(), Vec::new());
-    for (source, target, wrapper) in programs {
-        let source = source.strip_prefix(&staged).unwrap_or(&source).to_string();
+    for (exe, target, wrapper) in programs {
+        let source = exe.strip_prefix(&staged).unwrap_or(&exe).to_string();
+        // A wrapper's words: as written, or a file in the download. One that names any other
+        // place of Homebrew's (`$APPDIR`, `$HOMEBREW_PREFIX/etc`) leaves the wrapper out.
+        let wrap = match &wrapper {
+            None => None,
+            Some((args, env)) => {
+                let command = target.clone().unwrap_or_default();
+                let word = |s: &str| -> std::result::Result<Word, String> {
+                    if s.contains(['\n', '\0']) {
+                        return Err(format!("its command {command} runs with a word over more than one line"));
+                    }
+                    match s.find(&staged).map(|at| (&s[..at], &s[at + staged.len()..])) {
+                        Some((before, path)) if inside(path) && !before.contains('$') && !path.contains('$') => Ok(Word::File { before: before.to_string(), path: path.to_string() }),
+                        _ if s.contains('$') => Err(format!("its command {command} runs with {s}, a place nami doesn't set up")),
+                        _ => Ok(Word::Lit(s.to_string())),
+                    }
+                };
+                let made = (|| -> std::result::Result<Wrap, String> {
+                    let mut w = Wrap::default();
+                    for a in args {
+                        w.args.push(word(a)?);
+                    }
+                    for (k, v) in env {
+                        let name_ok = k.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+                        if !name_ok {
+                            return Err(format!("its command {command} sets {k:?}, which isn't a variable's name"));
+                        }
+                        w.env.push((k.clone(), word(v)?));
+                    }
+                    Ok(w)
+                })();
+                match made {
+                    Ok(w) => Some(w),
+                    Err(why) => {
+                        wrappers_left.push(why);
+                        continue;
+                    }
+                }
+            }
+        };
         let in_app = |rest: &str, by_source: bool| -> Option<(String, String)> {
             // In a suite: the folder is what's in nami Apps.
             if let Some((s, inner)) = suites.iter().find_map(|s: &AppPart| Some((s, rest.strip_prefix(&format!("{}/", if by_source { &s.source } else { &s.target }))?))) {
@@ -620,23 +765,37 @@ pub fn plan(c: &Cask, here: &Platform) -> std::result::Result<Plan, String> {
         if program.is_empty() || program.starts_with('.') || program.contains(['/', '\n', '\'']) {
             continue;
         }
+        let taken = |links: &[Link], outside: &[Program]| links.iter().any(|l| l.name == program) || outside.iter().any(|p| p.name == program);
         match within {
+            // (A script in an app runs it from nami Apps: a file of the download isn't kept.)
+            Some(_) if wrap.as_ref().is_some_and(|w| w.args.iter().chain(w.env.iter().map(|(_, v)| v)).any(|w| matches!(w, Word::File { .. }))) => {
+                wrappers_left.push(format!("its command {program} runs its app with a file of its download, which nami doesn't keep beside an app"));
+            }
             Some((app, rest)) => {
-                if !links.iter().any(|l: &Link| l.name == program) {
-                    links.push(Link { name: program, app, rest, wrapper });
+                if !taken(&links, &outside) {
+                    links.push(Link { name: program, app, rest, wrapper: wrap });
                 }
             }
-            // A wrapper of something outside its app: left aside.
-            None if wrapper => {}
-            None if inside(&source) && !source.starts_with('$') => {
-                if !links.iter().any(|l: &Link| l.name == program) && !outside.iter().any(|p: &Program| p.name == program) {
-                    outside.push(Program { name: program, source });
+            None if inside(&source) && !source.starts_with('$') && (wrap.is_none() || exe.starts_with(&staged)) => {
+                if !taken(&links, &outside) {
+                    outside.push(Program { name: program, source, wrapper: wrap, system: false });
                 }
             }
+            // A wrapper of macOS's own program (`/usr/bin/open -na GoLand.app`), or of one in PATH.
+            None if wrap.is_some() && (["/usr/bin/", "/bin/", "/usr/sbin/", "/sbin/"].iter().any(|d| exe.strip_prefix(d).is_some_and(inside)) || (!exe.is_empty() && exe.chars().all(|c| c.is_ascii_alphanumeric() || "-_.+".contains(c)) && !exe.starts_with('.'))) => {
+                if !taken(&links, &outside) {
+                    outside.push(Program { name: program, source: exe, wrapper: wrap, system: true });
+                }
+            }
+            None if wrap.is_some() => wrappers_left.push(format!("its command {program} runs {exe}, somewhere nami doesn't go")),
             None => return Err(format!("nami can't install {name} yet: its program {program} is somewhere nami doesn't go ({source})")),
         }
     }
+    wrappers_left.dedup();
     if apps.is_empty() && suites.is_empty() && links.is_empty() && outside.is_empty() && fonts.is_empty() && pkgs.is_empty() {
+        if !wrappers_left.is_empty() {
+            return Err(format!("nami can't install {name} yet: {}", crate::tell::and_list(&wrappers_left)));
+        }
         return Err(format!("nami can't install {name} yet: it has nothing nami puts in place. {APP_ONLY}"));
     }
     // Without a checksum, only an app Apple has notarized vouches for the download; programs and
@@ -648,6 +807,9 @@ pub fn plan(c: &Cask, here: &Platform) -> std::result::Result<Plan, String> {
     if c.deprecated == Some(true) {
         let why = c.deprecation_reason.as_deref().map(|r| format!(" ({})", r.replace('_', " "))).unwrap_or_default();
         notes.push(format!("Homebrew has deprecated its cask of {name}{why}: it may go from Homebrew's casks"));
+    }
+    for w in &wrappers_left {
+        notes.push(format!("{name} is installed without one of its commands: {w}"));
     }
     Ok(Plan { token: c.token.clone(), name, version, url, sha256, headers, nested, apps, links, suites, programs: outside, fonts, pkgs, auto_updates: c.auto_updates == Some(true), notes })
 }
@@ -877,6 +1039,18 @@ pub fn page(token: &str) -> Result<Value> {
 }
 
 // ---------- Which of a file's packages are casks ----------
+
+/// What a Mac says of a nixpkgs package no binary cache has: nothing is built on a Mac, and
+/// where Homebrew may have it. `name` as it was asked for, `nixpkgs:` or not.
+pub fn not_built_on_a_mac(name: &str) -> String {
+    let name = crate::index::split_version(crate::index::strip_nixpkgs(name)).0;
+    let found = match (valid_token(name).then(|| known(name)).flatten(), crate::formulae::known(name)) {
+        (Some(true), _) => format!("Homebrew has a cask of it: nami install {PREFIX}{name}"),
+        (_, Some(true)) => format!("Homebrew has a formula of it: nami install {}{name}", crate::formulae::PREFIX),
+        _ => format!("Homebrew's casks and formulae may have it: nami search {name}, then cask:<name> or formula:<name>"),
+    };
+    format!("nami doesn't build packages on a Mac yet. {found}")
+}
 
 /// Nothing is built on a Mac, so only a ready-built package counts.
 pub fn ready_built(pkg: &crate::index::Package) -> bool {
@@ -1143,10 +1317,16 @@ pub fn show_tap(p: &str, commit: Option<&str>, system: bool) -> Result<(String, 
         Some(c) => c.to_string(),
         None => tap::newest_commit(&t)?,
     };
-    let v = tap::read(&tap::fetch(&t, &commit)?, &t.token).with_context(|| format!("reading {}'s cask {}", t.name(), t.token))?;
-    let here = Platform::here();
-    let c = Cask::read(&v, &here)?;
-    let plan = plan(&c, &here).map_err(anyhow::Error::msg)?;
+    let text = tap::fetch(&t, &commit)?;
+    Ok((tap_preview(p, &t, &commit, &text, &Platform::here(), system)?, commit))
+}
+
+/// What's shown of a tap's cask, read from its file at `commit`, before the question. A cask
+/// nami can't read or install is refused here, saying why: nothing is asked.
+fn tap_preview(p: &str, t: &tap::Tap, commit: &str, text: &str, here: &Platform, system: bool) -> Result<String> {
+    let v = tap::read(text, &t.token).with_context(|| format!("nami can't install {p}: reading {}'s cask {} (at {}), nothing was changed", t.name(), t.token, &commit[..12]))?;
+    let c = Cask::read(&v, here)?;
+    let plan = plan(&c, here).map_err(|e| anyhow::anyhow!("{e} (the tap {}'s cask, at {}); nothing was changed", t.name(), &commit[..12]))?;
     let mut out = format!("{p}: {} {}, from the tap {}\n", plan.name, plan.version, t.name());
     if let Some(d) = c.desc.as_deref().filter(|d| !d.trim().is_empty()) {
         out += &format!("  {d}\n");
@@ -1156,8 +1336,12 @@ pub fn show_tap(p: &str, commit: Option<&str>, system: bool) -> Result<(String, 
     for e in effects(&plan, system) {
         out += &format!("  {e}\n");
     }
-    Ok((out, commit))
+    for n in &plan.notes {
+        out += &format!("  {n}\n");
+    }
+    Ok(out)
 }
+
 /// Whether one of the cask's apps runs from nami Apps: that copy is what Spotlight and the
 /// Dock open.
 fn is_open(s: &Summary, folder: &Path) -> bool {
@@ -1602,9 +1786,18 @@ fn stage_apps(plan: &Plan, root: &Path, stage: &Path, folder: &Path) -> Result<(
         std::fs::rename(&from, &to).with_context(|| format!("moving {}", a.source))?;
     }
     if plan.keeps_files() {
-        for p in &plan.programs {
-            let found = within_download(root, &p.source).is_some_and(|f| f.is_file());
-            ensure!(found, "{}'s download has no program {} (or it leads out of the download)", plan.name, p.source);
+        for p in plan.programs.iter().filter(|p| !p.system) {
+            let found = within_download(root, &p.source).filter(|f| f.is_file());
+            ensure!(found.is_some(), "{}'s download has no program {} (or it leads out of the download)", plan.name, p.source);
+            // A program runs, whatever its archive said (Homebrew makes it so too). Its folder
+            // is read-only once kept, so it's now.
+            if let Some(f) = found {
+                use std::os::unix::fs::PermissionsExt;
+                let mode = f.metadata()?.permissions().mode();
+                if mode & 0o111 != 0o111 {
+                    std::fs::set_permissions(&f, std::fs::Permissions::from_mode(mode | 0o555))?;
+                }
+            }
         }
         // A font and an installer package are files of their own, not links.
         for f in plan.fonts.iter().chain(&plan.pkgs) {
@@ -1624,13 +1817,10 @@ fn stage_apps(plan: &Plan, root: &Path, stage: &Path, folder: &Path) -> Result<(
             continue;
         }
         let there = folder.join(&l.app).join(&l.rest);
-        if l.wrapper {
-            let script = format!("#!/bin/sh\nexec '{}' \"$@\"\n", there.display().to_string().replace('\'', "'\\''"));
-            std::fs::write(bin.join(&l.name), script)?;
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(bin.join(&l.name), std::fs::Permissions::from_mode(0o755))?;
-        } else {
-            std::os::unix::fs::symlink(&there, bin.join(&l.name))?;
+        match &l.wrapper {
+            // (Its words are as written: a file of the download isn't kept beside an app, `plan`.)
+            Some(w) => write_script(&bin.join(&l.name), &wrapper_script(&there.display().to_string(), w, Path::new("/")))?,
+            None => std::os::unix::fs::symlink(&there, bin.join(&l.name))?,
         }
     }
     Ok(())
@@ -1886,7 +2076,11 @@ fn link_apps(plan: &Plan, stage: &Path, kept: &Path) -> Result<()> {
                 crate::say!("warning: {} has two programs named {}; PATH has the first", plan.name, p.name);
                 continue;
             }
-            std::os::unix::fs::symlink(files.join(&p.source), &to)?;
+            match &p.wrapper {
+                Some(w) if p.system => write_script(&to, &wrapper_script(&p.source, w, &files))?,
+                Some(w) => write_script(&to, &wrapper_script(&files.join(&p.source).display().to_string(), w, &files))?,
+                None => std::os::unix::fs::symlink(files.join(&p.source), &to)?,
+            }
         }
     }
     if !plan.fonts.is_empty() {
@@ -2600,8 +2794,8 @@ mod tests {
         assert_eq!(chrome.apps[0].target, "Google Chrome.app");
         let code = planned("visual-studio-code", &ARM_SEQUOIA).unwrap();
         assert_eq!(code.links, vec![
-            Link { name: "code".into(), app: "Visual Studio Code.app".into(), rest: "Contents/Resources/app/bin/code".into(), wrapper: false },
-            Link { name: "code-tunnel".into(), app: "Visual Studio Code.app".into(), rest: "Contents/Resources/app/bin/code-tunnel".into(), wrapper: false },
+            Link { name: "code".into(), app: "Visual Studio Code.app".into(), rest: "Contents/Resources/app/bin/code".into(), wrapper: None },
+            Link { name: "code-tunnel".into(), app: "Visual Studio Code.app".into(), rest: "Contents/Resources/app/bin/code-tunnel".into(), wrapper: None },
         ]);
     }
 
@@ -2609,9 +2803,9 @@ mod tests {
     fn what_nami_doesnt_install_yet() {
         // Zoom's installer package would do; the steps it runs after aren't.
         let zoom = planned("zoom", &ARM_SEQUOIA).unwrap_err();
-        assert_eq!(zoom, "nami can't install Zoom yet: it needs steps run as it's installed. nami installs casks of apps, command-line programs, fonts and installer packages (.pkg).");
+        assert_eq!(zoom, "nami can't install Zoom yet: it needs steps run as it's installed (postflight_steps). nami installs casks of apps, command-line programs, fonts and installer packages (.pkg).");
         let docker = planned("docker-desktop", &ARM_SEQUOIA).unwrap_err();
-        assert_eq!(docker, format!("nami can't install Docker Desktop yet: it needs steps run as it's installed. {APP_ONLY}"));
+        assert_eq!(docker, format!("nami can't install Docker Desktop yet: it needs steps run as it's installed (postflight_steps). {APP_ONLY}"));
         // A cask that needs another, or Homebrew's formulae; one that's disabled.
         let mut v = fixture("rectangle");
         v["depends_on"] = serde_json::json!({ "cask": ["some-helper"] });
@@ -2649,8 +2843,8 @@ mod tests {
         let cli = planned("antigravity-cli", &ARM_SEQUOIA).unwrap();
         assert!(cli.apps.is_empty() && cli.links.is_empty() && cli.keeps_files());
         assert_eq!(cli.programs, vec![
-            Program { name: "antigravity".into(), source: "antigravity-cli-1.0.0/bin/agy".into() },
-            Program { name: "agy-helper".into(), source: "antigravity-cli-1.0.0/bin/agy-helper".into() },
+            Program { name: "antigravity".into(), source: "antigravity-cli-1.0.0/bin/agy".into(), ..Default::default() },
+            Program { name: "agy-helper".into(), source: "antigravity-cli-1.0.0/bin/agy-helper".into(), ..Default::default() },
         ]);
         assert_eq!(effects(&cli, false), ["links the program antigravity into your PATH", "links the program agy-helper into your PATH"]);
         assert_eq!(effects(&cli, true)[0], "links the program antigravity into everyone's PATH");
@@ -2663,7 +2857,7 @@ mod tests {
         assert_eq!(effects(&pkg, false), ["runs Apple's installer as root with Example-2.0.pkg (asks first, showing what it runs and puts in place)"]);
         let suite = planned("example-suite", &ARM_SEQUOIA).unwrap();
         assert_eq!(suite.suites, vec![AppPart { source: "Example Suite".into(), target: "Example Suite".into() }]);
-        assert_eq!(suite.links, vec![Link { name: "writer".into(), app: "Example Suite".into(), rest: "Example Writer.app/Contents/MacOS/writer".into(), wrapper: false }]);
+        assert_eq!(suite.links, vec![Link { name: "writer".into(), app: "Example Suite".into(), rest: "Example Writer.app/Contents/MacOS/writer".into(), wrapper: None }]);
         assert!(!suite.keeps_files());
         // What it does is in the list's summary, and so in `nami info`.
         let s = summarize(&fixture("example-pkg"), &ARM_SEQUOIA, &BTreeMap::new()).unwrap();
@@ -2802,6 +2996,142 @@ echo agy
         assert_eq!(within_download(&work.join("third"), "fonts/../fonts/x.ttf"), None);
         assert_eq!(within_download(&work.join("third"), "../third/fonts"), None);
         crate::store::remove_tree(&root).unwrap();
+    }
+
+    /// What's shown of a tap's cask before the question, and a refusal before it: nothing asked.
+    #[test]
+    fn a_taps_cask_shown_before_its_question() {
+        let t = tap::parse("steipete/tap/codexbar").unwrap();
+        let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/taps/steipete-codexbar.rb")).unwrap();
+        let commit = "dc1e29347c9c9a155f6a8dbc59dc86bcd862be7e";
+        let shown = tap_preview("cask:steipete/tap/codexbar", &t, commit, &text, &ARM_SEQUOIA, false).unwrap();
+        assert_eq!(shown, "cask:steipete/tap/codexbar: CodexBar 0.87.0, from the tap steipete/tap\n  Menu bar usage monitor for Codex and Claude\n  from github.com/steipete/homebrew-tap at dc1e29347c9c, not reviewed by nami or Homebrew\n  downloads from github.com\n  puts CodexBar.app in Applications (nami Apps)\n  links the program codexbar into your PATH, from CodexBar.app\n");
+        let old = Platform { arm: true, macos: (13, 6) };
+        let e = tap_preview("cask:steipete/tap/codexbar", &t, commit, &text, &old, false).unwrap_err();
+        assert_eq!(format!("{e:#}"), "CodexBar 0.87.0 needs macOS 14 or newer; this Mac has macOS 13.6 (the tap steipete/tap's cask, at dc1e29347c9c); nothing was changed");
+        let t = tap::parse("nikitabobko/tap/aerospace").unwrap();
+        let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/taps/nikitabobko-aerospace.rb")).unwrap();
+        let e = tap_preview("cask:nikitabobko/tap/aerospace", &t, commit, &text, &ARM_SEQUOIA, false).unwrap_err();
+        assert_eq!(format!("{e:#}"), "nami can't install cask:nikitabobko/tap/aerospace: reading nikitabobko/tap's cask aerospace (at dc1e29347c9c), nothing was changed: nami reads only a plain cask, and this one has Ruby's `Dir`");
+    }
+
+    /// Every cask Homebrew has, planned for an Apple silicon Mac: how many nami installs, and why
+    /// the rest aren't. `NAMI_CASKS_JSON=<formulae.brew.sh/api/cask.json, downloaded> cargo test
+    /// every_cask -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn every_cask_homebrew_has() {
+        let Some(file) = std::env::var_os("NAMI_CASKS_JSON") else { return };
+        let all: Vec<Value> = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+        let mut why: BTreeMap<String, usize> = BTreeMap::new();
+        let mut ok = 0;
+        for v in &all {
+            let Ok(c) = Cask::read(v, &ARM_TAHOE) else {
+                *why.entry("Homebrew's JSON in a shape nami doesn't know".into()).or_default() += 1;
+                continue;
+            };
+            match plan(&c, &ARM_TAHOE) {
+                Ok(_) => ok += 1,
+                Err(e) => {
+                    // What it says, without the cask's own name, version and paths.
+                    let mut key = e.replace(&c.shown(), "<cask>").replace(c.version.as_deref().unwrap_or("\0"), "<version>");
+                    key = key.split(" (").next().unwrap_or(&key).split(". nami installs").next().unwrap_or(&key).to_string();
+                    if let Some(at) = key.find("its program ").or_else(|| key.find("its command ")) {
+                        key = format!("{}{}", &key[..at], key[at..].split_once(' ').map(|(a, b)| format!("{a} … {}", b.split_once(' ').map_or("", |(_, r)| r))).unwrap_or_default());
+                    }
+                    *why.entry(key.chars().take(120).collect()).or_default() += 1;
+                }
+            }
+        }
+        println!("{ok} of {} casks install", all.len());
+        let mut list: Vec<_> = why.into_iter().collect();
+        list.sort_by(|a, b| b.1.cmp(&a.1));
+        for (k, n) in list {
+            println!("{n:6}  {k}");
+        }
+    }
+
+    /// Homebrew's cask of the Antigravity CLI (as its API had it): a `command_wrapper`, nothing
+    /// else. Its script sets the variable and runs the program from the download.
+    #[test]
+    fn a_command_wrapper_of_a_program_in_the_download() {
+        let cli = planned("antigravity-cli-wrapper", &ARM_SEQUOIA).unwrap();
+        let env = vec![("AGY_CLI_DISABLE_AUTO_UPDATE".to_string(), Word::Lit("true".into()))];
+        assert_eq!(cli.programs, vec![Program { name: "agy".into(), source: "antigravity".into(), wrapper: Some(Wrap { args: vec![], env }), system: false }]);
+        assert!(cli.apps.is_empty() && cli.links.is_empty() && cli.keeps_files() && cli.notes.is_empty());
+        assert_eq!(effects(&cli, false), ["puts the command agy in your PATH: a script that runs antigravity from its download (AGY_CLI_DISABLE_AUTO_UPDATE=true)"]);
+        assert!(cli.url.ends_with("/darwin-arm/cli_mac_arm64.tar.gz"));
+        assert!(planned("antigravity-cli-wrapper", &INTEL_SEQUOIA).unwrap().url.ends_with("/darwin-x64/cli_mac_x64.tar.gz"));
+
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("nami-casks-wrapper-{}", std::process::id()));
+        let _ = crate::store::remove_tree(&root);
+        let store = crate::store::Store::open_direct(&root, false).unwrap();
+        let (work, folder) = (root.join("work"), root.join("home/Applications/nami Apps"));
+        let download = work.join("unpacked");
+        std::fs::create_dir_all(&download).unwrap();
+        // (Not executable as unpacked: it's made so, as Homebrew does.)
+        std::fs::write(download.join("antigravity"), "#!/bin/sh\necho \"agy $AGY_CLI_DISABLE_AUTO_UPDATE $*\"\n").unwrap();
+        std::fs::set_permissions(download.join("antigravity"), std::fs::Permissions::from_mode(0o644)).unwrap();
+        let stage = work.join("stage");
+        stage_apps(&cli, &download, &stage, &folder).unwrap();
+        let kept = keep_apps(&store, &stage.join("Applications"), &store_name("antigravity-cli", &cli.version), &work).unwrap();
+        link_apps(&cli, &stage, &kept).unwrap();
+        let script = stage.join("bin/agy");
+        let program = kept.join(FILES).join("antigravity");
+        assert_eq!(std::fs::read_to_string(&script).unwrap(), format!("#!/bin/sh\nexport AGY_CLI_DISABLE_AUTO_UPDATE='true'\nexec '{}' \"$@\"\n", program.display()));
+        assert_eq!(std::fs::metadata(&script).unwrap().permissions().mode() & 0o777, 0o755);
+        assert_eq!(std::fs::metadata(&program).unwrap().permissions().mode() & 0o111, 0o111);
+        let out = std::process::Command::new(&script).args(["chat", "it's"]).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "agy true chat it's\n");
+        crate::store::remove_tree(&root).unwrap();
+    }
+
+    /// Homebrew's other wrappers: of an app's program with its arguments (Keka, XLD), of macOS's
+    /// `open` (GoLand), of a program in PATH with files of the download (DynamoDB Local), of one
+    /// with a file of its download (Prince). One spelled out whole, or of a program outside the
+    /// download, is left out, saying so; the rest of the cask is installed.
+    #[test]
+    fn the_wrappers_homebrew_has() {
+        let with = |cask: &str, artifacts: Value| {
+            let mut v = fixture(cask);
+            v["artifacts"] = artifacts;
+            plan(&Cask::read(&v, &ARM_SEQUOIA).unwrap(), &ARM_SEQUOIA)
+        };
+        let keka = with("rectangle", serde_json::json!([{ "app": ["Keka.app"] }, { "command_wrapper": ["keka", { "executable": "$APPDIR/Keka.app/Contents/MacOS/Keka", "args": ["--cli"] }], "target": "$HOMEBREW_PREFIX/bin/keka" }])).unwrap();
+        assert_eq!(keka.links, vec![Link { name: "keka".into(), app: "Keka.app".into(), rest: "Contents/MacOS/Keka".into(), wrapper: Some(Wrap { args: vec![Word::Lit("--cli".into())], env: vec![] }) }]);
+        assert_eq!(effects(&keka, false)[1], "puts the command keka in your PATH: a script that runs Keka from Keka.app with --cli");
+        let goland = with("rectangle", serde_json::json!([{ "app": ["GoLand.app"] }, { "command_wrapper": ["goland", { "executable": "/usr/bin/open", "args": ["-na", "GoLand.app", "--args"] }] }])).unwrap();
+        assert_eq!(goland.programs, vec![Program { name: "goland".into(), source: "/usr/bin/open".into(), wrapper: Some(Wrap { args: ["-na", "GoLand.app", "--args"].map(|a| Word::Lit(a.into())).to_vec(), env: vec![] }), system: true }]);
+        assert_eq!(effects(&goland, false)[1], "puts the command goland in your PATH: a script that runs this Mac's /usr/bin/open with -na GoLand.app --args");
+        assert_eq!(wrapper_script("/usr/bin/open", goland.programs[0].wrapper.as_ref().unwrap(), Path::new("/k/nami-files")), "#!/bin/sh\nexec '/usr/bin/open' '-na' 'GoLand.app' '--args' \"$@\"\n");
+        let staged = "$HOMEBREW_PREFIX/Caskroom/rectangle/2.0.5";
+        let dynamo = with("rectangle", serde_json::json!([{ "command_wrapper": ["dynamodb-local", { "executable": "java", "args": [format!("-Djava.library.path={staged}/DynamoDBLocal_lib"), "-jar", format!("{staged}/DynamoDBLocal.jar")] }] }]));
+        let dynamo = dynamo.unwrap();
+        let w = dynamo.programs[0].wrapper.as_ref().unwrap();
+        assert!(dynamo.programs[0].system && w.args[2] == Word::File { before: String::new(), path: "DynamoDBLocal.jar".into() }, "{dynamo:?}");
+        assert_eq!(effects(&dynamo, false), ["puts the command dynamodb-local in your PATH: a script that runs the java found in PATH with -Djava.library.path=DynamoDBLocal_lib -jar DynamoDBLocal.jar"]);
+        let prince = with("rectangle", serde_json::json!([{ "command_wrapper": ["prince", { "executable": format!("{staged}/prince-17/lib/prince/bin/prince"), "args": ["--prefix", format!("{staged}/prince-17/lib/prince")] }] }])).unwrap();
+        assert_eq!(prince.programs[0].source, "prince-17/lib/prince/bin/prince");
+        assert_eq!(wrapper_script("/k/nami-files/prince-17/lib/prince/bin/prince", prince.programs[0].wrapper.as_ref().unwrap(), Path::new("/k/nami-files")), "#!/bin/sh\nexec '/k/nami-files/prince-17/lib/prince/bin/prince' '--prefix' '/k/nami-files/prince-17/lib/prince' \"$@\"\n");
+        // Left out, said by what it is.
+        let gogs = with("rectangle", serde_json::json!([{ "command_wrapper": ["gogs", { "content": "#!/bin/sh\ncd x && ./gogs \"$@\"\n" }] }])).unwrap_err();
+        assert_eq!(gogs, "nami can't install Rectangle yet: its command gogs is a shell script the cask spells out (a command_wrapper with content:), which nami doesn't write");
+        let nudge = with("rectangle", serde_json::json!([{ "app": ["Rectangle.app"] }, { "command_wrapper": ["nudge", { "executable": "/Applications/Utilities/Nudge.app/Contents/MacOS/Nudge" }] }])).unwrap();
+        assert!(nudge.programs.is_empty() && nudge.links.is_empty());
+        assert_eq!(nudge.notes, ["Rectangle is installed without one of its commands: its command nudge runs /Applications/Utilities/Nudge.app/Contents/MacOS/Nudge, somewhere nami doesn't go"]);
+        let ndk = with("rectangle", serde_json::json!([{ "command_wrapper": ["ndk-gdb", { "executable": "$HOMEBREW_PREFIX/share/android-ndk/ndk-gdb" }] }])).unwrap_err();
+        assert!(ndk.contains("its command ndk-gdb runs $HOMEBREW_PREFIX/share/android-ndk/ndk-gdb, somewhere nami doesn't go"), "{ndk}");
+        let args = with("rectangle", serde_json::json!([{ "command_wrapper": ["x", { "executable": format!("{staged}/x"), "args": ["$HOME/.x"] }] }])).unwrap_err();
+        assert!(args.contains("its command x runs with $HOME/.x, a place nami doesn't set up"), "{args}");
+        let env = with("rectangle", serde_json::json!([{ "command_wrapper": ["x", { "executable": format!("{staged}/x"), "env": { "A B": "1" } }] }])).unwrap_err();
+        assert!(env.contains("isn't a variable's name"), "{env}");
+        // A script's words are quoted: the shell reads nothing in them.
+        let odd = Wrap { args: vec![Word::Lit("it's $(id)".into())], env: vec![("X".into(), Word::Lit("`id`".into()))] };
+        assert_eq!(wrapper_script("/a b/c", &odd, Path::new("/f")), "#!/bin/sh\nexport X='`id`'\nexec '/a b/c' 'it'\\''s $(id)' \"$@\"\n");
+        // A program's completions put in Homebrew's prefix aren't programs.
+        let comp = with("rectangle", serde_json::json!([{ "app": ["Rectangle.app"] }, { "binary": ["x/_rect", { "target": "$HOMEBREW_PREFIX/share/zsh/site-functions/_rect" }] }])).unwrap();
+        assert!(comp.programs.is_empty());
     }
 
     #[test]
@@ -2991,6 +3321,8 @@ echo agy
         ]);
         assert_eq!(want(&packages, None, |t| casks.contains(&t)).len(), 4);
         std::fs::remove_dir_all(&root).unwrap();
+        // A package no cache has a Mac build of: what's said, and where else to look.
+        assert_eq!(not_built_on_a_mac("nixpkgs:nami-no-such-tool@1.0"), "nami doesn't build packages on a Mac yet. Homebrew's casks and formulae may have it: nami search nami-no-such-tool, then cask:<name> or formula:<name>");
     }
 
     #[test]
@@ -3069,7 +3401,7 @@ echo agy
         // `code` leads to the copy in nami Apps; code-tunnel isn't in this app, so there's none.
         assert_eq!(std::fs::read_link(stage.join("bin/code")).unwrap(), folder.join("Visual Studio Code.app/Contents/Resources/app/bin/code"));
         assert!(stage.join("bin/code-tunnel").symlink_metadata().is_err());
-        let wrapped = Plan { links: vec![Link { name: "vsc".into(), app: "Visual Studio Code.app".into(), rest: "Contents/MacOS/Electron".into(), wrapper: true }], ..plan.clone() };
+        let wrapped = Plan { links: vec![Link { name: "vsc".into(), app: "Visual Studio Code.app".into(), rest: "Contents/MacOS/Electron".into(), wrapper: Some(Wrap::default()) }], ..plan.clone() };
         let _ = std::fs::remove_dir_all(&dir.join("unpacked"));
         unpack(&zip, &dir.join("unpacked"), &dir).unwrap();
         stage_apps(&wrapped, &dir.join("unpacked"), &dir.join("stage2"), folder).unwrap();

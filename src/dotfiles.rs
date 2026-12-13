@@ -213,12 +213,40 @@ pub fn command_here(package: &str) -> bool {
     names.iter().any(|n| dirs.iter().any(|d| d.join(n).is_file()))
 }
 
-/// Whether `package` is installed for you: in your setup (`listed`), the computer's, or as a
-/// command found here.
+/// Whether a command of `package`'s is here from outside nami: in PATH or the usual places,
+/// but not in nami's own profiles, where the setup says what's there. (A program the apply
+/// takes out is still in the profile while it runs.)
+pub fn command_outside_nami(package: &str) -> bool {
+    let plain = crate::config::entry_name(package);
+    let names: Vec<&str> = commands_of(plain).into_iter().chain([plain]).collect();
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let nami = [home.join(".local/state/nami/profile"), crate::migrate::here(), PathBuf::from(format!("/{}", crate::migrate::VAR)), PathBuf::from("/run/current-system")];
+    let nami_real: Vec<PathBuf> = nami.iter().filter_map(|n| n.canonicalize().ok()).collect();
+    let ours = |d: &Path| {
+        let real = d.canonicalize().unwrap_or_else(|_| d.to_path_buf());
+        nami.iter().any(|n| d.starts_with(n)) || nami_real.iter().any(|n| real.starts_with(n))
+    };
+    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+    dirs.extend([home.join(".local/bin")]);
+    dirs.extend(["/usr/bin", "/usr/local/bin", "/opt/homebrew/bin", "/bin"].map(PathBuf::from));
+    names.iter().any(|n| dirs.iter().filter(|d| !ours(d)).any(|d| d.join(n).is_file()))
+}
+
+fn commands_of(package: &str) -> Vec<&'static str> {
+    COMMANDS.iter().find(|(p, _)| *p == package).map(|(_, c)| c.to_vec()).unwrap_or_default()
+}
+
+/// Whether `package` is installed for you: in your setup (`listed`) or the computer's, or as a
+/// command from outside nami. A listed entry of another source counts by its name or its
+/// command: `cask:zed` is zed-editor.
 pub fn installed(package: &str, listed: &[String], system: &[String]) -> bool {
     let plain = crate::index::split_version(crate::config::entry_name(package)).0;
-    let named = |l: &String| crate::index::split_version(crate::config::entry_name(l)).0 == plain;
-    listed.iter().any(named) || system.iter().any(named) || command_here(plain)
+    let named = |l: &String| {
+        let l = crate::config::source_of(l).map_or(l.as_str(), |_| l.split_once(':').map_or(l.as_str(), |(_, n)| n));
+        let l = crate::index::split_version(crate::config::entry_name(l)).0;
+        l == plain || commands_of(plain).contains(&l)
+    };
+    listed.iter().any(named) || system.iter().any(named) || command_outside_nami(plain)
 }
 
 /// The computer's packages, as its nami file lists them (empty when it can't be read).
@@ -233,7 +261,7 @@ pub fn from_home_dir(rel: &str, v: &Value) -> bool {
 }
 
 /// home/'s files whose program isn't installed: taken out of `value` (a person's whole file,
-/// loaded), to be linked once it is. Returns each with its package.
+/// loaded), to be linked once it is. Returns each path (`~/...`) with its package.
 pub fn leave_out_uninstalled(value: &mut Value, base: &Path) -> Vec<(String, String)> {
     let listed = listed_names(value);
     let mut system: Option<Vec<String>> = None;
@@ -249,7 +277,7 @@ pub fn leave_out_uninstalled(value: &mut Value, base: &Path) -> Vec<(String, Str
         let system = system.get_or_insert_with(system_packages);
         if !installed(&pkg, &listed, system) {
             files.remove(&k);
-            out.push((rel, pkg));
+            out.push((format!("~/{rel}"), pkg));
         }
     }
     out
@@ -263,7 +291,7 @@ pub fn set_waiting(w: Vec<(String, String)>) {
     WAITING.with(|x| *x.borrow_mut() = w);
 }
 
-/// home/'s files the last file loaded left out, each with the package it waits for.
+/// home/'s files the last file loaded left out (`~/...`), each with the package it waits for.
 pub fn waiting() -> Vec<(String, String)> {
     WAITING.with(|x| x.borrow().clone())
 }
@@ -500,13 +528,26 @@ mod tests {
             return;
         }
         let out = leave_out_uninstalled(&mut v, &d);
-        assert_eq!(out, [(".config/zed/settings.json".to_string(), "zed-editor".to_string())]);
+        assert_eq!(out, [("~/.config/zed/settings.json".to_string(), "zed-editor".to_string())]);
         let files = v["files"].as_mapping().unwrap();
         assert!(files.contains_key("~/.vimrc") && files.contains_key("~/.config/zed/keymap.json"), "the explicit form and files of no program stay");
         // Listed: linked.
         let mut v: Value = serde_yaml::from_str(&format!("packages: [zed-editor]\nfiles:\n  ~/.config/zed/settings.json: {{ source: {}/home/.config/zed/settings.json }}\n", d.display())).unwrap();
         assert!(leave_out_uninstalled(&mut v, &d).is_empty());
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// A program counts by its listed entry of any source, or a command from outside nami: one
+    /// only nami's profile still has is going with this apply.
+    #[test]
+    fn installed_means_in_the_setup_or_outside_nami() {
+        assert!(installed("zed-editor", &["cask:zed".into()], &[]));
+        assert!(installed("helix", &["nixpkgs:helix@25.01".into()], &[]));
+        assert!(installed("zed-editor", &[], &["zed-editor".into()]));
+        assert!(!installed("nami-no-such-program", &["jq".into()], &[]));
+        if Path::new("/bin/sh").is_file() {
+            assert!(command_outside_nami("sh"), "sh from the distribution");
+        }
     }
 
     #[test]

@@ -249,10 +249,10 @@ pub fn spec_entry<'a>(spec: &'a Value, rel: &str) -> Option<(Vec<String>, &'a Va
     if let Some(v) = spec.get("files").and_then(|f| f.get(key.as_str())) {
         return Some((vec!["files".into(), key], v));
     }
-    spec.get("packages")?.as_sequence()?.iter().find_map(|p| {
-        let (name, setup) = p.as_mapping().filter(|m| m.len() == 1)?.iter().next()?;
-        let v = setup.get(key.as_str())?;
-        Some((vec!["packages".into(), format!("- {}", name.as_str()?), key.clone()], v))
+    // Under a package, listed by itself or in a group (`- nixpkgs:` listing `- fish:`).
+    crate::config::setups(spec).into_iter().find_map(|s| {
+        let v = s.setup.get(key.as_str())?;
+        Some(([s.path(), vec![key.clone()]].concat(), v))
     })
 }
 
@@ -296,6 +296,11 @@ mod tests {
         assert_eq!(spec_path(&at, v.get("content").is_some(), &["a".into()]), ["packages", "- vscode", "~/.config/Code/User/settings.json", "content", "a"]);
         assert_eq!(spec_entry(&spec, ".gitconfig").unwrap().0, ["files", "~/.gitconfig"]);
         assert!(spec_entry(&spec, ".nope").is_none());
+        // In a group of one source's packages.
+        let spec: Value = serde_yaml::from_str("packages:\n  - nixpkgs:\n      - jq\n      - fish:\n          ~/.config/fish/config.fish: { source: ./files/config.fish }\n").unwrap();
+        let (at, v) = spec_entry(&spec, ".config/fish/config.fish").unwrap();
+        assert_eq!(at, ["packages", "- nixpkgs", "- fish", "~/.config/fish/config.fish"]);
+        assert_eq!(v["source"], "./files/config.fish");
     }
 
     #[test]

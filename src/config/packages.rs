@@ -11,7 +11,8 @@ pub(crate) fn versioned_packages(value: &mut Value, name: &str) -> anyhow::Resul
 /// the text written: 3.10, not 3.1.
 pub(crate) fn versioned_list(list: Option<&mut Value>, name: &str) -> anyhow::Result<()> {
     let Some(items) = list.and_then(Value::as_sequence_mut) else { return Ok(()) };
-    let bad = || anyhow::anyhow!("{name}: packages: an entry is a name, or `name: version`");
+    ungroup(items, name)?;
+    let bad =|| anyhow::anyhow!("{name}: packages: an entry is a name, or `name: version`");
     for item in items.iter_mut() {
         if let Value::String(s) = item {
             *s = crate::index::strip_nixpkgs(s).to_string();
@@ -31,6 +32,66 @@ pub(crate) fn versioned_list(list: Option<&mut Value>, name: &str) -> anyhow::Re
     Ok(())
 }
 
+/// The sources a `packages:` entry can name with a prefix, each without its `:`.
+pub fn sources() -> Vec<&'static str> {
+    let mut out = vec!["nixpkgs", "cask", "formula", "appstore", "flathub", "aur", "github"];
+    out.extend(crate::langs::Lang::ALL.iter().map(|l| l.prefix().trim_end_matches(':')));
+    out
+}
+
+/// The source an entry names with its prefix: `cask` for `cask:ghostty`.
+pub fn source_of(entry: &str) -> Option<&'static str> {
+    sources().into_iter().find(|s| entry.strip_prefix(s).is_some_and(|r| r.starts_with(':')))
+}
+
+/// A group of one source's packages, as written: `- cask:` with a list under it. A version or
+/// setup under a name is that package's own (`- go: 1.22`, `- go:` with settings): only a list
+/// makes a group.
+pub fn group_of(item: &Value) -> Option<(&str, &Vec<Value>)> {
+    let (k, v) = item.as_mapping().filter(|m| m.len() == 1)?.iter().next()?;
+    Some((k.as_str()?, v.as_sequence()?))
+}
+
+/// The packages a group lists, each as its own entry: `- cask: [ghostty]` is `- cask:ghostty`,
+/// and `- nodejs: 22` under `- nixpkgs:` is `- nixpkgs:nodejs: 22`.
+pub fn ungroup(items: &mut Vec<Value>, name: &str) -> anyhow::Result<()> {
+    if !items.iter().any(|i| group_of(i).is_some()) {
+        return Ok(());
+    }
+    let mut out = Vec::with_capacity(items.len());
+    for item in std::mem::take(items) {
+        let Some((source, list)) = group_of(&item) else {
+            out.push(item);
+            continue;
+        };
+        let all = sources();
+        anyhow::ensure!(all.contains(&source), "{name}: packages: {source}: a list under a name is a group of one source's packages, and {source} isn't a source: {}", all.join(", "));
+        for i in list {
+            out.push(grouped_entry(source, i, name)?);
+        }
+    }
+    *items = out;
+    Ok(())
+}
+
+fn grouped_entry(source: &str, item: &Value, name: &str) -> anyhow::Result<Value> {
+    let entry = |n: &str| -> anyhow::Result<Value> {
+        let alone = n.split_once(':').map_or(n, |(_, r)| r).trim_start_matches(['.', '/', '~']);
+        anyhow::ensure!(!n.is_empty() && source_of(n).is_none() && !n.starts_with(['.', '/', '~']), "{name}: packages: {source}: {n}: under `- {source}:` each is a name alone, like `- {alone}`");
+        Ok(Value::String(format!("{source}:{n}")))
+    };
+    match item {
+        Value::Mapping(m) if m.len() == 1 => {
+            let (k, v) = m.iter().next().unwrap();
+            let k = crate::yaml_text::scalar_text(k).ok_or_else(|| anyhow::anyhow!("{name}: packages: {source}: each is a name"))?;
+            anyhow::ensure!(!v.is_sequence(), "{name}: packages: {source}: {k}: a group is a list of names, not of groups");
+            Ok(Value::Mapping(serde_yaml::Mapping::from_iter([(entry(&k)?, v.clone())])))
+        }
+        Value::Mapping(_) | Value::Sequence(_) | Value::Null => anyhow::bail!("{name}: packages: {source}: each is a name, `name: version`, or a name with its setup under it"),
+        scalar => entry(&crate::yaml_text::scalar_text(scalar).unwrap_or_default()),
+    }
+}
+
 /// `packages:` as written: `- ripgrep`, `- firefox: 150`, or `- git:` with that package's
 /// files, settings, `service:`, `login-shell:` and `version:` under it. Read into the list
 /// nami works with, what's under each moving to the file's own keys.
@@ -44,7 +105,11 @@ pub fn package_map(v: &mut Value, name: &str) -> anyhow::Result<()> {
     anyhow::ensure!(!m.contains_key("replace-in"), "{name}: replace-in: isn't a key: what's replaced in one package goes under it: `replace:` under `- firefox:`, with `libpng: ./libpng-fix` under that");
     let items = match m.get("packages") {
         None => return Ok(()),
-        Some(Value::Sequence(p)) => p.clone(),
+        Some(Value::Sequence(p)) => {
+            let mut p = p.clone();
+            ungroup(&mut p, name)?;
+            p
+        }
         Some(Value::Null) => Vec::new(),
         Some(_) => anyhow::bail!("{name}: packages: a list, `- name` a line (`- firefox: 150` for a version, `- git:` with its setup under it)"),
     };
@@ -220,8 +285,9 @@ pub fn add_package(text: &str, name: &str) -> anyhow::Result<Vec<crate::config_e
     let given = name;
     let name = crate::index::strip_nixpkgs(name);
     let (plain, version) = crate::index::split_version(name);
-    let mut ops = Vec::new();
-    for (have, written) in listed_packages(text) {
+    let mut removes = Vec::new();
+    let mut at = None;
+    for (have, written, path) in listed_at(text) {
         if crate::index::split_version(&have).0 != plain {
             continue;
         }
@@ -229,11 +295,19 @@ pub fn add_package(text: &str, name: &str) -> anyhow::Result<Vec<crate::config_e
             return Ok(Vec::new());
         }
         anyhow::ensure!(!written.as_mapping().and_then(|m| m.values().next()).is_some_and(Value::is_mapping), "{plain} has its own setup in the file: change its version: there");
-        ops.push(Op::Remove { path: vec!["packages".into()], value: written });
+        at.get_or_insert(path.clone());
+        removes.push(Op::Remove { path, value: written });
     }
+    // In place of the version it replaces, else in its source's group when the file has one.
+    let at = at.or_else(|| group_path(text, given)).unwrap_or_else(|| vec!["packages".into()]);
+    let in_group = at.last().is_some_and(|s| s.starts_with("- "));
     let written = match version {
         Some(v) => given.strip_suffix(v).and_then(|g| g.strip_suffix('@')).unwrap_or(plain),
         None => given,
+    };
+    let written = match source_of(written) {
+        Some(_) if in_group => written.split_once(':').map_or(written, |(_, r)| r),
+        _ => written,
     };
     let item = match version {
         None => Value::from(written),
@@ -242,18 +316,27 @@ pub fn add_package(text: &str, name: &str) -> anyhow::Result<Vec<crate::config_e
             Value::Mapping(serde_yaml::Mapping::from_iter([(Value::from(written), ver)]))
         }
     };
-    ops.push(Op::Add { path: vec!["packages".into()], value: item });
-    Ok(ops)
+    let add = Op::Add { path: at, value: item };
+    // In a group the new one goes in first, so the group isn't left empty in between.
+    Ok(if in_group { std::iter::once(add).chain(removes).collect() } else { removes.into_iter().chain([add]).collect() })
+}
+
+/// The group `- cask:` (in the file's own `packages:`) an entry with that prefix goes in.
+fn group_path(text: &str, entry: &str) -> Option<Vec<String>> {
+    let source = source_of(entry)?;
+    let value: Value = crate::yaml_text::from_str(text).ok()?;
+    let found = value.get("packages")?.as_sequence()?.iter().any(|i| group_of(i).is_some_and(|(s, _)| s == source));
+    found.then(|| vec!["packages".into(), format!("- {source}")])
 }
 
 /// The edits that take package `name`, at any version, out of a file with what's under it.
 pub fn remove_package(text: &str, name: &str) -> Vec<crate::config_edit::Op> {
     let name = crate::index::strip_nixpkgs(name);
     let plain = crate::index::split_version(name).0;
-    listed_packages(text)
+    listed_at(text)
         .into_iter()
-        .filter(|(have, _)| have == name || crate::index::split_version(have).0 == plain)
-        .map(|(_, written)| crate::config_edit::Op::Remove { path: vec!["packages".into()], value: written })
+        .filter(|(have, _, _)| have == name || crate::index::split_version(have).0 == plain)
+        .map(|(_, written, path)| crate::config_edit::Op::Remove { path, value: written })
         .collect()
 }
 
@@ -281,37 +364,100 @@ pub fn same_package(have: &str, name: &str, base: &Path) -> bool {
 pub fn remove_package_in(text: &str, name: &str, base: &Path) -> Vec<crate::config_edit::Op> {
     let name = crate::index::strip_nixpkgs(name);
     let plain = crate::index::split_version(name).0;
-    listed_packages(text)
+    listed_at(text)
         .into_iter()
-        .filter(|(have, _)| crate::index::split_version(have).0 == plain || same_package(have, name, base))
-        .map(|(_, written)| crate::config_edit::Op::Remove { path: vec!["packages".into()], value: written })
+        .filter(|(have, _, _)| crate::index::split_version(have).0 == plain || same_package(have, name, base))
+        .map(|(_, written, path)| crate::config_edit::Op::Remove { path, value: written })
         .collect()
 }
 
 /// A file's own `packages:` entries: as nami reads each, and as written, to edit it.
 pub fn listed_packages(text: &str) -> Vec<(String, Value)> {
+    listed_at(text).into_iter().map(|(n, w, _)| (n, w)).collect()
+}
+
+/// [`listed_packages`], each with the list it's in: `packages`, a group there (`packages`,
+/// `- cask`).
+pub fn listed_at(text: &str) -> Vec<(String, Value, Vec<String>)> {
     let value: Value = crate::yaml_text::from_str(text).unwrap_or_default();
-    let Some(items) = value.get("packages").and_then(Value::as_sequence) else { return Vec::new() };
-    items
-        .iter()
-        .filter_map(|item| {
-            let plain = match item {
-                Value::Mapping(m) if m.len() == 1 => {
-                    let (k, v) = m.iter().next()?;
-                    match v {
-                        Value::Mapping(own) => match own.get("version") {
-                            Some(ver) => Value::Mapping(serde_yaml::Mapping::from_iter([(k.clone(), ver.clone())])),
-                            None => k.clone(),
-                        },
-                        Value::Null => k.clone(),
-                        _ => item.clone(),
+    listed_in(&value).into_iter().map(|(n, w, at)| (n, w.clone(), at)).collect()
+}
+
+/// [`listed_at`] for a file read already.
+pub fn listed_in(value: &Value) -> Vec<(String, &Value, Vec<String>)> {
+    let at = vec!["packages".to_string()];
+    let mut out = Vec::new();
+    for item in value.get("packages").and_then(Value::as_sequence).into_iter().flatten() {
+        match group_of(item).filter(|(s, _)| sources().contains(s)) {
+            Some((source, items)) => {
+                let group = [at.clone(), vec![format!("- {source}")]].concat();
+                for i in items {
+                    if let Some(n) = grouped_entry(source, i, "").ok().as_ref().and_then(read_name) {
+                        out.push((n, i, group.clone()));
                     }
                 }
-                _ => item.clone(),
-            };
-            let mut list = Value::Sequence(vec![plain]);
-            versioned_list(Some(&mut list), "").ok()?;
-            Some((list.as_sequence()?.first()?.as_str()?.to_string(), item.clone()))
+            }
+            None => {
+                if let Some(n) = read_name(item) {
+                    out.push((n, item, at.clone()));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// A package written with its setup under it: `- fish:` with `login-shell: true` under it,
+/// in `packages:` or in a group there (`- nixpkgs:` listing it).
+pub struct Setup<'a> {
+    /// As written: `fish`.
+    pub key: String,
+    /// The list it's in, as [`crate::config_edit`]'s paths go: `packages`, `- nixpkgs`.
+    pub list: Vec<String>,
+    pub setup: &'a serde_yaml::Mapping,
+}
+
+impl Setup<'_> {
+    /// Its own path: `packages`, `- nixpkgs`, `- fish`.
+    pub fn path(&self) -> Vec<String> {
+        [self.list.clone(), vec![format!("- {}", self.key)]].concat()
+    }
+
+    /// The item as written, `{ fish: { login-shell: true } }`, to edit its list with.
+    pub fn item(&self) -> Value {
+        Value::Mapping(serde_yaml::Mapping::from_iter([(Value::from(self.key.as_str()), Value::Mapping(self.setup.clone()))]))
+    }
+}
+
+/// Each package of a file (read already) that has its setup under it, grouped or not.
+pub fn setups(value: &Value) -> Vec<Setup<'_>> {
+    listed_in(value)
+        .into_iter()
+        .filter_map(|(_, written, list)| {
+            let (k, v) = written.as_mapping().filter(|m| m.len() == 1)?.iter().next()?;
+            Some(Setup { key: crate::yaml_text::scalar_text(k)?, list, setup: v.as_mapping()? })
         })
         .collect()
 }
+
+/// An entry's name as nami reads it: `firefox@150` for `- firefox: 150`.
+fn read_name(item: &Value) -> Option<String> {
+    let plain = match item {
+        Value::Mapping(m) if m.len() == 1 => {
+            let (k, v) = m.iter().next()?;
+            match v {
+                Value::Mapping(own) => match own.get("version") {
+                    Some(ver) => Value::Mapping(serde_yaml::Mapping::from_iter([(k.clone(), ver.clone())])),
+                    None => k.clone(),
+                },
+                Value::Null => k.clone(),
+                _ => item.clone(),
+            }
+        }
+        _ => item.clone(),
+    };
+    let mut list = Value::Sequence(vec![plain]);
+    versioned_list(Some(&mut list), "").ok()?;
+    Some(list.as_sequence()?.first()?.as_str()?.to_string())
+}
+

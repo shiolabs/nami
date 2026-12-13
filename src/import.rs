@@ -2336,11 +2336,32 @@ pub fn merge(text: &str, found: &Found, tier: Tier, source_name: &str) -> Result
         }
     }
     if let Some(sh) = found.login_shell.as_ref().filter(|_| existing.get("login-shell").is_none()) {
-        let has = crate::config::listed_packages(&text).into_iter().find(|(n, _)| crate::index::split_version(n).0 == sh);
-        if !has.as_ref().is_some_and(|(_, w)| w.get(sh.as_str()).and_then(|o| o.get("login-shell")).is_some()) {
-            ops.extend(has.map(|(_, w)| Op::Remove { path: path(&["packages"]), value: w }));
-            let own = Mapping::from_iter([(Value::from("login-shell"), Value::Bool(true))]);
-            ops.push(Op::Add { path: path(&["packages"]), value: Value::Mapping(Mapping::from_iter([(Value::from(sh.as_str()), Value::Mapping(own))])) });
+        // Where it's listed already, by itself or in a group (`- nixpkgs:` listing `- fish`).
+        let has = crate::config::listed_at(&text).into_iter().find(|(n, _, _)| crate::index::split_version(n).0 == sh);
+        let own_setup = |w: &Value| w.as_mapping().filter(|m| m.len() == 1).and_then(|m| m.values().next()).and_then(Value::as_mapping).cloned();
+        if !has.as_ref().is_some_and(|(_, w, _)| own_setup(w).is_some_and(|o| o.contains_key("login-shell"))) {
+            let mut shell = Mapping::from_iter([(Value::from("login-shell"), Value::Bool(true))]);
+            match has {
+                // `login-shell: true` goes under it there, its other setup kept.
+                Some((_, w, list)) => {
+                    let key = match &w {
+                        Value::Mapping(m) => m.keys().next().and_then(crate::yaml_text::scalar_text),
+                        v => crate::yaml_text::scalar_text(v),
+                    }
+                    .unwrap_or_else(|| sh.clone());
+                    let item = [list, vec![format!("- {key}")]].concat();
+                    if own_setup(&w).is_none() {
+                        // `- fish: 3.7` keeps its version, under it.
+                        if let Some(v) = w.as_mapping().and_then(|m| m.values().next()).filter(|v| !v.is_null()) {
+                            shell.insert("version".into(), v.clone());
+                        }
+                        ops.push(Op::Replace { path: item[..item.len() - 1].to_vec(), value: w, with: Value::Mapping(Mapping::from_iter([(Value::from(key.as_str()), Value::Mapping(shell))])) });
+                    } else {
+                        ops.push(Op::Set { path: [item, vec!["login-shell".into()]].concat(), value: Value::Bool(true) });
+                    }
+                }
+                None => ops.push(Op::Add { path: path(&["packages"]), value: Value::Mapping(Mapping::from_iter([(Value::from(sh.as_str()), Value::Mapping(shell))])) }),
+            }
             added.push(format!("login-shell {sh} (terminals open it)"));
         }
     }
@@ -2473,7 +2494,7 @@ pub fn merge(text: &str, found: &Found, tier: Tier, source_name: &str) -> Result
 
 fn op_label(op: &Op) -> String {
     match op {
-        Op::Set { path, .. } | Op::Add { path, .. } | Op::Unset { path } | Op::Remove { path, .. } => path.join("."),
+        Op::Set { path, .. } | Op::Add { path, .. } | Op::Unset { path } | Op::Remove { path, .. } | Op::Replace { path, .. } => path.join("."),
     }
 }
 
@@ -3107,6 +3128,30 @@ mod tests {
         let (text, _, _) = merge(&text, &more, Tier::Project, "shell.nix").unwrap();
         let (env_at, notes_at) = (text.find("EXTRA: '1'").unwrap(), text.find("# Not converted from flake.nix").unwrap());
         assert!(env_at < notes_at && text.ends_with("\n\n# Not converted from shell.nix (nami import):\n#   something: a reason\n"), "{text}");
+    }
+
+    #[test]
+    fn a_login_shell_goes_under_its_package_where_it_is() {
+        let f = Found { login_shell: Some("fish".into()), ..Default::default() };
+        let cases = [
+            // In a group: under it there, its comment kept, not listed again.
+            ("packages:\n  - nixpkgs:\n      - jq\n      - fish  # mine\n", "packages:\n  - nixpkgs:\n      - jq\n      - fish:  # mine\n          login-shell: true\n"),
+            // In a group with its own setup: that stays.
+            (
+                "packages:\n  - nixpkgs:\n      - fish:\n          ~/.config/fish/config.fish: { source: ./home/config.fish }\n      - jq\n",
+                "packages:\n  - nixpkgs:\n      - fish:\n          ~/.config/fish/config.fish: { source: ./home/config.fish }\n          login-shell: true\n      - jq\n",
+            ),
+            // By itself, as written.
+            ("packages:\n  - nixpkgs:fish\n  - jq\n", "packages:\n  - nixpkgs:fish:\n      login-shell: true\n  - jq\n"),
+            ("packages:\n  - jq\n", "packages:\n  - jq\n  - fish:\n      login-shell: true\n"),
+        ];
+        for (before, after) in cases {
+            let (text, added, _) = merge(before, &f, Tier::User, "home.nix").unwrap();
+            assert_eq!(text, after);
+            assert_eq!(added, ["login-shell fish (terminals open it)"]);
+            let (again, added, _) = merge(&text, &f, Tier::User, "home.nix").unwrap();
+            assert!(again == text && added.is_empty(), "{again}");
+        }
     }
 
     /// A scratch folder for a nami file, with the files it links written in it.

@@ -313,6 +313,92 @@ pub fn list_at(file: &Value, key: &str) -> Vec<String> {
     file.get(key).and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).map(String::from).collect()).unwrap_or_default()
 }
 
+/// What a file's `packages:` lists, each package its own entry: a group (`- cask:` with a list
+/// under it) is its packages, each with the prefix (`cask:ghostty`; `- nodejs: 22` under
+/// `- nixpkgs:` is `nixpkgs:nodejs: 22`), as nami reads it.
 pub fn packages(file: &Value) -> Vec<Value> {
-    file.get("packages").and_then(Value::as_array).cloned().unwrap_or_default()
+    let mut out = Vec::new();
+    for item in file.get("packages").and_then(Value::as_array).into_iter().flatten() {
+        match group_of(item) {
+            Some((source, list)) => out.extend(list.iter().map(|i| prefixed(source, i))),
+            None => out.push(item.clone()),
+        }
+    }
+    out
+}
+
+/// The sources a group can be of: nami's src/config/packages.rs `sources()`.
+const GROUP_SOURCES: &[&str] = &["nixpkgs", "cask", "formula", "appstore", "flathub", "aur", "github", "pypi", "npm", "crates", "go", "gem", "dotnet", "hackage", "luarocks"];
+
+/// `- cask:` with a list under it: its source and its list. Only a list makes a group (`- go:
+/// 1.22` is go at 1.22).
+fn group_of(item: &Value) -> Option<(&str, &Vec<Value>)> {
+    let m = item.as_object().filter(|m| m.len() == 1)?;
+    let (k, v) = m.iter().next()?;
+    GROUP_SOURCES.contains(&k.as_str()).then_some((k.as_str(), v.as_array()?))
+}
+
+fn prefixed(source: &str, item: &Value) -> Value {
+    match item {
+        Value::String(s) => Value::String(format!("{source}:{s}")),
+        Value::Object(m) if m.len() == 1 => Value::Object(m.iter().map(|(k, v)| (format!("{source}:{k}"), v.clone())).collect()),
+        other => other.clone(),
+    }
+}
+
+/// Where `entry` (one of [`packages`]) is in the file, for `nami config json`: `packages` and
+/// the item itself, or in a group, `packages` > `- cask` and the item as the group has it.
+pub fn listed_at(file: &Value, entry: &Value) -> (Vec<String>, Value) {
+    for item in file.get("packages").and_then(Value::as_array).into_iter().flatten() {
+        if let Some((source, list)) = group_of(item) {
+            if let Some(i) = list.iter().find(|i| same_entry(&prefixed(source, i), entry)) {
+                return (vec!["packages".into(), format!("- {source}")], i.clone());
+            }
+        }
+    }
+    (vec!["packages".into()], entry.clone())
+}
+
+/// The edit that takes `entry` out of the file, wherever it's listed.
+pub fn remove_op(file: &Value, entry: &Value) -> Value {
+    let (path, value) = listed_at(file, entry);
+    serde_json::json!({ "remove": { "path": path, "value": value } })
+}
+
+/// The edits that put `with` where `entry` is: in its place, or for one in a group, out of
+/// the group and into `packages:` (it's another source's).
+pub fn replace_ops(file: &Value, entry: &Value, with: &Value) -> Vec<Value> {
+    match listed_at(file, entry) {
+        (path, value) if path.len() == 1 => vec![serde_json::json!({ "replace": { "path": path, "value": value, "with": with } })],
+        (path, value) => vec![serde_json::json!({ "remove": { "path": path, "value": value } }), serde_json::json!({ "add": { "path": ["packages"], "value": with } })],
+    }
+}
+
+#[cfg(test)]
+mod group_tests {
+    use super::*;
+    use serde_json::json;
+
+    /// A group's packages are each listed with their source, and found where they are.
+    #[test]
+    fn a_group_is_its_packages() {
+        let file = json!({ "packages": ["jq", { "cask": ["ghostty", "zen"] }, { "nixpkgs": ["ripgrep", { "nodejs": "22" }] }, { "go": "1.22" }] });
+        assert_eq!(packages(&file), vec![json!("jq"), json!("cask:ghostty"), json!("cask:zen"), json!("nixpkgs:ripgrep"), json!({ "nixpkgs:nodejs": "22" }), json!({ "go": "1.22" })]);
+        assert_eq!(packages(&file).iter().map(entry_name).collect::<Vec<_>>(), ["jq", "cask:ghostty", "cask:zen", "ripgrep", "nodejs", "go"]);
+        assert_eq!(remove_op(&file, &json!("cask:zen")), json!({ "remove": { "path": ["packages", "- cask"], "value": "zen" } }));
+        assert_eq!(remove_op(&file, &json!("jq")), json!({ "remove": { "path": ["packages"], "value": "jq" } }));
+        assert_eq!(listed_at(&file, &json!({ "nodejs": "22" })), (vec!["packages".to_string(), "- nixpkgs".to_string()], json!({ "nodejs": "22" })));
+        assert_eq!(replace_ops(&file, &json!("ripgrep"), &json!("aur:ripgrep")).len(), 2);
+        assert_eq!(replace_ops(&file, &json!("jq"), &json!("aur:jq")), vec![json!({ "replace": { "path": ["packages"], "value": "jq", "with": "aur:jq" } })]);
+    }
+
+    /// Removing from a group edits the group in the file, the comments kept.
+    #[test]
+    fn a_groups_package_is_removed_from_the_group() {
+        let text = "packages:\n  - jq\n  - cask:  # Mac apps\n      - ghostty\n      - zen  # browser\n";
+        let file = serde_json::to_value(crate::nami::yaml(text).unwrap()).unwrap();
+        let op = remove_op(&file, &json!("cask:zen"));
+        let out = crate::config_edit::apply(text, &crate::config_edit::Op::from_json(&op.to_string()).unwrap()).unwrap();
+        assert_eq!(out, "packages:\n  - jq\n  - cask:  # Mac apps\n      - ghostty\n");
+    }
 }

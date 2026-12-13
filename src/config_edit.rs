@@ -24,6 +24,9 @@ pub enum Op {
     Unset { path: Vec<String> },
     Add { path: Vec<String>, value: Value },
     Remove { path: Vec<String>, value: Value },
+    /// The list item `value` becomes `with`, where it is, its comments kept: `- firefox  # mine`
+    /// is `- flathub:org.mozilla.firefox  # mine`, and a setup under it stays under it.
+    Replace { path: Vec<String>, value: Value, with: Value },
 }
 
 impl Op {
@@ -32,6 +35,7 @@ impl Op {
             Op::Set { path, value } => Op::Set { path, value: as_text(value) },
             Op::Add { path, value } => Op::Add { path, value: as_text(value) },
             Op::Remove { path, value } => Op::Remove { path, value: as_text(value) },
+            Op::Replace { path, value, with } => Op::Replace { path, value: as_text(value), with: as_text(with) },
             op => op,
         }
     }
@@ -75,7 +79,7 @@ fn secrets_as_written(text: &str, op: &Op) -> Op {
         }
     }
     let mut op = op.clone();
-    if let Op::Set { value, .. } | Op::Add { value, .. } | Op::Remove { value, .. } = &mut op {
+    if let Op::Set { value, .. } | Op::Add { value, .. } | Op::Remove { value, .. } | Op::Replace { with: value, .. } = &mut op {
         go(value, tags);
     }
     op
@@ -117,7 +121,7 @@ pub fn apply(text: &str, op: &Op) -> Result<String> {
 /// nami always writes the new name.
 fn new_names(text: &str, op: &Op) -> (String, Op) {
     let mut op = op.clone();
-    let (Op::Set { path, .. } | Op::Unset { path } | Op::Add { path, .. } | Op::Remove { path, .. }) = &mut op;
+    let (Op::Set { path, .. } | Op::Unset { path } | Op::Add { path, .. } | Op::Remove { path, .. } | Op::Replace { path, .. }) = &mut op;
     let Some(first) = path.first_mut() else { return (text.to_string(), op) };
     if let Some((_, new)) = crate::format::RENAMED_KEYS.iter().find(|(old, _)| first == old) {
         *first = new.to_string();
@@ -222,8 +226,30 @@ fn apply_value(root: &mut Value, op: &Op) -> Result<()> {
                 list.retain(|v| v != value);
                 empty = list.is_empty();
             }
-            if empty {
-                unset_value(root, path);
+            match path.split_last() {
+                // A group left empty goes: `- cask:` with nothing under it would be a package.
+                Some((last, parents)) if empty && item_name(last).is_some() => {
+                    let name = item_name(last).unwrap();
+                    let mut gone = false;
+                    if let Some(Value::Sequence(list)) = get_mut(root, parents) {
+                        list.retain(|v| !v.as_mapping().is_some_and(|m| m.len() == 1 && m.contains_key(name)));
+                        gone = list.is_empty();
+                    }
+                    if gone {
+                        unset_value(root, parents);
+                    }
+                }
+                _ if empty => unset_value(root, path),
+                _ => {}
+            }
+        }
+        Op::Replace { path, value, with } => {
+            let list = get_mut(root, path).and_then(Value::as_sequence_mut).ok_or_else(|| anyhow!("{} isn't a list", path.join(".")))?;
+            let at = list.iter().position(|v| v == value).ok_or_else(|| anyhow!("{} isn't in {}", shown_value(value), path.join(".")))?;
+            if list.contains(with) {
+                list.remove(at);
+            } else {
+                list[at] = with.clone();
             }
         }
     }
@@ -309,8 +335,9 @@ fn block(lines: &[String], at: usize) -> (usize, Option<usize>) {
     while end < lines.len() {
         let l = &lines[end];
         if !is_blank(l) {
-            // A `- item` at the same indent as its key also belongs to it.
-            let seq_item = !item && indent(l) == ind && l.trim_start().starts_with("- ");
+            // A `- item` at the same indent as its key also belongs to it (an item's key is
+            // where its name starts: `- cask:` with `  - ghostty` under it).
+            let seq_item = indent(l) == ind && l.trim_start().starts_with("- ");
             if indent(l) <= ind && !seq_item {
                 break;
             }
@@ -399,6 +426,14 @@ fn locate(lines: &[String], path: &[String]) -> Result<Option<(usize, usize)>> {
         }
     }
     Ok(found)
+}
+
+/// [`render`] for a path's step, which may be a list's item: `- cask:` with its list under it.
+fn render_step(step: &str, value: &Value, ind: usize) -> Result<Vec<String>> {
+    match item_name(step) {
+        Some(name) => item_lines(&Value::Mapping(Mapping::from_iter([(Value::from(name), value.clone())])), ind.saturating_sub(2)),
+        None => render(step, value, ind),
+    }
 }
 
 fn render(key: &str, value: &Value, ind: usize) -> Result<Vec<String>> {
@@ -519,7 +554,7 @@ fn edit_lines(lines: &mut Vec<String>, op: &Op) -> Result<()> {
                 if !list.iter().any(|v| same(v, value)) {
                     list.push(value.clone());
                 }
-                lines.splice(at..at + 1, render(path.last().unwrap(), &Value::Sequence(list), ind)?);
+                lines.splice(at..at + 1, render_step(path.last().unwrap(), &Value::Sequence(list), ind)?);
                 return Ok(());
             }
             ensure!(inline.is_empty() || inline.starts_with('#'), "{} is written inline", path.join("."));
@@ -543,27 +578,11 @@ fn edit_lines(lines: &mut Vec<String>, op: &Op) -> Result<()> {
                 if list.is_empty() {
                     return unset_lines(lines, path).map(|_| ());
                 }
-                lines.splice(at..at + 1, render(path.last().unwrap(), &Value::Sequence(list), ind)?);
+                lines.splice(at..at + 1, render_step(path.last().unwrap(), &Value::Sequence(list), ind)?);
                 return Ok(());
             }
             let (end, _) = block(lines, at);
-            let item_end = |lines: &[String], i: usize| {
-                let ind = lines[i].len() - lines[i].trim_start().len();
-                (i + 1..end).find(|&j| !is_blank(&lines[j]) && lines[j].len() - lines[j].trim_start().len() <= ind).unwrap_or(end)
-            };
-            let hit = (at + 1..end).find_map(|i| {
-                let t = lines[i].trim_start();
-                if !t.starts_with("- ") {
-                    return None;
-                }
-                let one = crate::yaml_text::at(path, true, code(&t[2..]).trim());
-                let j = item_end(lines, i);
-                let ind = lines[i].len() - t.len() + 2;
-                let text: String = std::iter::once(t[2..].to_string()).chain(lines[i + 1..j].iter().map(|l| l.get(ind..).unwrap_or("").to_string())).collect::<Vec<_>>().join("\n");
-                let whole = crate::yaml_text::at(path, true, &text);
-                (one.is_some_and(|v| same(&v, value)) || whole.is_some_and(|v| same(&v, value))).then_some((i, j))
-            });
-            if let Some((i, j)) = hit {
+            if let Some((i, j)) = item_at(lines, path, at, end, value) {
                 lines.drain(i..j);
                 let (end, child) = block(lines, at);
                 if child.is_none() && end == at + 1 {
@@ -572,7 +591,97 @@ fn edit_lines(lines: &mut Vec<String>, op: &Op) -> Result<()> {
             }
             Ok(())
         }
+        Op::Replace { path, value, with } => {
+            let missing = || anyhow!("{} isn't in {}", shown_value(value), path.join("."));
+            let Some((at, ind)) = locate(lines, path)? else { return Err(missing()) };
+            let inline = inline_value(&lines[at]).to_string();
+            if inline.starts_with('[') {
+                let list = in_place(path, &inline)?;
+                ensure!(list.iter().any(|v| same(v, value)), missing());
+                let there = list.iter().any(|v| same(v, with));
+                let list: Vec<Value> = list
+                    .into_iter()
+                    .filter_map(|v| match same(&v, value) {
+                        false => Some(v),
+                        true if there => None,
+                        true => Some(with.clone()),
+                    })
+                    .collect();
+                lines.splice(at..at + 1, render_step(path.last().unwrap(), &Value::Sequence(list), ind)?);
+                return Ok(());
+            }
+            let (end, _) = block(lines, at);
+            let (i, j) = item_at(lines, path, at, end, value).ok_or_else(missing)?;
+            // The new one is listed already: the old one just goes.
+            if item_at(lines, path, at, end, with).is_some() {
+                lines.drain(i..j);
+                return Ok(());
+            }
+            if let Some(line) = renamed_item(&lines[i], value, with) {
+                lines[i] = line;
+                return Ok(());
+            }
+            let comment = comment_start(&lines[i]).map(|c| lines[i][c..].to_string());
+            let mut new = item_lines(with, indent(&lines[i]))?;
+            if let Some(c) = comment {
+                new[0].push_str(&c);
+            }
+            lines.splice(i..j, new);
+            Ok(())
+        }
     }
+}
+
+/// The item of the list at line `at` (its block ending at `end`) that is `value`: its first
+/// line, and the line after its last.
+fn item_at(lines: &[String], path: &[String], at: usize, end: usize, value: &Value) -> Option<(usize, usize)> {
+    let item_end = |i: usize| {
+        let ind = indent(&lines[i]);
+        (i + 1..end).find(|&j| !is_blank(&lines[j]) && indent(&lines[j]) <= ind).unwrap_or(end)
+    };
+    (at + 1..end).find_map(|i| {
+        let t = lines[i].trim_start();
+        if !t.starts_with("- ") {
+            return None;
+        }
+        let one = crate::yaml_text::at(path, true, code(&t[2..]).trim());
+        let j = item_end(i);
+        let ind = lines[i].len() - t.len() + 2;
+        let text: String = std::iter::once(t[2..].to_string()).chain(lines[i + 1..j].iter().map(|l| l.get(ind..).unwrap_or("").to_string())).collect::<Vec<_>>().join("\n");
+        let whole = crate::yaml_text::at(path, true, &text);
+        (one.is_some_and(|v| same(&v, value)) || whole.is_some_and(|v| same(&v, value))).then_some((i, j))
+    })
+}
+
+/// An item's first line with only its name changed, when that's all that changes: `- firefox
+/// # mine` is `- flathub:org.mozilla.firefox  # mine`, and `- nixpkgs:fish:` (its setup under
+/// it) `- aur:fish:`. None otherwise.
+fn renamed_item(line: &str, value: &Value, with: &Value) -> Option<String> {
+    let (old, new, keyed) = match (value, with) {
+        (Value::String(a), Value::String(b)) => (a.clone(), b.clone(), false),
+        (Value::Mapping(a), Value::Mapping(b)) if a.len() == 1 && b.len() == 1 => {
+            let ((ka, va), (kb, vb)) = (a.iter().next()?, b.iter().next()?);
+            if !same(va, vb) {
+                return None;
+            }
+            (ka.as_str()?.to_string(), kb.as_str()?.to_string(), true)
+        }
+        _ => return None,
+    };
+    let start = indent(line) + 2;
+    let body = code(line);
+    let named = |raw: &str| matches!(serde_yaml::from_str::<Value>(raw.trim()), Ok(Value::String(s)) if s == old);
+    let end = if keyed {
+        let b = body.as_bytes();
+        (start..body.len()).find(|&k| b[k] == b':' && b.get(k + 1).is_none_or(|c| *c == b' ') && named(&body[start..k]))?
+    } else {
+        let raw = body.get(start..)?;
+        if !named(raw) {
+            return None;
+        }
+        start + raw.trim_end().len()
+    };
+    Some(format!("{}{}{}", &line[..start], flow(&Value::String(new)).ok()?, &line[end..]))
 }
 
 fn in_place(path: &[String], inline: &str) -> Result<Vec<Value>> {
@@ -615,7 +724,7 @@ fn set_lines(lines: &mut Vec<String>, path: &[String], value: &Value) -> Result<
         } else {
             None
         };
-        let mut new = render(path.last().unwrap(), value, ind)?;
+        let mut new = render_step(path.last().unwrap(), value, ind)?;
         if let (Some(c), Some(first)) = (comment, new.first_mut()) {
             first.push_str(&c);
         }
@@ -724,6 +833,8 @@ pub fn said(op: &Op, file: &str, changed: bool) -> String {
         (Op::Unset { path }, false) => format!("✓ {file} has no {} already", shown_path(path)),
         (Op::Add { path, value }, false) => format!("✓ {} is in {} in {file} already", shown_value(value), shown_path(path)),
         (Op::Remove { path, value }, false) => format!("✓ {} isn't in {} in {file}", shown_value(value), shown_path(path)),
+        (Op::Replace { path, value, with }, true) => format!("✓ Replaced {} with {} in {} in {file}", shown_value(value), shown_value(with), shown_path(path)),
+        (Op::Replace { path, with, .. }, false) => format!("✓ {} is in {} in {file} already", shown_value(with), shown_path(path)),
     }
 }
 
@@ -877,6 +988,26 @@ mod tests {
         for (line, comment) in [("a: 'x #y'  # z", Some("  # z")), ("a: \"x #y\\\" #\" # z", Some(" # z")), ("a: 'it''s #1'", None), ("- 'x #y' # z", Some(" # z")), ("a: it's #1", Some(" #1")), ("a: x#y", None), ("# all", Some("# all"))] {
             assert_eq!(comment_start(line).map(|c| &line[c..]), comment, "{line}");
         }
+    }
+
+    /// An app from another source: its line changed where it is, its comment and its setup
+    /// kept; a kept version that doesn't carry over is written out a line again.
+    #[test]
+    fn an_item_is_replaced_in_place() {
+        let file = "# mine\npackages:\n  - jq\n  - firefox   # browser\n  - nixpkgs:fish:\n      login-shell: true  # fish\n  - gimp: \"2.10\"  # old\n\nenv:\n  A: b\n";
+        let r = |value: Value, with: Value| apply(file, &Op::Replace { path: p("packages"), value, with }).unwrap();
+        assert_eq!(r(s("firefox"), s("flathub:org.mozilla.firefox")), file.replace("  - firefox   # browser", "  - flathub:org.mozilla.firefox   # browser"));
+        let fish = |k: &str| Value::Mapping([(s(k), Value::Mapping([(s("login-shell"), Value::Bool(true))].into_iter().collect()))].into_iter().collect());
+        assert_eq!(r(fish("nixpkgs:fish"), fish("aur:fish")), file.replace("  - nixpkgs:fish:\n", "  - aur:fish:\n"));
+        let pinned = Value::Mapping([(s("gimp"), s("2.10"))].into_iter().collect());
+        assert_eq!(r(pinned, s("flathub:org.gimp.GIMP")), file.replace("  - gimp: \"2.10\"  # old", "  - flathub:org.gimp.GIMP  # old"));
+        // Listed already: the old one just goes.
+        assert_eq!(r(s("firefox"), s("jq")), file.replace("  - firefox   # browser\n", ""));
+        assert!(apply(file, &Op::Replace { path: p("packages"), value: s("vlc"), with: s("flathub:org.videolan.VLC") }).is_err());
+        let t = apply("packages: [jq, firefox]\n", &Op::Replace { path: p("packages"), value: s("firefox"), with: s("cask:firefox") }).unwrap();
+        assert_eq!(t, "packages:\n  - jq\n  - cask:firefox\n");
+        let op = Op::from_json(r#"{"replace": {"path": ["packages"], "value": "firefox", "with": "flathub:org.mozilla.firefox"}}"#).unwrap();
+        assert!(apply(file, &op).unwrap().contains("- flathub:org.mozilla.firefox   # browser"));
     }
 
     /// Text of more than one line in a list: `- |`, its lines under it (it was refused).

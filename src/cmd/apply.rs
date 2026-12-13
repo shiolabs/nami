@@ -262,6 +262,9 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
         return Err(errors::coded_hint(errors::Code::InvalidFile, format!("{} has {} problem(s); nothing was changed", file.display(), problems.len()), format!("`nami check {} --json` lists them, by line.", file.display())));
     }
     let mut config: Config = config::load_text(&text, &file.display().to_string(), &base)?;
+    for (path, package) in crate::dotfiles::waiting() {
+        eprintln!("{}: leaving out {path} while {package} isn't installed", file.display());
+    }
     if tier == config::Tier::User && !dry_run && !profile::is_root() {
         // A file an app saved over its link: what it saved goes into your setup's file first.
         if let Some(home) = std::env::var_os("HOME")
@@ -1122,6 +1125,19 @@ pub(crate) fn apply(store: &Store, profiles: &Profiles, file: Option<PathBuf>, l
     Ok(())
 }
 
+/// The files the applied file leaves out while their program isn't installed, as it reads now.
+fn waiting_files(profiles: &Profiles) -> Vec<serde_json::Value> {
+    let file = match profiles.managed_config().ok().flatten() {
+        Some(f) => f,
+        None if profiles.is_system() => return Vec::new(),
+        None => personal_config(),
+    };
+    if !file.is_file() || config::load_quietly(&file).is_err() {
+        return Vec::new();
+    }
+    crate::dotfiles::waiting().into_iter().map(|(path, package)| serde_json::json!({ "path": path, "package": package })).collect()
+}
+
 pub(crate) fn status(store: &Store, profiles: &Profiles, json: bool) -> Result<()> {
     let index_file = crate::layout::catalog(&store.var_dir()).join("index.json");
     // A catalog that came with the system has the image's 1970 date: nothing to show.
@@ -1161,6 +1177,7 @@ pub(crate) fn status(store: &Store, profiles: &Profiles, json: bool) -> Result<(
         "services": services_status(&profiles)?,
         "files": if profiles.is_system() { etc::status(store.root(), &store.var_dir()) } else { Vec::new() }
             .into_iter().map(|(path, changed)| serde_json::json!({ "path": path, "changed": changed })).collect::<Vec<_>>(),
+        "waiting": waiting_files(profiles),
     });
     if json {
         println!("{v}");
@@ -1203,6 +1220,9 @@ pub(crate) fn status(store: &Store, profiles: &Profiles, json: bool) -> Result<(
             if f["changed"].as_bool() == Some(true) {
                 card.push(format!("⚠ {} was changed by hand · nami apply puts it back", f["path"].as_str().unwrap_or("")));
             }
+        }
+        for w in v["waiting"].as_array().into_iter().flatten() {
+            card.push(format!("○ {} isn't there while {} isn't installed", w["path"].as_str().unwrap_or(""), w["package"].as_str().unwrap_or("")));
         }
         let files = v["files"].as_array().map_or(0, |a| a.iter().filter(|f| f["changed"].as_bool() != Some(true)).count());
         if files > 0 {

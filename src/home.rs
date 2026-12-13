@@ -241,6 +241,69 @@ pub fn write_entry(dest: &Path, rel: &str, value: &Value, base: &Path) -> Result
     }
 }
 
+/// Where `{program.<name>}` points: the profile's bin, in your home for a person's file, nami's
+/// own for the computer's. Paths that stay the same from one change to the next.
+pub fn program_dir(person: bool) -> String {
+    if person {
+        format!("{}/.local/state/nami/profile/bin", std::env::var("HOME").unwrap_or_default().trim_end_matches('/'))
+    } else {
+        format!("/{}/profiles/default/bin", crate::migrate::VAR)
+    }
+}
+
+/// `{program.gopls}` in the text and settings of a loaded file's `files:`, as the program's
+/// path in the profile ([`program_dir`]). Files from `source:` (and home/'s) are linked or
+/// copied unchanged. `${program.x}` is a template's own, left alone.
+pub fn program_paths(value: &mut Value, person: bool) {
+    fn fill(v: &mut Value, dir: &str) {
+        match v {
+            Value::String(s) => {
+                if let Some(new) = with_programs(s, dir) {
+                    *s = new;
+                }
+            }
+            Value::Mapping(m) => m.values_mut().for_each(|v| fill(v, dir)),
+            Value::Sequence(l) => l.iter_mut().for_each(|v| fill(v, dir)),
+            Value::Tagged(t) => fill(&mut t.value, dir),
+            _ => {}
+        }
+    }
+    let Some(files) = value.get_mut("files").and_then(Value::as_mapping_mut) else { return };
+    let dir = program_dir(person);
+    for v in files.values_mut() {
+        if v.as_mapping().is_some_and(|m| m.contains_key("source") && crate::etc::is_options(m)) {
+            continue;
+        }
+        fill(v, &dir);
+    }
+}
+
+/// `text` with each `{program.<name>}` as `<dir>/<name>`; None when it has none.
+pub fn with_programs(text: &str, dir: &str) -> Option<String> {
+    const OPEN: &str = "{program.";
+    if !text.contains(OPEN) {
+        return None;
+    }
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(OPEN) {
+        let after = &rest[at + OPEN.len()..];
+        let name_len = after.find(|c: char| !(c.is_ascii_alphanumeric() || "._+-".contains(c))).unwrap_or(after.len());
+        let name = &after[..name_len];
+        let templated = rest[..at].ends_with('$');
+        out += &rest[..at];
+        if !templated && !name.is_empty() && !name.starts_with('.') && after[name_len..].starts_with('}') {
+            out += &format!("{dir}/{name}");
+            rest = &after[name_len + 1..];
+        } else {
+            out += OPEN;
+            rest = after;
+        }
+    }
+    out += rest;
+    Some(out)
+}
+
 pub fn copy_tree(src: &Path, dest: &Path) -> Result<()> {
     let meta = fs::symlink_metadata(src)?;
     if meta.is_dir() {

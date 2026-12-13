@@ -59,7 +59,7 @@ Apps with a window, like Alacritty or IINA, go in a folder named **nami Apps** i
 
 What's different on a Mac:
 
-- Every package comes ready-built from the binary cache. nami doesn't build packages on a Mac, so a package without a Mac build, an app that isn't free software, or a package of your own says it isn't ready-built for Mac. Homebrew's casks have many Mac apps.
+- Every package comes ready-built from the binary cache. nami doesn't build packages on a Mac, so a package without a Mac build, an app that isn't free software, or a package of your own says it isn't ready-built for Mac. nami then names Homebrew's cask or formula of it, if Homebrew has one. A plain name with a cask of that name installs the cask, and nami says so.
 - Desktop `settings:`, Flathub apps and bundles are Linux features. nami leaves them out and says so, so one user.nami.yaml works on both.
 - Earlier versions, like `nami install nodejs@22`, aren't in the Mac catalog yet.
 - Apps for everyone on the Mac need `sudo`: `sudo nami install --system vlc`. Everything for you works without it.
@@ -67,7 +67,7 @@ What's different on a Mac:
 
 ### Mac apps from Homebrew's casks
 
-Most Mac apps, like Google Chrome, Visual Studio Code, iTerm2, Slack or Rectangle, come from their developers, not from nixpkgs. Homebrew lists them as casks, and nami installs them from that list. You don't need Homebrew.
+Most Mac apps, like Google Chrome, Visual Studio Code, iTerm2, Slack or Rectangle, come from their developers, not from nixpkgs. Homebrew lists them as casks, and nami installs them from that list.
 
 ```sh
 nami search rectangle            # apps from Homebrew's casks come after the catalog's
@@ -81,7 +81,7 @@ nami downloads each app from its developer and checks it against the checksum in
 - Casks have only the newest version of an app, so `nami install cask:rectangle@0.80` doesn't work.
 - `nami upgrade` and the daily update move casks to the newest version. They skip apps that update themselves, like Chrome or Rectangle.
 - Command-line programs inside an app come with it: `code` for Visual Studio Code.
-- A cask that needs its own installer, steps run as it's installed, other casks, or a newer macOS says why when you try. `nami info cask:<token>` says it too.
+- A cask that needs its own installer, steps run as it's installed, other casks, or a newer macOS says why when you try. It names the part nami doesn't install, like `postflight_steps` or `qlplugin`. `nami info cask:<token>` says it too.
 
 #### Programs, fonts and installers
 
@@ -90,6 +90,7 @@ Not every cask is an app. `nami info cask:<token>` says what a cask puts in plac
 | A cask with | What nami does | When you remove it |
 |---|---|---|
 | Command-line programs (`binary`) | Links each one into your PATH, with the name the cask gives it | The links go |
+| A command Homebrew writes (`command_wrapper`) | Puts a short script in your PATH. It sets the cask's variables, then runs its program with the cask's arguments and yours. | The script goes |
 | Fonts (`font`) | Copies them into ~/Library/Fonts, or /Library/Fonts with `--system` | nami's copies go; fonts you put there stay |
 | A folder of apps (`suite`) | Puts the folder in nami Apps | The folder goes |
 | Apple's installer (`pkg`) | Asks first, then runs the installer as root | The files the installer put in place go |
@@ -97,7 +98,10 @@ Not every cask is an app. `nami info cask:<token>` says what a cask puts in plac
 ```sh
 nami info cask:font-fira-code      # what it puts in place
 nami install cask:font-fira-code
+nami install cask:antigravity-cli  # the command agy
 ```
+
+A command's script runs a program from the cask's download, from its app, or one of macOS's own, like `/usr/bin/open`. A command whose script the cask spells out in full, or that runs a program elsewhere on the Mac, isn't set up. nami says which one. The rest of the cask is installed.
 
 macOS checks each program the first time it runs, as it checks apps. A program or a font needs a checksum: only apps can be installed without one.
 
@@ -113,7 +117,22 @@ nami install cask:ada/tools/agy      # Casks/agy.rb in github.com/ada/homebrew-t
 
 The first time, nami shows what the cask is and does, read from the tap's newest commit, and asks whether to install it and trust the tap from now on. Nobody at nami or Homebrew reviews a tap. nami.lock pins the tap's commit, so another Mac gets the same cask. `nami upgrade` moves it to the tap's newest commit and says what changed: the version, where it downloads from, what it puts in place. The daily update doesn't change it.
 
-A cask file is Ruby, and nami never runs it. It reads only plain lines: `version`, `sha256`, `url` (with `#{version}` in it, and nothing else), `name`, `desc`, `homepage`, `app`, `binary`, `font` and `depends_on macos:`. A cask with anything more, like `on_arm`, `if`, `preflight`, an uninstall script, or anything else in `#{...}`, isn't installed, and nami says what it couldn't read.
+Without a terminal, nami shows the same and changes nothing. It ends with the command that installs the commit it showed:
+
+```sh
+nami install --yes cask:ada/tools/agy#approved=<commit>
+```
+
+A cask file is Ruby, and nami never runs it. It reads these lines as data:
+
+- `version`, `sha256`, `url`, `name`, `desc` and `homepage`
+- `arch arm: …, intel: …`, and `sha256 arm: …, intel: …`
+- `app`, `suite`, `binary`, `font`, `pkg`, and `command_wrapper` with `executable:` and `args:`
+- `depends_on macos:` and `depends_on arch:`
+- `on_macos`, `on_arm` and `on_intel` blocks. A Mac reads `on_macos` and its own processor's block. It skips `on_linux`.
+- `#{version}` and `#{arch}` in a string. A program's path and name may also have `#{appdir}`, `#{staged_path}` and `#{HOMEBREW_PREFIX}`.
+
+It skips `livecheck`, `caveats`, `zap`, `conflicts_with`, `manpage` and the shells' completions. A cask with anything else, like `on_sonoma`, `if`, `preflight`, `postflight_steps`, `Dir[...]`, an uninstall script, or anything else in `#{...}`, isn't installed. nami says what it couldn't read before it asks anything.
 
 ### Mac App Store apps
 

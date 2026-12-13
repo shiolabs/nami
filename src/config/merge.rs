@@ -28,11 +28,18 @@ pub(super) fn load_whole(text: &str, name: &str, base: &Path) -> anyhow::Result<
     crate::package_settings::expand(&mut value, name, base)?;
     crate::package_settings::expand(&mut mine, name, base)?;
     // home/'s files of a program that isn't installed: linked once it is.
-    if Scope::of(name, &mine) == Scope::User {
+    let person = Scope::of(name, &mine) == Scope::User;
+    let waiting = if person {
         let waiting = crate::dotfiles::leave_out_uninstalled(&mut value, base);
         crate::dotfiles::leave_out_uninstalled(&mut mine, base);
-        crate::dotfiles::set_waiting(waiting);
-    }
+        waiting
+    } else {
+        Vec::new()
+    };
+    crate::dotfiles::set_waiting(waiting);
+    // `{program.gopls}` in the files nami writes: the program's path in the profile.
+    crate::home::program_paths(&mut value, person);
+    crate::home::program_paths(&mut mine, person);
     let order: Vec<Value> = mine.as_mapping().map(|m| m.keys().cloned().collect()).unwrap_or_default();
     let mut value = complete(value, name, &mine)?;
     if let Some(m) = value.as_mapping_mut() {
@@ -49,11 +56,11 @@ pub(super) fn load_whole(text: &str, name: &str, base: &Path) -> anyhow::Result<
 
 /// The merged computer back in the keys files are written with, for the flat view. What
 /// packages bring on nami's side is nobody's line, so it's left out.
-pub(super) fn written_keys(merged: Value, sources: &[(String, Value)]) -> Value {
+pub(super) fn written_keys(merged: Value, sources: &[crate::flat::Source]) -> Value {
     let Value::Mapping(m) = merged else { return merged };
     let written = |path: &[&str]| -> Vec<Value> {
         let mut out = Vec::new();
-        for (_, s) in sources {
+        for s in sources.iter().map(|s| &s.own) {
             let v = path.iter().try_fold(s, |v, k| v.get(*k));
             for x in v.and_then(Value::as_sequence).into_iter().flatten() {
                 if !out.contains(x) {
@@ -282,6 +289,11 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
     if own.is_null() {
         own = Value::Mapping(Default::default());
     }
+    // How it writes its packages, for `nami show --flat`.
+    let mut listed = match crate::flat::recording() {
+        true => crate::flat::Listed::of(crate::yaml_text::from_str(text).ok().as_ref().and_then(|v| v.get("packages"))),
+        false => Default::default(),
+    };
     versioned_packages(&mut own, name)?;
     // A package's bare names are the catalog's; the top file's and a set's look in packages/ first.
     let by_name = if is_package_nami(name) {
@@ -397,6 +409,11 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
                 if let Some(real) = dir.canonicalize().ok().filter(|_| !named) {
                     NAMED.with(|n| n.borrow_mut().insert(real, crate::index::split_version(&pkg).0.to_string()));
                 }
+                let plain = crate::index::split_version(&pkg).0.to_string();
+                if remote.is_some() {
+                    listed.written.push((plain.clone(), path.clone()));
+                }
+                listed.folders.push(plain);
                 *p = Value::String(pkg);
             } else if let Some(folder) = dir.canonicalize().ok().and_then(|d| d.file_name().map(|f| f.to_string_lossy().into_owned())) {
                 // One that builds its program can still be a desktop, like niri.
@@ -564,7 +581,7 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
     let which = if kernels { "list one kernel".to_string() } else { format!("write it in {name}") };
     anyhow::ensure!(clashes.is_empty(), "{name}: what it lists disagrees, so it says which ({which}):\n  {}", clashes.join("\n  "));
     if crate::flat::recording() {
-        crate::flat::record(source, &crate::wifi::expand(own.clone(), name).unwrap_or_else(|_| own.clone()));
+        crate::flat::record(source, &crate::wifi::expand(own.clone(), name).unwrap_or_else(|_| own.clone()), listed);
     }
     let mine = merge(mine, read.clone()).map_err(|e| anyhow::anyhow!("{name}: {e}"))?;
     let mine = if own_setup.is_empty() { mine } else { merge(mine, Value::Mapping(own_setup)).map_err(|e| anyhow::anyhow!("{name}: {e}"))? };

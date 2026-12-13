@@ -861,7 +861,7 @@ impl<'a> Builder<'a> {
             return Ok(());
         }
         if crate::index::MAC && pkg.cache.is_none() && pkg.uncached {
-            bail!("{attr} isn't ready-built for Mac: cache.nixos.org has no {} build of it, and nami doesn't build packages on a Mac yet", crate::index::SYSTEM);
+            bail!("{attr} isn't ready-built for Mac: cache.nixos.org has no {} build of it. {}", crate::index::SYSTEM, crate::casks::not_built_on_a_mac(attr));
         }
         // ARM Linux's catalog has no build definitions yet.
         if crate::index::ARM_LINUX && pkg.cache.is_none() && pkg.uncached && pkg.closure.is_none() {
@@ -871,7 +871,7 @@ impl<'a> Builder<'a> {
             return Ok(());
         }
         if crate::index::MAC {
-            bail!("{attr} isn't ready-built for Mac, and nami doesn't build packages on a Mac yet");
+            bail!("{attr} isn't ready-built for Mac. {}", crate::casks::not_built_on_a_mac(attr));
         }
         if let Some(socket) = self.store.daemon() {
             return crate::daemon::client::build_catalog(socket, attr);

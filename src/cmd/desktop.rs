@@ -264,7 +264,7 @@ fn list(home_dir: &Path, file: &Path, json: bool) -> Result<()> {
             // The computer's own wins over the shared one.
             let over = is_shared && own.join(&rel).symlink_metadata().is_ok();
             let package = crate::dotfiles::owner(&rel, &listed, &base);
-            let wait = waiting.iter().find(|(r, _)| *r == rel).map(|(_, p)| p.clone());
+            let wait = waiting.iter().find(|(r, _)| r.strip_prefix("~/") == Some(rel.as_str())).map(|(_, p)| p.clone());
             let text = std::fs::read(dir.join(&rel)).ok().and_then(|b| String::from_utf8(b).ok()).unwrap_or_default();
             let secrets: Vec<String> = crate::home_secrets::find(&rel, &text).iter().map(crate::home_secrets::Spot::said).collect();
             rows.push(serde_json::json!({

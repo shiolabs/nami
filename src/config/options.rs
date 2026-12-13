@@ -18,6 +18,12 @@ pub const OPTIONS: &[Option_] = &[
         example: "packages:\n  - namios\n  - ./work.nami.yaml\n  - python3: 3.12\n  - openssh:\n      /etc/ssh/sshd_config.d/10-nami.conf: |\n        PasswordAuthentication no\n  - gnome-text-editor:\n      org.gnome.TextEditor:\n        show-line-numbers: true",
     },
     Option_ {
+        key: "packages (a group of one source)",
+        kind: "- <source>: with a list of names under it",
+        summary: "Packages of one source, its prefix written once: `- cask:` with `- ghostty` under it is `- cask:ghostty`. A source is any prefix: nixpkgs, cask, formula, appstore, flathub, aur, github, pypi, npm, crates, go, gem, dotnet, hackage or luarocks. An entry in a group is a name, `name: version` (`- nodejs: 22`) or a name with its setup under it. Only a list makes a group: `- go: 1.22` is the package go at 1.22, `- go:` with settings under it is that package's setup, and `- go:` with a list under it is the go: registry's tools. `nami install cask:rectangle` adds it to the file's `- cask:` group when it has one; `nami remove` takes a package out of its group, and the group once it's empty.",
+        example: "packages:\n  - nixpkgs:\n      - ripgrep\n      - nodejs: 22\n  - npm:\n      - prettier",
+    },
+    Option_ {
         key: "format",
         kind: "1",
         summary: "The nami file format the file is written in, for any nami file. Without it, a file is format 1, the only one yet. A later nami that reads files differently will write a higher number, and a nami that doesn't know it says so (`this file needs a newer nami: nami self-update`) instead of reading it wrong.",
@@ -154,6 +160,12 @@ pub const OPTIONS: &[Option_] = &[
         kind: "path, with content: or source:, and mode, owner, group, mutable, reload, restarts under it",
         summary: "A file's options, the same in every nami file, for a file in a home and one in /etc. They're options only with `content:` (what it says: text or settings) or `source:` (a file or folder next to the nami file), so a settings file can still have a `mode:` key of its own. `mode:` is its permissions (\"0640\"); a file in your home with a mode is written in place, as one with a secret is. `owner:` and `group:` are for the computer's files (in /etc or /run, with a secret in them). `mutable: true` is for a file in a home that apps may change. `reload:` and `restarts:` are for the computer's files, when nami changes one (see files (reload, restarts)). A key a file can't have where it is is refused, saying where it goes.",
         example: "files:\n  ~/.netrc:\n    content: \"machine example.org login ada password hunter2\\n\"\n    mode: \"0400\"\n  ~/.config/app/config.yaml:\n    content:\n      theme: dark\n    mode: \"0600\"",
+    },
+    Option_ {
+        key: "files (user.nami.yaml: a program's path)",
+        kind: "{program.<command>} in a file's text or settings",
+        summary: "`{program.gopls}` in a file nami writes (text, settings, `content:`) is that program's path in the profile of the file's packages: ~/.local/state/nami/profile/bin/gopls for your user.nami.yaml, /nix/var/nami/profiles/default/bin/gopls for system.nami.yaml. The path stays the same from one change to the next. For a setting that needs a full path; a plain name works where the program looks in PATH. Files nami links or copies (home/'s, `source:`) stay byte for byte, and `${program.x}` is left alone.",
+        example: "files:\n  ~/.config/zed/settings.json:\n    lsp:\n      gopls:\n        binary:\n          path: \"{program.gopls}\"",
     },
     Option_ {
         key: "services (package)",
