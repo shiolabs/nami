@@ -21,7 +21,7 @@
 },
 "class": "built-on-arch",
 "ok": true,
-"reason": "qtbase-6.12.0/include/QtCore/qmap.h:859:30: error: \u2018using QMapData<std::map<const QObject*, QPointer<Adwaita::BusyIndicatorData>, std::less<const QObject*>, std::allocator<std::pair<const QObject\u2026"
+"reason": "qtbase-6.12.0/include/QtCore/qmap.h:859:30: error: \u2018using QMapData<std::map<const QObject*, QPointer<Adwaita::BusyIndicatorData>, std::less<const QObject*>, std::allocator<std::pair<const\u2026"
 },
 "adwaita-qt6": {
 "arch": {
@@ -31,7 +31,7 @@
 },
 "class": "built-on-arch",
 "ok": true,
-"reason": "qtbase-6.12.0/include/QtCore/qmap.h:859:30: error: \u2018using QMapData<std::map<const QObject*, QPointer<Adwaita::BusyIndicatorData>, std::less<const QObject*>, std::allocator<std::pair<const QObject\u2026"
+"reason": "qtbase-6.12.0/include/QtCore/qmap.h:859:30: error: \u2018using QMapData<std::map<const QObject*, QPointer<Adwaita::BusyIndicatorData>, std::less<const QObject*>, std::allocator<std::pair<const\u2026"
 },
 "airwindows-consolidated-bin": {
 "ok": true
@@ -185,7 +185,7 @@
 },
 "class": "built-on-arch",
 "ok": true,
-"reason": "needs libpcap.so.0.8 (needed by bin/warp-dex), which neither"
+"reason": "needs libpcap.so.0.8 (needed by bin/warp-dex), which neither nixpkgs nor Arch's packages have"
 },
 "comfy-desktop": {
 "class": "fails-on-arch",
@@ -330,7 +330,7 @@
 "heroic-games-launcher": {
 "class": "fails-on-arch",
 "ok": false,
-"reason": "makepkg failed: its build() failed: \u2570\u2500\u25b6 Refusing to run pnpm@12.5.1: its npm registry signature could not be verified (@pnpm/exe.linux-x64@12.5.1: https://registry.npmjs.org/@pnpm%2Fexe.linux-x64: error sending request \u2026"
+"reason": "makepkg failed: its build() failed: \u2570\u2500\u25b6 Refusing to run pnpm@12.5.1: its npm registry signature could not be verified\u2026"
 },
 "heroic-games-launcher-bin": {
 "ok": true
@@ -344,12 +344,12 @@
 "immich-cli": {
 "class": "fails-on-arch",
 "ok": false,
-"reason": "makepkg failed: its build() failed: \u2570\u2500\u25b6 Refusing to run pnpm@12.15.0: its npm registry signature could not be verified (@pnpm/exe.linux-x64@12.15.0: https://registry.npmjs.org/@pnpm%2Fexe.linux-x64: error sending reques\u2026"
+"reason": "makepkg failed: its build() failed: \u2570\u2500\u25b6 Refusing to run pnpm@12.15.0: its npm registry signature could not be verified\u2026"
 },
 "immich-server": {
 "class": "fails-on-arch",
 "ok": false,
-"reason": "makepkg failed: its build() failed: \u2570\u2500\u25b6 Refusing to run pnpm@12.15.0: its npm registry signature could not be verified (@pnpm/exe.linux-x64@12.15.0: https://registry.npmjs.org/@pnpm%2Fexe.linux-x64: error sending reques\u2026"
+"reason": "makepkg failed: its build() failed: \u2570\u2500\u25b6 Refusing to run pnpm@12.15.0: its npm registry signature could not be verified\u2026"
 },
 "jailbox-git": {
 "ok": true
@@ -382,7 +382,7 @@
 },
 "class": "built-on-arch",
 "ok": true,
-"reason": "needs libKirigami.so.6 (needed by lib/libkwi-terminal.so.0.2.80, lib/plugins/kf6/parts/kwipart.so, bin/kwi), libKirigamiPlatform.so.6 (needed by lib/libkwi-terminal.so.0.2.80, lib/plugins/kf6/parts/kwipart.so, bin/kwi), which neither"
+"reason": "needs libKirigami.so.6 (needed by lib/libkwi-terminal.so.0.2.80, lib/plugins/kf6/parts/kwipart.so, bin/kwi), libKirigamiPlatform.so.6 (needed by lib/libkwi-terminal.so.0.2.80, lib/plugins/kf6/parts/kwipart.so, bin/kwi)"
 },
 "kwin-kiri": {
 "ok": true
@@ -704,7 +704,7 @@
 "qwarp": {
 "class": "library-check",
 "ok": false,
-"reason": "needs libpcap.so.0.8 (needed by bin/warp-dex), which neither"
+"reason": "needs libpcap.so.0.8 (needed by bin/warp-dex), which neither nixpkgs nor Arch's packages have"
 },
 "raddebugger": {
 "ok": true
@@ -723,7 +723,7 @@
 },
 "class": "built-on-arch",
 "ok": true,
-"reason": "needs libR.so (needed by lib/rstudio/resources/app/bin/rsession), which neither"
+"reason": "needs libR.so (needed by lib/rstudio/resources/app/bin/rsession), which neither nixpkgs nor Arch's packages have"
 },
 "rua": {
 "ok": true

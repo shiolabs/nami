@@ -219,6 +219,42 @@ pub fn is_own_app(name: &str) -> bool {
     OWN_APPS.contains(&name) && is_package(name)
 }
 
+/// nami's own packages a bare name finds in any nami file, when no packages/ folder beside
+/// the file has one of that name: no catalog program has the name.
+const BUILT_IN: &[&str] = &["sync"];
+
+pub fn is_built_in(name: &str) -> bool {
+    BUILT_IN.contains(&name) && is_package(name)
+}
+
+/// The folder of nami's own package `name` (one of [`BUILT_IN`]): its files as this nami has
+/// them, in `cache`/nami/packages/<name>. Written again when they differ.
+pub fn built_in_package(name: &str, cache: &Path) -> Option<PathBuf> {
+    if !is_built_in(name) {
+        return None;
+    }
+    let prefix = format!("packages/{name}/");
+    let dir = cache.join("nami/packages").join(name);
+    let ours: Vec<(&str, &[u8])> = EXAMPLES.iter().filter_map(|(r, b)| Some((r.strip_prefix(prefix.as_str())?, *b))).collect();
+    let same = ours.iter().all(|(rel, b)| std::fs::read(dir.join(rel)).is_ok_and(|have| have == *b));
+    if !same {
+        // Whole or not at all: a new copy beside it, then in its place.
+        let new = cache.join("nami/packages").join(format!(".{name}.{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&new);
+        copy(&prefix, &new, true).ok()?;
+        let _ = std::fs::remove_dir_all(&dir);
+        if std::fs::rename(&new, &dir).is_err() {
+            let _ = std::fs::remove_dir_all(&new);
+        }
+    }
+    dir.join("package.nami.yaml").is_file().then_some(dir)
+}
+
+/// The user's cache folder: $XDG_CACHE_HOME, else ~/.cache.
+pub fn cache_home() -> Option<PathBuf> {
+    std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).or_else(|| std::env::var_os("HOME").filter(|h| !h.is_empty()).map(|h| PathBuf::from(h).join(".cache")))
+}
+
 /// Replaces what was there.
 pub fn write_package(shared: &Path, name: &str) -> Result<()> {
     ensure!(is_package(name) && !name.contains('/'), "nami has no package {name}");

@@ -38,7 +38,7 @@ ln -s $(hostname)/$USER/user.nami.yaml user.nami.yaml
 
 If your file is `~/user.nami.yaml`, from an earlier nami, move that one instead: `mv ~/user.nami.yaml ~/.config/nami/$(hostname)/$USER/`.
 
-nami keeps files that belong to this computer alone out of git for you, in `.git/info/exclude`: your secrets key `age.key`, and the link to your file at the top, with the line `/user.nami*`. Back up `age.key` somewhere safe.
+nami keeps this computer's own files out of git, in `.git/info/exclude`: your secrets key `age.key`, and the link to your file at the top (`/user.nami*`). Back up `age.key` somewhere safe.
 
 Your dotfiles go in `home/` next to your user.nami.yaml (`$(hostname)/$USER/home`), or in `shared/home/` for every computer.
 
@@ -73,9 +73,9 @@ nami home adopt ~/.gitconfig                  # into shared/home/
 nami home adopt --this-computer ~/.config/kitty/kitty.conf   # into laptop/ada/home/
 ```
 
-A computer's `etc/` folder, next to its `system.nami.yaml`, mirrors `/etc` the same way.
+A computer's `etc/` folder, next to its `system.nami.yaml`, mirrors `/etc`.
 
-The secrets in these files stay out of git. nami sets up the repo's git to seal them as it takes a file in and to open them as it writes one out, and to check each commit. That setup is in `.git/`, on each computer, so nothing about it is committed.
+Secrets in these files are sealed before git takes them in, and opened when git writes a file out ([Secrets in your settings files](program-settings.md#secrets-in-your-settings-files)). That setup is in each computer's `.git/`, so nothing about it is committed.
 
 ## See the whole file
 
@@ -97,7 +97,7 @@ packages:
   - htop
 ```
 
-Every git address in nami has the form `repo[/path][@ref][#name]`, such as `github:alice/os/gaming.nami.yaml@v2` or `git+https://codeberg.org/bob/os.git#gaming.nami.yaml`. Private repos work over ssh or https the way git does for you.
+Every git address in nami has the form `repo[/path][@ref][#name]`, such as `github:alice/os/gaming.nami.yaml@v2` or `git+https://codeberg.org/bob/os.git#gaming.nami.yaml`. Private repos work over ssh or https, with git's own sign-in.
 
 A set can change anything on the computer, so the first time nami reads one, it pins it to the commit it found, in `nami.lock`. Commit the lock with the file. Read a set before you use it.
 
@@ -141,7 +141,7 @@ nami apply github:ada/nami-config
 nami apply github:ada/nami-config/laptop@main    # a computer's folder, on a branch
 ```
 
-nami picks the folder named after this computer's hostname unless you name one. If you're an admin, that folder's `system.nami.yaml` becomes the computer's file. Your `<login>/user.nami.yaml` is linked as `~/.config/nami/user.nami.yaml` and applied. The link takes the name of the file it links to, so a repo that still has a `user.nami` gets a `~/.config/nami/user.nami` link. A user.nami.yaml of your own that's already there stays yours, and nami says so. To install nami and set up in one go, see [Install nami](install.md).
+nami picks the folder named after this computer's hostname unless you name one. If you're an admin, that folder's `system.nami.yaml` becomes the computer's file. Your `<login>/user.nami.yaml` is linked as `~/.config/nami/user.nami.yaml` and applied. A repo that still has a `user.nami` gets a `~/.config/nami/user.nami` link. A user.nami.yaml of your own that's already there stays, and nami says so. To install nami and set up in one go, see [Install nami](install.md).
 
 ## Change and push
 

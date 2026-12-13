@@ -22,7 +22,7 @@ Files
   Undo with nami undo
 ```
 
-A change holds your packages, dotfiles, desktop settings, services and `/etc` files, and the file it came from. If the file has a mistake, nothing changes. A package that can't be found is left out and named at the end.
+A change holds your packages, dotfiles, desktop settings, services and `/etc` files, and the file it came from. If the file has a mistake, nothing changes. A package that can't be found is left out and named.
 
 ## See what would change
 
@@ -61,7 +61,7 @@ What a change did: nami diff 13 · Go back one: nami undo
 
 ## Go back
 
-`nami undo` goes back to the change before this one, and puts your file back:
+`nami undo` goes back to the change before this one, and puts your file and its `nami.lock` back, so the next `nami apply` doesn't redo what you undid:
 
 ```sh
 nami undo
@@ -74,38 +74,32 @@ Apps
   Go forward again with nami undo 13
 ```
 
-```yaml file="~/.config/nami/user.nami.yaml" diff
-  packages:
-    - firefox
--   - ripgrep
-```
+Undo goes back to the change you made this one from: if you undo, then install something, then undo again, you're back where you were before the install, and what you undid first stays undone. `nami undo 11` goes to any change, earlier or later.
 
-Its `nami.lock` goes back too, so the next `nami apply` doesn't redo what you undid. Undo always goes back to the change you made this one from: if you undo, then install something, then undo again, you're back where you were before the install, and what you undid first stays undone. `nami undo 11` goes to any change, earlier or later. Files you link with `source:` from your home aren't copied into changes, so keep those in git.
+Undo doesn't change the files in `home/`, or files you link with `source:`. Keep those in git. With [Sync](sync.md#undo-a-sync), `nami sync undo` takes back what a sync changed in `home/`.
 
 
 ## Old changes go by themselves
 
-Old changes keep their packages, so `nami undo` is instant. That takes disk space, so a change goes by itself once it's 30 days old, with the packages nothing else uses. The current change and the 3 newest always stay, whatever their age. `cleanup:` sets when:
+Old changes keep their packages, so `nami undo` is instant. To save disk space, a change goes by itself once it's 30 days old, with the packages nothing else uses. The current change and the 3 newest always stay. `cleanup:` sets when:
 
 ```yaml file="~/.config/nami/user.nami.yaml"
 cleanup: 7d                            # after a week
 # cleanup: off                         # never by themselves
-# cleanup:                            # both: older than 90 days, and 5 kept
+# cleanup:                             # both: older than 90 days, and 5 kept
 #   older-than: 90d
 #   keep: 5
-packages:
-  - ripgrep
 ```
 
-It runs with the daily update, and when you next use nami. In `system.nami.yaml` it's for the computer's changes; on namiOS the version running and the one before it stay in the boot menu. When the disk gets full (less than 10% or 5 GB free), old changes go early, by the same rules. Removing an app says what it left behind:
+It runs with the daily update, and when you next use nami. In `system.nami.yaml` it's for the computer's changes. When the disk gets full (less than 10% or 5 GB free), old changes go early, whatever their age. `history: 10` keeps only the newest 10 changes, after every apply.
+
+Removing an app says what it left behind:
 
 ```text
-✓ Removed brave · from user.nami.yaml
+✓ Removed brave 1.80 · from your user.nami.yaml
   Undo with nami undo
   450 MB can be freed now with nami gc --old · or it goes by itself after 30 days
 ```
-
-`history: 10` keeps only the newest 10, whatever their age, after every apply. Settings › Storage has the same choice, and Clean Up Now.
 
 `nami gc` frees space when you ask:
 
@@ -113,24 +107,26 @@ It runs with the daily update, and when you next use nami. In `system.nami.yaml`
 nami gc --keep 5            # keep the newest 5
 nami gc --older-than 30d    # keep the last 30 days
 nami gc --old               # keep only the current change
+nami gc --now               # what cleanup: keeps: the newest 3 and the current one
 nami gc                     # keep every change, remove only what none uses
+nami gc --dry-run --old     # say what would go, and how much it frees
 ```
 
 ```text
 ✓ Freed 2.4 GB · 327 packages no longer used · changes 1, 2 and 3 removed
 ```
 
-`nami gc --now` keeps what `cleanup:` keeps (the newest 3 and the current one) and removes the rest of the computer's changes. Add `--user` for your own changes, without an administrator. `nami storage` shows what each part of nami takes and what cleaning up now frees; the nami app shows the same under **Apps › Installed › Storage**.
+These act on the computer's changes. Add `--user` for your own, without an administrator. `nami storage` shows what each part of nami takes and what cleaning up now frees. The nami app has the same in **Apps › Installed › Storage**.
 
 ## Get the same apps on another computer
 
-`nami apply` writes `nami.lock` next to your file. It records the exact build of each package and the catalog it came from. Commit it with your file.
+`nami apply` writes `nami.lock` next to your file: `~/.config/nami/nami.lock` for yours, `/etc/nami/nami.lock` for the computer's. It records the exact build of each package and the catalog it came from. Commit it with your file.
 
 ```sh
 nami apply --locked     # install exactly what the lock says, or fail
 ```
 
-Use `--locked` in CI, or on a second computer that must match. The lock for your user.nami.yaml is `~/.config/nami/nami.lock`, next to it, and the computer's is `/etc/nami/nami.lock`.
+Use `--locked` in CI, or on a second computer that must match. To keep a copy of what comes from outside nixpkgs, see [Your exact setup, later](keep.md).
 
 ## Upgrade
 
@@ -155,18 +151,21 @@ nami upgrade              # move, and rewrite the lock
   …
 ```
 
-A name alone moves to the newest version, `firefox: 150` to the newest 150.x, and `python3: 3.12.4` stays put. If you don't like the result, `nami undo`.
+A name alone moves to the newest version, `firefox: 150` to the newest 150.x, and `python3: 3.12.4` stays put. `nami apply --upgrade` does the same while it applies. If you don't like the result, `nami undo`.
 
 ## Find edits made outside nami
 
-`nami status` lists files you've edited but not applied, and `/etc` files someone changed by hand.
+`nami status` says when your file has edits you haven't applied, and when someone changed an `/etc` file of nami's by hand.
 
 ```sh
 nami status
 ```
 
 ```text
-changed    /home/ada/.config/nami/user.nami.yaml (not applied yet: nami apply)
+ada · only you
+  ✓ Change 13 is in use · 22 apps
+  ✓ Catalog · 98,213 packages · updated 2 days ago
+  ⚠ user.nami.yaml has changes not applied yet · nami apply
 ```
 
-nami never throws away a hand edit. If your file later changes that `/etc` file, the edited one is kept as `<file>.nami-backup`.
+nami never throws away a hand edit. When an apply puts its own copy of an `/etc` file back, the edited one is kept as `<file>.nami-backup`.

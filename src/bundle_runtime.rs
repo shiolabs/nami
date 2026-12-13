@@ -1,6 +1,6 @@
 //! The start of every bundle `nami bundle` makes: a small static program that runs the
 //! bundle's program on any glibc Linux. See src/bundle_format.rs for the file and
-//! docs/guide/ship-your-app.md for the design.
+//! ARCHITECTURE.md (Bundles) for the design.
 //!
 //! Parts are unpacked into one store all bundles share, with `/nix/store` rewritten to a
 //! same-length `/tmp/<prefix>` link. The host's graphics drivers, which must match its

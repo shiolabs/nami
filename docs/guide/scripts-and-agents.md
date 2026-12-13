@@ -8,7 +8,7 @@ description: "Read nami's output as JSON, handle its errors by code, and run it 
 Add `--json` to any command whose output a program reads. It prints one JSON value on stdout, and nothing else there.
 
 ```sh
-nami search ripgrep --json        # [{"attr": "ripgrep", "version": "14.1.1", ...}]
+nami search ripgrep --json        # [{"attr": "ripgrep", "version": "16.0.0", ...}]
 nami list --json                  # what's installed
 nami status --json                # who you are to nami, your change, the catalog
 nami history --json               # every change, to go back to
@@ -18,14 +18,14 @@ nami apply --dry-run --json       # what would change, without changing it
 
 Commands that only change something, such as `install`, `remove`, `apply`, `undo` and `update`, print `{"ok": true}` when they're done. What they say along the way goes to stderr.
 
-These also take `--json`: `info`, `diff`, `doctor`, `upgrade --dry-run`, `gc --dry-run`, `layers`, `show`, `options`, `config get`, `project list`, `project tasks`, `project services`, `backup list`, `backup status`, `sync status`, `home diff`, `package-info`, `file-apps`, `new`, and every `nami desktop` command.
+Most other commands take `--json` too: `nami <command> --help` says so.
 
 ## Handle errors
 
 With `--json`, a command that fails prints an error object on stdout, and its plain message on stderr as always:
 
 ```json
-{"error": {"code": "not_found", "message": "unknown package \"rigrep\"; did you mean: ripgrep", "hint": "`nami search rigrep` looks for it."}}
+{"error": {"code": "not_found", "message": "unknown package \"rigrep\"", "hint": "`nami search rigrep` looks for it."}}
 ```
 
 `hint` is there only when there's something to suggest. Match on `code`; the message is for people and may change. The codes stay the same from one nami to the next:

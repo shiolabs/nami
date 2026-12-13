@@ -24,11 +24,11 @@ tasks:
 cd shop && nami shell
 ```
 
-`nami new` with no `--from` lists the starters, and [Examples](https://namios.dev/docs/reference/examples) shows each in full. nami uses the `project.nami.yaml` in the folder you're in, or the nearest one above it, the way git finds `.git`.
+It also writes an `AGENTS.md`, which tells coding agents how to use the project's tools. `nami new` with no `--from` lists the starters, and [Examples](https://namios.dev/docs/reference/examples) shows each in full. nami uses the `project.nami.yaml` in the folder you're in, or the nearest one above it.
 
 ## Give a project its tools
 
-List the tools under `packages:`. They're there only inside the project, never among your apps.
+List the tools under `packages:`. They're there only inside the project, never among your apps. Names under `env:` are letters, digits and `_`, not starting with a digit.
 
 ```yaml file="project.nami.yaml"
 packages:
@@ -82,9 +82,7 @@ The hook loads only a project you allowed. A project you cloned could set anythi
 nami: /home/ada/code/shop has a project; `nami allow` loads it here
 ```
 
-Read its `project.nami.yaml`, then run `nami allow` in its folder. nami remembers the project at that moment: its file, its `nami.lock` and the local files and package folders it lists. If any of them changes, the hook stops loading it and asks again. Projects you make with `nami new` are allowed already. `nami allow --remove` takes the permission back. The hook passes by a project file that belongs to someone else, or that sits in a folder anyone can write to, such as `/tmp`.
-
-Names under `env:` are variable names: letters, digits and `_`, not starting with a digit.
+Read its `project.nami.yaml`, then run `nami allow` in its folder. nami remembers the project at that moment: its file, its `nami.lock` and the local files and package folders it lists. If any of them changes, the hook stops loading it and asks again. Projects you make with `nami new` are allowed already. `nami allow --remove` takes the permission back. The hook skips a project file that belongs to someone else, or that sits in a folder anyone can write to, such as `/tmp`.
 
 ## Run a task
 
@@ -117,7 +115,7 @@ If a task fails, the ones after it don't run, and `nami run` exits with its code
 
 ## Build C code with the project's libraries
 
-When a project lists a compiler, a build tool or a library such as `openssl`, nami sets it up for building, like `nix develop`: headers, libraries and `pkg-config` all work.
+When a project lists a compiler, a build tool or a library such as `openssl`, nami sets it up for building: headers, libraries and `pkg-config` all work.
 
 ```yaml file="project.nami.yaml"
 packages:
@@ -135,14 +133,12 @@ Add `develop: false` to turn this off, or `develop: true` to turn it on for a pr
 
 ## Pin the project's tools
 
-The first time you open a project, nami writes `nami.lock`, which pins every tool to an exact build.
+The first time you open a project, nami writes `nami.lock`, which pins every tool to an exact build ([more](changes.md#get-the-same-apps-on-another-computer)).
 
 ```sh
 nami run --locked test     # in CI: fail instead of changing the lock
 nami shell --upgrade       # move to today's catalog
 ```
-
-[Changes and undo](changes.md) explains the lock.
 
 ## Run a service for a project
 
@@ -183,7 +179,7 @@ nami project services   # each one's state
 nami down               # stop them
 ```
 
-Services start in the order they're listed, each once the one before is ready, and one that ends is restarted. To start over with an empty database, run `nami down` and delete its folder, such as `.nami/postgres`.
+Services start in the order they're listed, each once the one before is ready. One that ends is restarted, unless its `restart:` says `on-failure` or `no`. To start over with an empty database, run `nami down` and delete its folder, such as `.nami/postgres`.
 
 ## Write a service file
 
@@ -200,7 +196,7 @@ exports:
   REDIS_URL: redis://localhost:{port}        # for the whole project
 ```
 
-nami fills in `{state}` (the service's folder in `.nami`), `{port}`, `{sockets}`, `{project}` and `{project.dir}`. To change a setting where you list it, write `port: 6380` under `- ./services/redis.nami.yaml:`. The rest of the keys are in [Options](https://namios.dev/docs/reference/options#services-project-your-own).
+nami fills in `{state}` (the service's folder in `.nami`), `{sockets}` (a folder for its sockets), `{port}`, `{project}` (the folder's name) and `{project.dir}`. To change a setting where you list it, write `port: 6380` under `- ./services/redis.nami.yaml:`. The rest of the keys are in [Options](https://namios.dev/docs/reference/options#services-project-your-own).
 
 ## Share a tool from a project
 

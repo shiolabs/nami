@@ -506,11 +506,20 @@ pub fn packages_dir(base: &Path) -> Option<std::path::PathBuf> {
 /// A bare name in `packages:` is the catalog's package, set up by the folder of its name
 /// in the nearest packages/ when there is one. Rewritten here into that folder's path, so
 /// the rest of nami sees it written so. A package.nami.yaml's own name is the catalog's program.
+/// One of nami's own packages no catalog program is called (`- sync`), with no folder of that
+/// name in a packages/ folder, is its copy in the cache ([`crate::new::built_in_package`]).
 pub(crate) fn resolve_names(value: &mut Value, base: &Path) {
+    resolve_names_with(value, base, crate::new::cache_home().as_deref());
+}
+
+pub(crate) fn resolve_names_with(value: &mut Value, base: &Path, cache: Option<&Path>) {
+    let built_in = |n: &str| cache.and_then(|c| crate::new::built_in_package(n, c)).map(|d| Value::String(d.display().to_string()));
     let Some(dir) = packages_dir(base) else {
         for p in value.get_mut("packages").and_then(Value::as_sequence_mut).into_iter().flatten() {
             if let Some(n) = p.as_str().and_then(|n| n.strip_prefix(CATALOG_PREFIX)) {
                 *p = Value::String(n.to_string());
+            } else if let Some(d) = p.as_str().filter(|n| is_bare_name(n)).and_then(built_in) {
+                *p = d;
             }
         }
         return;
@@ -535,6 +544,8 @@ pub(crate) fn resolve_names(value: &mut Value, base: &Path) {
             *p = Value::String(format!("{rel}/{now}"));
         } else if crate::oldnames::is_file(&dir.join(n).join("package.nami.yaml")) && dir.join(n) != here {
             *p = Value::String(format!("{rel}/{n}"));
+        } else if let Some(d) = built_in(n) {
+            *p = d;
         }
     }
 }

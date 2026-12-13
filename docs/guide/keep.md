@@ -16,24 +16,16 @@ nami.lock records the exact version of everything your file installs. Packages f
 | `version: latest` | A release, and its file's sha256 |
 | Flathub | The app's commit, its runtime's, and their extensions' |
 | Homebrew casks (Mac) | A version, and its download's sha256 |
+| Homebrew formulae (Mac) | A version; each bottle, its dependencies' too, by its address and sha256 |
+| Mac App Store apps | The app's id, and the version installed |
 | A package's downloads | Each file's address and sha256 |
 | The .deb, .rpm and AppImage files you install | Each file's sha256 |
 
-A plain `nami apply` keeps everything where nami.lock has it, Flathub apps too. `nami upgrade` and `nami apply --upgrade` move them to the newest and update nami.lock. The daily Flathub update, `nami upgrade --flathub`, records the new commits too.
+A plain `nami apply` keeps everything where nami.lock has it, Flathub apps too. `nami upgrade` and `nami apply --upgrade` move them to the newest and update nami.lock. The daily Flathub update, `nami upgrade --flathub`, records the new commits too. `nami undo` puts Flathub apps back at the commits nami.lock had then, from the keep when it has them, else from Flathub.
 
-`nami undo` and `nami rollback` put Flathub apps back at the commits nami.lock had then, from the keep when it has them, else from Flathub.
+A Flathub app's extensions come with it: graphics drivers (`org.freedesktop.Platform.GL.default`), codecs and translations. nami.lock records each one's commit, and nami puts them back at those commits and keeps them, with the app.
 
-### Flathub extensions
-
-A Flathub app's extensions come with it: graphics drivers (`org.freedesktop.Platform.GL.default`), codecs and translations. nami.lock records each one's commit, and nami puts them back at those commits and keeps them, like the app.
-
-NVIDIA's graphics extensions (`org.freedesktop.Platform.GL.nvidia-550-54-14`, and `GL32`) are the exception. Each one must match the NVIDIA driver the computer runs, so a copy from another computer, or from before a driver update, would stop the app's graphics working. nami.lock records them, but nami doesn't put them back or keep them. Flatpak installs the one that matches when it installs the runtime.
-
-### Downloads you install
-
-When you install a .deb, .rpm or AppImage, your nami.lock records it by the file's sha256, and the keep keeps a copy of the file. `nami apply --locked` installs any that are missing again, from the file if it's still where it was, else from the keep. A plain `nami apply` doesn't touch them.
-
-They aren't listed in your user.nami.yaml. The file says what you want, by names that mean the same on any computer. A download is a file only you have: listed, it would be a sha256, or a path to a file in Downloads that may be gone. nami.lock already records exact versions, so they go there. Remove one with `nami remove`, and it leaves nami.lock too.
+The .deb, .rpm and AppImage files you install aren't listed in your user.nami.yaml: only nami.lock records them, by sha256. `nami apply --locked` installs any that are missing again, from the file if it's still where it was, else from the keep. A plain `nami apply` doesn't touch them. `nami remove` takes one out of nami.lock too.
 
 ## Choose where copies go
 
@@ -43,7 +35,7 @@ packages:
   - flathub:org.gnome.Calculator
 ```
 
-Use a folder on another disk or a network share. Each file is named by its sha256, and `index.json` beside them says what each one is. Unset, nothing is kept: a copy on the same disk doesn't outlive that disk, and a Flatpak runtime alone is often over a gigabyte.
+Use a folder on another disk or a network share: a copy on the same disk doesn't outlive that disk. Each file is named by its sha256, and `index.json` beside them says what each one is. Without `keep:`, nothing is kept.
 
 An apply never makes the folder, so a backup disk that isn't plugged in doesn't fill up your own disk instead. `nami keep` makes it the first time.
 
@@ -57,7 +49,7 @@ nami keep
 ✓ 4 things added to /mnt/backup/nami; 0 there already
 ```
 
-From then on, each apply and install adds what it downloads from outside nixpkgs, Flathub extensions too. The .deb, .rpm and AppImage files you install are kept too.
+From then on, each apply and install adds what it downloads from outside nixpkgs.
 
 ## See what isn't kept
 
@@ -88,7 +80,7 @@ error: /home/ada/.config/nami/user.nami.yaml can't be set up exactly as nami.loc
 
 When the keep has everything from outside nixpkgs, those items need no network. Packages from nixpkgs come from cache.nixos.org, or from a binary cache of your own ([Share builds](share-builds.md)).
 
-A Flathub app set up from the keep is still Flathub's: `nami upgrade` updates it from Flathub, as before.
+A Flathub app set up from the keep is still Flathub's: `nami upgrade` updates it from Flathub.
 
 ## Serve it
 
@@ -102,5 +94,6 @@ nami only reads from an address. To fill a folder to upload, use `nami keep --to
 
 ## What isn't kept
 
-- NVIDIA's graphics extensions for Flathub apps. Flatpak gets the one that matches your driver from Flathub.
+- NVIDIA's graphics extensions for Flathub apps (`org.freedesktop.Platform.GL.nvidia-550-54-14`, and `GL32`). Each must match the computer's NVIDIA driver, so nami.lock records them but nami doesn't put them back or keep them. Flatpak installs the one that matches your driver.
 - A cask without a checksum. It comes from its website.
+- Mac App Store apps. The App Store installs only an app's current version.

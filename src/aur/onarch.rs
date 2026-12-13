@@ -56,7 +56,41 @@ pub fn short_reason(e: &anyhow::Error) -> String {
     }
     let s = parts.join("; ").replace('\n', " ");
     let s = s.split(" full log:").next().unwrap_or(&s).trim().to_string();
-    if s.chars().count() > 220 { s.chars().take(219).collect::<String>() + "…" } else { s }
+    clip(&s, 220)
+}
+
+/// At most `n` characters. A longer text ends at its last whole clause (before a `. `, `; `,
+/// `, ` or `: ` outside brackets and quotes, in the second half), else at its last whole word
+/// outside them, else at its last whole word, with "…". (tests/lib/aur-classify.py's clip.)
+pub fn clip(s: &str, n: usize) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    if chars.len() <= n {
+        return s.to_string();
+    }
+    let head = &chars[..n - 1];
+    let (mut depth, mut clauses, mut words) = (0usize, Vec::new(), Vec::new());
+    for (i, &c) in head.iter().enumerate() {
+        if c == ' ' && depth == 0 {
+            words.push(i);
+            if i > n / 2 && ".;,:".contains(head[i - 1]) {
+                clauses.push(i - 1);
+            }
+        }
+        if "([{<‘".contains(c) {
+            depth += 1;
+        } else if ")]}>’".contains(c) {
+            depth = depth.saturating_sub(1);
+        }
+    }
+    if let Some(&at) = clauses.last() {
+        return head[..at].iter().collect();
+    }
+    let at = match words.last() {
+        Some(&w) if w >= n / 3 => w,
+        _ => head.iter().rposition(|&c| c == ' ').unwrap_or(0),
+    };
+    let cut: String = if at >= n / 3 { head[..at].iter().collect() } else { head.iter().collect() };
+    cut.trim_end_matches(['.', ';', ',', ':', ' ']).to_string() + "…"
 }
 
 /// A file name of Arch's (`glib2-2.90.2-1-x86_64.pkg.tar.zst`): its package's name.
@@ -607,5 +641,17 @@ mod tests {
     fn a_reason_in_a_line() {
         let e = anyhow!("build failed (exit status: 2); full log: /nami/cache/logs/x.log").context("aur:x's PKGBUILD didn't build; nothing was installed");
         assert_eq!(short_reason(&e), "aur:x's PKGBUILD didn't build: build failed (exit status: 2)");
+    }
+
+    #[test]
+    fn a_long_reason_ends_at_a_clause_or_a_word() {
+        assert_eq!(clip("short", 80), "short");
+        // At the last clause outside brackets, whole.
+        let s = "one, two three four five six seven eight nine ten (a, b, c, d, e, f, g, h), i j k l m n o p q r s t u v";
+        assert_eq!(clip(s, 80), "one, two three four five six seven eight nine ten (a, b, c, d, e, f, g, h)");
+        // No clause: at the last word outside brackets.
+        let s = "makepkg failed: its build() failed: Refusing to run pnpm: its signature could not be verified (@pnpm/exe: https://registry.npmjs.org/x: error sending request for url (https://registry.npmjs.org/x)). The bytes";
+        assert_eq!(clip(s, 140), "makepkg failed: its build() failed: Refusing to run pnpm: its signature could not be verified…");
+        assert!(clip(&"x".repeat(300), 100).chars().count() <= 100);
     }
 }

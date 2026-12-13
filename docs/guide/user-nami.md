@@ -25,13 +25,11 @@ aliases:
 nami apply
 ```
 
-A package from nixpkgs can be written with its source, `- nixpkgs:ripgrep`: the same as `- ripgrep`.
+Each apply is a [change](changes.md) you can undo.
 
-Each apply is a [change](changes.md) you can undo, dotfiles included.
+nami files use a small, strict part of YAML, with each key and each list item on a line of its own. When you stray from it, nami names the line and shows how to write it.
 
-nami files use a small, strict part of YAML, with each key and each list item on a line of its own, and nami tells you when you stray from it, at the line and with the way to write it.
-
-If you set `XDG_CONFIG_HOME` to a folder, your file is in `$XDG_CONFIG_HOME/nami/user.nami.yaml` instead. A `~/user.nami.yaml` you already have keeps working: nami uses it, and moves nothing. `nami config path` prints which file nami uses.
+If you set `XDG_CONFIG_HOME`, your file is in `$XDG_CONFIG_HOME/nami/user.nami.yaml` instead. A `~/user.nami.yaml` you already have keeps working: nami uses it and moves nothing. `nami config path` prints which file nami uses.
 
 ## Which file to use
 
@@ -43,18 +41,18 @@ nami reads three files with the same keys. The file decides whose setup it is.
 | `system.nami.yaml` | `/etc/nami/system.nami.yaml` | admins | apps for everyone, services, `/etc` files ([more](system-nami.md)) |
 | `project.nami.yaml` | a project's folder | anyone with the code | a project's tools, tasks and services ([more](projects.md)) |
 
-`nami apply` applies your user.nami.yaml, and `nami undo` takes back your last change, admin or not. `sudo nami apply` and `sudo nami undo` are for the computer's file, system.nami.yaml. `nami apply <file>` applies just that file.
+`nami apply` applies your user.nami.yaml, and `nami undo` takes back your last change, admin or not. `sudo nami apply` and `sudo nami undo` are for system.nami.yaml. `nami apply <file>` applies just that file.
 
 ## Keep your dotfiles
 
-Your settings files go in a `home/` folder next to your nami file, each at its path in your home: `home/.gitconfig` is linked at `~/.gitconfig`, `home/.config/zed/settings.json` at `~/.config/zed/settings.json`. Nothing in your nami file lists them.
+Your settings files go in a `home/` folder next to your nami file. Each one is linked at the same path in your home: `home/.gitconfig` at `~/.gitconfig`, `home/.config/zed/settings.json` at `~/.config/zed/settings.json`. Your nami file doesn't list them.
 
 ```sh
 nami home adopt ~/.gitconfig ~/.config/fish     # files and folders you have
 nami home adopt                                 # what's worth keeping here
 ```
 
-A program nami knows has its settings file kept by itself once it writes one, and linked while the program is installed. [Keep a program's settings](program-settings.md) has all of it: what's left out of a folder, secrets, config repos and Stow.
+When a program nami knows writes its settings file, nami keeps that file in `home/` by itself (`keep-settings: false` turns that off). [Keep a program's settings](program-settings.md) has the rest: apps that save over the link, secrets, config repos, Stow, and `source:` for a file of another name.
 
 ## Write a dotfile in your nami file
 
@@ -76,22 +74,9 @@ files:
 
 nami writes JSON, TOML, YAML, INI, gitconfig and `.env` files from settings. Anything else, like a vimrc or a shell script, is text. Every path starts with `~/`.
 
-## Link a file of another name
-
-`source:` takes a file or folder next to your nami file, for one whose name differs from its place in your home, or one file in two places. It wins over `home/` for its path.
-
-```yaml file="~/.config/nami/user.nami.yaml"
-packages:
-  - neovim:
-      ~/.config/nvim:
-        source: ./shared/nvim
-```
-
-When the source is inside your home, nami links straight to it, so an edit is live at once and ready to commit. A file already at that path is moved to `.nami-backup`, never deleted. `nami home move` moves files given this way into `home/`.
-
 ## Let an app change its settings file
 
-Dotfiles are read-only links. For a file an app saves to itself, like VS Code's, mark it `mutable`.
+A dotfile written from your nami file is a read-only link. For a file an app saves to itself, like VS Code's, mark it `mutable`.
 
 ```yaml file="~/.config/nami/user.nami.yaml"
 packages:
@@ -119,13 +104,7 @@ nami home keep
 +           workbench.colorTheme: Solarized Light
 ```
 
-To keep a settings file that's already there as the file it is, adopt it. It's copied into `home/`, next to your nami file, and linked back:
-
-```sh
-nami home adopt ~/.config/zed/settings.json
-```
-
-What Zed saves lands in that file. [Keep a program's settings](program-settings.md) has what happens when an app saves over the link.
+`nami home undo` puts your version back instead.
 
 ## Set your environment and aliases
 
@@ -158,7 +137,7 @@ shell:
     eval "$(starship init bash)"
 ```
 
-`nami_share` finds a package's `share/` files, so a plugin's path survives updates. A package folder you list can bring shell lines too: they all run, the packages' first, then your own. Applying adds one marked line at the end of `~/.bashrc` and `~/.zshrc`, and leaves your own lines alone:
+`nami_share` finds a package's `share/` files, so a plugin's path survives updates. Package folders you list can bring shell lines too: theirs run first, then yours. Applying adds one marked line at the end of `~/.bashrc` and `~/.zshrc`, and leaves your own lines alone:
 
 ```sh file="~/.zshrc" diff
   …
@@ -169,8 +148,8 @@ shell:
 
 ```yaml file="~/.config/nami/user.nami.yaml"
 packages:
-  - zsh:
-      login-shell: true    # or fish
+  - zsh:                   # or fish
+      login-shell: true
 ```
 
 Terminals open zsh without `chsh` or root. Your login shell stays bash, so if zsh is ever missing, you can still get in.
@@ -192,11 +171,11 @@ packages:
 
 nami sets them again on every apply, so take a value out of the file to keep your own. To find a setting, run `dconf watch /` and flip the switch in the app. Over ssh, settings wait for your desktop session.
 
-KDE, niri and sway keep their settings in files, so write those as dotfiles, `mutable` when the desktop saves to them.
+KDE, niri and sway keep their settings in files: keep those in [home/](program-settings.md).
 
 ## Run a service for yourself
 
-A service in user.nami.yaml runs as you, in your session.
+A service in user.nami.yaml runs as you, in your session (`systemctl --user`).
 
 ```yaml file="~/.config/nami/user.nami.yaml"
 packages:
@@ -205,9 +184,7 @@ services:
   - syncthing.service    # the package's own unit
 ```
 
-It starts when you apply and each time you log in. How to write your own is in [system.nami.yaml](system-nami.md#run-a-service).
-
-On a Mac, your services are LaunchAgents in `~/Library/LaunchAgents`, and each one's output is in `~/Library/Logs/nami`. [On a Mac](system-nami.md#on-a-mac) has what's different there.
+It starts when you apply and each time you log in. To keep it running when you're logged out, run `loginctl enable-linger` once. A service of your own, a schedule, and what's different on a Mac are in [system.nami.yaml](system-nami.md#run-a-service).
 
 ## Change your file from the command line
 
@@ -223,17 +200,7 @@ nami config set env.EDITOR nvim   # change one value, apply nothing
 ✓ env.EDITOR is nvim in user.nami.yaml · nami apply to use it
 ```
 
-```yaml file="~/.config/nami/user.nami.yaml" diff
-  packages:
-    - firefox
-+   - ripgrep
-+   - tree
-  env:
--   EDITOR: vim
-+   EDITOR: nvim
-```
-
-`nami config remove packages tree` and `nami config unset env.EDITOR` take them out again, and `nami config get packages` prints what's there. A key with dots in it goes in brackets: `nami config set 'files["~/.gitconfig"].user.name' Ada`. With `sudo`, the same commands change the computer's file, system.nami.yaml. Your first `nami install` writes your user.nami.yaml, with the apps you already had.
+`nami config remove packages tree` and `nami config unset env.EDITOR` take them out again, and `nami config get packages` prints what's there. A key with dots in it goes in brackets: `nami config set 'files["~/.gitconfig"].user.name' Ada`. With `sudo`, the same commands change system.nami.yaml. Your first `nami install` writes your user.nami.yaml, with the apps you already had.
 
 ## Check your file
 
@@ -244,14 +211,14 @@ nami check ~/.config/nami/user.nami.yaml
 ```
 
 ```text
-user.nami.yaml:3: error: fiefox isn't in the catalog (did you mean `firefox`?)
+/home/ada/.config/nami/user.nami.yaml:3: error: fiefox isn't in the catalog (did you mean `firefox`?)
 ```
 
 It exits with 1 on an error, so CI can run it. Set up [your editor](editor.md) to see mistakes as you type.
 
 ## See the whole file
 
-Your file can list other files. `nami show --flat` prints it merged, with where each value came from.
+Your file can list other files, called sets. `nami show --flat` prints it merged, with where each value came from.
 
 ```sh
 nami show --flat ~/.config/nami/user.nami.yaml
@@ -259,8 +226,8 @@ nami show --flat ~/.config/nami/user.nami.yaml
 
 ```text
 packages:
-  - ripgrep  # work.nami.yaml
-  - htop  # user.nami.yaml
+  - htop  # work.nami.yaml
+  - ripgrep  # user.nami.yaml
 ```
 
-To start a file from apps you installed before you had one, `nami export` prints them as a nami file. How files build on each other is in [Config repos and sets](config-repos.md).
+How files build on each other is in [Config repos and sets](config-repos.md).

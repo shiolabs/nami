@@ -137,7 +137,7 @@ pub fn from_deb(store: &Store, index: &Index, what: &str, out: Option<&Path>, re
         From::Url { url, .. } if url.starts_with(ARCHIVE) => format!("# Ubuntu {release}'s package, by `nami package from-deb {name}`.\n"),
         _ => format!("# By `nami package from-deb {what}`.\n"),
     };
-    text += &format!("# Check it, then: nami build ./{}\n", dir.display().to_string().trim_start_matches("./"));
+    text += &format!("# Check it, then: nami build {}\n", build_path(&dir));
     text += &format!("name: {name}\nversion: {version}\n");
     if sources.len() == 1 {
         text += &format!("source:\n{}", entry(sources[0], "  ", "  "));
@@ -199,6 +199,17 @@ pub fn from_deb(store: &Store, index: &Index, what: &str, out: Option<&Path>, re
         if bundled.is_empty() { String::new() } else { format!("; {} bundled", bundled.len()) },
     );
     Ok(file)
+}
+
+/// The folder as `nami build` takes it: an absolute one as given, a relative one from `./`
+/// (or `../`), so it isn't read as a package's name.
+fn build_path(dir: &Path) -> String {
+    let d = dir.display().to_string();
+    if dir.is_absolute() || d == "." || d == ".." || d.starts_with("./") || d.starts_with("../") {
+        d
+    } else {
+        format!("./{d}")
+    }
 }
 
 /// `Source: foo (1.2)` is foo; without it, its own name.
@@ -592,6 +603,15 @@ fn part_cmp(a: &str, b: &str) -> Ordering {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_build_line_names_the_folder_as_given() {
+        assert_eq!(build_path(Path::new("/home/ada/pkgs/hello")), "/home/ada/pkgs/hello");
+        assert_eq!(build_path(Path::new("hello")), "./hello");
+        assert_eq!(build_path(Path::new("./pkgs/hello")), "./pkgs/hello");
+        assert_eq!(build_path(Path::new("../hello")), "../hello");
+        assert_eq!(build_path(Path::new(".")), ".");
+    }
 
     #[test]
     fn debian_versions() {

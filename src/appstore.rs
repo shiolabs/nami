@@ -261,7 +261,31 @@ pub fn search(term: &str, limit: usize) -> Result<Vec<App>> {
     let key: String = term.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).take(60).collect();
     let q: String = term.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
     let v = cached(&format!("search-{key}-{}-{cc}", crate::catalog::sha256_hex(term.as_bytes()).get(..8).unwrap_or_default()), &format!("{}/search?term={q}&entity=macSoftware&limit={}&country={cc}", api(), limit.clamp(1, 50)))?;
-    Ok(parse_results(&v, false))
+    let mut found = parse_results(&v, false);
+    // Apple's search leaves out some of Apple's own apps (Xcode for "xcode"): those whose name
+    // the term starts, looked up by id, first.
+    let mut own: Vec<App> = apple_apps_named(&term).filter(|id| !found.iter().any(|a| a.id == *id)).filter_map(|id| lookup(&id.to_string()).ok().flatten()).collect();
+    own.append(&mut found);
+    Ok(own)
+}
+
+/// Apple's own Mac apps that Apple's search API can miss, by name and id.
+const APPLE_APPS: [(&str, u64); 10] = [
+    ("xcode", 497799835),
+    ("imovie", 408981434),
+    ("garageband", 682658836),
+    ("final cut pro", 424389933),
+    ("logic pro", 634148309),
+    ("motion", 434290957),
+    ("compressor", 424390742),
+    ("mainstage", 634159523),
+    ("apple configurator", 1037126344),
+    ("apple remote desktop", 409907375),
+];
+
+/// The ids of Apple's apps whose name starts with `term` (lowercase), at least 3 letters of it.
+fn apple_apps_named(term: &str) -> impl Iterator<Item = u64> + '_ {
+    APPLE_APPS.iter().filter(move |(name, _)| term.chars().count() >= 3 && name.starts_with(term)).map(|(_, id)| *id)
 }
 
 // ---------- mas ----------
@@ -901,6 +925,15 @@ pub fn newer(a: &str, b: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn apples_own_apps_by_the_start_of_their_name() {
+        assert_eq!(apple_apps_named("xcode").collect::<Vec<_>>(), vec![497799835]);
+        assert_eq!(apple_apps_named("logic").collect::<Vec<_>>(), vec![634148309]);
+        assert_eq!(apple_apps_named("apple").collect::<Vec<_>>(), vec![1037126344, 409907375]);
+        assert!(apple_apps_named("xc").next().is_none(), "two letters are too few");
+        assert!(apple_apps_named("code").next().is_none(), "only the start of a name");
+    }
+
     use super::*;
 
     fn fixture(name: &str) -> Value {

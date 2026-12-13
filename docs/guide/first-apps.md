@@ -5,7 +5,7 @@ description: "Find, install, update and remove apps with nami, next to your dist
 
 ## Install an app
 
-nami installs apps from nixpkgs, over 140,000 packages, most of them ready-built, next to apt or dnf.
+nami installs apps from nixpkgs, over 140,000 packages, most of them ready-built. They sit next to apt's or dnf's, and each brings its own libraries, so it never clashes with your distribution's.
 
 ```sh
 nami install firefox
@@ -22,21 +22,21 @@ Downloaded 297 packages · 1.5 GB
 +   - firefox
 ```
 
-Firefox is in your app menu right away, and with your file, the same apps come back on another computer. Each app brings its own libraries, so it never clashes with your distribution's.
-
-`nixpkgs:firefox` is the same as `firefox`, on the command line and in your file.
+Firefox is in your app menu right away. With your file, the same apps come back on another computer. `nixpkgs:firefox` is the same as `firefox`, on the command line and in your file.
 
 ## Find an app
 
-Search works offline, from the catalog on your computer. A `✓` marks what you have.
+Search works offline, from the catalog on your computer. A `✓` marks what you have, and the last column says where each result comes from.
 
 ```sh
 nami search photo
 ```
 
 ```text
-  gimp        3.2.6   GNU Image Manipulation Program
-✓ photoflare  1.6.13  Simple but powerful Cross Platform Image Editor
+  gimp        3.2.8   GNU Image Manipulation Program: High-end image creation and manipulation  nixpkgs
+  darktable   5.6.2   Organize and develop images from digital cameras                          nixpkgs
+✓ photoflare  1.6.13  Simple but powerful Cross Platform Image Editor                           nixpkgs
+  …
 
 nami install gimp · nami info gimp
 100 command-line tools and libraries too: nami search --all photo
@@ -54,14 +54,14 @@ nami info firefox
 firefox 160.0
 Fast, Private & Safe Web Browser
 MPL-2.0 · http://www.mozilla.com/en-US/firefox/
-App · opens from the launcher
+Package from nixpkgs · App · opens from the launcher
 
 Not installed · nami install firefox
 314 earlier versions, back to 2016 · nami versions firefox
 ```
 
 ```sh
-nami search --category games   # office, graphics, audio-video, games, internet, coding…
+nami search --category games   # office, graphics, audio-video, games, internet, coding, learning, tools
 nami info firefox --all        # all of its description, and its screenshots
 nami list                      # what you have
 ```
@@ -70,17 +70,6 @@ nami list                      # what you have
 
 ```sh
 nami install vlc gimp ripgrep
-```
-
-```yaml file="~/.config/nami/user.nami.yaml" diff
-  packages:
-    - firefox
-+   - vlc
-+   - gimp
-+   - ripgrep
-```
-
-```sh
 nami remove vlc
 ```
 
@@ -92,24 +81,17 @@ nami remove vlc
     - ripgrep
 ```
 
-Removing an app takes its settings out of your file too.
-
-If an install fails, nami puts your file back. The [nami app](nami-app.md) does the same in **Apps**, on **Get Apps** and **Installed**.
+Removing an app takes its settings out of your file too. If an install fails, nami puts your file back. The [nami app](nami-app.md) does the same in **Apps**.
 
 ## Install for everyone
 
-An admin can install an app for everyone on the computer, without `sudo`.
+An admin can install an app for everyone on the computer, without `sudo`. It goes in `/etc/nami/system.nami.yaml`, and `sudo nami undo` takes it back.
 
 ```sh
 nami install --system vlc
 ```
 
-```yaml file="/etc/nami/system.nami.yaml" diff
-  packages:
-+   - vlc
-```
-
-`sudo nami undo` takes it back. Packages that set up the computer, like docker or tailscale, always go in that file. See [system.nami.yaml](system-nami.md).
+Packages that set up the computer, like docker or tailscale, always go in that file. See [system.nami.yaml](system-nami.md).
 
 ## Pin a version
 
@@ -120,7 +102,6 @@ packages:
   - ripgrep            # the newest
   - firefox: 150       # the newest 150.x
   - python3: 3.12.4    # exactly this
-  - nodejs: 20         # the newest 20.x
 ```
 
 nami also looks in earlier nixpkgs releases, so old versions are ready-built too. `nami versions` lists them, newest first, with when each was current.
@@ -135,7 +116,6 @@ firefox 315 versions, back to 2016
   160  160.0    since Nov 12, 2026     current
   159  159.0.1  Oct 28 – Nov 12, 2026  ✓ installed
   158  158.0.1  Oct 13 – Oct 28, 2026
-  157  157.0.1  Sep 29 – Oct 13, 2026
   …
 
 Pick one: nami install firefox@159, or in a nami file: firefox: 159
@@ -145,7 +125,7 @@ Pick one: nami install firefox@159, or in a nami file: firefox: 159
 
 ## Python with its packages
 
-List the Python packages you want under `with:`. You get one Python that has them, the way nixpkgs' `python3.withPackages` makes one.
+List the Python packages you want under `with:`. You get one Python that has them.
 
 ```yaml file="~/.config/nami/user.nami.yaml"
 packages:
@@ -157,7 +137,7 @@ packages:
         - django
 ```
 
-`python3 -c 'import numpy'` works, `pip list` lists the packages, and their commands, such as `django-admin`, are on your `PATH`. The packages come from the catalog's set for that Python (`python313Packages`), along with the Python packages they need, so they always match the interpreter. Find a package's name with `nami search <word> --all`: `python313Packages.numpy` is `numpy` here. It works the same in system.nami.yaml and in a project's project.nami.yaml.
+`python3 -c 'import numpy'` works, `pip list` lists the packages, and their commands, such as `django-admin`, are on your `PATH`. The packages come from the catalog's set for that Python (`python313Packages`), so they always match the interpreter. Find a package's name with `nami search <word> --all`: `python313Packages.numpy` is `numpy` here. It works the same in system.nami.yaml and in a project's project.nami.yaml.
 
 ## Edit the file, then apply
 
@@ -166,7 +146,6 @@ You can edit your user.nami.yaml in any editor and make the computer match it.
 ```sh
 nami apply --dry-run   # show what would change
 nami apply
-nami undo              # go back to the change before
 ```
 
 Every apply is a change you can undo. More in [Changes and undo](changes.md).
@@ -181,7 +160,7 @@ nami upgrade --dry-run      # see what would get newer
 nami upgrade
 ```
 
-Pinned versions stay within what you picked, and `nami undo` takes an upgrade back. `sudo nami upgrade` updates the computer's apps, the ones for everyone; the daily update does that by itself. To update nami itself, see [Update nami](install.md#update-nami).
+Pinned versions stay within what you picked, and `nami undo` takes an upgrade back. `sudo nami upgrade` updates the apps for everyone; the daily update does that by itself. To update nami itself, see [Update nami](install.md#update-nami).
 
 ## Install an app from Flathub
 
@@ -190,12 +169,6 @@ Some developers publish their apps on Flathub. Install one by its ID.
 ```sh
 nami search --flathub calculator
 nami install flathub:org.gnome.Calculator
-```
-
-```yaml file="~/.config/nami/user.nami.yaml" diff
-  packages:
-    - firefox
-+   - flathub:org.gnome.Calculator
 ```
 
 Flathub apps need your distribution's `flatpak` package, and they're always just for you. `nami upgrade` updates them too.
@@ -216,16 +189,14 @@ nami install ./myapp-x86_64
 +       key: 3F2A 9C01 5B7E 22D4 8A10 C3F9 0E6B 7D21
 ```
 
-`key:` is the key its developer signs it with, written the first time. On another computer, `nami apply` downloads the app and installs it only if it's signed with that key. The app updates itself, and it's just for you. Installing or removing it is a change like any other, so `nami undo` takes it back.
+`key:` is the key its developer signs it with, written the first time. On another computer, `nami apply` installs the app only if it's signed with that key. The app updates itself, and it's just for you.
 
 ## Allow or refuse apps that aren't free
 
-Steam, Spotify, VS Code and other apps that aren't free software are allowed unless you say otherwise.
+Steam, Spotify, VS Code and other apps that aren't free software are allowed unless your file says `unfree: false`.
 
 ```yaml file="~/.config/nami/user.nami.yaml"
 unfree: false     # refuse apps that aren't free software
-packages:
-  - firefox
 ```
 
 These apps aren't in the public binary cache, so nami builds them on your computer, which takes a few minutes the first time. You can [share the build](share-builds.md) with your other computers.
@@ -235,17 +206,11 @@ These apps aren't in the public binary cache, so nami builds them on your comput
 If nixpkgs renamed or dropped a package, `nami apply` leaves it out, says so, and sets up the rest.
 
 ```text
-user.nami.yaml: leaving out oldtool: it isn't in the catalog (did you mean `newtool`?)
+/home/ada/.config/nami/user.nami.yaml:3: warning: oldtool isn't in the catalog, so it's left out (did you mean `newtool`?)
 ```
 
-For an app nixpkgs doesn't have, write [your own package](packages.md). For apps that come only as a `.deb` or a download, see [Apps from other distributions](other-distributions.md).
+For an app nixpkgs doesn't have, look in [the AUR](aur.md) or [language registries](language-tools.md), or write [your own package](packages.md). For apps that come only as a `.deb` or a download, see [Apps from other distributions](other-distributions.md).
 
 ## When a graphical app shows nothing
 
-The first time you install an app that uses the graphics card, nami also sets up drivers, fonts and languages for it. If an app shows nothing or complains about OpenGL, run `nami doctor`.
-
-```sh
-nami doctor
-```
-
-See [Troubleshooting](troubleshooting.md) for the rest.
+The first time you install an app that uses the graphics card, nami also sets up drivers, fonts and languages for it. If an app shows nothing or complains about OpenGL, run `nami doctor`. See [Troubleshooting](troubleshooting.md) for the rest.

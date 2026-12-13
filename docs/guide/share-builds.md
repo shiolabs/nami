@@ -15,7 +15,7 @@ nami keygen ada-1
 ada-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
 ```
 
-The printed line is the public key, safe to share. The secret key stays in `~/.config/nami/keys/`; back it up and keep it private, since anyone with it can sign builds your computers trust.
+The printed line is the public key, safe to share. The secret key stays in `~/.config/nami/keys/`. Back it up and keep it private: anyone with it can sign builds your computers trust.
 
 ## Push a build to a cache
 
@@ -30,7 +30,7 @@ nami push ~/cache                       # everything built for your current chan
 ✓ Pushed 1 path · to /home/ada/cache
 ```
 
-What came from cache.nixos.org is skipped, since your other computers get it there too. The folder is a standard Nix binary cache.
+What came from cache.nixos.org is skipped: your other computers get it there too. The folder is a standard Nix binary cache. With more than one key, `--key <name>` picks the one to sign with.
 
 ## Serve the cache
 

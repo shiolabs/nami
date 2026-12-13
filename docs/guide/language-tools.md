@@ -37,7 +37,7 @@ Add `@<version>` for a version: `pypi:ruff@0.8.4`, `npm:@angular/cli@19.0.0`, `g
 +   - dotnet:csharpier: 1.4.2
 ```
 
-Each tool gets its own copy of what it needs, so two tools never share or break each other's dependencies. Its programs go in your profile like any other package's. `nami remove`, `nami undo` and `nami rollback` work as they do for everything else.
+Each tool gets its own copy of what it needs, so two tools never share or break each other's dependencies. Its programs go in your profile, and `nami remove` and `nami undo` work on it like on any package.
 
 Hackage's names have capital letters in them: `hackage:ShellCheck`. `hackage:shellcheck` finds the same package.
 
@@ -71,7 +71,7 @@ nami info pypi:httpie
   - NuGet: `dotnet tool install` from a folder with only that package, with the .NET SDK of the version the tool is built for. Each of its commands runs on nixpkgs' .NET runtime of that version. A tool built only for an older .NET than nixpkgs has runs on the oldest newer one.
   - Hackage: cabal's only repository is a folder of the tarballs, each with its .cabal revision in place of its own .cabal file. `cabal install` builds them, every version and flag held to the plan. nami.lock keeps the flags after a `#` on each tarball's address, so the build needs no index. The programs keep the data files their packages install; the libraries' code isn't kept.
   - LuaRocks: the rocks are served as a local LuaRocks server. `luarocks install` installs them offline into the tool's own tree. A rock LuaRocks has only as a rockspec is built from the source archive the rockspec names. One whose source is a git repository isn't installed.
-- **Prebuilt programs patched.** Wheels and npm packages can carry compiled programs and libraries. nami patches them to nixpkgs' libraries, as it does for .debs. Before anything is installed, every library each one needs must be found. If one isn't, nothing is installed and nami names it.
+- **Prebuilt programs patched.** Wheels and npm packages can carry compiled programs and libraries. nami patches them to use nixpkgs' libraries. Before anything is installed, every library each one needs must be found. If one isn't, nothing is installed and nami names it.
 - **Ready-built in nixpkgs.** When nixpkgs has the program too, the install says so: Hackage's hlint is `hlint` there, NuGet's csharpier is `csharpier`. `nami install hlint` installs it with no build.
 
 ## What asks first
@@ -105,7 +105,7 @@ Nothing is asked for PyPI, npm, Go and NuGet, or for a rock with LuaRocks' built
 
 ## Keep it
 
-These work with `keep:` like everything else from outside nixpkgs. Every file is kept by its sha256, so `nami apply --locked` builds the same versions again from your keep, with the registries unreachable. See [Your exact setup, later](keep.md).
+With `keep:`, every file is kept by its sha256, so `nami apply --locked` builds the same versions again with the registries unreachable. See [Your exact setup, later](keep.md).
 
 ## Update it
 

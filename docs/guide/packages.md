@@ -5,7 +5,7 @@ description: "Build a program the catalog doesn't have, or your own version of o
 
 ## Build a program from source
 
-A package of your own is a package file, `package.nami.yaml`, in a folder of its own. nami builds it the way nixpkgs builds its packages, in a sandbox, and you don't need Nix.
+A package of your own is a package file, `package.nami.yaml`, in a folder of its own. nami builds it with nixpkgs' standard build, in a sandbox. You don't need Nix.
 
 ```yaml file="packages/hello/package.nami.yaml"
 name: hello
@@ -27,7 +27,7 @@ hello uses `./configure && make && make install`, which the standard build alrea
 
 ## Write a package file from a link
 
-`nami package from-url` writes the package file for you, from a GitHub, GitLab or Codeberg repository (its latest release), a release's page, or any tarball or zip. It works for Rust, Go, Python and Node.js projects, and for projects built with Meson, CMake, `configure` or `make`.
+`nami package from-url` writes the package file for you, from a GitHub, GitLab or Codeberg repository (its latest release, or its newest tag), a release's page, or any tarball or zip. It works for Rust, Go, Python and Node.js projects, and for projects built with Meson, CMake, `configure` or `make`.
 
 ```sh
 nami package from-url https://github.com/sharkdp/hexyl
@@ -184,21 +184,18 @@ nami package from-deb ./vendor-app_2.1_amd64.deb  # a file you have
 ```
 
 ```yaml file="dctrl-tools/package.nami.yaml"
-# dctrl-tools: Command-line tools to process Debian package information
-# Ubuntu noble's package, by `nami package from-deb dctrl-tools`.
+# dctrl-tools: Command-line tools to process Debian package information (https://github.com/ajkaijanaho/dctrl-tools)
+# Ubuntu resolute's package, by `nami package from-deb dctrl-tools`.
 # Check it, then: nami build ./dctrl-tools
 name: dctrl-tools
-version: 2.24-3build3
+version: 2.24-3build4
 source:
-  url: https://archive.ubuntu.com/ubuntu/pool/main/d/dctrl-tools/dctrl-tools_2.24-3build3_amd64.deb
-  sha256: …
-deps:
-  - glibc                # libc.so.6
-  - tre                  # libtre.so.5
-# Programs: grep-dctrl, sort-dctrl, tbl-dctrl, join-dctrl
+  url: https://archive.ubuntu.com/ubuntu/pool/main/d/dctrl-tools/dctrl-tools_2.24-3build4_amd64.deb
+  sha256: f5e68c1d5ba11d2f5dea703b6830bfc85c3ae5fbcf61fcce0bae4c7d5d91bac8
+# Programs: grep-aptavail, grep-available, grep-dctrl, grep-debtags, grep-status, join-dctrl, sort-dctrl, sync-available, tbl-dctrl
 ```
 
-It turns each library the app needs into a package in `deps`, and marks what it can't place `NOT FOUND`, so read the file before you build it. Pass `--release noble` to look in another Ubuntu release.
+Each library the app links becomes a package in `deps`. Libraries it may open as it runs go in `runtime-deps`, and its programs and libraries find them there. What nami can't place is listed as `NOT FOUND in nixpkgs`, so read the file before you build it. `--release noble` looks in another Ubuntu release.
 
 ## Change a nixpkgs package
 
@@ -251,7 +248,7 @@ services:
 
 A package file that changes the build (patches, flags, deps) can only rebuild the catalog's current version: with an older one, nami says so and asks you to drop the version or the changes.
 
-On namiOS, all of a package's setup applies. On another Linux with systemd, such as Ubuntu or Fedora, a package your file lists also starts its services and writes its files: one in your own `packages/` folder, or a community package you installed. Its `groups:` and the other keys that only namiOS sets up are left out, and `nami apply` names them. nami's own packages stay namiOS's: elsewhere you get the program alone. On a Mac, a package's services run as launchd jobs and its files go in the Mac's `/etc` ([system.nami.yaml on a Mac](system-nami.md#on-a-mac)). Without systemd or launchd, services are left out too, with the reason.
+On namiOS, all of a package's setup applies. On another Linux with systemd, such as Ubuntu or Fedora, a package system.nami.yaml lists also starts its services and writes its files: one in your own `packages/` folder, or a community package you installed. Its `groups:` and the other keys that only namiOS sets up are left out, and `nami apply` names them. nami's own packages stay namiOS's: elsewhere you get the program alone. On a Mac, a package's services run as launchd jobs and its files go in the Mac's `/etc` ([system.nami.yaml on a Mac](system-nami.md#on-a-mac)). Without systemd or launchd, services are left out too, with the reason.
 
 ### List other packages in a package
 
@@ -285,7 +282,7 @@ Put package files in your [config repo](config-repos.md) under `packages/`, in a
 
 ## Install a community package
 
-Packages come from nixpkgs (the catalog), Flathub, Homebrew's casks on a Mac, and from people who publish their package files on GitHub: **community packages**. `nami search` lists them all, each with where it's from, and with what it does besides installing its program when it does more: `service`, `system files`, `shell init`, `builds`. Community packages are tested automatically, but nobody at nami reviews them.
+Besides nixpkgs (the catalog), Flathub, Homebrew's casks on a Mac, [the AUR](aur.md) and [language registries](language-tools.md), packages come from people who publish their package files on GitHub: **community packages**. `nami search` lists them all, each with where it's from, and with what it does besides installing its program when it does more: `service`, `system files`, `shell init`, `builds`. Community packages are tested automatically, but nobody at nami reviews them.
 
 ```sh
 nami search syncthing
@@ -298,7 +295,7 @@ nami search syncthing
 github: a community package, from someone's GitHub repo; tested automatically, not reviewed by nami
 ```
 
-`nami search --source community` (or `nixpkgs`, `flathub`, `homebrew`) shows one source alone. Install a community package by its folder's address. A package that does more than install its program says exactly what, and asks first; a community package asks with No as the answer unless you type yes:
+`nami search --source community` shows them alone. Install one by its folder's address. A package that does more than install its program says exactly what, and asks first. A community package's answer is No unless you type yes:
 
 ```sh
 sudo nami install github:ada/nami-packages/packages/syncthing
@@ -325,7 +322,9 @@ Install syncthing from ada/nami-packages? [y/N]
 
 The effects list every key the package sets up: programs made setuid root (`setuid:`), login (PAM) rules word for word, units it keeps off, environment variables, boot and kernel options, drivers, other packages it installs, and the file each `source:` copies from. A key nami has no line for is still named. A package from a repo takes its files' `source:` from its own folder, never from elsewhere on the computer.
 
-nami installs the commit you were shown and pins it in `nami.lock`, as it does for a [set from a repo](config-repos.md#build-on-someone-elses-set). "Tested automatically" is said only of the commit the community list tested. `nami layers --update` moves the pin; when the new commit sets up something else, it lists what changes and asks first (outside a terminal, the pin stays). `nami package show <name or address>` and `nami info` list the same effects without installing anything; `--yes` skips the question in scripts. `nami package fork --system` asks the same question before copying a package into the computer's own folder. A plain package, one that only installs its program, installs without a question. `nami remove` lists what goes with a package: its units stopped and removed, its files and groups removed.
+nami installs the commit you were shown and pins it in `nami.lock` ([sets from a repo](config-repos.md#build-on-someone-elses-set) are pinned the same way). "Tested automatically" is said only of the commit the community list tested. `nami layers --update` moves the pin. When the new commit sets up something else, it lists what changes and asks first; outside a terminal, the pin stays.
+
+`nami package show <name or address>` and `nami info` list the same effects without installing anything. `--yes` skips the question in scripts. `nami package fork --system` asks the same question before copying a package into the computer's own folder. A package that only installs its program installs without a question. `nami remove` lists what goes with a package: its units stopped and removed, its files and groups removed.
 
 ## Make a copy to change
 
@@ -343,7 +342,7 @@ forked-from: github:ada/nami-packages/packages/syncthing@1a2b3c4d5e6f708192a3b4c
 extends: syncthing@2.1
 ```
 
-The `forked-from:` line names the original and the commit it was copied at. A catalog package works too: `nami package fork jq` writes a package file that `extends: jq`, for setup steps of your own, a patch or a flag. With `--system`, system.nami.yaml lists the copy, for everyone on the computer. (`nami recipe …`, the commands' earlier name, still works for now.)
+The `forked-from:` line names the original and the commit it was copied at. A catalog package works too: `nami package fork jq` writes a package file that `extends: jq`, for setup steps of your own, a patch or a flag. With `--system`, system.nami.yaml lists the copy, for everyone on the computer.
 
 **In your GitHub repo.** `nami package fork --github` puts the copy in a repo of yours on GitHub:
 
@@ -351,7 +350,7 @@ The `forked-from:` line names the original and the commit it was copied at. A ca
 nami package fork --github github:ada/nami-packages/packages/syncthing
 ```
 
-It needs GitHub's `gh` command, logged in. Without it, nami says what to run (`nami try gh`, then `gh auth login`) and changes nothing. The copy goes into `<you>/nami-packages`. When you have no repo of that name, nami makes it: public, with a `packages/` folder and a short README. `--github=<repo>` picks another repo. The copy is `packages/syncthing/`, with its checks.nami.yaml and the `forked-from:` line. nami commits it under your git name and pushes it. Your file then lists the copy, pinned to that commit in nami.lock:
+It needs GitHub's `gh` command, logged in. Without it, nami says what to run (`nami try gh`, then `gh auth login`) and changes nothing. The copy goes into `<you>/nami-packages`, which nami makes, public with a short README, when you have none. `--github=<repo>` picks another repo. nami commits `packages/syncthing/`, with its checks.nami.yaml and the `forked-from:` line, under your git name and pushes it. Your file then lists the copy, pinned to that commit in nami.lock:
 
 ```yaml file="~/.config/nami/user.nami.yaml" diff
   packages:

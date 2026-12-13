@@ -3,14 +3,14 @@ title: "Packages from the AUR"
 description: "Install a package from the Arch User Repository: nami builds its PKGBUILD in its sandbox with nixpkgs' libraries, or on Arch Linux with Arch's, pinned to one commit."
 ---
 
-> nami builds AUR packages against nixpkgs' libraries. Of the 275 most used AUR packages nami tested on 2026-12-13, 218 build that way and 19 more are built on Arch Linux with Arch's libraries. 38 don't build: [which ones](#which-ones-build).
+> Of the 275 most used AUR packages nami tested on 2026-12-13, 218 build with nixpkgs' libraries and 19 more on Arch Linux with Arch's. 38 don't build: [which ones](#which-ones-build).
 
 ## Install one
 
 The Arch User Repository (AUR) has build scripts, PKGBUILDs, for programs no distribution packages. nami builds them on x86_64 Linux, on any distribution.
 
 ```sh
-nami search tmatrix --source aur
+nami info aur:tmatrix
 nami install aur:tmatrix
 ```
 
@@ -29,7 +29,7 @@ Goes into user.nami.yaml
 Build and install tmatrix from the AUR? [y/N]
 ```
 
-Anyone can upload a PKGBUILD, and nobody reviews them, so nami asks first and the answer is No unless you say yes. Without a terminal it installs nothing and prints the `nami install --yes aur:tmatrix#approved=<commit>` that installs the commit you were shown. `nami info aur:tmatrix` shows the same without installing.
+Anyone can upload a PKGBUILD, and nobody reviews them, so nami asks first. The answer is No unless you type yes. Without a terminal, nami installs nothing and prints the `nami install --yes aur:tmatrix#approved=<commit>` that installs the commit you were shown. `nami info` shows the same, without the question. `nami search <word> --source aur` finds packages.
 
 ```yaml file="~/.config/nami/user.nami.yaml" diff
   packages:
@@ -39,55 +39,53 @@ Anyone can upload a PKGBUILD, and nobody reviews them, so nami asks first and th
 
 ## How it's built
 
-- **Pinned.** The package's AUR repo at one commit. nami.lock keeps the commit, and the address and sha256 of every file the build used.
-- **Sources by checksum.** nami fetches each source before the build and checks it against the PKGBUILD's `sha256sums`, `b2sums` or `sha512sums`. A source without one is held to the sha256 recorded in nami.lock at its first fetch.
-- **Git sources at one commit.** A `git+` source, as most `-git` packages have, follows a branch or a tag. nami looks it up once, when the package is first installed, and pins that commit in nami.lock; the question before the install names it. Later builds use the same commit until `nami upgrade`. nami fetches the repo with git and checks that it has the commit, then builds from a checkout of it, as makepkg does. Its git submodules are fetched the same way, at the commits it pins them to, so `git submodule update` in `prepare()` works with no network. `svn+`, `hg+` and other sources still aren't built.
-- **What the build would download, fetched first.** Rust's crates (by every Cargo.lock in its sources), Go's modules (by go.sum) and npm's packages (by package-lock.json) are fetched before the build, each checked against the hash its lock file has, and the build's tools read them from there. Zig's packages (by build.zig.zon, and theirs) are fetched the same way and held to the sha256 of their first fetch, and `zig build` finds them in its cache. This is how nixpkgs builds Rust, Go and Node.js programs too.
-- **In the sandbox.** `prepare()` and `build()` run with no network, then `package()` runs under fakeroot. `check()` doesn't run. A build that downloads anything else during `build()`, such as Yarn or pnpm packages or an Electron, fails here.
-- **Dependencies from nixpkgs first**, so the program uses the same libraries, GPU driver and theme as the rest of your computer. Arch's names are matched to nixpkgs' by name, by a table of the common ones, by what Arch's packages provide (`libegl` is in libglvnd), and by a library's file name. As in Arch's build root, base-devel's own libraries (zlib, openssl, curl, ncurses and others) are there with their headers, and so are the dependencies of each dependency.
-- **Arch's own package where nixpkgs has none.** For example, `libcurl-gnutls`. nami takes the exact version from archive.archlinux.org and checks its signature against the Arch Linux keyring (`archlinux-keyring`, fetched over HTTPS from archive.archlinux.org). nami.lock then keeps its address and sha256, and later fetches are checked against those. Another AUR package as a dependency is built the same way first.
-- **Every library checked.** Programs are patched to use the libraries found. Before anything is installed, every library its programs load as they start must be found. If one isn't, nothing is installed and nami names it. A library only a plugin or a module needs, such as a JNI bridge's `libjvm.so`, is named and left out: that part won't load. Files for other systems that packages carry along (Android's, musl's, Windows') aren't checked.
-- **What it opens as it runs.** Many programs open libraries by name as they run rather than link them: Wayland, EGL, Vulkan, libnotify, PulseAudio. Its programs and its own libraries (Electron's `libGLESv2.so` opens `libEGL.so.1`) look for them in the packages it depends on, and in what those need when its files name the library. An optional dependency (`optdepends`) is added when it's a library its files name, such as `libxkbcommon-x11`. Arch's packages pulled in for it get the same.
+- **One commit.** nami.lock keeps the package's AUR commit, and the address and sha256 of every file the build used.
+- **Sources checked.** Each source is fetched before the build and checked against the PKGBUILD's `sha256sums`, `b2sums` or `sha512sums`. A source without one is held to the sha256 nami.lock recorded at its first fetch.
+- **Git sources pinned.** A `git+` source follows a branch or a tag. nami pins the commit it has when the package is first installed, and the question names it. Its git submodules are fetched at the commits it pins, so `git submodule update` in `prepare()` works offline. `svn+`, `hg+` and other sources aren't built.
+- **Downloads fetched first.** Rust crates (by each Cargo.lock), Go modules (by go.sum) and npm packages (by package-lock.json) are fetched before the build and checked against their lock file's hashes. Zig packages (by build.zig.zon) are held to the sha256 of their first fetch.
+- **No network in the build.** `prepare()` and `build()` run in the sandbox, then `package()` runs under fakeroot. `check()` doesn't run. A build that downloads anything else, such as Yarn or pnpm packages or an Electron, fails.
+- **nixpkgs' libraries first.** Arch's dependency names are matched to nixpkgs' packages, so the program uses the same libraries, GPU driver and theme as the rest of your computer. base-devel's libraries (zlib, openssl, curl, ncurses and others) are always there, with their headers.
+- **Arch's package where nixpkgs has none**, such as `libcurl-gnutls`: the exact version from archive.archlinux.org, its signature checked against the Arch Linux keyring, its sha256 kept in nami.lock. A dependency from the AUR is built first, the same way.
+- **Every library found.** Before anything is installed, every library its programs load as they start must be found. If one isn't, nothing is installed and nami names it. A library only a plugin needs, such as a JNI bridge's `libjvm.so`, is named and left out: that plugin won't load.
+- **Libraries opened as it runs.** Programs and libraries that open others by name as they run (Wayland, EGL, Vulkan, libnotify, PulseAudio) find them in the packages it depends on. An optional dependency (`optdepends`) is added when its files name one of its libraries, such as `libxkbcommon-x11`. Arch's packages pulled in for it get the same.
 
-## Built on Arch Linux, with Arch's libraries
+## Built on Arch Linux
 
-When nixpkgs' libraries don't build a package (its build fails, a library it needs can't be found, or its build downloads as it goes), nami builds it with makepkg on Arch Linux instead, and says why:
+When nixpkgs' libraries don't build a package, nami builds it with makepkg on Arch Linux instead, and says why:
 
 ```text
-aur:android-sdk-build-tools: nixpkgs' libraries didn't build it: aur:android-sdk-build-tools needs libdl.so (needed by opt/android-sdk/build-tools/37.0.0/renderscript/lib/intermediates/x86_64/libc.so)
-aur:android-sdk-build-tools: built with makepkg on Arch Linux (archive of 2026-12-09), with 22 of Arch's packages as its libraries: 187 MB
+aur:rstudio-desktop-bin: nixpkgs' libraries didn't build it: aur:rstudio-desktop-bin needs libR.so (needed by lib/rstudio/resources/app/bin/rsession), which neither nixpkgs nor Arch's packages have
+aur:rstudio-desktop-bin: built with makepkg on Arch Linux (archive of 2026-12-10), with 120 of Arch's packages as its libraries: 1407 MB
 ```
 
-- **Arch Linux of one day.** Arch's bootstrap system (its signature checked against the Arch Linux keyring) and the packages pacman picks from the Arch Linux Archive's repos of that day. nami.lock keeps the day, and each Arch package's address and sha256.
-- **As on Arch.** pacman, in a user namespace of its own, installs base-devel and the package's depends and makedepends. A dependency from the AUR is built the same way first. makepkg fetches the sources, checks them against the PKGBUILD's sums, and nami.lock keeps each one's sha256. Its prepare() runs with the network too, as on Arch, where many fetch what they build with (`go mod download`, `cargo fetch`). Then makepkg builds and packages it with no network.
-- **Its own libraries.** What's installed is the package's files and the libraries of the Arch packages it depends on, all the way down, with its programs set to Arch's loader and those libraries. They never mix with nixpkgs' or your computer's, so it takes more room.
-- **Kept.** `keep:` keeps the bootstrap, the Arch packages and the built package, so `nami apply --locked` lays it out again offline.
-
-This is the fallback: each package built this way is one nixpkgs' libraries don't build yet. The weekly test counts both.
+- **Arch Linux of one day.** Arch's bootstrap system, its signature checked, and packages from the Arch Linux Archive's repos of that day. nami.lock keeps the day, and each Arch package's address and sha256.
+- **makepkg's build.** pacman installs base-devel and the package's depends and makedepends, in a user namespace. `prepare()` runs with the network, then makepkg builds and packages it without. nami.lock keeps each source's sha256.
+- **Libraries of its own.** It's installed with the libraries of the Arch packages it depends on, all the way down, so it takes more room. They never mix with nixpkgs' or your computer's.
 
 ## What's left out
 
-- **`.install` scripts.** pacman runs them while installing a package, to change the system: users, services, caches. nami doesn't run them, and the question says which functions each one has.
-- **pacman hooks** (`/usr/share/libalpm/hooks`). They run on pacman's own changes.
-
-A package that only works after its `.install` script runs may need you to do that step yourself.
+- **`.install` scripts.** pacman runs them to change the system: users, services, caches. nami doesn't, and the question names each one's functions. A package that needs its script to have run may need you to do that step yourself.
+- **pacman hooks** (`/usr/share/libalpm/hooks`).
+- **Arch's 32-bit `lib32-` packages**, and Linux kernels.
 
 ## Keep it
 
-AUR packages work with `keep:` like everything else from outside nixpkgs. The AUR snapshot, each source and each Arch package are kept by their sha256, so `nami apply --locked` builds the package again from the same commit and the same files after the AUR, Arch's archive or the source's website have moved on. If anything else would be needed, it stops and says what. A build that isn't reproducible bit for bit, such as one that writes the date into a file, can differ in those details. See [Your exact setup, later](keep.md).
+With `keep:`, the AUR commit, each source, each Arch package and Arch's bootstrap system are kept by their sha256. `nami apply --locked` then builds the package again from the same files, offline, after the AUR, Arch's archive or the source's site have moved on. If anything else is needed, it stops and says what. A build that writes the date into a file can differ in that file. See [Your exact setup, later](keep.md).
 
 ## Which ones build
 
-nami builds the AUR's 500 most used packages each week, and counts those built with nixpkgs' libraries and those built on Arch Linux apart. In the last test (2026-12-13, 275 packages), 218 built with nixpkgs' libraries, 19 on Arch Linux and 38 didn't build. Of those that didn't, 3 are Linux kernels and 8 are Arch's 32-bit `lib32-` packages, which nami leaves out on purpose; most of the others download during their build, which the sandbox doesn't allow, or don't build on Arch Linux either.
+nami's test builds the AUR's most used packages each week. The last one, on 2026-12-13, reached 275 of them. Of the 38 that didn't build, 8 are `lib32-` packages and 3 are kernels, 22 don't build with makepkg on Arch Linux either, 2 took too long, and 3 failed for other reasons.
 
-`nami search` and `nami info`, and the question before an install, say what came of it: "builds with nami", "built on Arch Linux, with Arch's libraries", or "known not to build with nami" and why, such as a library nami can't find or a build that downloads as it goes. You can still say yes: the AUR may have changed since. If the build fails, nami says why and nothing is installed.
+`nami search`, `nami info` and the question before an install say what the last test found: "builds with nami", "built on Arch Linux, with Arch's libraries", or "known not to build with nami" and why.
 
 ```text
-aur:baidunetdisk-bin  · aur · known not to build with nami: takes too long to build
+  aur:zen-browser  1.26b-1  Firefox-based web browser built from upstream release source snapshot  aur · known not to build with nami: takes too long to build
 ```
+
+You can still install one: the package may have changed since. If its build fails, nami says why and installs nothing.
 
 ## Update it
 
-`nami upgrade`, or `nami apply --upgrade`, builds the AUR's newest commit, and the newest commit of each git source, and records them in nami.lock. A plain `nami apply` stays on the commit nami.lock has.
+`nami upgrade`, or `nami apply --upgrade`, builds the AUR's newest commit, with the newest commit of each git source, and records them in nami.lock. A plain `nami apply` stays on the commits nami.lock has.
 
-AUR packages are for x86_64 Linux. On other computers nami says so and installs nothing. Arch's 32-bit `lib32-` packages aren't built either.
+AUR packages are for x86_64 Linux. On other computers nami says so and installs nothing.

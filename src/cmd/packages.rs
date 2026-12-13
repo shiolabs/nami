@@ -17,7 +17,7 @@ use crate::{casks, community, config, config_edit, errors, flathub, foreign, ind
 pub(crate) fn install_split(packages: Vec<String>, system: bool) -> (Vec<String>, Vec<String>) {
     packages.into_iter().partition(|p| {
         let p = index::strip_nixpkgs(p);
-        !flathub::is_flathub(p) && !crate::appstore::is_appstore(p) && (system || new::sets_up_system(p) || new::is_own_app(p))
+        !flathub::is_flathub(p) && !crate::appstore::is_appstore(p) && (system || (new::sets_up_system(p) && !new::is_built_in(p)) || new::is_own_app(p))
     })
 }
 

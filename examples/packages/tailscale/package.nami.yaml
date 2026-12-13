@@ -1,4 +1,4 @@
-# Tailscale, as on Ubuntu: `- tailscale` in system.nami.yaml, then
+# Tailscale: `- tailscale` in system.nami.yaml, then
 # `sudo tailscale up` logs in (in the browser). Or it logs in by itself,
 # with an auth key, and takes its settings from system.nami.yaml, which
 # writes them into /etc/tailscale/up.conf:
@@ -30,7 +30,7 @@
 # settings, and the login stays as it is. Settings not given here are
 # yours to change with `tailscale set`.
 #
-# MagicDNS names (laptop, laptop.tailnet.ts.net) resolve as on Ubuntu:
+# MagicDNS names (laptop, laptop.tailnet.ts.net) resolve:
 # tailscaled tells systemd-resolved, which every nami computer has, about
 # them over D-Bus; other names resolve as before. Tailscale's own rules
 # (netfilter) are tailscaled's; namiOS's firewall lets the tailnet in
@@ -111,5 +111,5 @@ files:
     WantedBy=multi-user.target
   /etc/systemd/system/tailscaled.service.d/nami.conf: |
     [Service]
-    # Its port for WireGuard (41641, as on Ubuntu), and no more flags.
+    # Its port for WireGuard (41641), and no more flags.
     Environment=PORT=41641 FLAGS=

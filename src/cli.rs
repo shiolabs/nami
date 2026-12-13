@@ -6,7 +6,7 @@ use clap::{Parser, Subcommand};
 
 use crate::{backup, desktop_ctl, import, recipe, setup_sync, style};
 
-/// Declarative packages from nixpkgs, on any Linux distribution, without Nix.
+/// The declarative package manager for Linux and macOS.
 #[derive(Parser)]
 #[command(version, styles = style::HELP)]
 pub(crate) struct Cli {
@@ -147,7 +147,7 @@ pub(crate) enum Command {
     /// `--flat` prints it as YAML, each value's line ending in `# <file>`
     /// (system.nami.yaml, ../packages/niri/package.nami.yaml, a repo's layer
     /// at its commit). Secrets
-    /// stay sealed. A computer nami makes has it in /etc/nami/computer.flat.nami.
+    /// stay sealed. On namiOS it's also in /etc/nami/computer.flat.nami, for root and the admins.
     Show {
         /// The system file, or a computer's folder, or a config repo's (its only computer) (default: /etc/nami/system.nami.yaml)
         file: Option<String>,
@@ -422,12 +422,12 @@ pub(crate) enum Command {
     ///
     /// Your setup on all your computers: on, now, status, undo, off
     ///
-    /// Your user.nami.yaml (apps, shell, settings) kept the same on each computer you turn it
-    /// on on, Ubuntu with nami or namiOS alike, through a private git repo of yours
-    /// (GitHub's, signed in to in your browser, or any git server's). What changes on one
-    /// reaches the others within 15 minutes; where both changed one thing, the later
-    /// change wins and the other is in `nami sync status`, to undo. A computer's own
-    /// displays, graphics card, backup drive and sound stay its own.
+    /// Your user.nami.yaml and the home/ folder beside it, kept the same on each computer
+    /// you turn it on on, through a private git repo of yours (GitHub's, signed in to in
+    /// your browser, or any git server's). What changes on one reaches the others within
+    /// 15 minutes. Where both changed one thing, the later change wins and the other is in
+    /// `nami sync status`, to undo. A computer's own displays, graphics card, backup drive
+    /// and sound stay its own.
     Sync {
         #[command(subcommand)]
         command: setup_sync::SyncCommand,
@@ -569,7 +569,7 @@ pub(crate) enum Command {
     AttachBundleRuntime { nami: PathBuf, runtime: PathBuf, net: Option<PathBuf>, arm: Option<PathBuf>, arm_net: Option<PathBuf> },
     /// Package files: write, show, copy or update one
     ///
-    /// A package file (package.nami.yaml) written for you, ready for `nami build`: from source code (`nami package from-url <repo or tarball URL>`, `nami package new <folder>`) or a Debian package (`nami package from-deb <url | file.deb | Ubuntu package>`); what a package does besides installing its program (`nami package show <name>`); a copy of one to change (`nami package fork`), what changed since (`nami package diff`) and taking it in (`nami package diff --apply`); one moved to its newest release (`nami package update <dir>`). `nami recipe` is the same, for now.
+    /// A package file (package.nami.yaml) written for you, ready for `nami build`: from source code (`from-url <repo or tarball URL>`, `new <folder>`) or a Debian package (`from-deb <url | file.deb | Ubuntu package>`); what a package sets up besides its program (`show <name>`); a copy of one to change, in your packages/ folder or your GitHub repo (`fork`, `fork --github`), what changed in the original since (`diff`) and taking it in (`diff --apply`); one moved to its newest release (`update <dir>`). `nami recipe` is the same command.
     #[command(name = "package", alias = "recipe")]
     Recipe {
         #[command(subcommand)]
@@ -657,7 +657,7 @@ pub(crate) enum Command {
     Push {
         /// The cache directory
         dest: PathBuf,
-        /// Recipes or store paths (default: everything in the current change)
+        /// Package files or store paths (default: everything in the current change)
         targets: Vec<String>,
         /// Sign with this key (its name, from `nami keygen`)
         #[arg(long)]
@@ -665,11 +665,11 @@ pub(crate) enum Command {
     },
     /// Keep a copy of what's from outside nixpkgs
     ///
-    /// Copies everything nami.lock has from outside nixpkgs into the folder `keep:`
-    /// names, each file by its sha256: Flathub apps and runtimes at their commits,
-    /// GitHub release files, source downloads, casks' downloads, and the .deb, .rpm
-    /// and AppImage files you installed. `nami apply --locked` takes them from there
-    /// before their websites.
+    /// Copies every file nami.lock has from outside nixpkgs into the folder `keep:`
+    /// names, each by its sha256: Flathub apps and runtimes at their commits, release
+    /// files, source downloads, AUR and registry packages, casks' downloads, formulae's
+    /// bottles, and the .deb, .rpm and AppImage files you installed. `nami apply --locked`
+    /// takes them from there before their websites.
     Keep {
         /// The nami file (default: your user.nami.yaml; system.nami.yaml as root)
         file: Option<PathBuf>,
@@ -685,15 +685,11 @@ pub(crate) enum Command {
     },
     /// Install apps
     ///
-    /// They go into your user.nami.yaml, for you alone: apps from nami's catalog by
-    /// name, from Flathub as flathub:<app id>, a package folder (./path), or a
-    /// download (.deb, .rpm, AppImage). On a Mac, apps from Homebrew's casks too,
-    /// as cask:<token> (cask:rectangle).
-    ///
-    /// What sets up the computer (a service, files in /etc, drivers: docker, steam, tailscale)
-    /// is installed for everyone on it, in system.nami.yaml, by an administrator.
+    /// They go into your user.nami.yaml, for you alone. What sets up the computer (a service,
+    /// files in /etc, drivers: docker, steam, tailscale) goes into system.nami.yaml, for
+    /// everyone, by an administrator.
     Install {
-        /// Apps: names from the catalog, flathub:<app id>, cask:<token> (a Mac), ./package folders, community packages (github:owner/repo/packages/<name>) or downloads (.deb, .rpm, AppImage)
+        /// Names from the catalog; flathub:<app id>; aur:<name>; a registry's tool (pypi:, npm:, crates:, go:, gem:, dotnet:, hackage:, luarocks:); on a Mac cask:<token>, formula:<name> or appstore:<id>; a community package (github:owner/repo/packages/<name>); a ./package folder; or a download (.deb, .rpm, AppImage)
         packages: Vec<String>,
         /// For the system: everyone on this computer, in system.nami.yaml (administrators)
         #[arg(long = "system", aliases = ["for-everyone", "everyone"])]
@@ -729,7 +725,7 @@ pub(crate) enum Command {
     },
     /// Update your apps to their newest versions
     ///
-    /// Move your apps to the versions in the current catalog (and your Flathub apps to Flathub's newest); with sudo (or --system), the system's apps
+    /// Move your apps to the current catalog's versions, Flathub's newest and, on a Mac, Homebrew's and the App Store's newest; with sudo (or --system), the system's apps
     Upgrade {
         /// Only show what would be updated
         #[arg(long)]
@@ -756,8 +752,9 @@ pub(crate) enum Command {
     /// Find apps and packages
     ///
     /// Apps come first; --all includes tools and libraries too. With no
-    /// search term, the most used apps. On a Mac, apps from Homebrew's casks
-    /// come after the catalog's (cask:<token>).
+    /// search term, the most used apps. After the catalog's: on a Mac, Homebrew's
+    /// casks and formulae and the App Store's apps; community packages; on a
+    /// terminal, the AUR's and each registry's package of that name.
     Search {
         /// What to look for; left out, the most used apps
         #[arg(default_value = "")]
@@ -773,11 +770,12 @@ pub(crate) enum Command {
         json: bool,
         /// Flathub's apps too, after the catalog's (`flathub:<app id>`; those the catalog has are left out)
         #[arg(long)]
-        flathub: bool,        /// Only community packages (people's, from GitHub): those that match, or every one
+        flathub: bool,
+        /// Only community packages (people's, from GitHub): those that match, or every one
         #[arg(long, hide = true)]
         community: bool,
-        /// Only from one source: nixpkgs, homebrew, flathub, community, aur (the Arch User Repository's, built here), or a language's registry: pypi, npm, crates, go, gem, dotnet, hackage, luarocks
-        #[arg(long, value_parser = ["nixpkgs", "homebrew", "flathub", "community", "aur", "pypi", "npm", "crates", "go", "gem", "dotnet", "hackage", "luarocks"])]
+        /// Only from one source: nixpkgs, homebrew (a Mac's casks and formulae), appstore (a Mac's App Store), flathub, community, aur, or a registry: pypi, npm, crates, go, gem, dotnet, hackage, luarocks
+        #[arg(long, value_parser = ["nixpkgs", "homebrew", "appstore", "flathub", "community", "aur", "pypi", "npm", "crates", "go", "gem", "dotnet", "hackage", "luarocks"])]
         source: Option<String>,
     },
     /// Show details about packages

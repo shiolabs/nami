@@ -3,20 +3,17 @@ title: "Your editor"
 description: "Get key completion, docs on hover and mistakes marked as you type, in any editor with the YAML language server."
 ---
 
-nami's files are YAML files, named `.nami.yaml`, so every editor opens them as YAML. Give the YAML language server nami's schemas, and your editor completes keys, shows what each one does and marks what nami would refuse.
+nami's files end in `.nami.yaml`, so every editor opens them as YAML. Give the YAML language server nami's schemas, and your editor completes keys, shows what each one does and marks what nami would refuse.
 
 ## Add a schema to one file
 
-nami publishes a schema for each kind of file. Put a first line like this in a file:
+nami publishes a schema for each kind of file. Put it on the file's first line:
 
 ```yaml file="system.nami.yaml"
 # yaml-language-server: $schema=https://namios.dev/schema/computer.json
-hostname: laptop
 packages:
-  - namios
+  - htop
 ```
-
-Each kind of file has its own schema:
 
 | File | Schema |
 |---|---|
@@ -28,11 +25,11 @@ Each kind of file has its own schema:
 | A project's service file, like `services/postgres.nami.yaml` | `https://namios.dev/schema/service.json` |
 | A set, any other `.nami.yaml` a file lists | `https://namios.dev/schema/set.json` |
 
-A set can have any name, so it carries its schema in its first line. nami writes that line at the top of each new set it makes. `nami options --schema computer` prints the schema your nami has.
+A set can have any name, so it carries its schema on its first line. nami writes that line at the top of each new set it makes. `nami options --schema computer` prints the schema your nami has; the other kinds are `user`, `project`, `package`, `checks`, `service` and `set`.
 
 ## Set up VS Code
 
-Install Red Hat's YAML extension, then add this to your settings. It matches each kind of file to its schema, wherever the file is.
+Install Red Hat's YAML extension, then add this to your settings. It matches each kind of file to its schema, wherever the file is:
 
 ```json
 {
@@ -58,21 +55,20 @@ Both open `.nami.yaml` files as YAML already. Give their YAML language server th
 
 ## Rename files with the old ending
 
-Before, nami's files ended in `.nami` (`user.nami`, `system.nami`). nami still reads them, and says once each time it runs that a file can be renamed:
+Older nami files end in `.nami` (`user.nami`, `system.nami`). nami still reads them, and each run says a file can be renamed:
 
 ```text
 note: rename /home/ada/.config/nami/user.nami to user.nami.yaml so editors can check it (nami migrate renames it)
 ```
 
-`nami migrate` renames your user.nami, the project's file in the folder you're in, and the files they list, such as sets and services. It also changes the lines that list them. With `sudo`, it renames the computer's file. In a git repository it renames them with `git mv`, so you commit the change.
-
 ```sh
 nami migrate
 ```
 
+`nami migrate` renames your user.nami, the project's file in the folder you're in, and the files they list, such as sets and services, and changes the lines that list them. With `sudo`, it renames system.nami. In a git repository it renames them with `git mv`, for you to commit. `nami migrate <folder>` renames every nami file in a folder, such as a config repo.
 ## Check what the schema can't
 
-The schema knows each file's keys and the shape of their values, but not the catalog or your secrets. `nami check` does, so run it before you apply.
+The schema knows each file's keys and the shape of their values, but not the catalog or your secrets. `nami check` does, and `nami apply` runs it first.
 
 ```sh
 nami check system.nami.yaml

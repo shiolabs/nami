@@ -43,9 +43,24 @@ def first(pattern, text, group=0):
 
 
 def clip(s, n=240):
+    """One line of at most n characters. A longer one ends at its last whole clause (before a
+    `. `, `; `, `, ` or `: ` outside brackets and quotes, in the second half), else at its last whole word
+    outside brackets, else at its last whole word, with "…"."""
     s = " ".join(s.split())
     s = s[len("error: "):] if s.startswith("error: ") else s
-    return s if len(s) <= n else s[: n - 1] + "…"
+    if len(s) <= n:
+        return s
+    head, depth, clauses, words = s[: n - 1], 0, [], []
+    for i, ch in enumerate(head):
+        if ch == " " and depth <= 0:
+            words.append(i)
+            if head[i - 1] in ".;,:" and i - 1 >= n // 2:
+                clauses.append(i - 1)
+        depth = max(0, depth + (ch in "([{<‘") - (ch in ")]}>’"))
+    if clauses:
+        return head[:clauses[-1]]
+    at = words[-1] if words and words[-1] >= n // 3 else head.rfind(" ")
+    return (head[:at] if at >= n // 3 else head).rstrip(".;,: ") + "…"
 
 
 def build_reason(text):
@@ -87,7 +102,7 @@ def classify(code, text):
     if re.search(r"isn't the file .* names|changed since nami\.lock|fetching https?://|fetching ftp|isn't in its AUR repo|HTTP status|status code (4|5)\d\d", said) and "didn't build" not in said:
         return "source-fetch", first(r"^.*(isn't the file|changed since|fetching|isn't in its AUR repo|status).*$", said)
     if re.search(r"which neither nixpkgs nor Arch's packages have|can't run here: .* can't be found", said):
-        return "library-check", first(r"needs (.*), which neither|can't run here: (.*) can't be found", said)
+        return "library-check", first(r"needs .*, which neither nixpkgs nor Arch's packages have|can't run here: .* can't be found", said)
     if re.search(r"didn't build|build failed|making .* programs run here|failed to build", said):
         for pat in NETWORK:
             if re.search(pat, text):

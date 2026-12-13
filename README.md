@@ -18,9 +18,9 @@
 
 **nami is a declarative package manager for Linux and macOS.** You list the apps you want in one plain file, your user.nami.yaml, and nami makes your computer match it. It's YAML, so there's no new language to learn. It works on the distribution you already have (Ubuntu, Fedora, Debian, Mint, Arch and the others), next to apt or dnf, and on a Mac, and you can undo every change.
 
-**Built on Nix:** the packages are [nixpkgs](https://github.com/NixOS/nixpkgs)': over 140,000, in the version you ask for, ready-built and signed. You don't install or learn Nix, and your setup is YAML, not the Nix language ([how nami relates to Nix](#how-does-nami-relate-to-nix)). On a Mac, nami also installs Mac apps from Homebrew's casks, like `cask:rectangle`, into your Applications folder, without Homebrew.
+**Built on Nix:** the packages are [nixpkgs](https://github.com/NixOS/nixpkgs)': over 140,000, in the version you ask for, ready-built and signed. You don't install or learn Nix, and your setup is YAML, not the Nix language ([how nami relates to Nix](#how-does-nami-relate-to-nix)). Flathub apps, AUR packages and tools from PyPI, npm and six other registries go in the same file. On a Mac, so do Homebrew's casks and formulae, without Homebrew, and App Store apps.
 
-<img src="docs/readme/sources.png" width="100%" alt="Every source, one file. A user.nami.yaml lists nixpkgs:ripgrep, nixpkgs:nodejs: 22, flathub:com.spotify.Client, cask:visual-studio-code, github:ada/nami-packages/syncthing, aur:google-chrome and ./packages/zed. Threads join each line to nami, and nami to its sources: nixpkgs (147,780 packages), Flathub (3,388 apps), Homebrew on a Mac (7,053 Mac apps), community packages (tested on every change), the AUR on Linux (built for you), GitHub releases on Linux (always the newest) and downloads (.deb, .rpm, AppImage).">
+<img src="docs/readme/sources.png" width="100%" alt="Every source, one file. A user.nami.yaml lists nixpkgs:ripgrep, nixpkgs:nodejs: 22, flathub:com.spotify.Client, cask:visual-studio-code, formula:blueutil, appstore:497799835, github:ada/nami-packages/syncthing, aur:google-chrome, pypi:ruff and ./packages/zed. Threads join each line to nami, and nami to its sources: nixpkgs (147,877 packages), Flathub (3,399 apps), Homebrew on a Mac (7,057 Mac apps), the App Store on a Mac, community packages (tested on every change), the AUR on Linux (built for you), language registries on Linux (PyPI, npm, crates.io and more), GitHub releases on Linux (always the newest) and downloads (.deb, .rpm, AppImage).">
 
 <p align="center">
   <img src="docs/readme/try.gif" width="100%" alt="A terminal on Ubuntu 24.04. nami search firefox lists firefox and similar apps instantly. nami install firefox ripgrep downloads them and prints: Installed firefox 161.0.1 and ripgrep 16.0.0, in your user.nami.yaml. cat ~/.config/nami/user.nami.yaml shows the two lines nami wrote.">
@@ -203,7 +203,8 @@ nami bundle . --test    # start it on seven distributions, each in a clean conta
 
 nami is alpha: most things work, some won't yet, and things change between releases.
 
-- On a Mac, packages come ready-built only, `services:`, desktop `settings:`, Flathub apps and bundles are Linux's, and the nami app isn't notarized yet. [Install on a Mac](docs/guide/install.md#install-on-a-mac) has the list.
+- On a Mac, packages come ready-built only. Desktop `settings:`, Flathub apps, language registries and bundles are Linux's. The nami app isn't notarized yet. [Install on a Mac](docs/guide/install.md#install-on-a-mac) has the list.
+- AUR packages build on x86_64 Linux only.
 - nami doesn't run on Windows.
 - Services in your files need systemd. On Alpine or Void, apps and files work.
 - Bundles run on glibc distributions, not musl ones like Alpine. ARM bundles are for command-line programs from the catalog, and don't update themselves yet.
@@ -250,7 +251,7 @@ nami is its own package manager, written in Rust. It uses nixpkgs' packages and 
 | Picking a version | Pin a nixpkgs revision, or an overlay | `nodejs: 22`: the newest of that line |
 | Dotfiles, settings, services | home-manager, NixOS modules | Your dotfiles in `home/`; `settings:` and `services:` in the same file |
 | Going back | Generations of a whole profile | `nami undo`: each change, named, and what it changed |
-| Software that isn't packaged | Write a derivation | `nami recipe from-url` writes the recipe from a project's link |
+| Software that isn't packaged | Write a derivation | `nami package from-url` writes a package file from a project's link |
 
 ### Performance
 
@@ -265,7 +266,7 @@ Already use Nix? nami works next to it and on NixOS, sharing `/nix/store`, and `
 <details>
 <summary><b>Is nami just Nix with a YAML wrapper?</b></summary>
 
-No. nami is its own program, in Rust, and doesn't run Nix to install anything. nixpkgs is evaluated once per release, ahead of time, into a signed catalog, so `nami install ripgrep` is a lookup. nami then downloads the ready-built packages from cache.nixos.org itself and checks the cache's signatures. What it shares with Nix is nixpkgs, cache.nixos.org and `/nix/store`. What it leaves out is the Nix language: anything a file can't say is a recipe, and `nami recipe from-url` writes one from a project's link.
+No. nami is its own program, in Rust, and doesn't run Nix to install anything. nixpkgs is evaluated once per release, ahead of time, into a signed catalog, so `nami install ripgrep` is a lookup. nami then downloads the ready-built packages from cache.nixos.org itself and checks the cache's signatures. What it shares with Nix is nixpkgs, cache.nixos.org and `/nix/store`. What it leaves out is the Nix language: anything a file can't say is a package file, and `nami package from-url` writes one from a project's link.
 </details>
 
 <details>
@@ -289,7 +290,7 @@ nami installs Flathub apps too (`nami install flathub:org.gnome.Calculator`) and
 <details>
 <summary><b>What does nami send home?</b></summary>
 
-No usage data and no ID for your computer. Once a day it asks namios.dev for the newest release and catalog (`updates: manual` turns that off), and it downloads packages from cache.nixos.org. `nami report` sends only when you run it, after showing you everything it would send. The [privacy page](https://namios.dev/privacy) has the details.
+No usage data and no ID for your computer. Once a day it asks namios.dev for the newest release and catalog (`updates: manual` turns that off), and it downloads packages from cache.nixos.org. `nami search` in a terminal also looks up what you typed in the AUR and the language registries. `nami report` sends only when you run it, after showing you everything it would send. The [privacy page](https://namios.dev/privacy) has the details.
 </details>
 
 <details>

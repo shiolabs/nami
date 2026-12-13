@@ -624,6 +624,9 @@ mod tests {
         // nami-gui always goes in system.nami.yaml.
         let (everyone, mine) = install_split(strings(&["nami-gui", "gimp"]), false);
         assert_eq!((everyone, mine), (strings(&["nami-gui"]), strings(&["gimp"])));
+        // Folder sync is each person's: their own Syncthing.
+        let (everyone, mine) = install_split(strings(&["sync"]), false);
+        assert_eq!((everyone, mine), (Vec::<String>::new(), strings(&["sync"])));
     }
 
     #[test]

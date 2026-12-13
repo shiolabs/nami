@@ -1,6 +1,6 @@
 # nami docs
 
-How to use nami, on the distribution you have. The same pages are at
+How to use nami, on Linux or a Mac. The same pages are at
 [namios.dev/docs](https://namios.dev/docs/nami/install), and this list is their sidebar.
 
 ## Get started

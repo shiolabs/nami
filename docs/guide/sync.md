@@ -23,7 +23,7 @@ Run it on each computer. On the second one, the first sync brings in what the fi
 
 It works between namiOS and nami on any distribution. In the [nami app](nami-app.md), choose **Sync**, then **Keep This Setup on All Your Computers**.
 
-Git signs in the way it already does for you, so no password goes in any file.
+Without a repository named, `nami sync on` signs in to GitHub through GitHub's `gh` tool: it shows a code to enter at github.com/login/device. For another repository, git uses its own sign-in. No password goes in any file.
 
 ## Know when it syncs
 
@@ -57,7 +57,7 @@ nami sync undo 3    # take back what sync 3 changed, on all your computers
 nami sync off       # stop syncing this computer
 ```
 
-`nami sync undo` puts each file in `home/` back the way it was before that sync:
+`nami sync undo` restores each file in `home/` to its state before that sync:
 
 - A file the sync changed gets its earlier text back.
 - A file the sync brought in is taken out. Its link in your home goes too.
@@ -69,7 +69,7 @@ When you turn sync off, this computer keeps its apps and settings, and your othe
 
 ## Sync folders of files
 
-The `sync` package uses Syncthing to send files straight between your computers, encrypted, with no cloud and no account.
+The `sync` package uses Syncthing to send files straight between your computers, encrypted, with no cloud and no account. It comes with nami. List it in your user.nami.yaml, on namiOS or any other distribution. No administrator is needed. In a [config repo](config-repos.md), a `packages/sync` folder you keep there is used instead.
 
 ```yaml file="~/.config/nami/user.nami.yaml"
 packages:
@@ -83,7 +83,7 @@ files:
       desktop: MFZWI3D-BONSGYC-YLTMRWG-C43ENR5-QXGZDMM-FZWI3DP-BONSGYY-LTMRWAD
 ```
 
-Apply it, and Syncthing starts now and each time you log in. In the nami app, **Set Up Sync** on the Sync page does the same.
+Apply it, or run `nami install sync`. Syncthing then runs as your own systemd user service. It starts now and each time you log in. `nami-sync` sets up the folders and computers your file lists, and again each time the file changes. In the nami app, **Set Up Sync** on the Sync page does all of this.
 
 ## Pair your computers
 

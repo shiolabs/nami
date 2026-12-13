@@ -109,12 +109,5 @@ A secret you didn't change keeps its sealed text, so `git diff` shows only your 
 nami secret hook
 ```
 
-```sh file=".git/hooks/pre-commit"
-#!/bin/sh
-# Refuses commits with secrets that aren't sealed (`nami secret hook`).
-nami=$(command -v nami || echo '/nix/var/nami/bin/nami')
-exec "$nami" secret check --staged
-```
-
-The hook refuses a commit with an unsealed secret. In CI, `nami secret check` does the same.
+This installs a git pre-commit hook that refuses a commit with an unsealed secret. In CI, `nami secret check` does the same.
 

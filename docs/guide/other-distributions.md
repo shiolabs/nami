@@ -22,6 +22,7 @@ Categories=Office;
 Exec=/nami/bin/nami start /home/ada/Downloads/Obsidian-1.7.7.AppImage %U
 Icon=/home/ada/.local/share/nami/icons/nami-obsidian.png
 Path=/home/ada/Downloads
+X-Nami-Program=/home/ada/Downloads/Obsidian-1.7.7.AppImage
 ```
 
 

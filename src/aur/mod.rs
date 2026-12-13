@@ -181,10 +181,21 @@ pub fn info(store: &Store, names: &[&str]) -> Result<Vec<Info>> {
 /// Packages whose name or description has `q`, most popular first.
 pub fn search(store: &Store, q: &str) -> Result<Vec<Info>> {
     let mut found = rpc(store, &format!("search/{}?by=name-desc", query_value(q.trim())))?;
-    // The package of that very name first, then the most used.
+    rank(&mut found, q);
+    Ok(found)
+}
+
+/// The package of that very name first, then the most used.
+fn rank(found: &mut [Info], q: &str) {
     let q = q.trim().to_lowercase();
     found.sort_by(|a, b| (b.name == q).cmp(&(a.name == q)).then(b.popularity.total_cmp(&a.popularity)).then(b.num_votes.cmp(&a.num_votes)));
-    Ok(found)
+}
+
+/// Which of the AUR's packages a search lists, at most `limit`. Asked for (`--source aur`),
+/// all of them; else not those of a name the other sources already list (nixpkgs' tmatrix
+/// before aur:tmatrix).
+fn listed<'a>(found: &'a [Info], have: &'a BTreeSet<String>, limit: usize, asked: bool) -> impl Iterator<Item = &'a Info> {
+    found.iter().filter(move |i| asked || !have.contains(&i.name)).take(limit)
 }
 
 /// The AUR's package `name`, else the most voted one that provides it.
@@ -1482,7 +1493,8 @@ pub fn add_to_search(store: &Store, items: &mut Vec<crate::query::Item>, q: &str
     match search(store, q) {
         Ok(found) => {
             let have: BTreeSet<String> = items.iter().map(|i| crate::index::split_version(&i.attr).0.to_string()).collect();
-            items.extend(found.iter().filter(|i| !have.contains(&i.name)).take(limit).map(|i| item(i, listed.iter().any(|l| l == &format!("{PREFIX}{}", i.name)))));
+            let shown: Vec<_> = self::listed(&found, &have, limit, loud).map(|i| item(i, listed.iter().any(|l| l == &format!("{PREFIX}{}", i.name)))).collect();
+            items.extend(shown);
         }
         Err(e) if loud => eprintln!("AUR: {e:#}"),
         Err(_) => {}
@@ -1492,6 +1504,19 @@ pub fn add_to_search(store: &Store, items: &mut Vec<crate::query::Item>, q: &str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_search_lists_the_package_of_that_name_first() {
+        let info = |name: &str, popularity: f64| Info { name: name.into(), popularity, ..Default::default() };
+        let mut found = vec![info("tmatrix-git", 0.5), info("fontmatrix", 2.0), info("tmatrix", 0.01)];
+        rank(&mut found, " TMatrix ");
+        let names = |v: Vec<&Info>| v.iter().map(|i| i.name.clone()).collect::<Vec<_>>();
+        assert_eq!(names(found.iter().collect()), ["tmatrix", "fontmatrix", "tmatrix-git"]);
+        // nixpkgs has a tmatrix too: asked for, the AUR's is listed all the same; else left out.
+        let have: BTreeSet<String> = ["tmatrix".to_string()].into();
+        assert_eq!(names(listed(&found, &have, 40, true).collect()), ["tmatrix", "fontmatrix", "tmatrix-git"]);
+        assert_eq!(names(listed(&found, &have, 5, false).collect()), ["fontmatrix", "tmatrix-git"]);
+    }
 
     #[test]
     fn names_and_approvals() {

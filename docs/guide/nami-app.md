@@ -3,7 +3,7 @@ title: "The nami app"
 description: "Use nami without a terminal: find apps, keep your setup, run projects and go back to an earlier change, all in one window."
 ---
 
-The nami app reads and edits the same files as the `nami` command, keeping your comments, so you can switch between the window, the terminal and your editor at any time. Each page below names the command it runs.
+The nami app reads and edits the same files as the `nami` command, keeping your comments, so you can switch between the window, the terminal and your editor at any time. Each section below names the command the app runs.
 
 ![The nami app on Apps, at Get Apps](https://namios.dev/screens/app/discover.webp)
 
@@ -16,17 +16,17 @@ nami-gui                    # the app
 nami-gui --page installed   # straight to a page: get-apps, installed, setup, projects, history, sync
 ```
 
-On a Mac, open **nami** from Applications, Launchpad or Spotlight. It shows what nami does on a Mac: Apps, Your Setup, Projects and History ([Install on a Mac](install.md#install-on-a-mac)). Get Apps has Mac apps from Homebrew's casks too, like Google Chrome and Visual Studio Code ([Mac apps from Homebrew's casks](install.md#mac-apps-from-homebrews-casks)).
+On a Mac, open **nami** from Applications, Launchpad or Spotlight. It has Apps, Your Setup, Projects and History, and Get Apps has Mac apps from Homebrew's casks ([Install on a Mac](install.md#install-on-a-mac)).
 
-The installer adds the app when the computer has a desktop. Don't want the app? Install with `curl -fsSL https://namios.dev/install | sh -s -- --no-app`. To remove the app: `sudo nami remove nami-gui`. Updates leave it out. To add it later: `sudo nami install nami-gui`.
+The installer adds the app when the computer has a desktop. [Install nami](install.md#install-nami) says how to leave it out, remove it or add it later.
 
 There's no Apply button: what you change takes effect at once. A change for everyone on the computer asks for an administrator's password; your own changes don't.
 
 ## Find and install an app
 
-**Apps** has two parts at its top: **Get Apps** finds new apps, and **Installed** lists the ones you have. Search **Get Apps** for apps and command-line tools, with apps from Flathub below. **Get** installs an app at once.
+**Apps** has two parts at its top: **Get Apps** finds new apps, and **Installed** lists the ones you have. Search **Get Apps** for apps and command-line tools, with apps from Flathub and the AUR below. **Get** installs an app at once (`nami install`).
 
-On an app's page, choose **Just me** or **System**, and pick an older release under **Version** if you need one. **In Your File** shows the lines the install writes:
+On an app's page, choose **Just Me** or **Everyone**, and pick an older release under **Version** if you need one. **In Your File** shows the lines the install writes:
 
 ```yaml file="~/.config/nami/user.nami.yaml"
 packages:
@@ -43,9 +43,9 @@ In **Apps**, **Installed** lists everything you have, with the updates waiting a
 
 ## See how much space nami uses
 
-On **Installed**, **Storage** opens how full the disk is and how much of it nami uses: your apps, apps for everyone, projects' tools, older changes kept for undo and downloads nothing uses any more (`nami storage`). Each file counts once, so the parts add up. **Largest Apps** lists what removing each app frees; click one to open its page, where **Remove** is.
+On **Installed**, **Storage** shows how full the disk is and what nami takes: your apps, apps for everyone, projects' tools, older changes kept for undo, and downloads nothing uses any more (`nami storage`). **Largest Apps** lists what removing each app frees; click one to open its page, where **Remove** is.
 
-**Clean Up…** says what it frees first, then removes your older changes past the newest `cleanup:` keeps (`nami gc --now --user`), then the computer's and the downloads nothing uses (`nami gc --now`). You can't undo back to the changes it removes. On a Mac it asks for an administrator's password.
+**Clean Up…** says what it frees, then removes your older changes past what `cleanup:` keeps (`nami gc --now --user`), then the computer's and the downloads nothing uses (`nami gc --now`). You can't undo back to the changes it removes. On a Mac it asks for an administrator's password.
 
 ## Keep your settings files
 
@@ -61,7 +61,7 @@ Under **Found in your home** are the settings files worth keeping: **Keep** adop
 
 ![Projects, with a project's tools, tasks and services](https://namios.dev/screens/app/projects.webp)
 
-**Open in Terminal** runs `nami shell`, and **Open in VS Code** opens the folder with the project's tools on its `PATH`. **Start**, **Stop** and **Logs** run `nami up -d`, `nami down` and `nami logs`. **New Project…** starts one from C, Go, Node.js, Python, Rust or an empty folder.
+**Open in Terminal** runs `nami shell`, and **Open in** your editor (VS Code, Zed and others) opens the folder with the project's tools on its `PATH`. **Start**, **Stop** and **Logs** run `nami up -d`, `nami down` and `nami logs`. **New Project…** starts one from C, Go, Node.js, Python, Rust or an empty folder.
 
 ## Go back to an earlier change
 
@@ -82,4 +82,4 @@ On **Sync**, **Keep This Setup on All Your Computers** puts your user.nami.yaml 
 
 ## Uninstall nami
 
-To take nami off your computer, click **Apps**, then **Installed**, then **Uninstall nami…** at the bottom. On a Mac, it's also in the menu bar: **nami > Uninstall nami…**. The app tells you what it removes, every app you installed with nami included, and what stays. Then it asks for your password ([Uninstall nami](install.md#uninstall-nami)). On namiOS, nami is the system itself, so there's nothing to uninstall.
+Click **Apps**, then **Installed**, then **Uninstall nami…** at the bottom. On a Mac, it's also in the menu bar: **nami > Uninstall nami…**. The app tells you what it removes, every app you installed with nami included, and what stays, then asks for your password ([Uninstall nami](install.md#uninstall-nami)). On namiOS, nami is the system itself, so there's nothing to uninstall.

@@ -28,7 +28,8 @@ lock=$(dirname "$uf")/nami.lock
 
 step "formula:blueutil: search, info"
 nami search blueutil | tee "$work/f.log"
-grep -q 'formula:blueutil' "$work/f.log" || fail "nami search doesn't find Homebrew's blueutil"
+# (Where nixpkgs has blueutil ready-built for this Mac, search shows nixpkgs' instead.)
+grep -qE '^ *(formula:)?blueutil ' "$work/f.log" || fail "nami search doesn't find blueutil"
 nami info formula:blueutil --json > "$work/f.json"
 grep -q '"source":"formula"' "$work/f.json" || fail "nami info formula:blueutil isn't Homebrew's formula: $(cat "$work/f.json")"
 

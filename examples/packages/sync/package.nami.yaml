@@ -3,7 +3,7 @@
 # cloud and no account. In your user.nami.yaml (each computer's own):
 #
 #   packages:
-#     - ../../shared/packages/sync
+#     - sync
 #   files:
 #     ~/.config/nami-sync.conf:
 #       folders:

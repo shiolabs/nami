@@ -1364,6 +1364,41 @@ fn a_persons_file_gets_what_is_theirs_of_a_folder() {
 }
 
 #[test]
+fn sync_by_name_is_namis_own_package_where_no_folder_has_it() {
+    let d = std::env::temp_dir().join(format!("nami-built-in-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    let (cache, alone) = (d.join("cache"), d.join("home/.config/nami"));
+    std::fs::create_dir_all(&alone).unwrap();
+    std::fs::write(d.join("home/.git"), "").unwrap();
+    let resolved = |base: &Path| {
+        let mut v: Value = serde_yaml::from_str("packages: [sync, htop]").unwrap();
+        resolve_names_with(&mut v, base, Some(&cache));
+        (v["packages"][0].as_str().unwrap().to_string(), v["packages"][1].as_str().unwrap().to_string())
+    };
+    // No packages/ folder: nami's own, copied into the cache; other names stay the catalog's.
+    let own = cache.join("nami/packages/sync");
+    assert_eq!(resolved(&alone), (own.display().to_string(), "htop".to_string()));
+    assert!(std::fs::read_to_string(own.join("package.nami.yaml")).unwrap().contains("per-person: true"));
+    assert!(own.join("src/nami-sync").is_file());
+    // Changed there: this nami's again.
+    std::fs::write(own.join("package.nami.yaml"), "mine").unwrap();
+    resolved(&alone);
+    assert!(std::fs::read_to_string(own.join("package.nami.yaml")).unwrap().contains("per-person: true"));
+    // A packages/ folder with a sync of its own: that one.
+    std::fs::create_dir_all(alone.join("packages/sync")).unwrap();
+    std::fs::write(alone.join("packages/sync/package.nami.yaml"), "packages: [syncthing]\n").unwrap();
+    assert_eq!(resolved(&alone).0, "./packages/sync");
+    // A person's file gets Syncthing and nami-sync as their own units, nothing in /etc.
+    std::fs::remove_dir_all(alone.join("packages")).unwrap();
+    let mut v: Value = serde_yaml::from_str("packages: [sync]").unwrap();
+    resolve_names_with(&mut v, &alone, Some(&cache));
+    let c = load_text(&serde_yaml::to_string(&v).unwrap(), USER_FILE, &alone).unwrap();
+    let services: Vec<&str> = c.services.keys().filter_map(Value::as_str).collect();
+    assert_eq!(services, ["syncthing.service", "nami-sync.service", "nami-sync.path"]);
+    std::fs::remove_dir_all(&d).ok();
+}
+
+#[test]
 fn the_user_file_is_in_the_config_folder() {
     let home = std::env::temp_dir().join(format!("nami-user-file-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);

@@ -1348,8 +1348,8 @@ pub fn units_off() {
 
 #[derive(clap::Subcommand)]
 pub enum SyncCommand {
-    /// Turn it on: your user.nami.yaml kept in a private git repo of yours, and the same on each
-    /// computer you turn it on on. No repo: your GitHub account's nami-setup (made private,
+    /// Turn it on: your user.nami.yaml and home/ kept in a private git repo of yours, and the
+    /// same on each computer you turn it on on. No repo: your GitHub account's nami-setup (made private,
     /// signed in to in your browser, if need be)
     On {
         /// github:you/repo, a git URL (https://..., git@host:path), or a folder

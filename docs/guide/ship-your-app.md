@@ -185,7 +185,7 @@ To test the bundle on the other distributions in the same run, give the action a
 
 ## Let the app update itself
 
-A bundle can update itself, the way apps on a Mac do. You need a GitHub release or any web server.
+A bundle can update itself. You need a GitHub release or any web server.
 
 ```sh
 nami bundle . --update-url github:ada/myapp --publish-dir release/
@@ -207,7 +207,7 @@ The patches are the `.patch.zst` files in `release/`; upload them with the rest.
 
 The daily update check runs in the background, so it always uses the patches and saves the most data. When someone waits for an update (`--nami-bundle-update`, the install line, or Settings), the copy measures the connection and takes the faster way: patches on a slow connection, whole parts on a fast one. For example, FeatherPad 1.6.3 to 1.6.4 needs 72 MiB of patches in place of 139 MiB of parts.
 
-A copy checks what it makes from a patch against your signed release, and downloads the whole part when it can't use one. Copies made with an older nami download whole parts, as before.
+A copy checks what it makes from a patch against your signed release, and downloads the whole part when it can't use one. Copies made with an older nami download whole parts.
 
 If the release before isn't online yet, or you keep it somewhere else, name it with `--previous`: its bundle file, the folder you published it from, or its URL.
 
@@ -374,7 +374,7 @@ Another computer with the same file, or one that gets it through Sync, downloads
 
 ## Know how big it gets
 
-A bundle carries every file the program refers to, exactly as the store has it, so nothing is left out. It's compressed, and unpacks once into one store all bundles share, in `~/.cache`.
+A bundle carries every file the program refers to, byte for byte, so nothing is left out. It's compressed, and unpacks once into one store all bundles share, in `~/.cache`, so GTK or glibc is on the disk once, however many bundles carry it.
 
 | | Bundle | Unpacked |
 |---|---|---|
@@ -382,11 +382,7 @@ A bundle carries every file the program refers to, exactly as the store has it, 
 | `featherpad` (Qt 6) | 143 MiB | 729 MiB |
 | `gnome-text-editor` (GTK 4) | 264 MiB | 964 MiB |
 
-All bundles unpack into one shared store, so GTK or glibc is on the disk once, however many bundles carry it. On namiOS and NixOS, a part the system's own store has, byte for byte, is used from there and not unpacked at all.
-
-## How it works
-
-A bundle is a small static program followed by every store path the app needs, with their hashes. On the first start it unpacks what isn't there yet, replacing `/nix/store` in every file with a `/tmp` path of the same length that links to the shared store, so nothing needs rewriting. Then it finds the computer's graphics driver and starts the program with the bundle's own glibc; later starts take about 2 ms.
+On namiOS and NixOS, a part the system's own store has, byte for byte, is used from there and not unpacked at all.
 
 ## Real apps, bundled
 
@@ -408,6 +404,6 @@ On Ubuntu 20.04's and Debian 12's older software Mesa, Rnote's and Amberol's win
 ## Know the limits
 
 - **glibc only**, so not musl distributions like Alpine. ARM bundles are for command-line programs from the catalog for now, and don't update themselves yet.
-- **The first start unpacks** what isn't there yet, a few seconds for a GTK app.
-- **`/tmp` must be writable**. It is on almost every system.
+- **The first start unpacks** what isn't there yet, a few seconds for a GTK app. Later starts take about 2 ms.
+- **`/tmp` must be writable**: the bundle's files find the shared store through a link there.
 - **It's sandboxed only if you say so,** and only where the computer has bubblewrap. Otherwise a bundle runs with the person's rights, so sign its updates. Bundle only software you may hand out.

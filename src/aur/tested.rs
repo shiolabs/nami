@@ -103,7 +103,8 @@ fn line_of(t: &Tested, date: &str, version: &str) -> String {
         _ => String::new(),
     };
     if let (true, Some(a)) = (t.ok, &t.arch) {
-        let why = if t.reason.is_empty() { String::new() } else { format!("nixpkgs' libraries didn't build it: {}.\n", t.reason.trim_end_matches('.')) };
+        let stop = if t.reason.ends_with('…') { "" } else { "." };
+        let why = if t.reason.is_empty() { String::new() } else { format!("nixpkgs' libraries didn't build it: {}{stop}\n", t.reason.trim_end_matches('.')) };
         format!("{why}Built with makepkg on Arch Linux (archive of {}), with {} of Arch's packages as its libraries: {} MB{when}.", a.date, a.packages, a.mb)
     } else if t.ok {
         format!("Builds with nami{when}.")
@@ -145,5 +146,11 @@ mod tests {
         let r = parse(include_str!("tested.json"));
         assert!(!r.packages.is_empty() && !r.date.is_empty(), "tested.json has results");
         assert!(r.packages.values().all(|t| t.ok || !t.class.is_empty()));
+        // Each reason whole: cut, if at all, at a clause, or at a word with "…".
+        for (name, t) in &r.packages {
+            let words: Vec<&str> = t.reason.split_whitespace().collect();
+            assert!(t.reason.chars().count() <= 240, "{name}: {}", t.reason);
+            assert!(!matches!(words.last(), Some(&("neither" | "which" | "nor" | "by" | "the" | "a" | "of" | "for"))), "{name}: {}", t.reason);
+        }
     }
 }
