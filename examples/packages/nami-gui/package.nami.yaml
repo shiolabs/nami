@@ -4,14 +4,14 @@
 # (packaging/gui-release.sh writes the version and each one's checksum here);
 # `desktop` lists it, so every desktop has it.
 name: nami-gui
-version: 0.26.4
+version: 0.26.5
 source:
   x86_64-linux:
-    url: https://namios.dev/releases/0.26.4/nami-gui-0.26.4-x86_64-linux.tar.gz
-    sha256: 30876236a60c4722a8fcc274f2ed3cd4bd52b3492aca005bcf07e1eda316f727
+    url: https://namios.dev/releases/0.26.5/nami-gui-0.26.5-x86_64-linux.tar.gz
+    sha256: f8f8c79faeb8bb766634acbc9992ccb348f06305a05fb9a2b4ac4bd9201b110a
   aarch64-linux:
-    url: https://namios.dev/releases/0.26.4/nami-gui-0.26.4-aarch64-linux.tar.gz
-    sha256: c6eda97b3813dc7a8f8f967fb8692217a893426a7e1af7beb82ca48df62f8ac8
+    url: https://namios.dev/releases/0.26.5/nami-gui-0.26.5-aarch64-linux.tar.gz
+    sha256: e569a4984bad085bb1481fdbcb9a071a0df4185b3ae9374c64f887e90e17c087
 build-deps:
   - autoPatchelfHook
 deps:
