@@ -93,11 +93,23 @@ pub(crate) enum Command {
         /// Show what would change (packages, services, /etc files) without switching anything; what's needed is still downloaded
         #[arg(long)]
         dry_run: bool,
+        /// Show the plan without changing anything: packages, downloads, builds, services, files and what each package sets up, with the plan's hash (--json: as data)
+        #[arg(long, conflicts_with_all = ["dry_run", "plan_hash", "password_stdin"])]
+        plan: bool,
+        /// Apply only if the plan is still the one with this hash (`--plan` prints it); else nothing changes and the error says what changed
+        #[arg(long, value_name = "HASH", conflicts_with = "dry_run")]
+        plan_hash: Option<String>,
+        /// Try the plan, changing nothing: build it, put it together in a scratch profile and home, and run its checks there (with --plan-hash: that plan only)
+        #[arg(long = "try", conflicts_with_all = ["dry_run", "plan", "password_stdin"])]
+        try_plan: bool,
+        /// With --plan-hash: apply only if `--try` of that plan passed
+        #[arg(long, requires = "plan_hash", conflicts_with = "try_plan")]
+        tried: bool,
         /// Passwords for people new on the computer (or a new one for
         /// someone), from stdin: a login:password line each, as chpasswd reads them
         #[arg(long)]
         password_stdin: bool,
-        /// Print JSON: with --dry-run, what would change; else {"ok": true} once it's done
+        /// Print JSON: with --plan, the plan; with --try, each check's outcome; with --dry-run, what would change; else {"ok": true} once it's done. An error is {"error": {...}}
         #[arg(long)]
         json: bool,
         /// The system's file, system.nami.yaml, as `sudo nami apply` (for programs with no terminal for sudo; admins)
@@ -106,6 +118,9 @@ pub(crate) enum Command {
         /// Your own file, user.nami.yaml (the default without sudo)
         #[arg(long, conflicts_with_all = ["file", "system"])]
         user: bool,
+        /// Why, in a sentence: kept with the change in `nami history` (NAMI_WHY too)
+        #[arg(long, value_name = "REASON")]
+        why: Option<String>,
     },
     /// Pin and update layers from git repos
     ///
@@ -703,6 +718,9 @@ pub(crate) enum Command {
         /// Install without asking first, a package that sets things up or a community one (for scripts)
         #[arg(long, short)]
         yes: bool,
+        /// Why, in a sentence: kept with the change in `nami history` (NAMI_WHY too)
+        #[arg(long, value_name = "REASON")]
+        why: Option<String>,
     },
     /// Remove apps
     ///
@@ -722,6 +740,9 @@ pub(crate) enum Command {
         /// Print JSON: {"ok": true} once it's done; an error as {"error": {"code", "message", "hint"}}
         #[arg(long)]
         json: bool,
+        /// Why, in a sentence: kept with the change in `nami history` (NAMI_WHY too)
+        #[arg(long, value_name = "REASON")]
+        why: Option<String>,
     },
     /// Update your apps to their newest versions
     ///
@@ -838,6 +859,24 @@ pub(crate) enum Command {
         /// Yours, from your user.nami.yaml (the default without sudo)
         #[arg(long = "user", alias = "mine")]
         mine: bool,
+    },
+    /// Say what put a package, file or service there
+    ///
+    /// Which line of which nami file puts it there (through the package folders and sets that
+    /// list it), and the change that added it: when, and by whom, a person or an agent with its
+    /// session and reason. Looks in your user.nami.yaml and the computer's system.nami.yaml
+    Why {
+        /// A package (ripgrep, cask:ghostty), a file (~/.gitconfig, /etc/hosts) or a service (docker.socket)
+        what: String,
+        /// Print JSON: {"what", "found": [{"kind", "file", "line", "text", "via", "change"}]}
+        #[arg(long)]
+        json: bool,
+        /// Only the computer's system.nami.yaml
+        #[arg(long = "system", alias = "computer", conflicts_with = "user")]
+        system: bool,
+        /// Only your user.nami.yaml
+        #[arg(long)]
+        user: bool,
     },
     /// Show what changed between two changes
     ///
@@ -1319,7 +1358,7 @@ pub(crate) enum ConfigCommand {
     Add { path: String, value: String },
     /// Remove from a list
     Remove { path: String, value: String },
-    /// Apply an edit given as JSON ({"set": {"path": [...], "value": ...}} and so on; `{"!secret": "..."}` is a secret, to `nami secret seal`); `-` reads it from stdin. For tools
+    /// Apply an edit given as JSON ({"set": {"path": [...], "value": ...}} and so on, or a list of them, made in order; `{"!secret": "..."}` is a secret, to `nami secret seal`); `-` reads it from stdin. For tools
     Json { op: String },
     /// Replace the whole file with what's on stdin, word for word (for tools: an editor's save)
     Write {

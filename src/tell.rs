@@ -390,6 +390,15 @@ pub fn timeline(t: &crate::show::Term, steps: &[crate::query::Step], now: u64, u
             }
         out += &line;
         out.push('\n');
+        // An agent's change, or one with a reason: who, its session, why, on a line of its own.
+        if let Some(by) = s.by.as_ref().filter(|b| b.agent.is_some() || b.why.is_some()) {
+            let words = by.words();
+            let words = match t.width {
+                Some(w) if crate::show::cols(&words) + num_w + 4 > w => words.chars().take(w.saturating_sub(num_w + 5)).collect::<String>() + "…",
+                _ => words,
+            };
+            out += &format!("{}{}\n", " ".repeat(num_w + 4), p.dim(&words));
+        }
     }
     if t.hints && steps.len() > 1 {
         let current = steps.iter().find(|s| s.current).map(|s| s.generation);
@@ -412,6 +421,23 @@ pub fn same(name: &str, asked: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn history_says_which_agent_made_a_change() {
+        let e = |a: &str| crate::profile::Entry { attr: a.into(), name: a.into(), paths: Vec::new() };
+        let step = |g: u64, added: &str, by: Option<crate::agents::By>| crate::query::Step { generation: g, date: String::new(), created: 1_795_000_000, current: g == 2, packages: 1, added: vec![e(added)], removed: Vec::new(), changed: Vec::new(), files: 0, by };
+        let agent = crate::agents::By { agent: Some("test".into()), person: Some("ada".into()), session: Some("s-42".into()), why: Some("for the project's search".into()) };
+        let person = crate::agents::By { person: Some("ada".into()), ..Default::default() };
+        let t = crate::show::Term { paint: crate::style::Paint(false), width: None, hints: false };
+        let out = timeline(&t, &[step(2, "ripgrep", Some(agent)), step(1, "htop", Some(person))], 1_795_000_100, "nami undo");
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines.len(), 3, "{out}");
+        assert!(lines[0].contains("+ ripgrep"), "{out}");
+        assert_eq!(lines[1], "     by test · session s-42 · “for the project's search”");
+        // A person's own change says nothing more; nor does one from before nami kept it.
+        assert!(lines[2].contains("+ htop"), "{out}");
+        assert!(!timeline(&t, &[step(1, "htop", None)], 1_795_000_100, "").contains("by "));
+    }
 
     #[test]
     fn sizes_and_times_as_people_say_them() {

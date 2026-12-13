@@ -52,7 +52,7 @@ pub(crate) fn for_whom(cli: Cli, root: &std::path::Path) -> Result<Cli> {
                     eprintln!("note: {} {} up the computer (a service, files in /etc): it works fully once an administrator installs it for the system (nami install --system {})", and_list(&everyone), if everyone.len() == 1 { "sets" } else { "set" }, everyone.join(" "));
                 }
                 mine.extend(everyone);
-                return Ok(Cli { color: style::Choice::Auto, command: Command::Install { packages: mine, system: false, user: false, json, yes } });
+                return Ok(Cli { color: style::Choice::Auto, command: Command::Install { packages: mine, system: false, user: false, json, yes, why: None } });
             }
             if !system && !everyone.is_empty() {
                 eprintln!("{} {} up the computer: installing for everyone on this computer", and_list(&everyone), if everyone.len() == 1 { "sets" } else { "set" });
@@ -79,6 +79,9 @@ pub(crate) fn for_whom(cli: Cli, root: &std::path::Path) -> Result<Cli> {
         if confirmed {
             args.push("--yes".to_string());
         }
+        if let Some(why) = crate::agents::why() {
+            args.extend(["--why".to_string(), why]);
+        }
         args.extend(everyone);
         let code = daemon::client::run(&store::daemon_socket(root), &args, &std::env::current_dir()?)?;
         if code != 0 || mine.is_empty() {
@@ -88,8 +91,8 @@ pub(crate) fn for_whom(cli: Cli, root: &std::path::Path) -> Result<Cli> {
     Ok(Cli {
         color: style::Choice::Auto,
         command: match verb {
-            "install" => Command::Install { packages: mine, system: false, user: false, json, yes: confirmed },
-            _ => Command::Remove { packages: mine, system: false, user: false, json },
+            "install" => Command::Install { packages: mine, system: false, user: false, json, yes: confirmed, why: None },
+            _ => Command::Remove { packages: mine, system: false, user: false, json, why: None },
         },
     })
 }

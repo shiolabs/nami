@@ -1,6 +1,8 @@
 // Without namiOS's part, what only it uses is dead code.
 #![cfg_attr(not(namios), allow(dead_code))]
 
+mod agents;
+mod why;
 mod cli;
 mod cmd;
 mod arch;
@@ -38,6 +40,7 @@ mod flake;
 mod casks;
 mod appstore;
 mod formulae;
+mod fixes;
 mod flathub;
 mod gitref;
 mod foreign;
@@ -88,6 +91,8 @@ mod net;
 mod nix;
 mod openpgp;
 mod other_linux;
+mod plan;
+mod plan_try;
 mod profile;
 mod proposals;
 mod skill;
@@ -205,7 +210,7 @@ fn main() {
         print!("{}", complete::script(shell).unwrap_or_default());
         return;
     }
-    let says_ok = json && matches!(&cli, Parsed::Nami(Cli { command: Command::Install { .. } | Command::Remove { .. } | Command::Rollback { .. } | Command::Update { .. } | Command::Apply { dry_run: false, .. }, .. }));
+    let says_ok = json && matches!(&cli, Parsed::Nami(Cli { command: Command::Install { .. } | Command::Remove { .. } | Command::Rollback { .. } | Command::Update { .. } | Command::Apply { dry_run: false, plan: false, try_plan: false, .. }, .. }));
     let ran = run(cli);
     if ran.is_ok() && says_ok {
         println!("{}", serde_json::json!({ "ok": true }));
@@ -341,6 +346,10 @@ fn run(cli: Parsed) -> Result<()> {
     }
     // `install --user`, `remove --user`: what's the system's is refused, with how to propose it.
     cmd::packages::only_yours(&root, &cli.command)?;
+    // `--why`: kept with the change it makes (crate::agents).
+    if let Command::Apply { why, .. } | Command::Install { why, .. } | Command::Remove { why, .. } = &cli.command {
+        agents::set_why(why.clone());
+    }
     // `nami install --yes`, as typed: a cask's installer package runs as root without asking.
     if matches!(cli.command, Command::Install { yes: true, .. }) {
         casks::pkg::assume_yes();
@@ -409,12 +418,14 @@ fn run(cli: Parsed) -> Result<()> {
         Command::Propose { edit, reason, by, wait, timeout, json, quiet } => return propose_command(&root, &edit, &reason, by.as_deref(), Waiting { wait, timeout, json, quiet }),
         Command::Proposals { command } => return proposals_command(&root, command),
         Command::Check { file, base, json } => return cmd::apply::check(&root, file, base, json),
+        Command::Why { what, json, system, user } => return why::command(&root, &what, why::Look { system: !user, user: !system }, json),
         Command::Show { file, json, .. } => return cmd::apply::show(&root, file, json),
         Command::Options { json, schema } => return cmd::apply::options(json, schema),
         // Only copies files into the keep: no store lock, no daemon.
         Command::Keep { file, check, to, json } => return cmd::keep::keep(&root, file, check, to, json),
         // A config repo: cloned as you, then applied by nami itself.
-        Command::Apply { file: Some(f), locked, upgrade, dry_run, .. } if f.to_str().is_some_and(machine::is_repo) => {
+        Command::Apply { file: Some(f), locked, upgrade, dry_run, plan, plan_hash, try_plan, .. } if f.to_str().is_some_and(machine::is_repo) => {
+            anyhow::ensure!(!plan && !try_plan && plan_hash.is_none(), "--plan, --try and --plan-hash take a nami file, not a config repo: apply the repo once, then plan its file");
             return machine::run(&root, f.to_str().unwrap(), machine::Flags { locked, upgrade, dry_run });
         }
         Command::Import { path, to, file, dry_run, json, out, user, repo, recipes, home, only } => return cmd::misc::import(&root, path, to, file, dry_run, json, out, user, repo, recipes, home, only),
@@ -459,9 +470,9 @@ fn run(cli: Parsed) -> Result<()> {
         }
         // A recipe from someone's repo: what it does, and a yes, before anything changes.
         // A package that does more than install its program: what it does, and a yes, first.
-        Command::Install { packages, system, user, json, yes: false } if packages.iter().any(|p| cmd::packages::asks_first(p)) => {
+        Command::Install { packages, system, user, json, yes: false, why } if packages.iter().any(|p| cmd::packages::asks_first(p)) => {
             let packages = cmd::packages::confirm_packages(&root, &packages, system || profile::is_root(), json)?;
-            Cli { color: style::Choice::Auto, command: Command::Install { packages, system, user, json, yes: true } }
+            Cli { color: style::Choice::Auto, command: Command::Install { packages, system, user, json, yes: true, why } }
         }
         other => Cli { color: style::Choice::Auto, command: other },
     };
@@ -493,7 +504,16 @@ fn run(cli: Parsed) -> Result<()> {
         Command::Update { from: None, refresh: true, .. } => cmd::catalog::refresh(&store)?,
         Command::Update { from, drvs, icons, trust, unsigned, .. } => cmd::catalog::update(&store, &profiles, from, drvs, icons, trust, unsigned)?,
         Command::Export => cmd::apply::export(&profiles)?,
-        Command::Apply { file, locked, upgrade, dry_run, password_stdin, .. } => cmd::apply::apply(&store, &profiles, file, locked, upgrade, dry_run, password_stdin)?,
+        Command::Apply { file, locked, upgrade, dry_run, plan, plan_hash, try_plan, tried, password_stdin, .. } => {
+            let mode = match (plan_hash, plan, dry_run) {
+                (h, _, _) if try_plan => cmd::apply::Mode::Try(h),
+                (Some(h), _, _) => cmd::apply::Mode::PlanHash(h, tried),
+                (None, true, _) => cmd::apply::Mode::Plan,
+                (None, false, true) => cmd::apply::Mode::DryRun,
+                (None, false, false) => cmd::apply::Mode::Apply,
+            };
+            cmd::apply::apply(&store, &profiles, file, locked, upgrade, mode, password_stdin)?
+        }
         Command::Bundle { what, out, program, mesa, desktop, level, exclude, appimage, thin, name, app_version, icon, desktop_file, update_url, publish_dir, previous, developer, sandbox, test, test_on, test_args, json, arch, .. } => cmd::bundle::bundle(&store, what, out, program, mesa, desktop, level, exclude, appimage, thin, name, app_version, icon, desktop_file, update_url, publish_dir, previous, developer, sandbox, test, test_on, test_args, json, arch.unwrap_or_else(|| crate::arch::ARCH.to_string()))?,
         Command::Build { recipe, keep_failed } => cmd::catalog::build(&store, recipe, keep_failed)?,
         Command::Recipe { command: RecipeCommand::FromDeb { what, out, release } } => cmd::catalog::recipe_from_deb(&store, what, out, release)?,
@@ -537,7 +557,7 @@ fn run(cli: Parsed) -> Result<()> {
         Command::SystemInit { from } => cmd::setup::system_init(&store, &profiles, from)?,
         Command::Doctor { json, .. } => cmd::misc::doctor(&store, &profiles, json)?,
         Command::Gc { old, keep, older_than, now, .. } => cmd::generations::gc(&store, &profiles, old, keep, older_than, now)?,
-        Command::AttachBundleRuntime { .. } | Command::Completions { .. } | Command::Backup { .. } | Command::Sync { .. } | Command::Desktop(_) | Command::Skill { .. } | Command::Mcp | Command::Proposals { .. } | Command::Propose { .. } | Command::Daemon | Command::Secret { .. } | Command::Config { .. } | Command::Check { .. } | Command::Options { .. } | Command::Show { .. } | Command::Import { .. } | Command::Libraries { .. } | Command::Start { .. } | Command::AddToLauncher { .. } | Command::PackageInfo { .. } | Command::OpenPackage { .. } | Command::FileApps { .. } | Command::Search { .. } | Command::Info { .. } | Command::Versions { .. } | Command::Project { .. } | Command::Hook { .. } | Command::Try { .. } | Command::HookEnv { .. } | Command::Allow { .. } | Command::Up { .. } | Command::Down { .. } | Command::Logs { .. } | Command::Storage { .. } | Command::Keep { .. } => unreachable!(),
+        Command::AttachBundleRuntime { .. } | Command::Completions { .. } | Command::Backup { .. } | Command::Sync { .. } | Command::Desktop(_) | Command::Skill { .. } | Command::Mcp | Command::Proposals { .. } | Command::Propose { .. } | Command::Daemon | Command::Secret { .. } | Command::Config { .. } | Command::Check { .. } | Command::Options { .. } | Command::Show { .. } | Command::Import { .. } | Command::Libraries { .. } | Command::Start { .. } | Command::AddToLauncher { .. } | Command::PackageInfo { .. } | Command::OpenPackage { .. } | Command::FileApps { .. } | Command::Search { .. } | Command::Info { .. } | Command::Versions { .. } | Command::Project { .. } | Command::Hook { .. } | Command::Try { .. } | Command::HookEnv { .. } | Command::Allow { .. } | Command::Up { .. } | Command::Down { .. } | Command::Logs { .. } | Command::Storage { .. } | Command::Keep { .. } | Command::Why { .. } => unreachable!(),
     }
     Ok(())
 }
@@ -672,12 +692,12 @@ mod tests {
         assert_eq!(parse(&["nami", "install", "--for-everyone", "gimp", "vlc"]), (strings(&["gimp", "vlc"]), true));
         assert_eq!(parse(&["nami", "install", "gimp", "--everyone"]), (strings(&["gimp"]), true));
         assert_eq!(parse(&["nami", "remove", "--system", "gimp"]), (strings(&["gimp"]), true));
-        assert!(changes_system(&Command::Install { packages: strings(&["gimp"]), system: true, user: false, json: false, yes: false }));
-        assert!(!changes_system(&Command::Install { packages: strings(&["gimp"]), system: false, user: false, json: false, yes: false }));
-        assert!(!changes_system(&Command::Install { packages: strings(&["flathub:a.b"]), system: true, user: false, json: false, yes: false }));
-        assert!(!changes_system(&Command::Remove { packages: strings(&["gimp"]), system: false, user: false, json: false }));
+        assert!(changes_system(&Command::Install { packages: strings(&["gimp"]), system: true, user: false, json: false, yes: false, why: None }));
+        assert!(!changes_system(&Command::Install { packages: strings(&["gimp"]), system: false, user: false, json: false, yes: false, why: None }));
+        assert!(!changes_system(&Command::Install { packages: strings(&["flathub:a.b"]), system: true, user: false, json: false, yes: false, why: None }));
+        assert!(!changes_system(&Command::Remove { packages: strings(&["gimp"]), system: false, user: false, json: false, why: None }));
         // Sudo decides: plain apply and undo are yours; --system or the system's file goes to the daemon.
-        let apply = |file: Option<&str>, system: bool| Command::Apply { file: file.map(std::path::PathBuf::from), locked: false, upgrade: false, dry_run: false, password_stdin: false, json: false, system, user: false };
+        let apply = |file: Option<&str>, system: bool| Command::Apply { file: file.map(std::path::PathBuf::from), locked: false, upgrade: false, dry_run: false, plan: false, plan_hash: None, try_plan: false, tried: false, password_stdin: false, json: false, system, user: false, why: None };
         assert!(!changes_system(&apply(None, false)));
         assert!(changes_system(&apply(None, true)));
         assert!(!changes_system(&apply(Some("/home/ada/user.nami.yaml"), false)));

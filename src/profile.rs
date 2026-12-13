@@ -68,6 +68,10 @@ pub struct Manifest {
     /// undo, that isn't the one numbered before it. None in older generations.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<u64>,
+    /// Who made it: the person, or an agent with its session and reason (crate::agents).
+    /// None in older generations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<crate::agents::By>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -429,7 +433,7 @@ impl<'a> Profiles<'a> {
             runtime::populate(&runtime_tree, host, &runtime)?;
         }
 
-        let manifest = Manifest { generation, created: now(), packages, runtime, caches, graphics, home, services, etc, config: current.as_ref().and_then(|m| m.config.clone()), start: false, from: self.current_generation() };
+        let manifest = Manifest { generation, created: now(), packages, runtime, caches, graphics, home, services, etc, config: current.as_ref().and_then(|m| m.config.clone()), start: false, from: self.current_generation(), by: Some(crate::agents::by_now()) };
         self.write_manifest(generation, &manifest)?;
         self.switch(generation)?;
         Ok(Some(generation))
@@ -466,7 +470,7 @@ impl<'a> Profiles<'a> {
         link_parts(&tree, home.as_ref(), services.as_ref(), etc.as_ref())?;
         let runtime_tree = self.build_tree(&format!("{RUNTIME}-{generation}"), &runtime_paths)?;
         runtime::populate(&runtime_tree, self.store.root(), &runtime)?;
-        let manifest = Manifest { generation, created: now(), packages, runtime, caches, graphics: true, home, services, etc, config, start: false, from: self.current_generation() };
+        let manifest = Manifest { generation, created: now(), packages, runtime, caches, graphics: true, home, services, etc, config, start: false, from: self.current_generation(), by: Some(crate::agents::by_now()) };
         self.write_manifest(generation, &manifest)?;
         self.switch(generation)
     }
@@ -692,7 +696,7 @@ impl<'a> Profiles<'a> {
     /// Uninstalling: as a generation with no services or /etc files would
     /// (what's changed by hand stays; what nami's replaced comes back).
     pub fn let_go(&self) -> Result<()> {
-        let none = Manifest { generation: 0, created: 0, packages: Vec::new(), runtime: Vec::new(), caches: Vec::new(), graphics: false, home: None, services: None, etc: None, config: None, start: false, from: None };
+        let none = Manifest { generation: 0, created: 0, packages: Vec::new(), runtime: Vec::new(), caches: Vec::new(), graphics: false, home: None, services: None, etc: None, config: None, start: false, from: None, by: None };
         self.activate_services_and_files(&none)
     }
 
@@ -1317,7 +1321,7 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         let store = Store::open_direct(&root, false).unwrap();
         let snap = ConfigSnapshot { file: "/etc/nami/system.nami.yaml".into(), text: "users:\n  ann:\n    password: secret-hash\n".into(), lock: None };
-        let m = |config: Option<ConfigSnapshot>| Manifest { generation: 1, created: 0, packages: Vec::new(), runtime: Vec::new(), caches: Vec::new(), graphics: false, home: None, services: None, etc: None, config, start: false, from: None };
+        let m = |config: Option<ConfigSnapshot>| Manifest { generation: 1, created: 0, packages: Vec::new(), runtime: Vec::new(), caches: Vec::new(), graphics: false, home: None, services: None, etc: None, config, start: false, from: None, by: None };
         let system = Profiles::system(&store);
         fs::create_dir_all(&system.dir).unwrap();
         system.write_manifest(1, &m(Some(snap.clone()))).unwrap();
@@ -1359,7 +1363,7 @@ mod tests {
         let mine = Profiles::user(&store, "ada");
         fs::create_dir_all(&mine.dir).unwrap();
         let step = |g: u64, from: Option<u64>| {
-            let m = Manifest { generation: g, created: g, packages: Vec::new(), runtime: Vec::new(), caches: Vec::new(), graphics: false, home: None, services: None, etc: None, config: None, start: false, from };
+            let m = Manifest { generation: g, created: g, packages: Vec::new(), runtime: Vec::new(), caches: Vec::new(), graphics: false, home: None, services: None, etc: None, config: None, start: false, from, by: None };
             mine.write_manifest(g, &m).unwrap();
             fs::create_dir_all(mine.dir.join(format!("{NAME}-{g}"))).unwrap();
         };
@@ -1408,7 +1412,7 @@ mod tests {
         let made = 1_800_000_000;
         let entry = |attr: &str, p: &str| Entry { attr: attr.into(), name: attr.into(), paths: vec![p.to_string()] };
         let step = |g: u64, created: u64, packages: Vec<Entry>| {
-            let m = Manifest { generation: g, created, packages, runtime: Vec::new(), caches: Vec::new(), graphics: false, home: None, services: None, etc: None, config: None, start: false, from: None };
+            let m = Manifest { generation: g, created, packages, runtime: Vec::new(), caches: Vec::new(), graphics: false, home: None, services: None, etc: None, config: None, start: false, from: None, by: None };
             mine.write_manifest(g, &m).unwrap();
             fs::create_dir_all(mine.dir.join(format!("default-{g}"))).unwrap();
         };

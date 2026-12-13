@@ -354,6 +354,10 @@ pub struct Step {
     pub removed: Vec<Entry>,
     pub changed: Vec<Change>,
     pub files: usize,
+    /// Who made it: the person, or an agent with its session and reason. None in older
+    /// changes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by: Option<crate::agents::By>,
 }
 
 /// Generations, newest first, each with what changed from the one before.
@@ -390,6 +394,7 @@ pub fn history(profiles: &Profiles) -> Result<Vec<Step>> {
             removed,
             changed,
             files,
+            by: m.by.clone(),
         });
     }
     Ok(out)

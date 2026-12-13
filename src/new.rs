@@ -195,6 +195,11 @@ pub fn package_text(name: &str) -> Option<&'static str> {
     text(&main_file(Kind::Package, name))
 }
 
+/// The checks.nami.yaml next to nami's own package file of that name.
+pub fn checks_text(name: &str) -> Option<&'static str> {
+    text(&format!("packages/{name}/checks.nami.yaml"))
+}
+
 pub fn is_package(name: &str) -> bool {
     text(&main_file(Kind::Package, name)).is_some()
 }

@@ -18,7 +18,7 @@ pub(crate) fn check_default(cwd: &std::path::Path) -> Option<PathBuf> {
     project::find(cwd).map(|f| config::path_from(cwd, &f))
 }
 
-fn check_file(file: &std::path::Path, base: Option<PathBuf>, index: Option<&Index>) -> Result<Vec<config::Diagnostic>> {
+fn check_file(file: &std::path::Path, base: Option<PathBuf>, index: Option<&Index>) -> Result<(Vec<config::Diagnostic>, String)> {
     let text = if file.as_os_str() == "-" {
         let mut t = String::new();
         std::io::Read::read_to_string(&mut std::io::stdin(), &mut t)?;
@@ -26,10 +26,14 @@ fn check_file(file: &std::path::Path, base: Option<PathBuf>, index: Option<&Inde
     } else {
         std::fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?
     };
-    Ok(check_text(file, &text, base, index))
+    Ok((check_text(file, &text, base, index), text))
 }
 
 pub(crate) fn check_text(file: &std::path::Path, text: &str, base: Option<PathBuf>, index: Option<&Index>) -> Vec<config::Diagnostic> {
+    // What agents may do: a small file of its own (crate::agents).
+    if file.file_name().is_some_and(|n| n == crate::agents::FILE) {
+        return crate::agents::problems(text).into_iter().map(|(line, message)| config::Diagnostic { line, column: 0, severity: config::Severity::Error, message, hint: None }).collect();
+    }
     let text = text.to_string();
     let base = base.unwrap_or_else(|| file.parent().filter(|p| !p.as_os_str().is_empty() && file.as_os_str() != "-").unwrap_or(std::path::Path::new(".")).to_path_buf());
     let system = is_system_config(file) || file.file_name().is_some_and(|n| oldnames::is_named(n, config::SYSTEM_FILE));
@@ -199,14 +203,100 @@ fn services_status(profiles: &Profiles) -> Result<Vec<serde_json::Value>> {
 /// The daily update's apply: all of it at the newest with `everything`, else only a Mac's
 /// casks. An app that's open now is left for the next day.
 pub(crate) fn apply_config_daily(store: &Store, profiles: &Profiles, file: &std::path::Path, everything: bool) -> Result<()> {
-    apply_config_as(store, profiles, file, false, everything, casks::Upgrade::NewestClosed, false)
+    apply_config_as(store, profiles, file, false, everything, casks::Upgrade::NewestClosed, false, false).map(drop)
 }
 
 pub(crate) fn apply_config_with(store: &Store, profiles: &Profiles, file: &std::path::Path, locked: bool, upgrade: bool, dry_run: bool) -> Result<()> {
-    apply_config_as(store, profiles, file, locked, upgrade, if upgrade { casks::Upgrade::Newest } else { casks::Upgrade::No }, dry_run)
+    // An agent whose rules say try-first: only a plan whose try passed.
+    if !dry_run
+        && let Some((agent, rules)) = crate::agents::try_first(profiles.is_system())?
+    {
+        let now = plan_config(store, profiles, file, locked, upgrade)?;
+        if now.changes {
+            let gate = crate::plan_try::Gate::TryFirst { agent, rules, editing: EDITING.with(|e| e.get()) };
+            crate::plan_try::require(&crate::plan_try::dir(&store.cache_dir()), &now, &gate)?;
+        }
+    }
+    apply_unchecked(store, profiles, file, locked, upgrade, dry_run)
 }
 
-fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, locked: bool, upgrade: bool, cask_upgrade: casks::Upgrade, dry_run: bool) -> Result<()> {
+fn apply_unchecked(store: &Store, profiles: &Profiles, file: &std::path::Path, locked: bool, upgrade: bool, dry_run: bool) -> Result<()> {
+    apply_config_as(store, profiles, file, locked, upgrade, if upgrade { casks::Upgrade::Newest } else { casks::Upgrade::No }, dry_run, false).map(drop)
+}
+
+thread_local! {
+    /// An install's or removal's edit of the file is being applied (it's put back if that fails).
+    static EDITING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// What applying `file` would do, changing nothing: what `--dry-run` finds, as a plan with its
+/// hash. What's needed to find it may be downloaded, as a dry run does.
+pub(crate) fn plan_config(store: &Store, profiles: &Profiles, file: &std::path::Path, locked: bool, upgrade: bool) -> Result<crate::plan::Plan> {
+    plan_built(store, profiles, file, locked, upgrade).map(|(p, _)| p)
+}
+
+/// The plan, with what it built to get there.
+fn plan_built(store: &Store, profiles: &Profiles, file: &std::path::Path, locked: bool, upgrade: bool) -> Result<(crate::plan::Plan, crate::plan_try::Built)> {
+    let cask_upgrade = if upgrade { casks::Upgrade::Newest } else { casks::Upgrade::No };
+    apply_config_as(store, profiles, file, locked, upgrade, cask_upgrade, true, true)?.ok_or_else(|| {
+        errors::coded_hint(errors::Code::Unsupported, format!("{}: on namiOS the system's file is the whole system, and --plan doesn't cover it yet; nothing was changed", file.display()), "`nami apply --system --dry-run` shows what would change.")
+    })
+}
+
+/// `nami apply --plan-hash`: the plan made again, compared with the one looked at, then applied
+/// only if they're the same. The plan is made as `--plan` makes it, so nothing differs but time.
+/// With `tried` (or an agent's `try-first: true`), only if that plan's try passed.
+pub(crate) fn apply_planned(store: &Store, profiles: &Profiles, file: &std::path::Path, locked: bool, upgrade: bool, hash: &str, tried: bool) -> Result<()> {
+    let now = plan_config(store, profiles, file, locked, upgrade)?;
+    crate::plan::check(&crate::plan::dir(&store.cache_dir()), hash, &now)?;
+    let gate = match crate::agents::try_first(profiles.is_system())? {
+        Some((agent, rules)) => Some(crate::plan_try::Gate::TryFirst { agent, rules, editing: false }),
+        None => tried.then_some(crate::plan_try::Gate::Flag),
+    };
+    if let Some(gate) = gate.filter(|_| now.changes || tried) {
+        crate::plan_try::require(&crate::plan_try::dir(&store.cache_dir()), &now, &gate)?;
+    }
+    apply_unchecked(store, profiles, file, locked, upgrade, false)
+}
+
+/// `nami apply --try`: the plan made (and, given a hash, the one with that hash), its result
+/// built and checked in a scratch place, the outcome kept. Nothing else changes.
+pub(crate) fn try_planned(store: &Store, profiles: &Profiles, file: &std::path::Path, locked: bool, upgrade: bool, hash: Option<&str>) -> Result<crate::plan_try::Tried> {
+    let (now, built) = plan_built(store, profiles, file, locked, upgrade)?;
+    if let Some(h) = hash {
+        crate::plan::check(&crate::plan::dir(&store.cache_dir()), h, &now)?;
+    }
+    crate::plan_try::run(store, profiles, &now, &built)
+}
+
+/// `nami apply --try`'s outcome: as data with --json, else a line a check. A failed try exits 1.
+fn print_tried(t: &crate::plan_try::Tried) -> Result<()> {
+    if errors::json() {
+        println!("{}", serde_json::to_string(t)?);
+    } else {
+        let paint = style::out();
+        for l in crate::plan_try::human(t) {
+            println!("{}", paint.line(&l));
+        }
+        let failed = t.checks.iter().filter(|c| !c.passed).count();
+        let again = if t.scope == "system" { "nami apply --system" } else { "nami apply" };
+        let counted = tell::count(t.checks.len(), "check", "checks");
+        if failed == 0 {
+            println!("{}", paint.line(&format!("✓ Plan {} passed its try: {counted} · nothing was changed · {again} --plan-hash {}", &t.hash[..12], t.hash)));
+        } else {
+            println!("{}", paint.line(&format!("✗ Plan {} failed its try: {failed} of {counted} failed · nothing was changed", &t.hash[..12])));
+        }
+    }
+    if !t.passed {
+        use std::io::Write;
+        let _ = std::io::stdout().flush();
+        std::process::exit(1);
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, locked: bool, upgrade: bool, cask_upgrade: casks::Upgrade, dry_run: bool, planning: bool) -> Result<Option<(crate::plan::Plan, crate::plan_try::Built)>> {
     // One apply of a profile at a time, the file read once it's this one's turn.
     let _turn = if dry_run { None } else { profiles.apply_turn() };
     let text = std::fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
@@ -252,16 +342,29 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
         })
         .collect();
     // The ways of writing YAML a nami file leaves out: it applies as it did, and says the plain way.
+    let shown_file = file.display().to_string();
+    let mut warnings: Vec<serde_json::Value> = Vec::new();
     for d in config::strict_yaml(&text).iter().chain(&said) {
-        eprintln!("{}", d.shown(&file.display().to_string(), style::err()));
+        eprintln!("{}", d.shown(&shown_file, style::err()));
+        warnings.push(crate::fixes::diagnostic(d, &shown_file, &text));
     }
     if !problems.is_empty() {
         for d in &problems {
-            eprintln!("{}", d.shown(&file.display().to_string(), style::err()));
+            eprintln!("{}", d.shown(&shown_file, style::err()));
         }
-        return Err(errors::coded_hint(errors::Code::InvalidFile, format!("{} has {} problem(s); nothing was changed", file.display(), problems.len()), format!("`nami check {} --json` lists them, by line.", file.display())));
+        let listed: Vec<serde_json::Value> = problems.iter().map(|d| crate::fixes::diagnostic(d, &shown_file, &text)).collect();
+        let mut data = serde_json::json!({ "file": shown_file, "line": problems[0].line, "problems": listed });
+        for k in ["pointer", "fix", "choices"] {
+            if let Some(v) = listed[0].get(k) {
+                data[k] = v.clone();
+            }
+        }
+        return Err(errors::reasoned(errors::Code::InvalidFile, "invalid_file", format!("{} has {} problem(s); nothing was changed", file.display(), problems.len()), format!("`nami check {} --json` lists them, by line.", file.display()), data));
     }
-    let mut config: Config = config::load_text(&text, &file.display().to_string(), &base)?;
+    // An agent's change: only what its rules allow, before anything changes (crate::agents).
+    crate::agents::check_change(tier == config::Tier::System, || crate::agents::change_in(profiles, file, &text, &base, index.as_ref()))?;
+    let (loaded, sources) = if planning { crate::flat::recorded(|| config::load_text(&text, &shown_file, &base)) } else { (config::load_text(&text, &shown_file, &base), Vec::new()) };
+    let mut config: Config = loaded?;
     for (path, package) in crate::dotfiles::waiting() {
         eprintln!("{}: leaving out {path} while {package} isn't installed", file.display());
     }
@@ -313,7 +416,10 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
         // On namiOS the file is the whole system.
         if crate::nami_os::here() {
             anyhow::ensure!(profile::is_root(), "changing the system takes root (an admin's `nami apply` goes through the daemon)");
-            return crate::nami_os::require()?.switch(store, file, &config, dry_run);
+            if planning {
+                return Ok(None);
+            }
+            return crate::nami_os::require()?.switch(store, file, &config, dry_run).map(|_| None);
         }
         if let Some(keys) = config::only_on_nami_os(&text) {
             let work = if keys.contains(" and ") { "work" } else { "works" };
@@ -598,8 +704,21 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
         wanted.extend(appstore::entries(&appstore_wanted, &old_lock));
         for (p, why) in &appstore_unfound {
             eprintln!("{}: leaving out {p}: {why}", file.display());
+            warnings.push(serde_json::json!({ "reason": "warning", "file": shown_file, "severity": "warning", "message": format!("leaving out {p}: {why}") }));
         }
-        return dry_run_report(store, profiles, file, &wanted, units.as_ref(), etc_files.as_ref());
+        if planning {
+            for p in &unavailable {
+                warnings.push(serde_json::json!({ "reason": "warning", "file": shown_file, "severity": "warning", "message": format!("leaving out {p}: no binary cache has it, and the catalog has no way to build it here") }));
+            }
+            if !services_skipped.is_empty() {
+                warnings.push(serde_json::json!({ "reason": "warning", "file": shown_file, "severity": "warning", "message": format!("leaving out the services ({}): they need systemd, which isn't running here", services_skipped.join(", ")) }));
+            }
+            let context = PlanContext { file, text: &text, base: &base, sources: &sources, warnings };
+            let plan = plan_of(store, profiles, &context, &wanted, units.as_ref(), etc_files.as_ref())?;
+            return Ok(Some((plan, crate::plan_try::Built { wanted, home, units, etc: etc_files, base: base.clone() })));
+        }
+        dry_run_report(store, profiles, file, &wanted, units.as_ref(), etc_files.as_ref())?;
+        return Ok(None);
     }
     let (from_flathub, flathub_left, flathub_now) = flathub::install_pinned(&from_flathub, &old_lock.flathub, upgrade);
     wanted.extend(from_flathub);
@@ -736,6 +855,125 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
         eprintln!("everything else is set up; the services ({}) need systemd, which isn't running here", services_skipped.join(", "));
     }
     finish(file, profiles);
+    Ok(None)
+}
+
+/// What a plan is made from besides the packages and services.
+struct PlanContext<'a> {
+    file: &'a std::path::Path,
+    text: &'a str,
+    base: &'a std::path::Path,
+    sources: &'a [crate::flat::Source],
+    warnings: Vec<serde_json::Value>,
+}
+
+/// The services' steps and /etc's files a change takes, as `--dry-run` says them.
+fn service_and_file_lines(store: &Store, profiles: &Profiles, units: Option<&services::ServicesState>, etc_files: Option<&etc::EtcState>) -> (Vec<String>, Vec<String>) {
+    let mut lines = Vec::new();
+    if let Some(target) = profiles.services_target() {
+        let etc_changed = if profiles.is_system() { etc::changes(store.root(), &store.var_dir(), etc_files) } else { Vec::new() };
+        let (dir, live) = (target.logical.clone(), target.live);
+        let activation = services::Activation::new(target, std::path::Path::new(""), units, &etc_changed);
+        lines.extend(activation.overrides());
+        let plan = &activation.plan;
+        lines.extend(plan.describe().into_iter().map(|l| match l.split_once(' ') {
+            Some((verb @ ("write" | "delete"), f)) => format!("{verb} {dir}/{f}"),
+            _ => l,
+        }));
+        if !plan.is_empty() && !live {
+            lines.push(format!("(services won't start or stop here: no running {})", if index::MAC { "launchd" } else { "systemd" }));
+        }
+    }
+    let files = if profiles.is_system() { etc::describe(store.root(), &store.var_dir(), etc_files) } else { Vec::new() };
+    (lines, files)
+}
+
+/// The plan: what's added, removed and changed, with where each comes from, what it sets up,
+/// what's downloaded and built, and the hash of it all. It's kept, to say later what changed.
+fn plan_of(store: &Store, profiles: &Profiles, cx: &PlanContext, wanted: &[Entry], units: Option<&services::ServicesState>, etc_files: Option<&etc::EtcState>) -> Result<crate::plan::Plan> {
+    use crate::plan::{Change, Downloads, Inputs, Package, Plan, Planned};
+    let system = profiles.is_system();
+    let have = profiles.current_packages()?;
+    // The file whose packages: lists it: the last one read that has it.
+    let lister = |entry: &str| -> Option<String> {
+        cx.sources.iter().rev().find(|s| s.listed.written.iter().any(|(n, _)| n == entry) || s.own.get("packages").and_then(serde_yaml::Value::as_sequence).is_some_and(|l| l.iter().any(|p| p.as_str() == Some(entry) || p.as_mapping().is_some_and(|m| m.values().any(|g| g.as_sequence().is_some_and(|g| g.iter().any(|x| x.as_str() == Some(entry)))))))).map(|s| s.name.clone())
+    };
+    let package = |e: &Entry| Package { entry: e.attr.clone(), name: e.name.clone(), version: tell::name_version(&e.name).1, source: crate::plan::source_of(&e.attr), file: lister(&e.attr), paths: e.paths.clone() };
+    let mut plan = Plan { file: cx.file.display().to_string(), scope: if system { "system" } else { "user" }.into(), ..Default::default() };
+    for e in &have {
+        match wanted.iter().find(|w| w.attr == e.attr) {
+            None => plan.packages.remove.push(Package { file: None, ..package(e) }),
+            Some(w) if w.paths != e.paths => plan.packages.change.push(Change {
+                entry: w.attr.clone(),
+                name: w.name.clone(),
+                from: tell::name_version(&e.name).1,
+                to: tell::name_version(&w.name).1,
+                source: crate::plan::source_of(&w.attr),
+                file: lister(&w.attr),
+                paths: w.paths.clone(),
+            }),
+            _ => {}
+        }
+    }
+    plan.packages.add = wanted.iter().filter(|w| !have.iter().any(|e| e.attr == w.attr)).map(package).collect();
+    (plan.services, plan.files) = service_and_file_lines(store, profiles, units, etc_files);
+    // What each file and each new package sets up, once each.
+    let mut effects: Vec<Planned> = Vec::new();
+    let mut add = |file: String, package: Option<String>, list: Vec<crate::effects::Effect>| {
+        for effect in list {
+            if !effects.iter().any(|p| p.effect == effect) {
+                effects.push(Planned { file: file.clone(), package: package.clone(), text: crate::effects::line(&effect), effect });
+            }
+        }
+    };
+    let top = cx.file.display().to_string();
+    for s in cx.sources {
+        add(s.name.clone(), None, crate::plan::file_effects(&s.own, system));
+    }
+    let systemd = !matches!(services::backend(store.root()), services::Backend::Unsupported(_));
+    for p in plan.packages.add.iter().map(|p| (&p.entry, &p.file)).chain(plan.packages.change.iter().map(|c| (&c.entry, &c.file))) {
+        let list = crate::effects::here(crate::plan::package_effects(p.0, cx.base, system), crate::nami_os::here(), systemd);
+        add(p.1.clone().unwrap_or_else(|| top.clone()), Some(p.0.clone()), list);
+    }
+    plan.effects = effects;
+    // What's downloaded and built for what's new; how, so not in the hash.
+    let new: Vec<String> = plan.packages.add.iter().flat_map(|p| p.paths.clone()).chain(plan.packages.change.iter().flat_map(|c| c.paths.clone())).filter(|p| p.starts_with('/')).collect();
+    if let Ok((count, bytes, built)) = store.to_fetch(&new) {
+        plan.downloads = Some(Downloads { count, bytes });
+        plan.builds = built;
+    }
+    plan.warnings = cx.warnings.clone();
+    let lock_text = std::fs::read(lock::path_for(cx.file)).unwrap_or_default();
+    let catalog = lock::catalog(&store.var_dir()).map(|c| c.release.clone().or(c.source.clone().map(|s| format!("{s} {}", c.sha256))).unwrap_or(c.sha256)).unwrap_or_default();
+    let mut files: std::collections::BTreeMap<String, String> = cx.sources.iter().map(|s| (s.name.clone(), crate::plan::own_digest(&s.own))).collect();
+    files.insert(top, crate::catalog::sha256_hex(cx.text.as_bytes()));
+    plan.inputs = Inputs {
+        files,
+        lock: if lock_text.is_empty() { String::new() } else { crate::catalog::sha256_hex(&lock_text) },
+        catalog,
+        installed: have.iter().map(|e| (e.attr.clone(), e.paths.clone())).collect(),
+    };
+    let plan = plan.seal();
+    crate::plan::keep(&crate::plan::dir(&store.cache_dir()), &plan);
+    Ok(plan)
+}
+
+/// `nami apply --plan`: the plan, as data with --json, else as a summary with its hash.
+fn print_plan(plan: &crate::plan::Plan) -> Result<()> {
+    if errors::json() {
+        println!("{}", serde_json::to_string(plan)?);
+        return Ok(());
+    }
+    let paint = style::out();
+    let name = std::path::Path::new(&plan.file).file_name().map_or_else(|| plan.file.clone(), |n| n.to_string_lossy().into_owned());
+    if !plan.changes {
+        println!("{}", paint.line(&format!("✓ Nothing to change · {name} is in effect")));
+    }
+    for l in crate::plan::human(plan) {
+        println!("{}", paint.line(&l));
+    }
+    let again = if plan.scope == "system" { "nami apply --system" } else { "nami apply" };
+    println!("{}", paint.line(&format!("Plan {} · nothing was changed yet · {again} --plan-hash {}", &plan.hash[..12], plan.hash)));
     Ok(())
 }
 
@@ -751,24 +989,8 @@ fn dry_run_report(store: &Store, profiles: &Profiles, file: &std::path::Path, wa
     }
     lines.extend(wanted.iter().filter(|w| !have.iter().any(|e| e.attr == w.attr)).map(|w| format!("+ {}", w.name)));
     let apps = lines.len();
-    if let Some(target) = profiles.services_target() {
-        let etc_changed = if profiles.is_system() { etc::changes(store.root(), &store.var_dir(), etc_files) } else { Vec::new() };
-        let (dir, live) = (target.logical.clone(), target.live);
-        let activation = services::Activation::new(target, std::path::Path::new(""), units, &etc_changed);
-        lines.extend(activation.overrides());
-        let plan = &activation.plan;
-        lines.extend(plan.describe().into_iter().map(|l| match l.split_once(' ') {
-            Some((verb @ ("write" | "delete"), f)) => format!("{verb} {dir}/{f}"),
-            _ => l,
-        }));
-        if !plan.is_empty() && !live {
-            lines.push(format!("(services won't start or stop here: no running {})", if index::MAC { "launchd" } else { "systemd" }));
-        }
-    }
-    let mut files = Vec::new();
-    if profiles.is_system() {
-        files = etc::describe(store.root(), &store.var_dir(), etc_files);
-    }
+    let (service_lines, files) = service_and_file_lines(store, profiles, units, etc_files);
+    lines.extend(service_lines);
     if errors::json() {
         let (mut add, mut remove, mut change, mut services) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for l in &lines {
@@ -840,7 +1062,10 @@ pub(crate) fn edit_and_apply(store: &Store, profiles: &Profiles, file: &std::pat
             changed.push((f.clone(), original));
         }
     }
-    if let Err(e) = apply_config(store, profiles, file, false, upgrade) {
+    EDITING.with(|e| e.set(true));
+    let applied = apply_config(store, profiles, file, false, upgrade);
+    EDITING.with(|e| e.set(false));
+    if let Err(e) = applied {
         for (f, original) in &changed {
             std::fs::write(f, original)?;
             log::settle();
@@ -1019,10 +1244,12 @@ pub(crate) fn check(root: &std::path::Path, file: Option<PathBuf>, base: Option<
     let mut all = serde_json::Map::new();
     let mut failed = false;
     for file in &files {
-        let diags = check_file(file, base.clone(), index.as_ref())?;
+        let (diags, text) = check_file(file, base.clone(), index.as_ref())?;
         failed |= diags.iter().any(|d| d.severity == config::Severity::Error);
         if json {
-            all.insert(file.display().to_string(), serde_json::to_value(&diags)?);
+            // Each with its reason, JSON Pointer and fix, as an error says them.
+            let shown = file.display().to_string();
+            all.insert(shown.clone(), diags.iter().map(|d| crate::fixes::diagnostic(d, &shown, &text)).collect());
             continue;
         }
         let paint = style::out();
@@ -1038,7 +1265,7 @@ pub(crate) fn check(root: &std::path::Path, file: Option<PathBuf>, base: Option<
         println!("{out}");
     }
     if failed {
-        std::process::exit(1);
+        std::process::exit(errors::Code::InvalidFile.exit_code());
     }
     Ok(())
 }
@@ -1080,12 +1307,25 @@ pub(crate) fn export(profiles: &Profiles) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn apply(store: &Store, profiles: &Profiles, file: Option<PathBuf>, locked: bool, upgrade: bool, dry_run: bool, password_stdin: bool) -> Result<()> {
+/// What `nami apply` does: apply, show what would change, or plan, or apply a plan by its hash.
+pub(crate) enum Mode {
+    Apply,
+    DryRun,
+    Plan,
+    /// `--plan-hash`, and whether `--tried` asks for a passing try.
+    PlanHash(String, bool),
+    /// `--try`, of the plan with this hash if one is given.
+    Try(Option<String>),
+}
+
+pub(crate) fn apply(store: &Store, profiles: &Profiles, file: Option<PathBuf>, locked: bool, upgrade: bool, mode: Mode, password_stdin: bool) -> Result<()> {
     if password_stdin {
         config::computer::password_from_stdin()?;
     }
     let file = match file {
         Some(f) => f,
+        // A plan changes nothing, not even a config repo's copy.
+        None if matches!(mode, Mode::Plan | Mode::Try(_)) && profiles.is_system() && system_config().exists() => system_config(),
         // A config repo's system.nami.yaml: whichever copy changed since the last apply. A hand edit
         // here goes into the repo's copy too.
         None if profiles.is_system() && profile::is_root() => match repo_system_file() {
@@ -1121,8 +1361,13 @@ pub(crate) fn apply(store: &Store, profiles: &Profiles, file: Option<PathBuf>, l
         mine = Profiles::personal(&store)?;
         &mine
     };
-    apply_config_with(&store, target, &file, locked, upgrade, dry_run)?;
-    Ok(())
+    match mode {
+        Mode::Apply => apply_config_with(store, target, &file, locked, upgrade, false),
+        Mode::DryRun => apply_config_with(store, target, &file, locked, upgrade, true),
+        Mode::Plan => print_plan(&plan_config(store, target, &file, locked, upgrade)?),
+        Mode::PlanHash(h, tried) => apply_planned(store, target, &file, locked, upgrade, &h, tried),
+        Mode::Try(h) => print_tried(&try_planned(store, target, &file, locked, upgrade, h.as_deref())?),
+    }
 }
 
 /// The files the applied file leaves out while their program isn't installed, as it reads now.

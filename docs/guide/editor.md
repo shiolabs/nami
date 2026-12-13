@@ -24,8 +24,9 @@ packages:
 | `checks.nami.yaml` | `https://namios.dev/schema/checks.json` |
 | A project's service file, like `services/postgres.nami.yaml` | `https://namios.dev/schema/service.json` |
 | A set, any other `.nami.yaml` a file lists | `https://namios.dev/schema/set.json` |
+| `agents.nami.yaml`, [what agents may change](agents.md#what-an-agent-may-change) | `https://namios.dev/schema/agents.json` |
 
-A set can have any name, so it carries its schema on its first line. nami writes that line at the top of each new set it makes. `nami options --schema computer` prints the schema your nami has; the other kinds are `user`, `project`, `package`, `checks`, `service` and `set`.
+A set can have any name, so it carries its schema on its first line. nami writes that line at the top of each new set it makes. `nami options --schema computer` prints the schema your nami has; the other kinds are `user`, `project`, `package`, `checks`, `service`, `set` and `agents`.
 
 ## Set up VS Code
 
@@ -39,7 +40,8 @@ Install Red Hat's YAML extension, then add this to your settings. It matches eac
     "https://namios.dev/schema/project.json": "**/project.nami.yaml",
     "https://namios.dev/schema/package.json": "**/package.nami.yaml",
     "https://namios.dev/schema/checks.json": "**/checks.nami.yaml",
-    "https://namios.dev/schema/service.json": "**/services/*.nami.yaml"
+    "https://namios.dev/schema/service.json": "**/services/*.nami.yaml",
+    "https://namios.dev/schema/agents.json": "**/agents.nami.yaml"
   }
 }
 ```

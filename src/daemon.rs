@@ -366,8 +366,14 @@ fn pinned_in(args: &[String], cwd: &Path, system: &Path) -> Result<Vec<String>> 
             let canon = |p: &Path| fs::canonicalize(p).ok();
             let (ours, folder) = (canon(system), system.parent().and_then(canon));
             let mut out = vec![first.to_string()];
-            for a in &args[1..] {
+            let mut words = args[1..].iter();
+            while let Some(a) = words.next() {
                 ensure!(!a.starts_with('-') || (a.starts_with("--") && a != "--"), "nami {first} doesn't take {a:?} this way: name the file itself");
+                // A plan's hash is the flag's, not a file named.
+                if a == "--plan-hash" {
+                    out.push(format!("--plan-hash={}", words.next().map(String::as_str).unwrap_or_default()));
+                    continue;
+                }
                 if a.starts_with("--") {
                     out.push(a.clone());
                     continue;
@@ -465,6 +471,17 @@ pub fn asker(pid: u32, uid: u32) -> u32 {
         Some(p) if p > 1 && fs::metadata(format!("/proc/{p}")).is_ok_and(|m| m.uid() == uid) => p,
         _ => pid,
     }
+}
+
+/// The variables that say which agent asked, from the asking program's environment.
+fn agent_env(pid: u32) -> Vec<(String, String)> {
+    let environ = fs::read(format!("/proc/{pid}/environ")).unwrap_or_default();
+    environ
+        .split(|b| *b == 0)
+        .filter_map(|kv| std::str::from_utf8(kv).ok()?.split_once('='))
+        .filter(|(k, v)| crate::agents::PASSED_ON.contains(k) && v.len() <= 400)
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
 }
 
 /// With NAMI_NONINTERACTIVE set, nothing may wait on a password box.
@@ -623,10 +640,14 @@ fn run_for_admin(conn: &UnixStream, writer: &Arc<Mutex<UnixStream>>, args: Vec<S
         }
     };
     eprintln!("nami daemon: {name}: nami {}", args.join(" "));
+    // Who asked, as the change records it: an agent's name, session and reason (crate::agents).
+    let asked = peer(conn).map(|(pid, _)| agent_env(pid)).unwrap_or_default();
     let child = std::process::Command::new(own_program()?)
         .args(&args)
         .current_dir(&cwd)
         .env("NAMI_FOR", &name)
+        .env_remove("NAMI_AGENT")
+        .envs(asked)
         // Its output goes to the client plain; the client colours it.
         .env_remove("CLICOLOR_FORCE")
         .stdin(if stdin.is_some() { std::process::Stdio::piped() } else { std::process::Stdio::null() })
@@ -908,6 +929,10 @@ mod tests {
         assert!(pin("apply -", &dir).is_err());
         // A repo's address is no file: it goes on as it is (and asks).
         assert_eq!(pin("apply github:ada/nami-config", &dir).unwrap()[1], "github:ada/nami-config");
+        // A plan's hash is no file either: the computer's own file, applied by its plan, asks nothing.
+        let planned = pin("apply --system --plan-hash 0123456789abcdef --json", &dir).unwrap();
+        assert_eq!(planned, vec!["apply".to_string(), "--system".into(), "--plan-hash=0123456789abcdef".into(), "--json".into()]);
+        assert!(asks_password(&planned).is_none());
 
         // system-use of a folder holding the same file: the computer's file is applied.
         let copy = dir.join("repo/computer");

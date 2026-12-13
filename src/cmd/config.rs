@@ -162,6 +162,23 @@ pub(crate) fn config_command(root: &std::path::Path, command: ConfigCommand, fil
             } else {
                 op
             };
+            // A list of edits: each in turn, as a fix's patch can be (rename: set, then unset).
+            if op.trim_start().starts_with('[') {
+                let list: Vec<serde_json::Value> = serde_json::from_str(&op).map_err(|e| anyhow::anyhow!("bad edit JSON: {e}"))?;
+                if file.as_deref() == Some(std::path::Path::new("-")) {
+                    let mut text = String::new();
+                    std::io::Read::read_to_string(&mut std::io::stdin(), &mut text)?;
+                    for one in &list {
+                        text = config_edit::apply(&text, &config_edit::Op::from_json(&one.to_string())?)?;
+                    }
+                    print!("{text}");
+                    return Ok(());
+                }
+                for one in list {
+                    config_command(root, ConfigCommand::Json { op: one.to_string() }, file.clone())?;
+                }
+                return Ok(());
+            }
             stdin_op = Some(op.clone());
             config_edit::Op::from_json(&op)?
         }

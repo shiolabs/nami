@@ -426,6 +426,12 @@ pub fn load_text(text: &str, name: &str, base: &Path) -> anyhow::Result<Config> 
     Ok(load_with_layers(text, name, base)?.0)
 }
 
+/// A nami file merged with what it lists and includes, as YAML: what an agent's change is
+/// read from (crate::agents).
+pub fn merged(text: &str, name: &str, base: &Path) -> anyhow::Result<Value> {
+    Ok(load_whole(text, name, base)?.0)
+}
+
 /// [`load_text`], and the repo layers it includes, pinned in nami.lock in `base`.
 pub fn load_with_layers(text: &str, name: &str, base: &Path) -> anyhow::Result<(Config, Vec<crate::layers::Used>)> {
     let (value, mine, used) = load_whole(text, name, base)?;

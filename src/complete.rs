@@ -855,6 +855,7 @@ mod tests {
             removed: vec![e("vlc")],
             changed: vec![crate::query::Change { attr: "vim".into(), name: "vim-9.2".into(), from: "9.1".into(), to: "9.2".into() }],
             files: 0,
+            by: None,
         };
         assert_eq!(change_about(&s), "now; Nov 12: added firefox, gimp; removed vlc; updated vim 9.2");
     }

@@ -480,7 +480,7 @@ mod tests {
             };
             std::fs::create_dir_all(p.dir()).unwrap();
             let packages = apps.iter().map(|(attr, paths)| Entry { attr: attr.to_string(), name: format!("{attr}-1.0"), paths: paths.iter().map(|n| format!("{STORE_DIR}/{}", base(n))).collect() }).collect();
-            let m = Manifest { generation: g, created: g, packages, runtime: Vec::new(), caches: Vec::new(), graphics: false, home: None, services: None, etc: None, config: None, start: false, from: None };
+            let m = Manifest { generation: g, created: g, packages, runtime: Vec::new(), caches: Vec::new(), graphics: false, home: None, services: None, etc: None, config: None, start: false, from: None, by: None };
             std::fs::write(p.dir().join(format!("default-{g}.json")), serde_json::to_vec(&m).unwrap()).unwrap();
             std::fs::create_dir_all(p.dir().join(format!("default-{g}"))).unwrap();
             if current {

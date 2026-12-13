@@ -140,7 +140,7 @@ pub(crate) fn gc_auto(root: &std::path::Path, json: bool) -> Result<()> {
 
 /// Commands that also run a person's daily cleanup: not those that run at every prompt or as they type.
 pub(crate) fn cleans_up_mine(command: &Command) -> bool {
-    matches!(command, Command::Install { .. } | Command::Remove { .. } | Command::Apply { dry_run: false, .. } | Command::Upgrade { dry_run: false, .. } | Command::List { .. } | Command::Generations { .. } | Command::Rollback { .. } | Command::Status { .. } | Command::FileApps { update: true, .. } | Command::Home { .. })
+    matches!(command, Command::Install { .. } | Command::Remove { .. } | Command::Apply { dry_run: false, plan: false, .. } | Command::Upgrade { dry_run: false, .. } | Command::List { .. } | Command::Generations { .. } | Command::Rollback { .. } | Command::Status { .. } | Command::FileApps { update: true, .. } | Command::Home { .. })
 }
 
 pub(crate) fn clean_up_mine_daily(root: &std::path::Path) {
@@ -270,6 +270,9 @@ pub(crate) fn diff(profiles: &Profiles, from: Option<u64>, to: Option<u64>, raw:
 }
 
 pub(crate) fn rollback(profiles: &Profiles, generation: Option<u64>) -> Result<()> {
+    if profiles.is_system() {
+        crate::agents::check_change(true, || Ok(crate::agents::undoing_the_computer()))?;
+    }
     let (current, target) = ops::rollback(&profiles, generation)?;
     let paint = style::out();
     profiles.diff(current, target)?.print();

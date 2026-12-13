@@ -960,6 +960,9 @@ pub struct CheckSandbox {
     binds: Vec<(PathBuf, String)>,
     path: String,
     bash: String,
+    /// Folders bound writable after the rest (a try's scratch home), and HOME (default /tmp).
+    writable: Vec<(PathBuf, String)>,
+    home: Option<String>,
 }
 
 impl CheckSandbox {
@@ -981,19 +984,40 @@ impl CheckSandbox {
             (store.phys(&logical), logical)
         }).collect();
         let path = built.iter().chain(&tools).map(|p| format!("{p}/bin")).collect::<Vec<_>>().join(":");
-        Ok(CheckSandbox { bwrap: store.phys(&format!("{bwrap}/bin/bwrap")), binds, path, bash: format!("{}/bin/bash", out("bash")?) })
+        Ok(CheckSandbox { bwrap: store.phys(&format!("{bwrap}/bin/bwrap")), binds, path, bash: format!("{}/bin/bash", out("bash")?), writable: Vec::new(), home: None })
+    }
+
+    /// For `nami apply --try`: the whole store read-only, the scratch profile at /try/profile
+    /// (first on PATH), the scratch home at /try/home (HOME, writable), then CHECK_TOOLS.
+    pub fn for_try(store: &Store, index: &crate::index::Index, profile: &Path, home: &Path) -> Result<CheckSandbox> {
+        let mut s = CheckSandbox::new(store, index, &[])?;
+        let dir = crate::store::STORE_DIR;
+        s.binds = vec![(store.phys(dir), dir.to_string()), (profile.to_path_buf(), "/try/profile".into())];
+        s.writable = vec![(home.to_path_buf(), "/try/home".into())];
+        s.home = Some("/try/home".into());
+        s.path = format!("/try/profile/bin:{}", s.path);
+        Ok(s)
+    }
+
+    /// Whether a command starts in it here: user namespaces may be turned off.
+    pub fn works(&self) -> bool {
+        run_for(self.command("exit 0", &[]), Duration::from_secs(20)).is_ok_and(|(ok, _)| ok)
     }
 
     /// The command that runs `script` with `args` ($1...) in it.
-    fn command(&self, script: &str, args: &[&str]) -> std::process::Command {
+    pub fn command(&self, script: &str, args: &[&str]) -> std::process::Command {
         let mut cmd = std::process::Command::new(&self.bwrap);
         cmd.args(["--unshare-all", "--die-with-parent", "--new-session", "--uid", "65534", "--gid", "65534"]);
         cmd.args(["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--dir", crate::store::STORE_DIR]);
         for (phys, logical) in &self.binds {
             cmd.arg("--ro-bind").arg(phys).arg(logical);
         }
+        for (phys, inside) in &self.writable {
+            cmd.arg("--bind").arg(phys).arg(inside);
+        }
+        let home = self.home.as_deref().unwrap_or("/tmp");
         cmd.args(["--dir", "/bin", "--symlink", &self.bash, "/bin/sh"]);
-        cmd.args(["--chdir", "/tmp", "--clearenv", "--setenv", "PATH", &self.path, "--setenv", "HOME", "/tmp", "--setenv", "LANG", "C.UTF-8"]);
+        cmd.args(["--chdir", home, "--clearenv", "--setenv", "PATH", &self.path, "--setenv", "HOME", home, "--setenv", "LANG", "C.UTF-8"]);
         cmd.args(["--", &self.bash, "-c", script, "check"]).args(args);
         cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
         cmd
@@ -1019,7 +1043,7 @@ pub fn run_checks(file: &Path, sandbox: &CheckSandbox) -> Result<()> {
 }
 
 /// Runs `cmd` for at most `limit`: whether it succeeded, and what it said (its first 64 KB).
-fn run_for(mut cmd: std::process::Command, limit: Duration) -> Result<(bool, String)> {
+pub fn run_for(mut cmd: std::process::Command, limit: Duration) -> Result<(bool, String)> {
     use std::io::Read;
     let mut child = cmd.spawn()?;
     let mut stdout = child.stdout.take().ok_or_else(|| anyhow!("no output"))?;
@@ -1210,7 +1234,7 @@ mod tests {
         let work = std::env::temp_dir().join(format!("nami-checks-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&work);
         std::fs::create_dir_all(&work).unwrap();
-        let sandbox = CheckSandbox { bwrap, binds, path: bins.join(":"), bash: bash.display().to_string() };
+        let sandbox = CheckSandbox { bwrap, binds, path: bins.join(":"), bash: bash.display().to_string(), writable: Vec::new(), home: None };
         let checks = work.join("checks.nami.yaml");
         let canary = work.join("community.json");
         std::fs::write(&canary, "honest").unwrap();

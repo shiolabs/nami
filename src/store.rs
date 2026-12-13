@@ -332,6 +332,10 @@ impl Store {
     }
 
     pub fn realise(&self, paths: &[String]) -> Result<()> {
+        // An agent's change: what it downloads within its max-download: (crate::agents).
+        if crate::agents::download_limited() && !paths.iter().all(|p| self.is_valid(base_name(p))) {
+            crate::agents::check_download(self.download_size(paths))?;
+        }
         if let Some(socket) = &self.daemon {
             if paths.iter().all(|p| self.is_valid(base_name(p))) {
                 return Ok(());
@@ -375,6 +379,47 @@ impl Store {
             write_atomic(&self.db_entry(info.base_name()), &serde_json::to_vec(&entry)?)?;
         }
         Ok(())
+    }
+
+    /// What realising `paths` would take: the store paths downloaded and their size unpacked,
+    /// and the ones no binary cache has, which are built here. Nothing is fetched but narinfos.
+    pub fn to_fetch(&self, paths: &[String]) -> Result<(usize, u64, Vec<String>)> {
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut frontier: Vec<String> = paths.iter().map(|p| base_name(p).to_string()).collect();
+        let (mut count, mut bytes, mut built) = (0, 0, Vec::new());
+        while !frontier.is_empty() {
+            frontier.retain(|b| !self.is_valid(b) && seen.insert(b.clone()));
+            let infos = par_map(&frontier, |b| self.find_narinfo(b))?;
+            let mut next = Vec::new();
+            for (b, info) in frontier.iter().zip(infos) {
+                match info {
+                    Some(i) => {
+                        count += 1;
+                        bytes += i.nar_size;
+                        next.extend(i.references.into_iter().filter(|r| r != b));
+                    }
+                    None => built.push(b.clone()),
+                }
+            }
+            frontier = next;
+        }
+        built.sort();
+        Ok((count, bytes, built))
+    }
+
+    /// What fetching `paths` downloads from binary caches, unpacked: the closure's paths that
+    /// aren't here. A path no cache has (built here) counts nothing.
+    fn download_size(&self, paths: &[String]) -> u64 {
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut frontier: Vec<String> = paths.iter().map(|p| base_name(p).to_string()).collect();
+        let mut total = 0;
+        while !frontier.is_empty() {
+            frontier.retain(|b| !self.is_valid(b) && seen.insert(b.clone()));
+            let infos = par_map(&frontier, |b| self.find_narinfo(b).or(Ok(None))).unwrap_or_default();
+            total += infos.iter().flatten().map(|i| i.nar_size).sum::<u64>();
+            frontier = infos.into_iter().flatten().flat_map(|i| i.references).collect();
+        }
+        total
     }
 
     fn realise_with_nix(&self, nix: &crate::nix::store::Nix, paths: &[String]) -> Result<()> {

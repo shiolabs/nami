@@ -173,7 +173,7 @@ mod tests {
         assert_eq!(yaml["metadata"]["nami-version"].as_str(), Some(env!("CARGO_PKG_VERSION")));
         assert!(is_ours(&t) && !t.contains(VERSION_MARK));
         // What it tells an agent.
-        for said in ["NAMI_NONINTERACTIVE=1", "nami propose", "--reason", "--by Claude", "nami install --user", "nami undo --user", "needs_admin", "nami proposals show"] {
+        for said in ["NAMI_NONINTERACTIVE=1", "NAMI_AGENT=", "NAMI_AGENT_SESSION", "--why", "nami why", "needs_person", "nami propose", "--reason", "--by Claude", "nami install --user", "nami undo --user", "needs_admin", "nami proposals show"] {
             assert!(t.contains(said), "{said}");
         }
         assert!(!t.contains("nami mcp"));

@@ -854,7 +854,13 @@ impl<'a> Builder<'a> {
     pub fn ensure_catalog(&self, attr: &str) -> Result<()> {
         let pkg = self.index.get(attr)?;
         if pkg.unfree && !self.allow_unfree {
-            bail!("{attr} isn't free software, and your file says `unfree: false` (remove that line to allow it)");
+            return Err(crate::errors::reasoned(
+                crate::errors::Code::Denied,
+                "unfree_blocked",
+                format!("{attr} isn't free software, and your file says `unfree: false` (remove that line to allow it)"),
+                format!("Take {attr} out, or take `unfree: false` out of the file."),
+                serde_json::json!({}),
+            ));
         }
         let paths = pkg.install_paths();
         if paths.iter().all(|p| self.store.is_valid(base_name(p))) {

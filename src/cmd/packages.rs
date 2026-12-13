@@ -212,7 +212,7 @@ mod only_yours_tests {
     use crate::cli::Command;
 
     fn install(names: &[&str]) -> Command {
-        Command::Install { packages: names.iter().map(|s| s.to_string()).collect(), system: false, user: true, json: false, yes: false }
+        Command::Install { packages: names.iter().map(|s| s.to_string()).collect(), system: false, user: true, json: false, yes: false, why: None }
     }
 
     #[test]

@@ -352,10 +352,11 @@ pub fn headline(by: &str) -> String {
 }
 
 /// Who's asking, as the person deciding reads it: `nami propose --by`, as an agent calls itself
-/// ("claude-code": Claude); without it, Claude when Claude Code runs nami (CLAUDECODE), else
-/// "An app".
+/// ("claude-code": Claude); without it, the agent running nami (NAMI_AGENT, crate::agents), or
+/// Claude when Claude Code runs nami (CLAUDECODE), else "An app".
 pub fn who_asks(by: Option<&str>) -> String {
-    who_asks_in(by, std::env::var_os("CLAUDECODE").is_some_and(|v| !v.is_empty()))
+    let agent = crate::agents::agent();
+    who_asks_in(by.or(agent.as_deref()), std::env::var_os("CLAUDECODE").is_some_and(|v| !v.is_empty()))
 }
 
 fn who_asks_in(by: Option<&str>, in_claude_code: bool) -> String {

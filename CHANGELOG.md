@@ -3,6 +3,10 @@
 What's new in each release of nami, newest first. Each version links to its
 full notes, the ones the nami app shows in Updates.
 
+## [0.29.0](docs/releases/0.29.0.md) · 2026-12-14
+
+nami for agents: plans to read and apply, errors with fixes, rules for what agents may do, and a record of who changed what.
+
 ## [0.28.0](docs/releases/0.28.0.md) · 2026-12-13
 
 Casks from taps and casks that put a command in place, grouped sources, and the nami app lists apps from your package folders.

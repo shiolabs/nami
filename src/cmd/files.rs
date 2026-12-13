@@ -60,7 +60,8 @@ pub(crate) fn ensure_system_config(profiles: &Profiles) -> Result<PathBuf> {
     // /etc/nami is nami's own link to its folder in nami-config (root's): that folder is shared.
     share_with_admins(&dir.canonicalize().with_context(|| format!("reading {}", dir.display()))?, 0o2755)?;
     profile::for_admins(&file)?;
-    println!("wrote {}", file.display());
+    // With --json, stdout is the one JSON value.
+    if crate::errors::json() { eprintln!("wrote {}", file.display()) } else { println!("wrote {}", file.display()) }
     Ok(file)
 }
 
@@ -79,7 +80,8 @@ pub(crate) fn ensure_user_config(profiles: &Profiles) -> Result<PathBuf> {
         std::fs::create_dir_all(dir).with_context(|| format!("making {}", dir.display()))?;
     }
     std::fs::write(&file, format!("# Your apps and settings; `nami apply` makes your profile match.\n{}", text.lines().filter(|l| !l.starts_with("# Generated")).collect::<Vec<_>>().join("\n") + "\n"))?;
-    println!("wrote {}", file.display());
+    // With --json, stdout is the one JSON value.
+    if crate::errors::json() { eprintln!("wrote {}", file.display()) } else { println!("wrote {}", file.display()) }
     Ok(file)
 }
 

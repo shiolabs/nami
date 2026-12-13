@@ -7,7 +7,7 @@ use serde_json::{json, Map, Value};
 
 /// A `set` is a nami file another lists in its packages; a `service` is a
 /// project's service file.
-pub const KINDS: &[&str] = &["computer", "user", "package", "project", "checks", "set", "service"];
+pub const KINDS: &[&str] = &["computer", "user", "package", "project", "checks", "set", "service", "agents"];
 
 /// For a typo's hint.
 pub fn recipe_keys() -> Vec<&'static str> {
@@ -86,6 +86,7 @@ pub fn schema(kind: &str) -> Option<Value> {
         "set" => ("A set: packages and settings another nami file lists (`- ./work.nami.yaml`)", set_keys()),
         "service" => ("A project's service (services/postgres.nami.yaml)", ["format"].into_iter().chain(crate::up::KEYS.iter().copied()).collect()),
         "checks" => return Some(checks()),
+        "agents" => return Some(crate::agents::schema()),
         _ => return None,
     };
     let mut props = Map::new();
@@ -445,6 +446,7 @@ mod tests {
             "package.nami.yaml" => Some("package"),
             "project.nami.yaml" => Some("project"),
             "checks.nami.yaml" => Some("checks"),
+            "agents.nami.yaml" => Some("agents"),
             _ if file.parent()?.file_name()? == "services" => Some("service"),
             _ => None,
         }

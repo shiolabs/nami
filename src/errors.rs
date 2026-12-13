@@ -14,6 +14,7 @@ pub enum Code {
     InvalidFile,
     NeedsAdmin,
     NeedsInput,
+    NeedsPerson,
     Network,
     Conflict,
     Denied,
@@ -29,6 +30,7 @@ pub const CODES: &[(Code, &str)] = &[
     (Code::InvalidFile, "A nami file has an error in it."),
     (Code::NeedsAdmin, "It changes the computer for everyone: an administrator's password is needed."),
     (Code::NeedsInput, "It would ask a question and nobody can answer: pass the answer as a flag (--yes, --password-stdin)."),
+    (Code::NeedsPerson, "An agent may not do it without a person (agents.nami.yaml): nothing was changed. Propose it, or ask the person."),
     (Code::Network, "No connection, or a download failed. Trying again later may work."),
     (Code::Conflict, "Something else is changing it, it changed meanwhile, or it already exists."),
     (Code::Denied, "Refused: a wrong password, or not allowed."),
@@ -45,6 +47,7 @@ impl Code {
             Code::InvalidFile => "invalid_file",
             Code::NeedsAdmin => "needs_admin",
             Code::NeedsInput => "needs_input",
+            Code::NeedsPerson => "needs_person",
             Code::Network => "network",
             Code::Conflict => "conflict",
             Code::Denied => "denied",
@@ -58,14 +61,22 @@ impl Code {
         CODES.iter().map(|(c, _)| *c).find(|c| c.as_str() == word)
     }
 
-    /// The exit code: 2 for the command line, as clap's; 75 for the network (EX_TEMPFAIL);
-    /// 77 for needing an administrator (EX_NOPERM); 1 for the rest.
+    /// The exit code, one per code: 2 for the command line, as clap's; 75 for the network
+    /// (EX_TEMPFAIL); 77 for needing an administrator or a person (EX_NOPERM, shared); 1 for
+    /// anything else.
     pub fn exit_code(self) -> i32 {
         match self {
+            Code::Failed => 1,
             Code::InvalidArgs => 2,
+            Code::NotFound => 3,
+            Code::InvalidFile => 4,
+            Code::NeedsInput => 5,
+            Code::Conflict => 6,
+            Code::Denied => 7,
+            Code::NotRunning => 8,
+            Code::Unsupported => 9,
             Code::Network => 75,
-            Code::NeedsAdmin => 77,
-            _ => 1,
+            Code::NeedsAdmin | Code::NeedsPerson => 77,
         }
     }
 
@@ -73,6 +84,7 @@ impl Code {
     fn hint(self) -> Option<&'static str> {
         match self {
             Code::NeedsAdmin => Some("Run it as an administrator, or ask one; Settings asks for their password."),
+            Code::NeedsPerson => Some("Ask the person, or an administrator with `nami propose`."),
             Code::NeedsInput => Some("Pass the answer as a flag (--yes, --password-stdin); see the command's --help."),
             Code::Network => Some("Check the connection and try again."),
             Code::InvalidFile => Some("`nami check <file>` lists what's wrong, with line numbers."),
@@ -93,6 +105,10 @@ pub struct Coded {
     pub code: Code,
     pub message: String,
     pub hint: Option<String>,
+    /// Which failure of its code it is (`REASONS`), when nami knows.
+    pub reason: Option<&'static str>,
+    /// More for scripts: `file`, `line`, `pointer`, `fix`, `choices`, `problems`.
+    pub data: Option<serde_json::Value>,
 }
 
 impl fmt::Display for Coded {
@@ -104,17 +120,22 @@ impl fmt::Display for Coded {
 impl std::error::Error for Coded {}
 
 pub fn coded(code: Code, message: impl Into<String>) -> anyhow::Error {
-    anyhow::Error::new(Coded { code, message: message.into(), hint: None })
+    anyhow::Error::new(Coded { code, message: message.into(), hint: None, reason: None, data: None })
 }
 
 pub fn coded_hint(code: Code, message: impl Into<String>, hint: impl Into<String>) -> anyhow::Error {
-    anyhow::Error::new(Coded { code, message: message.into(), hint: Some(hint.into()) })
+    anyhow::Error::new(Coded { code, message: message.into(), hint: Some(hint.into()), reason: None, data: None })
+}
+
+/// An error with its reason and more for scripts (an object: its fields go in `error`).
+pub fn reasoned(code: Code, reason: &'static str, message: impl Into<String>, hint: impl Into<String>, data: serde_json::Value) -> anyhow::Error {
+    anyhow::Error::new(Coded { code, message: message.into(), hint: Some(hint.into()), reason: Some(reason), data: Some(data) })
 }
 
 /// A YAML mistake in file `name`, at its line (`user.nami.yaml:3: ...`), with what to do.
 pub fn yaml_mistake(name: &str, m: crate::yaml_text::Mistake) -> anyhow::Error {
     let at = if m.line == 0 { name.to_string() } else { format!("{name}:{}", m.line) };
-    anyhow::Error::new(Coded { code: Code::InvalidFile, message: format!("{at}: {}", m.message), hint: m.hint })
+    anyhow::Error::new(Coded { code: Code::InvalidFile, message: format!("{at}: {}", m.message), hint: m.hint, reason: Some("invalid_value"), data: Some(serde_json::json!({ "file": name, "line": m.line })) })
 }
 
 /// Whether an error is the network's, by its words, since it may have come through the
@@ -218,7 +239,11 @@ pub fn classify(e: &anyhow::Error) -> (Code, Option<String>) {
 pub fn by_words(text: &str) -> Code {
     let t = text.to_lowercase();
     let any = |words: &[&str]| words.iter().any(|w| t.contains(w));
-    if offline(text) || any(&["download", "http error", "status code 5", "certificate"]) && any(&["fail", "couldn't", "error"]) {
+    if t.contains("may not do this without a person") {
+        Code::NeedsPerson
+    } else if t.contains("hasn't been tried") || t.contains("failed its try") {
+        Code::Denied
+    } else if offline(text) || any(&["download", "http error", "status code 5", "certificate"]) && any(&["fail", "couldn't", "error"]) {
         Code::Network
     } else if any(&["administrator", "admin's password", "needs root", "as root", "run with sudo", "permission denied (are you root"]) {
         Code::NeedsAdmin
@@ -242,9 +267,179 @@ fn file_line(text: &str) -> bool {
 }
 
 pub fn json_of(e: &anyhow::Error) -> serde_json::Value {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    json_with_args(e, &args)
+}
+
+/// The error as JSON, its fixes made from the command line it came from (`args`, without the program).
+pub fn json_with_args(e: &anyhow::Error, args: &[String]) -> serde_json::Value {
     let (code, hint) = classify(e);
     let message = crate::config::plain_message(&format!("{e:#}"));
-    shape(code, &message, hint.as_deref())
+    let mut v = shape(code, &message, hint.as_deref());
+    let coded = e.chain().find_map(|c| c.downcast_ref::<Coded>());
+    let reason = coded.and_then(|c| c.reason).or_else(|| reason_by_words(code, &message, hint.as_deref()));
+    if let Some(r) = reason {
+        v["error"]["reason"] = serde_json::Value::String(r.to_string());
+    }
+    if let Some(serde_json::Value::Object(data)) = coded.and_then(|c| c.data.clone()) {
+        for (k, d) in data {
+            v["error"][k] = d;
+        }
+    }
+    if v["error"].get("fix").is_none() {
+        let fixes = reason.map(|r| fixes_by_words(r, &message, hint.as_deref(), args)).unwrap_or_default();
+        if let Some(first) = fixes.first() {
+            v["error"]["fix"] = first.clone();
+        }
+        if fixes.len() > 1 {
+            v["error"]["choices"] = serde_json::Value::Array(fixes);
+        }
+    }
+    v
+}
+
+/// Which failure it is, in a word scripts match on beside its code. Each is described here.
+#[cfg_attr(not(test), allow(dead_code))]
+pub const REASONS: &[(&str, Code, &str)] = &[
+    ("unknown_package", Code::NotFound, "A package name the catalog doesn't have. The fix uses the closest name. `choices` has the others."),
+    ("ambiguous_name", Code::InvalidArgs, "A name that is more than one package. `choices` has a fix for each."),
+    ("needs_approval", Code::NeedsInput, "A package from someone's repo (a community package, the AUR, a tap), or one built from a registry's code. The fix installs the commit or version shown, with --yes."),
+    ("needs_try", Code::Denied, "The plan wasn't tried, and `--tried` or the rules for agents (`try-first: true`) ask for a passing try first. Nothing was changed. The fix tries it."),
+    ("try_failed", Code::Denied, "The plan was tried and a check failed. `failed` names the checks. Nothing was changed."),
+    ("plan_changed", Code::Conflict, "The plan isn't the one with this hash any more. `changed` says what changed. The fix applies the new plan."),
+    ("not_admin", Code::NeedsAdmin, "It changes system.nami.yaml, which only an administrator changes. The fix proposes the change to one."),
+    ("agent_not_allowed", Code::NeedsPerson, "The rules for agents (agents.nami.yaml) don't allow this change without a person. The fix says what to ask the person, or the `nami propose` for system.nami.yaml."),
+    ("unknown_key", Code::InvalidFile, "A nami file has a key nami doesn't know. The fix renames it."),
+    ("unfree_blocked", Code::Denied, "A package that isn't free software, where the file says `unfree: false`."),
+    ("invalid_file", Code::InvalidFile, "A nami file has problems. `problems` lists each one in the shape of `nami check --json`. `fix` is the first one's."),
+    ("invalid_value", Code::InvalidFile, "A nami file has a wrong value, a value of the wrong kind, or YAML that doesn't read."),
+];
+
+/// The reason by the error's words, as one from the daemon is only text.
+pub fn reason_by_words(code: Code, message: &str, hint: Option<&str>) -> Option<&'static str> {
+    let t = message.to_lowercase();
+    let h = hint.unwrap_or_default();
+    Some(if t.contains("unknown package") || t.contains("isn't in the catalog") {
+        "unknown_package"
+    } else if t.contains(" provides ") && t.contains("say which one") {
+        "ambiguous_name"
+    } else if code == Code::NeedsInput && h.contains("--yes") && t.contains("nothing was changed") {
+        "needs_approval"
+    } else if t.contains("hasn't been tried") {
+        "needs_try"
+    } else if t.contains("failed its try") {
+        "try_failed"
+    } else if code == Code::NeedsPerson {
+        "agent_not_allowed"
+    } else if t.contains("the plan changed since you looked") {
+        "plan_changed"
+    } else if code == Code::NeedsAdmin && (t.contains("administrator") || t.contains("admin's") || h.contains("nami propose")) {
+        "not_admin"
+    } else if t.contains("isn't free software") {
+        "unfree_blocked"
+    } else if t.contains("unknown key") {
+        "unknown_key"
+    } else if t.contains("problem(s); nothing was changed") {
+        "invalid_file"
+    } else {
+        return None;
+    })
+}
+
+/// A command line as typed: `nami` and its words, quoted where the shell needs it.
+fn command_line(args: &[String]) -> String {
+    std::iter::once("nami".to_string()).chain(args.iter().map(|a| crate::fixes::shell_word(a))).collect::<Vec<_>>().join(" ")
+}
+
+/// The same command with the word `from` as `to`.
+fn with_word(args: &[String], from: &str, to: &str) -> Option<Vec<String>> {
+    args.iter().any(|a| a == from).then(|| args.iter().map(|a| if a == from { to.to_string() } else { a.clone() }).collect())
+}
+
+/// Fixes nami can tell from the error's words and the command line it came from.
+fn fixes_by_words(reason: &str, message: &str, hint: Option<&str>, args: &[String]) -> Vec<serde_json::Value> {
+    use serde_json::json;
+    let hint = hint.unwrap_or_default();
+    match reason {
+        "unknown_package" => {
+            // `unknown package "rigrep"; did you mean: ripgrep, ...`, or `rigrep isn't in the catalog`.
+            let bad = message
+                .split("unknown package \"")
+                .nth(1)
+                .and_then(|r| r.split('"').next())
+                .map(String::from)
+                .or_else(|| message.split(" isn't in the catalog").next().and_then(|r| r.rsplit([' ', ':']).next()).map(String::from));
+            let Some(bad) = bad else { return Vec::new() };
+            let mut names = crate::fixes::suggested(message);
+            for n in crate::fixes::suggested(hint) {
+                if !names.contains(&n) {
+                    names.push(n);
+                }
+            }
+            names.into_iter().filter_map(|n| with_word(args, &bad, &n).map(|a| json!({ "description": format!("Use {n} instead of {bad}"), "command": command_line(&a) }))).collect()
+        }
+        "ambiguous_name" => {
+            // `github:ada/x provides a, b: say which one, as github:ada/x#name`
+            let Some((label, rest)) = message.split_once(" provides ") else { return Vec::new() };
+            let label = label.rsplit(' ').next().unwrap_or(label);
+            let names = rest.split(": say which one").next().unwrap_or_default();
+            names
+                .split(", ")
+                .filter(|n| !n.is_empty() && *n != "nothing")
+                .filter_map(|n| with_word(args, label, &format!("{label}#{n}")).map(|a| json!({ "description": format!("Use {label}#{n}"), "command": command_line(&a) })))
+                .collect()
+        }
+        "needs_approval" => {
+            // The hint ends `then: nami install --yes <entry>#approved=<commit>`.
+            let Some(cmd) = hint.split("then: ").nth(1).map(|c| c.trim().trim_end_matches('.')) else { return Vec::new() };
+            let approved = cmd.rsplit(' ').next().unwrap_or_default();
+            let entry = approved.split("#approved=").next().unwrap_or(approved);
+            // The command as typed, said yes to: its entry carries what was shown.
+            let command = match with_word(args, entry, approved) {
+                Some(mut a) => {
+                    if !a.iter().any(|w| w == "--yes") {
+                        a.insert(1.min(a.len()), "--yes".into());
+                    }
+                    command_line(&a)
+                }
+                None => cmd.to_string(),
+            };
+            vec![json!({ "description": format!("Install {entry} at the commit or version shown, after reading what it does (on stderr)"), "command": command, "approved": approved })]
+        }
+        "agent_not_allowed" => {
+            // What was refused: `<agent> may not do this without a person: <what>. Nothing was changed`.
+            let what = message.split("without a person: ").nth(1).unwrap_or(message).trim_end_matches(". Nothing was changed").trim_end_matches('.').to_string();
+            let system = args.iter().any(|a| a == "--system") || what.contains("system.nami.yaml") || hint.contains("nami propose");
+            // An install or removal for everyone: the proposal that asks an administrator for it.
+            let (verb, op) = match args.first().map(String::as_str) {
+                Some("install") => ("install", "add"),
+                Some("remove") => ("remove", "remove"),
+                _ => ("", ""),
+            };
+            let names: Vec<&String> = args.iter().skip(1).filter(|a| !a.starts_with('-')).collect();
+            let mut fix = json!({
+                "description": if system { "Ask an administrator with `nami propose`, or ask the person to make the change" } else { "Ask the person to make the change, or to allow it in their agents.nami.yaml" },
+                "ask": format!("May I {what}?"),
+            });
+            if system && !verb.is_empty() && !names.is_empty() {
+                let edits: Vec<serde_json::Value> = names.iter().map(|n| json!({ op: { "path": ["packages"], "value": n } })).collect();
+                let edit = if edits.len() == 1 { edits[0].to_string() } else { serde_json::Value::Array(edits).to_string() };
+                fix["command"] = json!(format!("nami propose {} --reason \"<why, in a sentence>\"", crate::fixes::shell_word(&edit)));
+            }
+            vec![fix]
+        }
+        // The hint names the try: `nami apply [--system] --try --plan-hash <hash>`.
+        "needs_try" => match hint.split('`').find(|c| c.starts_with("nami apply") && c.contains("--try")) {
+            Some(cmd) => vec![json!({ "description": "Try the plan; apply it if it passes", "command": format!("{cmd} --json") })],
+            None => Vec::new(),
+        },
+        "not_admin" => match hint.split("nami propose ").nth(1) {
+            // The hint names the proposal: `nami propose '<edit>' --reason "..."`.
+            Some(rest) => vec![json!({ "description": "Ask an administrator for the change", "command": format!("nami propose {}", rest.trim()) })],
+            None => Vec::new(),
+        },
+        _ => Vec::new(),
+    }
 }
 
 pub fn shape(code: Code, message: &str, hint: Option<&str>) -> serde_json::Value {
@@ -320,7 +515,7 @@ mod tests {
         }
         // Scripts match on these words: they stay.
         let words: Vec<&str> = CODES.iter().map(|(c, _)| c.as_str()).collect();
-        assert_eq!(words, ["invalid_args", "not_found", "invalid_file", "needs_admin", "needs_input", "network", "conflict", "denied", "not_running", "unsupported", "failed"]);
+        assert_eq!(words, ["invalid_args", "not_found", "invalid_file", "needs_admin", "needs_input", "needs_person", "network", "conflict", "denied", "not_running", "unsupported", "failed"]);
     }
 
     #[test]
@@ -377,7 +572,108 @@ mod tests {
         assert_eq!(Code::Network.exit_code(), 75);
         assert_eq!(Code::NeedsAdmin.exit_code(), 77);
         assert_eq!(Code::InvalidArgs.exit_code(), 2);
-        assert_eq!(Code::NotFound.exit_code(), 1);
+        assert_eq!(Code::NotFound.exit_code(), 3);
+        assert_eq!(Code::Failed.exit_code(), 1);
+        // One each but 77, which needs_admin and needs_person share. Scripts check these numbers: they stay.
+        let all: Vec<i32> = CODES.iter().map(|(c, _)| c.exit_code()).collect();
+        assert_eq!(all, [2, 3, 4, 77, 5, 77, 75, 6, 7, 8, 9, 1]);
+    }
+
+    #[test]
+    fn the_docs_list_every_code_reason_and_exit_code() {
+        let doc = include_str!("../docs/guide/scripts-and-agents.md");
+        for (code, _) in CODES {
+            assert!(doc.contains(&format!("| `{}` |", code.exit_code())) && doc.contains(&format!("`{code}`")), "{code}");
+        }
+        for (reason, code, _) in REASONS {
+            assert!(doc.contains(&format!("| `{reason}` | `{code}` |")), "{reason}");
+        }
+        for (reason, _) in crate::fixes::REASONS {
+            assert!(doc.contains(&format!("`{reason}`")), "{reason}");
+        }
+    }
+
+    fn args(a: &str) -> Vec<String> {
+        a.split(' ').map(String::from).collect()
+    }
+
+    #[test]
+    fn every_reason_has_its_code_and_words() {
+        for (reason, code, about) in REASONS {
+            assert!(reason.chars().all(|c| c.is_ascii_lowercase() || c == '_'), "{reason}");
+            assert!(CODES.iter().any(|(c, _)| c == code) && !about.is_empty());
+        }
+        let words: Vec<&str> = REASONS.iter().map(|(r, ..)| *r).collect();
+        assert_eq!(words, ["unknown_package", "ambiguous_name", "needs_approval", "needs_try", "try_failed", "plan_changed", "not_admin", "agent_not_allowed", "unknown_key", "unfree_blocked", "invalid_file", "invalid_value"]);
+    }
+
+    #[test]
+    fn an_unknown_package_comes_with_the_command_that_works() {
+        let e = coded_hint(Code::NotFound, "unknown package \"rigrep\"; did you mean: ripgrep, ripgrep-all", "`nami search rigrep` looks for it.");
+        let v = json_with_args(&e, &args("install rigrep --user --json"));
+        assert_eq!(v["error"]["code"], "not_found");
+        assert_eq!(v["error"]["reason"], "unknown_package");
+        assert_eq!(v["error"]["fix"], serde_json::json!({ "description": "Use ripgrep instead of rigrep", "command": "nami install ripgrep --user --json" }));
+        assert_eq!(v["error"]["choices"][1]["command"], "nami install ripgrep-all --user --json");
+        assert_eq!(v["error"]["hint"], "`nami search rigrep` looks for it.");
+        // Nothing close: no fix, only the hint.
+        let e = coded_hint(Code::NotFound, "unknown package \"zzzz\"", "`nami search zzzz` looks for it.");
+        let v = json_with_args(&e, &args("install zzzz"));
+        assert_eq!(v["error"]["reason"], "unknown_package");
+        assert!(v["error"].get("fix").is_none());
+    }
+
+    #[test]
+    fn an_approval_is_the_command_said_yes_to() {
+        let c = "0123456789abcdef0123456789abcdef01234567";
+        let e = coded_hint(Code::NeedsInput, "github:ada/p/packages/x is a community package, from someone's repo; nothing was changed", format!("Read what it does above, then: nami install --yes github:ada/p/packages/x#approved={c}"));
+        let v = json_with_args(&e, &args("install github:ada/p/packages/x --user --json"));
+        assert_eq!(v["error"]["code"], "needs_input");
+        assert_eq!(v["error"]["reason"], "needs_approval");
+        assert_eq!(v["error"]["fix"]["command"], format!("nami install --yes 'github:ada/p/packages/x#approved={c}' --user --json"));
+        assert_eq!(v["error"]["fix"]["approved"], format!("github:ada/p/packages/x#approved={c}"));
+    }
+
+    #[test]
+    fn an_ambiguous_name_has_a_choice_each() {
+        let e = anyhow::anyhow!("github:ada/tools provides fd, rg: say which one, as github:ada/tools#name");
+        let v = json_with_args(&e, &args("install github:ada/tools"));
+        assert_eq!(v["error"]["reason"], "ambiguous_name");
+        let commands: Vec<&str> = v["error"]["choices"].as_array().unwrap().iter().map(|c| c["command"].as_str().unwrap()).collect();
+        assert_eq!(commands, ["nami install 'github:ada/tools#fd'", "nami install 'github:ada/tools#rg'"]);
+    }
+
+    #[test]
+    fn not_an_admin_is_asked_to_propose() {
+        let e = coded_hint(Code::NeedsAdmin, "docker is installed for everyone", r#"Ask an administrator for it: nami propose '{"add":{"path":["packages"],"value":"docker"}}' --reason "<why, in a sentence>""#);
+        let v = json_with_args(&e, &args("install --user docker"));
+        assert_eq!(v["error"]["code"], "needs_admin");
+        assert_eq!(v["error"]["reason"], "not_admin");
+        assert_eq!(v["error"]["fix"]["command"], r#"nami propose '{"add":{"path":["packages"],"value":"docker"}}' --reason "<why, in a sentence>""#);
+        assert_eq!(Code::NeedsAdmin.exit_code(), 77);
+    }
+
+    #[test]
+    fn needs_a_person_says_what_to_ask() {
+        let e = coded_hint(Code::NeedsPerson, "claude-code may not do this without a person: install docker. Nothing was changed", "Ask an administrator with `nami propose` (they approve it), or ask the person to make the change. The rules: /etc/nami/agents.nami.yaml.");
+        let v = json_with_args(&e, &args("install --system docker --json"));
+        assert_eq!((v["error"]["code"].as_str(), v["error"]["reason"].as_str()), (Some("needs_person"), Some("agent_not_allowed")));
+        assert_eq!(v["error"]["fix"]["ask"], "May I install docker?");
+        assert_eq!(v["error"]["fix"]["command"], r#"nami propose '{"add":{"path":["packages"],"value":"docker"}}' --reason "<why, in a sentence>""#);
+        // The person's own file: what to ask them, nothing to run.
+        let e = coded_hint(Code::NeedsPerson, "claude-code may not do this without a person: change settings (env). Nothing was changed", "Ask the person to make the change, or to allow it with `allow:` or `sources:` in ~/.config/nami/agents.nami.yaml.");
+        let v = json_with_args(&e, &args("apply --user --json"));
+        assert_eq!(v["error"]["fix"]["ask"], "May I change settings (env)?");
+        assert!(v["error"]["fix"].get("command").is_none());
+        assert_eq!(Code::NeedsPerson.exit_code(), 77);
+    }
+
+    #[test]
+    fn data_goes_into_the_error() {
+        let e = reasoned(Code::InvalidFile, "invalid_file", "x has 1 problem(s); nothing was changed", "h", serde_json::json!({ "file": "/x", "line": 3, "pointer": "/packages/0" }));
+        let v = json_with_args(&e, &[]);
+        assert_eq!((v["error"]["file"].clone(), v["error"]["line"].clone(), v["error"]["pointer"].clone()), (serde_json::json!("/x"), serde_json::json!(3), serde_json::json!("/packages/0")));
+        assert_eq!(v["error"]["reason"], "invalid_file");
     }
 
     #[test]

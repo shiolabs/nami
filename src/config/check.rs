@@ -143,7 +143,7 @@ fn diag(line: usize, severity: Severity, message: impl Into<String>, hint: Optio
 }
 
 /// The 1-based line of the first whole-word `needle` at or after the `section` key; 0 if none.
-pub(super) fn find_line(text: &str, section: Option<&str>, needle: &str) -> usize {
+pub(crate) fn find_line(text: &str, section: Option<&str>, needle: &str) -> usize {
     find_nth_line(text, section, needle, 0)
 }
 

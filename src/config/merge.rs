@@ -353,6 +353,7 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
         SET_UP.with(|s| s.borrow_mut().clear());
         NAMED.with(|s| s.borrow_mut().clear());
         SET_UP_HERE.with(|s| s.borrow_mut().clear());
+        FOLDER_OF.with(|s| s.borrow_mut().clear());
     }
     if let Some(list) = own.get_mut("packages").and_then(Value::as_sequence_mut) {
         for p in list.iter_mut() {
@@ -405,6 +406,7 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
                 let folder = dir.canonicalize().ok().and_then(|d| d.file_name().map(|f| f.to_string_lossy().into_owned()));
                 let pkg = program.clone().or(own_name).or(folder).ok_or_else(|| anyhow::anyhow!("{name}: {path}: which package? (name:)"))?;
                 FOLDERS.with(|f| f.borrow_mut().insert(crate::index::split_version(&pkg).0.to_string(), setup.clone()));
+                FOLDER_OF.with(|f| { f.borrow_mut().entry(crate::index::split_version(&pkg).0.to_string()).or_insert_with(|| (path.clone(), dir.clone())); });
                 crate::package_settings::remember(&[&path, crate::index::split_version(&pkg).0], crate::index::split_version(&pkg).0, &text);
                 if let Some(real) = dir.canonicalize().ok().filter(|_| !named) {
                     NAMED.with(|n| n.borrow_mut().insert(real, crate::index::split_version(&pkg).0.to_string()));
@@ -597,6 +599,8 @@ thread_local! {
     static SET_UP: std::cell::RefCell<std::collections::BTreeSet<std::path::PathBuf>> = Default::default();
     /// A setup-only package folder -> the package name it's listed as.
     static NAMED: std::cell::RefCell<std::collections::BTreeMap<std::path::PathBuf, String>> = Default::default();
+    /// A setup-only package folder's package name -> the folder as listed, and where it is.
+    static FOLDER_OF: std::cell::RefCell<std::collections::BTreeMap<String, (String, std::path::PathBuf)>> = Default::default();
     /// The package names whose folder's setup applies off namiOS.
     static SET_UP_HERE: std::cell::RefCell<std::collections::BTreeSet<String>> = Default::default();
     static TOP: std::cell::RefCell<std::path::PathBuf> = Default::default();
@@ -623,6 +627,12 @@ fn on_nami_os() -> bool {
 /// The setup the last file read takes from the packages it lists, off namiOS.
 pub fn own_setup() -> Vec<String> {
     OWN_SETUP.with(|o| o.borrow().clone())
+}
+
+/// The package folder the last file read lists as `name` (one that sets up the catalog's
+/// program): as listed (`./packages/hi`), and where it is.
+pub fn folder_of(name: &str) -> Option<(String, std::path::PathBuf)> {
+    FOLDER_OF.with(|f| f.borrow().get(crate::index::split_version(name).0).cloned())
 }
 
 /// Whether the last file read applies the setup of the package folder listed as `name`, off
