@@ -18,7 +18,7 @@
 
 **nami is a declarative package manager for Linux and macOS.** You list the apps you want in one plain file, your user.nami.yaml, and nami makes your computer match it. It's YAML, so there's no new language to learn. It works on the distribution you already have (Ubuntu, Fedora, Debian, Mint, Arch and the others), next to apt or dnf, and on a Mac, and you can undo every change.
 
-**Built on Nix:** the packages are [nixpkgs](https://github.com/NixOS/nixpkgs)': over 140,000, in the version you ask for, ready-built and signed. You don't install or learn Nix, and your setup is YAML, not the Nix language ([how nami relates to Nix](#how-does-nami-relate-to-nix)). Flathub apps, AUR packages and tools from PyPI, npm and six other registries go in the same file. On a Mac, so do Homebrew's casks and formulae, without Homebrew, and App Store apps.
+**Built on Nix:** the packages are [nixpkgs](https://github.com/NixOS/nixpkgs)': over 140,000, in the version you ask for, ready-built and signed. You don't install or learn Nix, and your setup is YAML, not the Nix language ([how nami relates to Nix](#how-does-nami-relate-to-nix)). Flathub apps, AUR packages and tools from PyPI, npm and six other registries go in the same file. On a Mac, so do Homebrew's casks and formulae and App Store apps.
 
 <img src="docs/readme/sources.png" width="100%" alt="Every source, one file. A user.nami.yaml lists nixpkgs:ripgrep, nixpkgs:nodejs: 22, flathub:com.spotify.Client, cask:visual-studio-code, formula:blueutil, appstore:497799835, github:ada/nami-packages/syncthing, aur:google-chrome, pypi:ruff and ./packages/zed. Threads join each line to nami, and nami to its sources: nixpkgs (147,877 packages), Flathub (3,399 apps), Homebrew on a Mac (7,057 Mac apps), the App Store on a Mac, community packages (tested on every change), the AUR on Linux (built for you), language registries on Linux (PyPI, npm, crates.io and more), GitHub releases on Linux (always the newest) and downloads (.deb, .rpm, AppImage).">
 
@@ -84,6 +84,20 @@ Add a line, apply, and it's there. Here Ada adds `nodejs: 22` in nano:
 nami apply              # make this computer match your user.nami.yaml
 nami history            # every change, to go back to
 ```
+
+## On a Mac
+
+The same file takes Mac apps: Homebrew's casks and formulae, and apps from the Mac App Store.
+
+```yaml
+packages:
+  - ripgrep                    # nixpkgs
+  - cask:visual-studio-code    # Homebrew's cask
+  - formula:blueutil           # Homebrew's formula, from its bottle
+  - appstore:497799835         # Xcode, from the App Store
+```
+
+App Store apps install once you're signed in to the App Store. nami never asks for your Apple Account's password. A paid app has to be bought first. [Mac apps](https://namios.dev/docs/nami/install#mac-app-store-apps)
 
 ## Undo any change
 

@@ -5,7 +5,7 @@ description: "Build a program the catalog doesn't have, or your own version of o
 
 ## Build a program from source
 
-A package of your own is a package file, `package.nami.yaml`, in a folder of its own. nami builds it with nixpkgs' standard build, in a sandbox. You don't need Nix.
+A package of your own is a package file, `package.nami.yaml`, in a folder of its own. nami builds it with nixpkgs' standard build, in a sandbox.
 
 ```yaml file="packages/hello/package.nami.yaml"
 name: hello
