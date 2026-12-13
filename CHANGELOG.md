@@ -3,6 +3,10 @@
 What's new in each release of nami, newest first. Each version links to its
 full notes, the ones the nami app shows in Updates.
 
+## [0.28.0](docs/releases/0.28.0.md) · 2026-12-13
+
+Casks from taps and casks that put a command in place, grouped sources, and the nami app lists apps from your package folders.
+
 ## [0.27.1](docs/releases/0.27.1.md) · 2026-12-13
 
 Mac App Store apps by name, and nami in Homebrew.

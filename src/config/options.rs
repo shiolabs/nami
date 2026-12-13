@@ -21,7 +21,7 @@ pub const OPTIONS: &[Option_] = &[
         key: "packages (a group of one source)",
         kind: "- <source>: with a list of names under it",
         summary: "Packages of one source, its prefix written once: `- cask:` with `- ghostty` under it is `- cask:ghostty`. A source is any prefix: nixpkgs, cask, formula, appstore, flathub, aur, github, pypi, npm, crates, go, gem, dotnet, hackage or luarocks. An entry in a group is a name, `name: version` (`- nodejs: 22`) or a name with its setup under it. Only a list makes a group: `- go: 1.22` is the package go at 1.22, `- go:` with settings under it is that package's setup, and `- go:` with a list under it is the go: registry's tools. `nami install cask:rectangle` adds it to the file's `- cask:` group when it has one; `nami remove` takes a package out of its group, and the group once it's empty.",
-        example: "packages:\n  - nixpkgs:\n      - ripgrep\n      - nodejs: 22\n  - npm:\n      - prettier",
+        example: "packages:\n  - nixpkgs:\n      - ripgrep\n      - fd\n      - nodejs: 22",
     },
     Option_ {
         key: "format",
