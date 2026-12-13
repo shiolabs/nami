@@ -3,6 +3,10 @@
 What's new in each release of nami, newest first. Each version links to its
 full notes, the ones the nami app shows in Updates.
 
+## [0.27.1](docs/releases/0.27.1.md) · 2026-12-13
+
+Mac App Store apps by name, and nami in Homebrew.
+
 ## [0.27.0](docs/releases/0.27.0.md) · 2026-12-13
 
 New sources: the Mac App Store, Homebrew's formulae, .NET tools, Hackage and LuaRocks. The AUR is no longer experimental. Homelab packages, stacks of packages, and package copies in your own GitHub repo.
