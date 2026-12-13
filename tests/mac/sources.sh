@@ -9,8 +9,8 @@
 #   formula:jq                into a prefix of its own (NAMI_HOMEBREW_PREFIX: GitHub's Macs have
 #                             Homebrew's own jq), with oniguruma: both :any bottles, relocated
 #                             (no @@HOMEBREW_ left in their load commands), signed again, running
-#   appstore:                 found by search and info (Apple's lookup); an install with the App
-#                             Store not signed in (GitHub's Macs aren't) says what to do and
+#   appstore:                 found by name and by id in search and info (Apple's lookup); an
+#                             install by name with the App Store not signed in (GitHub's Macs aren't) says what to do and
 #                             changes nothing; one in system.nami.yaml is refused by nami check
 # usage: tests/mac/sources.sh
 set -eu
@@ -89,13 +89,17 @@ NAMI_HOMEBREW_PREFIX=$own nami apply
 
 step "appstore: found by name and by id"
 nami search xcode | tee "$work/a.log"
-grep -q 'appstore:497799835' "$work/a.log" || fail "nami search doesn't find the App Store's Xcode"
+grep -q 'appstore:xcode' "$work/a.log" || fail "nami search doesn't show the App Store's Xcode as appstore:xcode"
+nami info appstore:xcode | tee "$work/a.log"
+grep -q 'Xcode' "$work/a.log" || fail "nami info appstore:xcode doesn't say Xcode"
 nami info appstore:497799835 | tee "$work/a.log"
 grep -q 'Xcode' "$work/a.log" || fail "nami info appstore:497799835 doesn't say Xcode"
+printf 'packages:\n  - appstore:xcode\n  - appstore:final-cut-pro\n' > "$work/user.nami.yaml"
+nami check "$work/user.nami.yaml" > "$work/a.log" 2>&1 || { cat "$work/a.log"; fail "nami check refused App Store apps by name"; }
 
 step "appstore: not signed in, it says what to do and changes nothing"
 cp "$uf" "$work/user.before-app"
-rc=0; perl -e "alarm 600; exec @ARGV" nami install appstore:937984704 > "$work/a.log" 2>&1 < /dev/null || rc=$?
+rc=0; perl -e "alarm 600; exec @ARGV" nami install appstore:amphetamine > "$work/a.log" 2>&1 < /dev/null || rc=$?
 cat "$work/a.log"
 [ "$rc" != 0 ] || fail "an App Store install with nobody signed in went through"
 grep -Eq "isn't signed in to an Apple Account|mas asks for this Mac's password|mas couldn't install" "$work/a.log" || fail "it didn't say what to do"

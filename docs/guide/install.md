@@ -40,6 +40,8 @@ nami runs on Macs with Apple silicon and on Intel Macs, with macOS 14 (Sonoma) o
 curl -fsSL https://namios.dev/install | sh
 ```
 
+Or with Homebrew: `brew trust --cask shiolabs/tap/nami && brew install shiolabs/tap/nami`. nami updates itself every day. `brew upgrade` leaves it alone.
+
 Open a new Terminal window and try `nami install ripgrep`. Your apps, your user.nami.yaml and your projects work on a Mac too:
 
 | Works on a Mac | What to run |
@@ -49,7 +51,7 @@ Open a new Terminal window and try `nami install ripgrep`. Your apps, your user.
 | Services | `services:` in your user.nami.yaml and in system.nami.yaml, run by launchd ([On a Mac](system-nami.md#on-a-mac)) |
 | Projects | `project.nami.yaml`, `nami shell`, `nami run` and its tasks, `nami up`, `nami hook` |
 | Mac apps from Homebrew's casks | `nami install cask:rectangle` |
-| Mac App Store apps | `nami install appstore:497799835` (Xcode) |
+| Mac App Store apps | `nami install appstore:xcode` |
 | Command-line tools from Homebrew's formulae | `nami install formula:blueutil` |
 | Everything else | Tab completion in zsh, bash and fish, `nami self-update` |
 
@@ -115,12 +117,22 @@ A cask file is Ruby, and nami never runs it. It reads only plain lines: `version
 
 ### Mac App Store apps
 
-Apps from the Mac App Store, like Xcode, Things or Final Cut Pro, are written by their id: the number in the app's App Store address. `apps.apple.com/app/xcode/id497799835` is `appstore:497799835`.
+Apps from the Mac App Store, like Xcode, Things or Final Cut Pro, are written by their name: lowercase, words joined by hyphens.
 
 ```sh
 nami search xcode                  # the App Store's apps come after the catalog's and Homebrew's
-nami install appstore:497799835
+nami install appstore:xcode
+nami install appstore:final-cut-pro
 ```
+
+nami finds the name with Apple's search in your Mac's App Store. A name matches an app's whole App Store name, or the part before its tagline: `appstore:pages` is "Pages: Create Documents". Only an exact match counts. If two apps have the name, nami installs neither: it lists each with its id and seller. Write the one you want by its id, with its name in a comment:
+
+```yaml
+packages:
+  - appstore:595191960  # CopyClip - Clipboard History
+```
+
+The id is the number in the app's App Store address: `apps.apple.com/app/xcode/id497799835` is `appstore:497799835`.
 
 App Store apps belong to your Apple Account, so they go in your user.nami.yaml, never in system.nami.yaml. On Linux, nami leaves them out and says so.
 
@@ -132,9 +144,9 @@ The App Store installs the app in /Applications, through [mas](https://github.co
 - **Bought with another Apple Account:** nami says so. Sign in with that account, or remove the app and get it again with yours.
 - **Your Mac's password.** Apple's installer runs as root, so mas asks for your Mac's password with sudo. That needs a terminal: install App Store apps from Terminal, not the nami app.
 
-nami.lock keeps each app's id and the version that was installed. The App Store installs only an app's current version, so `nami apply --locked` installs the current one and says which version nami.lock had.
+nami.lock keeps each app's id and the version that was installed. For an app listed by name, it keeps the id the name was found as, so later applies, `nami upgrade`, `nami remove` and `nami undo` use that id and don't search again. The App Store installs only an app's current version, so `nami apply --locked` installs the current one and says which version nami.lock had.
 
-The App Store updates its apps itself, unless you turned that off in its settings. `nami upgrade` runs `mas upgrade` for the apps your user.nami.yaml lists. `nami remove appstore:<id>`, or undoing the change that added it, moves the app to the Trash. nami removes only the apps it installed: an app that was on your Mac before you listed it stays, and nami says so.
+The App Store updates its apps itself, unless you turned that off in its settings. `nami upgrade` runs `mas upgrade` for the apps your user.nami.yaml lists. `nami remove appstore:xcode`, or undoing the change that added it, moves the app to the Trash. nami removes only the apps it installed: an app that was on your Mac before you listed it stays, and nami says so.
 
 ### Command-line tools from Homebrew's formulae
 
@@ -363,6 +375,8 @@ curl -fsSL https://namios.dev/uninstall | sh
 ```
 
 In a script, run it with `sh -s -- --yes`.
+
+Installed nami with Homebrew? `brew uninstall --cask nami` runs the same uninstaller, without the question.
 
 ### What stays
 

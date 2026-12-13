@@ -1,0 +1,188 @@
+{
+ "resultCount": 9,
+ "results": [
+  {
+   "wrapperType": "software",
+   "kind": "software",
+   "trackId": 361309726,
+   "trackName": "Pages: Create Documents",
+   "bundleId": "com.apple.Pages",
+   "version": "16.0",
+   "price": 0.0,
+   "formattedPrice": "Free",
+   "sellerName": "Apple Inc.",
+   "artistName": "Apple",
+   "description": "Create beautiful documents with Pages on iPhone, iPad and Mac. Start with an Apple-designed template for a report, resume, poster, or digital book. Easily add images, movies, audio, tables, charts, an",
+   "artworkUrl512": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/04/71/12/0471122e-c9eb-e326-0218-13eecab2fdbe/AppIcon-0-0-1x_U007epad-0-0-0-1-0-0-sRGB-0-0-85-220-0.png/512x512bb.jpg",
+   "minimumOsVersion": "26.0",
+   "trackViewUrl": "https://apps.apple.com/us/app/pages-create-documents/id361309726?uo=4",
+   "primaryGenreName": "Productivity",
+   "supportedDevices": [
+    "MacDesktop-MacDesktop"
+   ],
+   "features": [
+    "iosUniversal"
+   ]
+  },
+  {
+   "wrapperType": "software",
+   "kind": "software",
+   "trackId": 361304891,
+   "trackName": "Numbers: Make Spreadsheets",
+   "bundleId": "com.apple.Numbers",
+   "version": "16.0",
+   "price": 0.0,
+   "formattedPrice": "Free",
+   "sellerName": "Apple Inc.",
+   "artistName": "Apple",
+   "description": "Create gorgeous spreadsheets with Numbers on iPhone, iPad and Mac. Get started with Apple-designed templates for everything from a home budget to an invoice. Add tables, charts, text, and images anywh",
+   "artworkUrl512": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/4d/95/6e/4d956e60-f11e-6b76-9e68-d7e2bef18cd9/AppIcon-0-0-1x_U007epad-0-0-0-1-0-0-0-0-85-220-0.png/512x512bb.jpg",
+   "minimumOsVersion": "26.0",
+   "trackViewUrl": "https://apps.apple.com/us/app/numbers-make-spreadsheets/id361304891?uo=4",
+   "primaryGenreName": "Productivity",
+   "supportedDevices": [
+    "MacDesktop-MacDesktop"
+   ],
+   "features": [
+    "iosUniversal"
+   ]
+  },
+  {
+   "wrapperType": "software",
+   "kind": "software",
+   "trackId": 361285480,
+   "trackName": "Keynote: Design Presentations",
+   "bundleId": "com.apple.Keynote",
+   "version": "16.0",
+   "price": 0.0,
+   "formattedPrice": "Free",
+   "sellerName": "Apple Inc.",
+   "artistName": "Apple",
+   "description": "Create memorable presentations on iPhone, iPad, Mac, and Apple Vision Pro. Start with an Apple-designed theme and add text, images, charts, and shapes. Bring it all to life with cinematic animations a",
+   "artworkUrl512": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/75/91/ec/7591ecb5-66fd-4a04-c8b1-dd3ca577ba4b/AppIcon-0-0-1x_U007epad-0-0-0-1-0-0-sRGB-0-0-85-220-0.png/512x512bb.jpg",
+   "minimumOsVersion": "26.0",
+   "trackViewUrl": "https://apps.apple.com/us/app/keynote-design-presentations/id361285480?uo=4",
+   "primaryGenreName": "Productivity",
+   "supportedDevices": [
+    "MacDesktop-MacDesktop"
+   ],
+   "features": [
+    "iosUniversal"
+   ]
+  },
+  {
+   "wrapperType": "software",
+   "kind": "mac-software",
+   "trackId": 462054704,
+   "trackName": "Microsoft Word",
+   "bundleId": "com.microsoft.Word",
+   "version": "16.115.3",
+   "price": 0.0,
+   "formattedPrice": "Free",
+   "sellerName": "Microsoft Corporation",
+   "artistName": "Microsoft Corporation",
+   "description": "This application requires a qualifying Microsoft 365 subscription. Microsoft 365 includes premium Word, Excel, and PowerPoint apps, 1 TB cloud storage in OneDrive, advanced security, and more, all in ",
+   "artworkUrl512": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/76/94/bb/7694bb6c-d285-9a27-93bb-7a4285b0ac16/Word_macOS-0-0-85-220-0-0-0-6-0-2x.png/512x512bb.png",
+   "minimumOsVersion": "15.0",
+   "trackViewUrl": "https://apps.apple.com/us/app/microsoft-word/id462054704?mt=12&uo=4",
+   "primaryGenreName": "Productivity"
+  },
+  {
+   "wrapperType": "software",
+   "kind": "mac-software",
+   "trackId": 462058435,
+   "trackName": "Microsoft Excel",
+   "bundleId": "com.microsoft.Excel",
+   "version": "16.115.2",
+   "price": 0.0,
+   "formattedPrice": "Free",
+   "sellerName": "Microsoft Corporation",
+   "artistName": "Microsoft Corporation",
+   "description": "This application requires a qualifying Microsoft 365 subscription. Microsoft 365 includes premium Word, Excel, and PowerPoint apps, 1 TB cloud storage in OneDrive, advanced security, and more, all in ",
+   "artworkUrl512": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/8b/68/ea/8b68ea0a-4b53-21b2-e808-1911ff351a92/Excel_macOS-0-0-85-220-0-0-0-6-0-2x.png/512x512bb.png",
+   "minimumOsVersion": "15.0",
+   "trackViewUrl": "https://apps.apple.com/us/app/microsoft-excel/id462058435?mt=12&uo=4",
+   "primaryGenreName": "Productivity"
+  },
+  {
+   "wrapperType": "software",
+   "kind": "software",
+   "trackId": 897446215,
+   "trackName": "Canva: AI Video & Photo Editor",
+   "bundleId": "com.canva.canvaeditor",
+   "version": "4.239.1",
+   "price": 0.0,
+   "formattedPrice": "Free",
+   "sellerName": "Canva Pty Ltd",
+   "artistName": "Canva",
+   "description": "DESIGN ANYTHING WITH CANVA\nCanva is your all-in-one creative app for photos, videos and designs. Edit photos, remove backgrounds, make collages, cut videos and create logos, posters, resumes and prese",
+   "artworkUrl512": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/d4/81/4c/d4814cf8-984c-7dd8-3c5e-0a0415a5c6bf/AppIcon-0-0-1x_U007epad-0-11-0-85-220.png/512x512bb.jpg",
+   "minimumOsVersion": "15.4",
+   "trackViewUrl": "https://apps.apple.com/us/app/canva-ai-video-photo-editor/id897446215?uo=4",
+   "primaryGenreName": "Photo & Video",
+   "supportedDevices": [
+    "MacDesktop-MacDesktop"
+   ],
+   "features": [
+    "iosUniversal"
+   ]
+  },
+  {
+   "wrapperType": "software",
+   "kind": "mac-software",
+   "trackId": 408981434,
+   "trackName": "iMovie",
+   "bundleId": "com.apple.iMovieApp",
+   "version": "10.4.6",
+   "price": 0.0,
+   "formattedPrice": "Free",
+   "sellerName": "Apple Inc.",
+   "artistName": "Apple",
+   "description": "With a streamlined design and intuitive editing features, iMovie lets you create Hollywood-style trailers and beautiful movies like never before. Browse your video library, share favorite moments, and",
+   "artworkUrl512": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/8a/88/bd/8a88bdae-b198-4435-94bc-ba3dc73ef5a3/iMovieAppIcon-0-85-220-0-6-0-0-2x-P3-0-0.png/512x512bb.png",
+   "minimumOsVersion": "26.6",
+   "trackViewUrl": "https://apps.apple.com/us/app/imovie/id408981434?mt=12&uo=4",
+   "primaryGenreName": "Photo & Video"
+  },
+  {
+   "wrapperType": "software",
+   "kind": "software",
+   "trackId": 310633997,
+   "trackName": "WhatsApp",
+   "bundleId": "net.whatsapp.WhatsApp",
+   "version": "26.48.76",
+   "price": 0.0,
+   "formattedPrice": "Free",
+   "sellerName": "WhatsApp Inc.",
+   "artistName": "WhatsApp Inc.",
+   "description": "Bring your group together on WhatsApp.\nWhatsApp from Meta is a free messaging and calling app for the people and groups in your life. Bring your best friends, parent group, study group, or neighborhoo",
+   "artworkUrl512": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/ea/42/4f/ea424f0c-4c75-0d57-a153-41937b4cb6a5/AppIcon-0-0-1x_U007epad-0-0-0-1-0-0-sRGB-0-85-220.png/512x512bb.jpg",
+   "minimumOsVersion": "15.5",
+   "trackViewUrl": "https://apps.apple.com/us/app/whatsapp/id310633997?uo=4",
+   "primaryGenreName": "Social Networking",
+   "supportedDevices": [
+    "MacDesktop-MacDesktop"
+   ],
+   "features": [
+    "iosUniversal"
+   ]
+  },
+  {
+   "wrapperType": "software",
+   "kind": "mac-software",
+   "trackId": 462062816,
+   "trackName": "Microsoft PowerPoint",
+   "bundleId": "com.microsoft.Powerpoint",
+   "version": "16.115.3",
+   "price": 0.0,
+   "formattedPrice": "Free",
+   "sellerName": "Microsoft Corporation",
+   "artistName": "Microsoft Corporation",
+   "description": "This application requires a qualifying Microsoft 365 subscription. Microsoft 365 includes premium Word, Excel, and PowerPoint apps, 1 TB cloud storage in OneDrive, advanced security, and more, all in ",
+   "artworkUrl512": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/96/2a/db/962adb4b-4749-ccc5-5a0a-6c725421d378/Powerpoint_macOS-0-0-85-220-0-0-0-6-0-2x.png/512x512bb.png",
+   "minimumOsVersion": "15.0",
+   "trackViewUrl": "https://apps.apple.com/us/app/microsoft-powerpoint/id462062816?mt=12&uo=4",
+   "primaryGenreName": "Productivity"
+  }
+ ]
+}

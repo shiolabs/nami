@@ -17,7 +17,7 @@ nami.lock records the exact version of everything your file installs. Packages f
 | Flathub | The app's commit, its runtime's, and their extensions' |
 | Homebrew casks (Mac) | A version, and its download's sha256 |
 | Homebrew formulae (Mac) | A version; each bottle, its dependencies' too, by its address and sha256 |
-| Mac App Store apps | The app's id, and the version installed |
+| Mac App Store apps | The app's id (for a name, the id it was found as), and the version installed |
 | A package's downloads | Each file's address and sha256 |
 | The .deb, .rpm and AppImage files you install | Each file's sha256 |
 

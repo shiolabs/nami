@@ -20,7 +20,7 @@
 
 **Built on Nix:** the packages are [nixpkgs](https://github.com/NixOS/nixpkgs)': over 140,000, in the version you ask for, ready-built and signed. You don't install or learn Nix, and your setup is YAML, not the Nix language ([how nami relates to Nix](#how-does-nami-relate-to-nix)). Flathub apps, AUR packages and tools from PyPI, npm and six other registries go in the same file. On a Mac, so do Homebrew's casks and formulae and App Store apps.
 
-<img src="docs/readme/sources.png" width="100%" alt="Every source, one file. A user.nami.yaml lists nixpkgs:ripgrep, nixpkgs:nodejs: 22, flathub:com.spotify.Client, cask:visual-studio-code, formula:blueutil, appstore:497799835, github:ada/nami-packages/syncthing, aur:google-chrome, pypi:ruff and ./packages/zed. Threads join each line to nami, and nami to its sources: nixpkgs (147,877 packages), Flathub (3,399 apps), Homebrew on a Mac (7,057 Mac apps), the App Store on a Mac, community packages (tested on every change), the AUR on Linux (built for you), language registries on Linux (PyPI, npm, crates.io and more), GitHub releases on Linux (always the newest) and downloads (.deb, .rpm, AppImage).">
+<img src="docs/readme/sources.png" width="100%" alt="Every source, one file. A user.nami.yaml lists nixpkgs:ripgrep, nixpkgs:nodejs: 22, flathub:com.spotify.Client, cask:visual-studio-code, formula:blueutil, appstore:xcode, github:ada/nami-packages/syncthing, aur:google-chrome, pypi:ruff and ./packages/zed. Threads join each line to nami, and nami to its sources: nixpkgs (147,728 packages), Flathub (3,387 apps), Homebrew on a Mac (7,048 Mac apps), the App Store on a Mac, community packages (tested on every change), the AUR on Linux (built for you), language registries on Linux (PyPI, npm, crates.io and more), GitHub releases on Linux (always the newest) and downloads (.deb, .rpm, AppImage).">
 
 <p align="center">
   <img src="docs/readme/try.gif" width="100%" alt="A terminal on Ubuntu 24.04. nami search firefox lists firefox and similar apps instantly. nami install firefox ripgrep downloads them and prints: Installed firefox 161.0.1 and ripgrep 16.0.0, in your user.nami.yaml. cat ~/.config/nami/user.nami.yaml shows the two lines nami wrote.">
@@ -37,6 +37,8 @@ For Linux on x86_64 or ARM, and for Macs with Apple silicon or Intel and macOS 1
 <img src="docs/readme/distros.png" width="100%" alt="Tested on Ubuntu, Debian, Fedora, Arch, openSUSE, Alpine and Void, runs on NixOS, and on macOS.">
 
 On a Linux desktop or a Mac it also adds the nami app. Don't want the app? Add `-s -- --no-app` after `sh`. To remove the app later: `sudo nami remove nami-gui` on Linux, or drag nami from Applications to the Trash on a Mac.
+
+On a Mac, Homebrew installs it too: `brew trust --cask shiolabs/tap/nami && brew install shiolabs/tap/nami`. nami updates itself every day.
 
 ## Try it
 
@@ -94,7 +96,7 @@ packages:
   - ripgrep                    # nixpkgs
   - cask:visual-studio-code    # Homebrew's cask
   - formula:blueutil           # Homebrew's formula, from its bottle
-  - appstore:497799835         # Xcode, from the App Store
+  - appstore:xcode             # from the App Store
 ```
 
 App Store apps install once you're signed in to the App Store. nami never asks for your Apple Account's password. A paid app has to be bought first. [Mac apps](https://namios.dev/docs/nami/install#mac-app-store-apps)

@@ -1,0 +1,169 @@
+{
+ "resultCount": 8,
+ "results": [
+  {
+   "wrapperType": "software",
+   "kind": "mac-software",
+   "trackId": 595191960,
+   "trackName": "CopyClip - Clipboard History",
+   "bundleId": "com.fiplab.clipboard",
+   "version": "1.9.88",
+   "price": 0.0,
+   "formattedPrice": "Free",
+   "sellerName": "FIPLAB Ltd",
+   "artistName": "FIPLAB Ltd",
+   "description": "CopyClip is the simplest and most efficient clipboard manager for your Mac. Running discreetly from your menu bar, this app stores all that you have copied or cut in the past, allowing you to quickly ",
+   "artworkUrl512": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/be/8e/cb/be8ecb41-e659-6f4f-df6d-a7d6ac5a83f9/App-Icon-New-0-0-85-220-0-0-6-0-2x.png/512x512bb.png",
+   "minimumOsVersion": "12.0",
+   "trackViewUrl": "https://apps.apple.com/us/app/copyclip-clipboard-history/id595191960?mt=12&uo=4",
+   "primaryGenreName": "Utilities"
+  },
+  {
+   "wrapperType": "software",
+   "kind": "mac-software",
+   "trackId": 1020812363,
+   "trackName": "CopyClip 2 - Clipboard Manager",
+   "bundleId": "com.fiplab.copyclip2",
+   "version": "3.994.6",
+   "price": 7.99,
+   "formattedPrice": "$7.99",
+   "sellerName": "FIPLAB Ltd",
+   "artistName": "FIPLAB Ltd",
+   "description": "CopyClip 2 is the slickest and most efficient clipboard manager for your Mac. Running discreetly from your menu bar, it keeps a history of all the text you copy or cut, so you can quickly find that sn",
+   "artworkUrl512": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/36/24/4d/36244daf-08a4-57b1-20f3-bff756afda86/AppIcon-New-0-0-85-220-0-0-6-0-2x.png/512x512bb.png",
+   "minimumOsVersion": "12.0",
+   "trackViewUrl": "https://apps.apple.com/us/app/copyclip-2-clipboard-manager/id1020812363?mt=12&uo=4",
+   "primaryGenreName": "Productivity"
+  },
+  {
+   "wrapperType": "software",
+   "kind": "mac-software",
+   "trackId": 1443858830,
+   "trackName": "CopyClip - Clipboard Manager",
+   "bundleId": "com.macd.developer.iCopy",
+   "version": "2.1.14",
+   "price": 0.0,
+   "formattedPrice": "Free",
+   "sellerName": "ENVISION TECHNOLABS LLP",
+   "artistName": "Ashvin Ajadiya",
+   "description": "Updated for macOS 14+ and Apple Silicon Chips (M1, M2)\n\nCopyClip - Clipboard Manager App is a Simple ClipTools and very useful app to maintain your copy history with powerful options \"Bookmark\" & \"Top",
+   "artworkUrl512": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a5/a3/59/a5a3597f-85be-1dbb-2b8f-8852c72516c6/AppIcon-0-0-85-220-0-0-5-0-2x-sRGB.png/512x512bb.png",
+   "minimumOsVersion": "10.15",
+   "trackViewUrl": "https://apps.apple.com/us/app/copyclip-clipboard-manager/id1443858830?mt=12&uo=4",
+   "primaryGenreName": "Business"
+  },
+  {
+   "wrapperType": "software",
+   "kind": "software",
+   "trackId": 967805235,
+   "trackName": "Paste – Limitless Clipboard",
+   "bundleId": "com.wiheads.paste",
+   "version": "7.1.0",
+   "price": 0.0,
+   "formattedPrice": "Free",
+   "sellerName": "Paste Team",
+   "artistName": "Paste Team",
+   "description": "Paste remembers everything you copy — text, links, images, files — on Mac, iPhone, and iPad. So the thing you copied yesterday, last week, or last month is always one shortcut away.\n\nTrusted for 10 ye",
+   "artworkUrl512": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/f7/a9/0a/f7a90ac7-0056-89b5-b613-f997d103c044/AppIcon-0-0-1x_U007epad-0-1-85-220.png/512x512bb.jpg",
+   "minimumOsVersion": "26.0",
+   "trackViewUrl": "https://apps.apple.com/us/app/paste-limitless-clipboard/id967805235?uo=4",
+   "primaryGenreName": "Productivity",
+   "supportedDevices": [
+    "MacDesktop-MacDesktop"
+   ],
+   "features": [
+    "iosUniversal"
+   ]
+  },
+  {
+   "wrapperType": "software",
+   "kind": "software",
+   "trackId": 6744930488,
+   "trackName": "Clipboard Manager - Copy Paste",
+   "bundleId": "com.provelopers.clipboard",
+   "version": "1.8",
+   "price": 0.0,
+   "formattedPrice": "Free",
+   "sellerName": "The Provelopers LLC",
+   "artistName": "Provelopers",
+   "description": "Everything you copy, kept — and one tap away in any app.\n\nClipboard Manager remembers what you copy so you can paste it back later, from a keyboard that works in any app. No more copying something twi",
+   "artworkUrl512": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/96/c1/8c/96c18cda-c757-6fca-ab73-ea382789c3e1/AppIcon-0-1x_U007emarketing-0-8-0-85-220-0.png/512x512bb.jpg",
+   "minimumOsVersion": "15.1",
+   "trackViewUrl": "https://apps.apple.com/us/app/clipboard-manager-copy-paste/id6744930488?uo=4",
+   "primaryGenreName": "Productivity",
+   "supportedDevices": [
+    "MacDesktop-MacDesktop"
+   ],
+   "features": []
+  },
+  {
+   "wrapperType": "software",
+   "kind": "software",
+   "trackId": 1514741180,
+   "trackName": "Clipboard - Paste Keyboard",
+   "bundleId": "com.zeus.EasyCopy",
+   "version": "4.1.1",
+   "price": 0.0,
+   "formattedPrice": "Free",
+   "sellerName": "秀平 罗",
+   "artistName": "秀平 罗",
+   "description": "Clipboard is a cross-platform clipboard efficiency tool that supports synchronizing all clipboard and checklist records across iCloud on iPhone, iPad and Mac devices. You can use it to store a variety",
+   "artworkUrl512": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/d6/5f/5a/d65f5a99-af7e-99f9-47c3-2b25853e1691/AppIcon-0-0-1x_U007emarketing-0-0-0-8-0-0-85-220.png/512x512bb.jpg",
+   "minimumOsVersion": "15.0",
+   "trackViewUrl": "https://apps.apple.com/us/app/clipboard-paste-keyboard/id1514741180?uo=4",
+   "primaryGenreName": "Productivity",
+   "supportedDevices": [
+    "MacDesktop-MacDesktop"
+   ],
+   "features": [
+    "iosUniversal"
+   ]
+  },
+  {
+   "wrapperType": "software",
+   "kind": "software",
+   "trackId": 1552536109,
+   "trackName": "PasteNow - Instant Clipboard",
+   "bundleId": "app.pastenow.PasteNow",
+   "version": "2.45",
+   "price": 0.0,
+   "formattedPrice": "Free",
+   "sellerName": "Hangzhou Tulading Technology Co., Ltd.",
+   "artistName": "Hangzhou Tulading Technology Co., Ltd.",
+   "description": "PasteNow is a cross-platform clipboard management tool that focuses on privacy and simplicity, it supports syncing clipboard records across all iOS and macOS devices via iCloud. You can use it to stor",
+   "artworkUrl512": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/92/bd/a8/92bda85e-4f52-bf93-b0b6-182f79153ed6/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/512x512bb.jpg",
+   "minimumOsVersion": "17.6",
+   "trackViewUrl": "https://apps.apple.com/us/app/pastenow-instant-clipboard/id1552536109?uo=4",
+   "primaryGenreName": "Utilities",
+   "supportedDevices": [
+    "MacDesktop-MacDesktop"
+   ],
+   "features": [
+    "iosUniversal"
+   ]
+  },
+  {
+   "wrapperType": "software",
+   "kind": "software",
+   "trackId": 1639795583,
+   "trackName": "Clipboard Manager - OneTap",
+   "bundleId": "com.ZoZoApp.ZoZoApp",
+   "version": "10.3",
+   "price": 0.0,
+   "formattedPrice": "Free",
+   "sellerName": "Alexander Picard",
+   "artistName": "Alexander Picard",
+   "description": "At OneTap, our mission is to reinvent how we share content and utilize the keyboard on our iOS devices. OneTap Keyboard elevates your iOS experience with innovative OneTap Keyboard Shortcuts, transfor",
+   "artworkUrl512": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/e2/fd/8a/e2fd8afa-d014-b179-9882-692219ec5645/AppIcon-0-0-1x_U007epad-0-1-85-220.png/512x512bb.jpg",
+   "minimumOsVersion": "16.0",
+   "trackViewUrl": "https://apps.apple.com/us/app/clipboard-manager-onetap/id1639795583?uo=4",
+   "primaryGenreName": "Utilities",
+   "supportedDevices": [
+    "MacDesktop-MacDesktop"
+   ],
+   "features": [
+    "iosUniversal"
+   ]
+  }
+ ]
+}

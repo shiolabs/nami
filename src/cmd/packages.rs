@@ -338,12 +338,12 @@ pub(crate) fn info(root: &std::path::Path, packages: Vec<String>, json: bool, sc
             items.extend(flathub::info(id));
             continue;
         }
-        // An App Store app: Apple's word on it, by its id.
-        if let Some(id) = crate::appstore::id(a) {
-            match crate::appstore::info(id, &installed) {
-                Some(i) => items.push(i),
-                None if !json => eprintln!("{a}: the App Store has no Mac app {id} (in this Mac's store)"),
-                None => {}
+        // An App Store app: Apple's word on it, by its name or id.
+        if crate::appstore::is_appstore(a) {
+            match crate::appstore::info(&crate::appstore::normal(a), &installed) {
+                Ok(i) => items.push(i),
+                Err(why) if !json => eprintln!("{a}: {why}"),
+                Err(_) => {}
             }
             continue;
         }
@@ -547,6 +547,8 @@ pub(crate) fn install(store: &Store, profiles: &Profiles, packages: Vec<String>)
                 crate::formulae::approve(a, c.unwrap_or_default());
                 a.to_string()
             }
+            // An App Store app by its name is written as the name's slug (`appstore:final-cut-pro`).
+            _ if crate::appstore::is_appstore(&p) => crate::appstore::normal(&p),
             // A tap's cask said yes to at a commit: set up at that commit, which nami.lock keeps.
             _ => match casks::split_approved(&p) {
                 (a, Some(c)) => {
@@ -638,6 +640,7 @@ pub(crate) fn install(store: &Store, profiles: &Profiles, packages: Vec<String>)
 }
 
 pub(crate) fn remove(store: &Store, profiles: &Profiles, packages: Vec<String>) -> Result<()> {
+    let packages: Vec<String> = packages.into_iter().map(|p| if crate::appstore::is_appstore(&p) { crate::appstore::normal(&p) } else { p }).collect();
     let managed = match profiles.managed_config()? {
         None if profiles.is_system() && profile::is_root() && system_config().exists() => Some(system_config()),
         m => m,

@@ -1,4 +1,10 @@
-//! Mac App Store apps: `- appstore:497799835` (Xcode) in a person's user.nami.yaml.
+//! Mac App Store apps: `- appstore:xcode` (or by its id, `- appstore:497799835`) in a person's
+//! user.nami.yaml.
+//!
+//! A name is the app's App Store name as a slug (`final-cut-pro`), or the part of it before a
+//! tagline (`pages` for "Pages: Create Documents"). It's found with Apple's search in this Mac's
+//! store (`resolve`): one app of that name is it; two or more are refused, with their ids.
+//! nami.lock keeps the id a name was found as, so later applies don't search again.
 //!
 //! The App Store installs them, through `mas` (nixpkgs' mas, else its signed release from
 //! GitHub, pinned by sha256): nami never sees or asks for an Apple Account password. An app
@@ -8,15 +14,15 @@
 //! to do.
 //!
 //! The App Store installs only an app's current version, into /Applications, and updates it
-//! itself (unless that's turned off in its settings). nami.lock keeps the app id (its entry)
-//! and the version installed; `apply --locked` installs the current one and says so.
+//! itself (unless that's turned off in its settings). nami.lock keeps the app id and the
+//! version installed (`appstore:<id>-<version>`); `apply --locked` installs the current one and says so.
 //! `nami upgrade` runs `mas upgrade` for the apps the file lists. Removing one moves it to the
 //! Trash (`mas uninstall`), but only an app nami installed: one that was there before is left.
 //! Names are found with Apple's iTunes Search API (`entity=macSoftware`), in this Mac's store.
 //! On Linux, appstore: entries are left out, so one user.nami.yaml does for both.
 
 use std::collections::BTreeMap;
-use std::io::{BufRead, BufReader, Read};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -47,6 +53,117 @@ pub fn valid_id(s: &str) -> bool {
     !s.is_empty() && s.len() <= 15 && !s.starts_with('0') && s.bytes().all(|b| b.is_ascii_digit())
 }
 
+/// An App Store name, as a file lists it: lowercase letters and digits, words joined by hyphens
+/// (`final-cut-pro`). Digits alone are an id.
+pub fn valid_name(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 100 && !s.bytes().all(|b| b.is_ascii_digit()) && slugify(s) == s
+}
+
+/// A name as a slug: lowercase, what isn't a letter or digit a hyphen, one at most between words.
+pub fn slugify(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.chars().flat_map(char::to_lowercase) {
+        if c.is_alphanumeric() {
+            out.push(c);
+        } else if !out.is_empty() && !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    out.trim_end_matches('-').to_string()
+}
+
+/// The slugs an App Store name answers to: all of it, and the part before a tagline
+/// ("Pages: Create Documents" is `pages-create-documents` and `pages`).
+pub fn slugs_of(name: &str) -> Vec<String> {
+    let mut out = vec![slugify(name)];
+    let cut = [":", " – ", " — ", " - "].iter().filter_map(|sep| name.find(sep)).min();
+    if let Some(at) = cut {
+        let base = slugify(&name[..at]);
+        if !base.is_empty() && !out.contains(&base) {
+            out.push(base);
+        }
+    }
+    out
+}
+
+/// `appstore:<what was typed>` as a file lists it: an id unchanged, a name as its slug.
+pub fn normal(p: &str) -> String {
+    match id(p) {
+        Some(i) if !valid_id(i) && !slugify(i).is_empty() => format!("{PREFIX}{}", slugify(i)),
+        _ => p.to_string(),
+    }
+}
+
+/// What a name comes to among the App Store's apps.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Resolved {
+    One(App),
+    /// Distinct apps of that name.
+    Several(Vec<App>),
+    /// No app of that name: the names of those found instead, closest first.
+    None(Vec<String>),
+}
+
+/// The app among `apps` (a search's) that a name is: a Mac app's; when no Mac app has the name,
+/// an iPhone and iPad app's (which mas can't install, so the install says that of it).
+pub fn resolve_in(slug: &str, apps: &[App]) -> Resolved {
+    let named = |ios: bool| -> Vec<App> {
+        let mut out: Vec<App> = Vec::new();
+        for a in apps.iter().filter(|a| a.ios == ios && slugs_of(&a.name).iter().any(|s| s == slug)) {
+            if !out.iter().any(|b| b.id == a.id) {
+                out.push(a.clone());
+            }
+        }
+        out
+    };
+    let mut found = named(false);
+    if found.is_empty() {
+        found = named(true);
+    }
+    match found.len() {
+        1 => Resolved::One(found.remove(0)),
+        0 => {
+            // Mac apps whose name has the name's words first, then the rest, as the search ranked them.
+            let words: Vec<&str> = slug.split('-').collect();
+            let has = |a: &App| words.iter().all(|w| slugify(&a.name).split('-').any(|x| x.starts_with(w)));
+            let mut names: Vec<String> = Vec::new();
+            for a in apps.iter().filter(|a| !a.ios && has(a)).chain(apps.iter().filter(|a| !a.ios && !has(a))) {
+                if !names.contains(&a.name) && names.len() < 5 {
+                    names.push(a.name.clone());
+                }
+            }
+            Resolved::None(names)
+        }
+        _ => Resolved::Several(found),
+    }
+}
+
+/// The app a name is, in this Mac's store: Apple's search for its words, with Apple's own apps
+/// that its search can miss.
+pub fn resolve(slug: &str) -> Result<Resolved> {
+    let apps = search_all(&slug.replace('-', " "), 50, true)?;
+    Ok(resolve_in(slug, &apps))
+}
+
+/// What's said when a name isn't one app: the apps of that name, or the closest names found.
+pub fn unresolved(slug: &str, r: &Resolved) -> String {
+    match r {
+        Resolved::One(_) => String::new(),
+        Resolved::Several(apps) => {
+            let rows: Vec<String> = apps.iter().map(|a| format!("  {}  {PREFIX}{}  ({})", a.name, a.id, a.seller.as_deref().unwrap_or("seller unknown"))).collect();
+            format!("{} App Store apps are named {slug}:\n{}\nList the one you want by its id, as `- {PREFIX}{}  # {}`", apps.len(), rows.join("\n"), apps[0].id, apps[0].name)
+        }
+        Resolved::None(names) if names.is_empty() => format!("this Mac's App Store ({}) has no Mac app named {slug}", country().to_uppercase()),
+        Resolved::None(names) => format!("this Mac's App Store ({}) has no Mac app named {slug}. Closest: {}", country().to_uppercase(), names.join(", ")),
+    }
+}
+
+/// The id nami.lock has for a listed app (its entry is `appstore:<id>-<version>`).
+pub fn locked_id(old: &crate::lock::Lock, listed: &str) -> Option<String> {
+    let i = old.packages.get(listed)?.name.strip_prefix(PREFIX)?.split('-').next()?;
+    valid_id(i).then(|| i.to_string())
+}
+
 /// `appstore:497799835-16.2`: what tells an App Store app's profile entry from others.
 pub fn entry_name(id: &str, version: &str) -> String {
     let v: String = version.chars().map(|c| if c.is_ascii_alphanumeric() || "+-._".contains(c) { c } else { '_' }).collect();
@@ -57,8 +174,10 @@ pub fn is_entry(e: &Entry) -> bool {
     e.attr.starts_with(PREFIX)
 }
 
+/// The app's id, from its entry's name (`appstore:497799835-16.2`): a name entry has it there too.
 pub fn entry_id(e: &Entry) -> Option<&str> {
-    id(&e.attr)
+    let from_name = e.name.strip_prefix(PREFIX).and_then(|n| n.split('-').next()).filter(|i| valid_id(i));
+    from_name.or_else(|| id(&e.attr).filter(|i| valid_id(i)))
 }
 
 pub fn entry_version(e: &Entry) -> String {
@@ -80,8 +199,9 @@ pub fn current_only(name: &str, now: &str, locked: &str) -> String {
 pub fn check_entry(p: &str, system: bool) -> Option<(crate::config::Severity, String, Option<String>)> {
     use crate::config::Severity;
     let i = id(p)?;
-    if !valid_id(i) {
-        return Some((Severity::Error, format!("{p}: an App Store app is named by its id, as appstore:497799835 (Xcode)"), Some("`nami search <word>` finds them, on a Mac".into())));
+    if !valid_id(i) && !valid_name(i) {
+        let hint = if slugify(i).is_empty() { "`nami search <word>` finds them, on a Mac".to_string() } else { format!("write it as {PREFIX}{}", slugify(i)) };
+        return Some((Severity::Error, format!("{p}: an App Store app is listed by its name in lowercase, words joined by hyphens (appstore:final-cut-pro), or by its id (appstore:424389933)"), Some(hint)));
     }
     if system {
         return Some((Severity::Error, format!("{p}: App Store apps are each person's (their Apple Account's)"), Some("list it in your user.nami.yaml".into())));
@@ -220,7 +340,7 @@ fn cache_dir() -> Option<PathBuf> {
     Some(base.join("nami/appstore"))
 }
 
-/// An answer kept a day, by what was asked (`lookup-<id>-<country>`).
+/// An answer kept a day, by what was asked (`lookup-<id>-<country>`, `search-<term>-<hash>-<limit>-<country>`).
 fn cached(key: &str, url: &str) -> Result<Value> {
     let file = cache_dir().map(|d| d.join(format!("{key}.json")));
     if let Some(f) = &file
@@ -253,6 +373,11 @@ pub fn lookup(id: &str) -> Result<Option<App>> {
 
 /// Mac apps whose name matches `term`, in this Mac's store.
 pub fn search(term: &str, limit: usize) -> Result<Vec<App>> {
+    search_all(term, limit, false)
+}
+
+/// The same; `all` keeps iPhone and iPad apps too.
+fn search_all(term: &str, limit: usize, all: bool) -> Result<Vec<App>> {
     let term = term.trim().to_lowercase();
     if term.chars().count() < 2 {
         return Ok(Vec::new());
@@ -260,8 +385,8 @@ pub fn search(term: &str, limit: usize) -> Result<Vec<App>> {
     let cc = country();
     let key: String = term.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).take(60).collect();
     let q: String = term.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
-    let v = cached(&format!("search-{key}-{}-{cc}", crate::catalog::sha256_hex(term.as_bytes()).get(..8).unwrap_or_default()), &format!("{}/search?term={q}&entity=macSoftware&limit={}&country={cc}", api(), limit.clamp(1, 50)))?;
-    let mut found = parse_results(&v, false);
+    let v = cached(&format!("search-{key}-{}-{}-{cc}", crate::catalog::sha256_hex(term.as_bytes()).get(..8).unwrap_or_default(), limit.clamp(1, 50)), &format!("{}/search?term={q}&entity=macSoftware&limit={}&country={cc}", api(), limit.clamp(1, 50)))?;
+    let mut found = parse_results(&v, all);
     // Apple's search leaves out some of Apple's own apps (Xcode for "xcode"): those whose name
     // the term starts, looked up by id, first.
     let mut own: Vec<App> = apple_apps_named(&term).filter(|id| !found.iter().any(|a| a.id == *id)).filter_map(|id| lookup(&id.to_string()).ok().flatten()).collect();
@@ -653,8 +778,38 @@ pub struct Wanted {
     pub id: String,
 }
 
-pub fn want(packages: &[String]) -> Vec<Wanted> {
-    packages.iter().filter_map(|p| Some(Wanted { listed: p.clone(), id: id(p).filter(|i| valid_id(i))?.to_string() })).collect()
+/// The file's App Store apps by id: a name is the id nami.lock has for it, else the app Apple's
+/// search finds of that name. A name that isn't one app comes back with why.
+pub fn want(packages: &[String], old: &crate::lock::Lock, locked: bool) -> (Vec<Wanted>, Vec<(String, String)>) {
+    want_with(packages, old, locked, resolve)
+}
+
+fn want_with(packages: &[String], old: &crate::lock::Lock, locked: bool, resolve: impl Fn(&str) -> Result<Resolved>) -> (Vec<Wanted>, Vec<(String, String)>) {
+    let (mut wanted, mut left) = (Vec::new(), Vec::new());
+    for p in packages {
+        let Some(i) = id(p) else { continue };
+        if valid_id(i) {
+            wanted.push(Wanted { listed: p.clone(), id: i.to_string() });
+            continue;
+        }
+        if !valid_name(i) {
+            continue;
+        }
+        if let Some(id) = locked_id(old, p) {
+            wanted.push(Wanted { listed: p.clone(), id });
+            continue;
+        }
+        if locked {
+            left.push((p.clone(), "it isn't in nami.lock (apply without --locked to add it)".into()));
+            continue;
+        }
+        match resolve(i) {
+            Ok(Resolved::One(a)) => wanted.push(Wanted { listed: p.clone(), id: a.id.to_string() }),
+            Ok(r) => left.push((p.clone(), unresolved(i, &r))),
+            Err(e) => left.push((p.clone(), format!("{e:#}"))),
+        }
+    }
+    (wanted, left)
 }
 
 pub struct Installed {
@@ -928,8 +1083,10 @@ pub fn add_to_search(items: &mut Vec<crate::query::Item>, q: &str, limit: usize,
     };
     let have = versions_of(installed);
     fetch_icons(&hits);
-    for a in hits {
-        let mut it = item(&a, have.get(&a.id.to_string()).map(String::as_str));
+    let shown: Vec<String> = hits.iter().map(|a| listed_as(a, &hits, installed)).collect();
+    for (a, attr) in hits.iter().zip(shown) {
+        let mut it = item(a, have.get(&a.id.to_string()).map(String::as_str));
+        it.attr = attr;
         let lower = a.name.to_lowercase();
         if let Some(same) = items.iter_mut().find(|i| i.source.is_none() && i.title.as_deref().is_some_and(|t| t.to_lowercase() == lower)) {
             same.also.push(it.attr.clone());
@@ -939,10 +1096,41 @@ pub fn add_to_search(items: &mut Vec<crate::query::Item>, q: &str, limit: usize,
     }
 }
 
-pub fn info(id: &str, installed: &[Entry]) -> Option<crate::query::Item> {
-    let a = lookup(id).ok().flatten()?;
+/// How a search shows an app: as the person's file lists it, else by its name when that name is
+/// this app alone among those found (`appstore:xcode`), else by its id.
+fn listed_as(a: &App, found: &[App], installed: &[Entry]) -> String {
+    let id = a.id.to_string();
+    if let Some(e) = installed.iter().find(|e| entry_id(e) == Some(id.as_str())) {
+        return e.attr.clone();
+    }
+    slugs_of(&a.name)
+        .into_iter()
+        .rev()
+        .find(|s| valid_name(s) && matches!(resolve_in(s, found), Resolved::One(ref b) if b.id == a.id))
+        .map_or_else(|| format!("{PREFIX}{id}"), |s| format!("{PREFIX}{s}"))
+}
+
+/// `nami info appstore:xcode` (or `appstore:497799835`): Apple's word on the app. A name is the
+/// app the person's profile has for it, else the one Apple's search finds.
+pub fn info(listed: &str, installed: &[Entry]) -> std::result::Result<crate::query::Item, String> {
+    let i = id(listed).unwrap_or_default();
+    let id = if valid_id(i) {
+        i.to_string()
+    } else if !valid_name(i) {
+        return Err(format!("an App Store app is listed by its name in lowercase, words joined by hyphens ({})", normal(listed)));
+    } else if let Some(have) = installed.iter().find(|e| e.attr == listed).and_then(entry_id) {
+        have.to_string()
+    } else {
+        match resolve(i).map_err(|e| format!("{e:#}"))? {
+            Resolved::One(a) => a.id.to_string(),
+            r => return Err(unresolved(i, &r)),
+        }
+    };
+    let a = lookup(&id).map_err(|e| format!("{e:#}"))?.ok_or_else(|| format!("the App Store has no Mac app {id} (in this Mac's store)"))?;
     fetch_icons(std::slice::from_ref(&a));
-    Some(item(&a, versions_of(installed).get(id).map(String::as_str)))
+    let mut it = item(&a, versions_of(installed).get(&id).map(String::as_str));
+    it.attr = listed.to_string();
+    Ok(it)
 }
 
 pub fn list_item(e: &Entry) -> Option<crate::query::Item> {
@@ -1011,7 +1199,8 @@ mod tests {
         assert_eq!(e.name, "appstore:497799835-16.2__beta_");
         assert!(is_entry(&e));
         assert_eq!(entry_version(&Entry { name: entry_name("497799835", "16.2"), ..e.clone() }), "16.2");
-        assert_eq!(want(&["ripgrep".into(), "appstore:497799835".into(), "appstore:x".into()]), [Wanted { listed: "appstore:497799835".into(), id: "497799835".into() }]);
+        let (w, left) = want_with(&["ripgrep".into(), "appstore:497799835".into(), "appstore:X Y".into()], &crate::lock::Lock::default(), false, |s| panic!("searched for {s}"));
+        assert_eq!((w, left), (vec![Wanted { listed: "appstore:497799835".into(), id: "497799835".into() }], Vec::new()));
     }
 
     /// Apple's lookup of Xcode: free, its version, the macOS it needs, its page without the tracking.
@@ -1135,10 +1324,139 @@ mod tests {
     #[test]
     fn check_says_where_they_go() {
         use crate::config::Severity;
-        assert_eq!(check_entry("appstore:xcode", false).map(|c| c.0), Some(Severity::Error));
+        let wrong = check_entry("appstore:Final Cut Pro", false).unwrap();
+        assert_eq!((wrong.0, wrong.2.as_deref()), (Severity::Error, Some("write it as appstore:final-cut-pro")));
+        assert_eq!(check_entry("appstore:0497", false).map(|c| c.0), Some(Severity::Error));
         assert!(check_entry("appstore:497799835", true).is_some_and(|c| c.0 == Severity::Error && c.1.contains("each person's")));
-        if !crate::index::MAC {
+        assert!(check_entry("appstore:xcode", true).is_some_and(|c| c.0 == Severity::Error && c.1.contains("each person's")));
+        if crate::index::MAC {
+            assert_eq!(check_entry("appstore:xcode", false), None);
+        } else {
             assert_eq!(check_entry("appstore:497799835", false).map(|c| c.0), Some(Severity::Note));
+            assert!(check_entry("appstore:xcode", false).is_some_and(|c| c.0 == Severity::Note && c.1.contains("left out on Linux")));
         }
+    }
+
+    #[test]
+    fn names_are_slugs() {
+        assert_eq!(slugify("Final Cut Pro"), "final-cut-pro");
+        assert_eq!(slugify("Things 3"), "things-3");
+        assert_eq!(slugify("  Todoist: To-Do List & Calendar "), "todoist-to-do-list-calendar");
+        assert_eq!(slugify("Sorted³ - Calendar"), "sorted³-calendar");
+        assert_eq!(slugify("--"), "");
+        assert!(valid_name("xcode") && valid_name("final-cut-pro") && valid_name("1password-7"));
+        assert!(!valid_name("Xcode") && !valid_name("final--cut") && !valid_name("-x") && !valid_name("x-") && !valid_name("497799835") && !valid_name(""));
+        assert_eq!(normal("appstore:Final Cut Pro"), "appstore:final-cut-pro");
+        assert_eq!(normal("appstore:xcode"), "appstore:xcode");
+        assert_eq!(normal("appstore:497799835"), "appstore:497799835");
+        // `nami install appstore:"Final Cut Pro"` writes the name's slug into the file.
+        let text = "packages:\n  - ripgrep\n";
+        let mut after = text.to_string();
+        for op in crate::config::add_package(text, &normal("appstore:Final Cut Pro")).unwrap() {
+            after = crate::config_edit::apply(&after, &op).unwrap();
+        }
+        assert_eq!(after, "packages:\n  - ripgrep\n  - appstore:final-cut-pro\n");
+    }
+
+    /// A name answers to all of an App Store name, and to the part before its tagline.
+    #[test]
+    fn taglines_are_cut() {
+        assert_eq!(slugs_of("Pages: Create Documents"), ["pages-create-documents", "pages"]);
+        assert_eq!(slugs_of("CopyClip - Clipboard History"), ["copyclip-clipboard-history", "copyclip"]);
+        assert_eq!(slugs_of("Paste – Limitless Clipboard"), ["paste-limitless-clipboard", "paste"]);
+        assert_eq!(slugs_of("Xcode"), ["xcode"]);
+        assert_eq!(slugs_of("To-Do: Lists"), ["to-do-lists", "to-do"], "a hyphen inside a word isn't a tagline");
+    }
+
+    fn found(fixture_name: &str) -> Vec<App> {
+        parse_results(&fixture(fixture_name), true)
+    }
+
+    /// Apple's search for "pages" gives Pages, Numbers and Keynote: only Pages is `pages`.
+    #[test]
+    fn one_app_of_that_name_is_it() {
+        let Resolved::One(a) = resolve_in("pages", &found("search-pages.json")) else { panic!() };
+        assert_eq!((a.id, a.name.as_str()), (361309726, "Pages: Create Documents"));
+        let Resolved::One(a) = resolve_in("pages-create-documents", &found("search-pages.json")) else { panic!() };
+        assert_eq!(a.id, 361309726);
+        // A Mac app's name comes before an iPad app's with the same start ("Final Cut Pro: Create Video").
+        let Resolved::One(a) = resolve_in("final-cut-pro", &found("search-final-cut-pro.json")) else { panic!() };
+        assert_eq!(a.id, 424389933);
+        let Resolved::One(a) = resolve_in("things-3", &found("search-things.json")) else { panic!() };
+        assert_eq!(a.id, 904280696);
+        assert!(matches!(resolve_in("microsoft-word", &found("search-pages.json")), Resolved::One(ref a) if a.id == 462054704));
+    }
+
+    /// Two Mac apps named CopyClip: refused, each with its id and seller.
+    #[test]
+    fn two_apps_of_that_name_are_refused() {
+        let r = resolve_in("copyclip", &found("search-copyclip.json"));
+        let Resolved::Several(apps) = &r else { panic!("{r:?}") };
+        assert_eq!(apps.iter().map(|a| a.id).collect::<Vec<_>>(), [595191960, 1443858830]);
+        let said = unresolved("copyclip", &r);
+        assert!(said.starts_with("2 App Store apps are named copyclip:\n"), "{said}");
+        assert!(said.contains("  CopyClip - Clipboard History  appstore:595191960  (FIPLAB Ltd)\n"), "{said}");
+        assert!(said.contains("appstore:1443858830"), "{said}");
+        assert!(said.ends_with("List the one you want by its id, as `- appstore:595191960  # CopyClip - Clipboard History`"), "{said}");
+        // Not fuzzy: "copyclip-2" is CopyClip 2 alone.
+        assert!(matches!(resolve_in("copyclip-2", &found("search-copyclip.json")), Resolved::One(ref a) if a.id == 1020812363));
+    }
+
+    #[test]
+    fn no_app_of_that_name_says_the_closest() {
+        let r = resolve_in("microsoft", &found("search-pages.json"));
+        assert_eq!(r, Resolved::None(vec!["Microsoft Word".into(), "Microsoft Excel".into(), "Microsoft PowerPoint".into(), "iMovie".into()]));
+        let said = unresolved("microsoft", &r);
+        assert!(said.contains("has no Mac app named microsoft. Closest: Microsoft Word, Microsoft Excel, Microsoft PowerPoint, iMovie"), "{said}");
+        assert!(unresolved("zzz", &Resolved::None(Vec::new())).ends_with("has no Mac app named zzz"));
+        assert!(matches!(resolve_in("pag", &found("search-pages.json")), Resolved::None(_)), "only whole names");
+    }
+
+    /// A name nami.lock has is its id there, with no search; one it hasn't is searched for, once.
+    #[test]
+    fn the_lock_keeps_a_names_id() {
+        let mut old = crate::lock::Lock::default();
+        old.packages.insert("appstore:xcode".into(), crate::lock::Locked { name: "appstore:497799835-16.2".into(), paths: Vec::new(), rev: None, inputs: Vec::new() });
+        assert_eq!(locked_id(&old, "appstore:xcode").as_deref(), Some("497799835"));
+        let listed: Vec<String> = ["appstore:xcode", "appstore:424389933", "ripgrep", "appstore:Bad Name"].map(String::from).to_vec();
+        let (w, left) = want_with(&listed, &old, false, |s| panic!("searched for {s}"));
+        assert_eq!(w, [Wanted { listed: "appstore:xcode".into(), id: "497799835".into() }, Wanted { listed: "appstore:424389933".into(), id: "424389933".into() }]);
+        assert!(left.is_empty());
+
+        let listed: Vec<String> = ["appstore:pages", "appstore:copyclip", "appstore:microsoft"].map(String::from).to_vec();
+        let asked = std::cell::RefCell::new(Vec::new());
+        let (w, left) = want_with(&listed, &old, false, |s| {
+            asked.borrow_mut().push(s.to_string());
+            Ok(resolve_in(s, &[found("search-pages.json"), found("search-copyclip.json")].concat()))
+        });
+        assert_eq!(asked.into_inner(), ["pages", "copyclip", "microsoft"]);
+        assert_eq!(w, [Wanted { listed: "appstore:pages".into(), id: "361309726".into() }]);
+        assert_eq!(left.iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>(), ["appstore:copyclip", "appstore:microsoft"]);
+        assert!(left[0].1.starts_with("2 App Store apps are named copyclip"));
+
+        // --locked: a name nami.lock hasn't is left out, not searched for.
+        let (w, left) = want_with(&["appstore:pages".to_string()], &old, true, |s| panic!("searched for {s}"));
+        assert!(w.is_empty() && left[0].1.contains("isn't in nami.lock"));
+
+        // What's installed for a name keeps its id, in the profile and in nami.lock.
+        let i = installed(&Wanted { listed: "appstore:xcode".into(), id: "497799835".into() }, "16.2");
+        assert_eq!((i.entry.attr.as_str(), i.lock.name.as_str()), ("appstore:xcode", "appstore:497799835-16.2"));
+        assert_eq!(entry_id(&i.entry), Some("497799835"));
+        assert_eq!(entry_version(&i.entry), "16.2");
+        old.packages.insert("appstore:xcode".into(), i.lock.clone());
+        assert_eq!(entries(&[Wanted { listed: "appstore:xcode".into(), id: "497799835".into() }], &old)[0].name, "appstore:497799835-16.2");
+    }
+
+    /// A search shows an app by its name when that name is it alone among those found.
+    #[test]
+    fn a_search_shows_names() {
+        let hits = parse_results(&fixture("search-copyclip.json"), false);
+        let shown: Vec<String> = hits.iter().map(|a| listed_as(a, &hits, &[])).collect();
+        assert_eq!(shown[..3], ["appstore:copyclip-clipboard-history", "appstore:copyclip-2", "appstore:copyclip-clipboard-manager"]);
+        let hits = parse_results(&fixture("lookup-xcode.json"), false);
+        assert_eq!(listed_as(&hits[0], &hits, &[]), "appstore:xcode");
+        // As the person's file lists it, when they have it.
+        let have = Entry { attr: "appstore:497799835".into(), name: entry_name("497799835", "16.2"), paths: Vec::new() };
+        assert_eq!(listed_as(&hits[0], &hits, &[have]), "appstore:497799835");
     }
 }

@@ -292,7 +292,9 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
     }
     let config = if index::MAC { mac_only(config, file) } else { config };
     let (config, cask_wanted) = casks_of(config, index.as_ref(), file, &left_out);
-    let (config, appstore_wanted, formula_wanted) = mac_sources_of(config, file, &left_out, profiles.is_system());
+    let (config, appstore_listed, formula_wanted) = mac_sources_of(config, file, &left_out, profiles.is_system());
+    // An App Store app by name is the id nami.lock has for it, else the one Apple's search finds.
+    let (appstore_wanted, appstore_unfound) = if appstore_listed.is_empty() { (Vec::new(), Vec::new()) } else { appstore::want(&appstore_listed, &old_lock, locked) };
     tell::set_cleanup(config.cleanup.unwrap_or_default().words(), profiles.is_system() && profile::is_root());
     if !dry_run && cleanup::space_low(&store.phys(store::STORE_DIR)) {
         clean_up_early(store, profiles, &config);
@@ -591,6 +593,9 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
         wanted.extend(casks::entries(&cask_wanted, &old_lock));
         wanted.extend(formulae::entries(&formula_wanted, &old_lock));
         wanted.extend(appstore::entries(&appstore_wanted, &old_lock));
+        for (p, why) in &appstore_unfound {
+            eprintln!("{}: leaving out {p}: {why}", file.display());
+        }
         return dry_run_report(store, profiles, file, &wanted, units.as_ref(), etc_files.as_ref());
     }
     let (from_flathub, flathub_left, flathub_now) = flathub::install_pinned(&from_flathub, &old_lock.flathub, upgrade);
@@ -628,7 +633,8 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
         locked_now.insert(f.entry.attr.clone(), f.lock);
         wanted.push(f.entry);
     }
-    let (from_appstore, appstore_left) = appstore::install(store, &appstore_wanted, &old_lock, upgrade, locked);
+    let (from_appstore, mut appstore_left) = appstore::install(store, &appstore_wanted, &old_lock, upgrade, locked);
+    appstore_left.extend(appstore_unfound);
     for a in from_appstore {
         locked_now.insert(a.entry.attr.clone(), a.lock);
         wanted.push(a.entry);
@@ -919,7 +925,7 @@ fn casks_of(mut config: Config, index: Option<&Index>, file: &std::path::Path, l
 
 /// Take the file's App Store apps and Homebrew formulae out of its packages: a Mac installs them,
 /// Linux leaves them out with a line. App Store apps are a person's (their Apple Account's).
-fn mac_sources_of(mut config: Config, file: &std::path::Path, left_out: &[(String, String)], system: bool) -> (Config, Vec<appstore::Wanted>, Vec<formulae::Wanted>) {
+fn mac_sources_of(mut config: Config, file: &std::path::Path, left_out: &[(String, String)], system: bool) -> (Config, Vec<String>, Vec<formulae::Wanted>) {
     let ours = |p: &String| appstore::is_appstore(p) || formulae::is_formula(p);
     if !index::MAC {
         let (macs, packages): (Vec<String>, Vec<String>) = config.packages.into_iter().partition(ours);
@@ -937,7 +943,7 @@ fn mac_sources_of(mut config: Config, file: &std::path::Path, left_out: &[(Strin
         eprintln!("{}: leaving out {}: App Store apps are each person's (their Apple Account's): list them in your user.nami.yaml", file.display(), tell::and_list(&stores));
         return (config, Vec::new(), formulae::want(&formulae));
     }
-    (config, appstore::want(&stores), formulae::want(&formulae))
+    (config, stores, formulae::want(&formulae))
 }
 
 /// A nami file as a change's last line names it: `your user.nami.yaml`, `system.nami.yaml`.
@@ -1249,12 +1255,12 @@ mod tests {
     /// leaves them out; an App Store app in system.nami.yaml is left out on a Mac too.
     #[test]
     fn app_store_apps_and_formulae_are_taken_apart() {
-        let text = "packages:\n  - ripgrep\n  - appstore:497799835\n  - formula:blueutil\n  - formula:ada/tools/hello-cli\n";
+        let text = "packages:\n  - ripgrep\n  - appstore:497799835\n  - appstore:final-cut-pro\n  - formula:blueutil\n  - formula:ada/tools/hello-cli\n";
         let config = config::load_text(text, "user.nami.yaml", std::path::Path::new(".")).unwrap();
         let (left, stores, formulae) = mac_sources_of(config, std::path::Path::new("user.nami.yaml"), &[], false);
         assert_eq!(left.packages, ["ripgrep"]);
         if index::MAC {
-            assert_eq!(stores.iter().map(|w| w.id.as_str()).collect::<Vec<_>>(), ["497799835"]);
+            assert_eq!(stores, ["appstore:497799835", "appstore:final-cut-pro"]);
             assert_eq!(formulae.iter().map(|w| w.name.as_str()).collect::<Vec<_>>(), ["blueutil", "ada/tools/hello-cli"]);
             let config = config::load_text(text, "system.nami.yaml", std::path::Path::new(".")).unwrap();
             let (_, stores, formulae) = mac_sources_of(config, std::path::Path::new("system.nami.yaml"), &[], true);
