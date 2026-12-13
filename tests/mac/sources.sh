@@ -26,6 +26,8 @@ nami apply >/dev/null 2>&1 || nami apply
 cp "$uf" "$work/user.was"
 lock=$(dirname "$uf")/nami.lock
 
+# Homebrew builds blueutil for Apple silicon only.
+if [ "$(uname -m)" = arm64 ]; then
 step "formula:blueutil: search, info"
 nami search blueutil | tee "$work/f.log"
 # (Where nixpkgs has blueutil ready-built for this Mac, search shows nixpkgs' instead.)
@@ -57,6 +59,13 @@ nami undo
 hash -r
 command -v blueutil >/dev/null || fail "nami undo didn't bring blueutil back"
 blueutil --version
+else
+step "formula:blueutil on an Intel Mac: Homebrew has no bottle, so nami refuses it"
+cp "$uf" "$work/user.before-f"
+! nami install formula:blueutil > "$work/f.log" 2>&1 || fail "formula:blueutil installed on an Intel Mac, with no bottle for one"
+cat "$work/f.log"
+cmp -s "$uf" "$work/user.before-f" || fail "user.nami.yaml changed"
+fi
 
 step "formula:jq in a prefix of its own: relocated, signed again, running"
 own=$work/brew

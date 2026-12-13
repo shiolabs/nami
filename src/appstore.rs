@@ -402,17 +402,23 @@ impl Mas {
             .spawn()
             .with_context(|| format!("running {}", self.0.display()))?;
         let (out, err) = (child.stdout.take().context("mas's output")?, child.stderr.take().context("mas's errors")?);
+        // What it said so far, readable without waiting for its pipes to close: a sudo it
+        // started can keep them open after mas is stopped.
+        let said = Arc::new(std::sync::Mutex::new(String::new()));
         let reader = |mut r: Box<dyn Read + Send>| {
             let heard = heard.clone();
+            let said = said.clone();
             std::thread::spawn(move || {
-                let (mut all, mut line, mut buf) = (String::new(), String::new(), [0u8; 4096]);
+                let (mut line, mut buf) = (String::new(), [0u8; 4096]);
                 while let Ok(n) = r.read(&mut buf) {
                     if n == 0 {
                         break;
                     }
                     heard.store(started.elapsed().as_secs(), Ordering::Relaxed);
                     let text = String::from_utf8_lossy(&buf[..n]);
-                    all.push_str(&text);
+                    if let Ok(mut all) = said.lock() {
+                        all.push_str(&text);
+                    }
                     for c in text.chars() {
                         if c == '\n' {
                             if shown && !line.trim().is_empty() {
@@ -427,7 +433,6 @@ impl Mas {
                 if shown && !line.trim().is_empty() {
                     crate::say!("  mas: {}", strip_escapes(&line));
                 }
-                all
             })
         };
         let (a, b) = (reader(Box::new(out)), reader(Box::new(err)));
@@ -444,7 +449,10 @@ impl Mas {
             }
             std::thread::sleep(std::time::Duration::from_millis(200));
         };
-        let mut text = format!("{}{}", a.join().unwrap_or_default(), b.join().unwrap_or_default());
+        if !quiet {
+            let _ = (a.join(), b.join());
+        }
+        let mut text = said.lock().map(|t| t.clone()).unwrap_or_default();
         if quiet {
             text.push_str(QUIET_WORDS);
         }
