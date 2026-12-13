@@ -33,7 +33,7 @@ pub(crate) fn check_text(file: &std::path::Path, text: &str, base: Option<PathBu
     let text = text.to_string();
     let base = base.unwrap_or_else(|| file.parent().filter(|p| !p.as_os_str().is_empty() && file.as_os_str() != "-").unwrap_or(std::path::Path::new(".")).to_path_buf());
     let system = is_system_config(file) || file.file_name().is_some_and(|n| oldnames::is_named(n, config::SYSTEM_FILE));
-    let mut diags = if is_system_config(file) {
+    let mut diags = if system {
         config::check_tier(&text, &base, index, config::Tier::System)
     } else if file == personal_config() {
         config::check_tier(&text, &base, index, config::Tier::User)
