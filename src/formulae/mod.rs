@@ -1139,7 +1139,9 @@ fn installed_versions(installed: &[Entry]) -> BTreeMap<String, String> {
 
 pub fn add_to_search(items: &mut Vec<crate::query::Item>, q: &str, limit: usize, index: &crate::index::Index, installed: &[Entry]) {
     let Some(list) = list() else { return };
-    let ready = |n: &str| index.get(n).is_ok_and(crate::casks::ready_built);
+    // nixpkgs' program of the same name stands in for the formula only when this search shows it.
+    let shown = |n: &str| items.iter().any(|i| i.source.is_none() && (i.name == n || i.attr == n || i.program.as_deref() == Some(n)));
+    let ready = |n: &str| shown(n) && index.get(n).is_ok_and(crate::casks::ready_built);
     let hits = search_list(list, q, limit, |s| ready(&s.name) || s.executables.iter().any(|e| ready(e)));
     let have = installed_versions(installed);
     items.extend(hits.into_iter().map(|s| item(s, have.get(&s.name).map(String::as_str))));

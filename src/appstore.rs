@@ -373,6 +373,11 @@ fn find_mas_binary(dir: &Path) -> Option<PathBuf> {
     walk(dir, 0)
 }
 
+/// How long mas may say nothing at all before it's stopped.
+const QUIET: std::time::Duration = std::time::Duration::from_secs(120);
+/// Added to what mas said when it was stopped for saying nothing.
+pub const QUIET_WORDS: &str = "\n(nami stopped mas: it said nothing for 2 minutes)\n";
+
 /// What a run of mas said and how it ended.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ran {
@@ -381,8 +386,14 @@ pub struct Ran {
 }
 
 impl Mas {
-    /// Its words are shown as they come (dimmed) and kept, to be read after.
+    /// Its words are shown as they come (dimmed) and kept, to be read after. mas that says
+    /// nothing at all, not even a step of its progress, for `QUIET` is stopped: the App Store
+    /// waits then for something nobody at this terminal can give (a sign-in, a dialog).
     fn run(&self, args: &[&str], shown: bool) -> Result<Ran> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        use std::sync::Arc;
+        let started = std::time::Instant::now();
+        let heard = Arc::new(AtomicU64::new(0));
         let mut child = Command::new(&self.0)
             .args(args)
             .stdin(Stdio::inherit())
@@ -391,23 +402,53 @@ impl Mas {
             .spawn()
             .with_context(|| format!("running {}", self.0.display()))?;
         let (out, err) = (child.stdout.take().context("mas's output")?, child.stderr.take().context("mas's errors")?);
-        let reader = |r: Box<dyn Read + Send>| {
+        let reader = |mut r: Box<dyn Read + Send>| {
+            let heard = heard.clone();
             std::thread::spawn(move || {
-                let mut all = String::new();
-                for line in BufReader::new(r).lines().map_while(Result::ok) {
-                    if shown && !line.trim().is_empty() {
-                        crate::say!("  mas: {}", strip_escapes(&line));
+                let (mut all, mut line, mut buf) = (String::new(), String::new(), [0u8; 4096]);
+                while let Ok(n) = r.read(&mut buf) {
+                    if n == 0 {
+                        break;
                     }
-                    all.push_str(&line);
-                    all.push('\n');
+                    heard.store(started.elapsed().as_secs(), Ordering::Relaxed);
+                    let text = String::from_utf8_lossy(&buf[..n]);
+                    all.push_str(&text);
+                    for c in text.chars() {
+                        if c == '\n' {
+                            if shown && !line.trim().is_empty() {
+                                crate::say!("  mas: {}", strip_escapes(&line));
+                            }
+                            line.clear();
+                        } else {
+                            line.push(c);
+                        }
+                    }
+                }
+                if shown && !line.trim().is_empty() {
+                    crate::say!("  mas: {}", strip_escapes(&line));
                 }
                 all
             })
         };
         let (a, b) = (reader(Box::new(out)), reader(Box::new(err)));
-        let status = child.wait()?;
-        let text = format!("{}{}", a.join().unwrap_or_default(), b.join().unwrap_or_default());
-        Ok(Ran { code: status.code(), out: text })
+        let mut quiet = false;
+        let status = loop {
+            if let Some(s) = child.try_wait()? {
+                break Some(s);
+            }
+            if started.elapsed().as_secs().saturating_sub(heard.load(Ordering::Relaxed)) >= QUIET.as_secs() {
+                let _ = child.kill();
+                let _ = child.wait();
+                quiet = true;
+                break None;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        };
+        let mut text = format!("{}{}", a.join().unwrap_or_default(), b.join().unwrap_or_default());
+        if quiet {
+            text.push_str(QUIET_WORDS);
+        }
+        Ok(Ran { code: status.and_then(|s| s.code()), out: text })
     }
 
     pub fn installed(&self) -> Result<Vec<Have>> {
@@ -512,6 +553,9 @@ pub enum Failure {
 pub fn classify(ran: &Ran, paid: bool) -> Option<Failure> {
     if ran.code == Some(0) && !ran.out.contains("Error:") {
         return None;
+    }
+    if ran.out.contains(QUIET_WORDS.trim()) {
+        return Some(Failure::Other("it said nothing for 2 minutes, so nami stopped it. The App Store may be waiting for you to sign in: open the App Store, sign in, then try again".into()));
     }
     let t = ran.out.to_lowercase();
     let has = |words: &[&str]| words.iter().any(|w| t.contains(w));
@@ -925,6 +969,15 @@ pub fn newer(a: &str, b: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn mas_stopped_for_saying_nothing_says_to_sign_in() {
+        let ran = Ran { code: None, out: format!("Installing...{QUIET_WORDS}") };
+        match classify(&ran, false) {
+            Some(Failure::Other(why)) => assert!(why.contains("sign in"), "{why}"),
+            other => panic!("{other:?}"),
+        }
+    }
+
     #[test]
     fn apples_own_apps_by_the_start_of_their_name() {
         assert_eq!(apple_apps_named("xcode").collect::<Vec<_>>(), vec![497799835]);
