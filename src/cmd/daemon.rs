@@ -16,7 +16,7 @@ use crate::{bundle_app, daemon, flathub, profile, store, style};
 pub(crate) fn changes_system(command: &Command) -> bool {
     match command {
         // Flathub's apps and bundles are each person's own, never the computer's.
-        Command::Install { packages, .. } | Command::Remove { packages, .. } if !packages.is_empty() && packages.iter().all(|p| flathub::is_flathub(p) || bundle_app::is_entry(p)) => false,
+        Command::Install { packages, .. } | Command::Remove { packages, .. } if !packages.is_empty() && packages.iter().all(|p| flathub::is_flathub(p) || bundle_app::is_entry(p) || crate::appstore::is_appstore(p)) => false,
         Command::Install { system, .. } | Command::Remove { system, .. } => *system,
         Command::Rollback { system: true, .. } | Command::Gc { dry_run: false, auto: false, mine: false, .. } | Command::SystemInit { .. } | Command::SystemUse { .. } => true,
         Command::Upgrade { dry_run, system, .. } => !dry_run && *system,

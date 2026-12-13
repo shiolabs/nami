@@ -347,13 +347,13 @@ pub fn icon(path: Option<&std::path::Path>, name: &str, size: f32) -> gpui::AnyE
 /// A found app's icon: a cask or Flathub app without a picture gets its title's first letter,
 /// an AUR package its name's.
 pub fn app_icon(f: &crate::nami::Found, size: f32) -> gpui::AnyElement {
-    let title = if f.cask() || f.flathub() { f.title.as_deref() } else { None };
+    let title = if f.cask() || f.flathub() || f.appstore() { f.title.as_deref() } else { None };
     let attr = if f.aur() { f.attr.trim_start_matches("aur:") } else { &f.attr };
     icon_named(f.icon.as_deref(), attr, title, size)
 }
 
 fn from_elsewhere(name: &str) -> bool {
-    name.starts_with("cask:") || name.starts_with("flathub:")
+    name.starts_with("cask:") || name.starts_with("flathub:") || name.starts_with("appstore:") || name.starts_with("formula:")
 }
 
 /// The letter an app without a picture is shown with: its name's first, never its source's
@@ -367,7 +367,7 @@ pub fn letter(name: &str) -> String {
 fn letter_source(name: &str) -> &str {
     match name.split_once(':') {
         Some(("flathub", id)) => id.rsplit('.').next().unwrap_or(id),
-        Some(("cask", token)) => token,
+        Some(("cask" | "formula", token)) => token.rsplit('/').next().unwrap_or(token),
         Some(("github", path)) => path.trim_end_matches('/').rsplit('/').next().unwrap_or(path),
         _ => name,
     }
@@ -473,9 +473,9 @@ pub fn effect_tag(label: impl Into<gpui::SharedString>) -> Div {
     div().flex_none().h(px(18.)).px(px(6.)).flex().items_center().rounded(px(5.)).border_1().border_color(color::hairline()).text_size(px(text::CAPTION)).font_weight(FontWeight::MEDIUM).text_color(rgb(color::muted())).child(label)
 }
 
-/// A tag as it's shown: nami's word, with "experimental" (an AUR package's) said as a label.
+/// A tag as it's shown: nami's word.
 pub fn tag_said(t: gpui::SharedString) -> gpui::SharedString {
-    if t.as_ref() == "experimental" { "Experimental".into() } else { t }
+    t
 }
 
 /// After a name: where it comes from (its source's mark; a community package's repo too), and
@@ -488,7 +488,7 @@ pub fn marks(key: &str, f: &crate::nami::Found) -> Div {
 pub type Pick = std::rc::Rc<dyn Fn(&str, &mut gpui::Window, &mut gpui::App)>;
 
 /// What a program from more than one source says on its AUR mark.
-pub const AUR_MARK_SAID: &str = "From the AUR · Experimental";
+pub const AUR_MARK_SAID: &str = "From the AUR · built on this computer";
 
 /// `marks`; a program from more than one source has each source's mark, the recommended
 /// first, and with `pick` a mark opens that source's page.

@@ -137,7 +137,7 @@ pub struct Listing {
     pub effect_tags: Vec<String>,
 }
 
-fn without_ref(address: &str) -> &str {
+pub fn without_ref(address: &str) -> &str {
     let a = address.split('#').next().unwrap_or(address);
     match a.rfind('@') {
         Some(i) if i > a.find(':').unwrap_or(0) => &a[..i],
@@ -505,6 +505,17 @@ pub struct Shown {
     /// What it does besides installing its program, here (crate::effects).
     pub effects: Vec<crate::effects::Effect>,
     pub effect_tags: Vec<String>,
+    /// The packages it lists by path or address, and theirs in turn, each with what it does:
+    /// installing it sets them up too.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub includes: Vec<Included>,
+}
+
+/// A package another lists, and what it does here.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct Included {
+    pub address: String,
+    pub effects: Vec<crate::effects::Effect>,
 }
 
 /// The most of one file a recipe's entry carries.
@@ -645,6 +656,11 @@ pub fn show(store: &Store, address: &str, system: bool) -> Result<Shown> {
 
 /// The same, at `commit` when given: the one its repo is pinned at, or the one said yes to.
 pub fn show_at(store: &Store, address: &str, system: bool, commit: Option<&str>) -> Result<Shown> {
+    show_once(store, address, system, commit, &mut std::collections::BTreeSet::new())
+}
+
+fn show_once(store: &Store, address: &str, system: bool, commit: Option<&str>, seen: &mut std::collections::BTreeSet<String>) -> Result<Shown> {
+    seen.insert(without_ref(address).to_string());
     anyhow::ensure!(is_recipe_address(address), "{address}: a community package is written github:owner/repo/packages/<name>");
     let (repo, path) = repo_and_path(address).ok_or_else(|| anyhow!("{address}: not a GitHub repo's folder"))?;
     let at = match commit {
@@ -673,10 +689,88 @@ pub fn show_at(store: &Store, address: &str, system: bool, commit: Option<&str>)
     let mut effects = crate::effects::of_text(&text, scope, crate::index::MAC);
     crate::effects::resolve_programs(&mut effects, crate::index::Index::load(store).ok().as_ref());
     effects.push(crate::effects::Effect::Source { address: address.to_string(), commit: shown.commit.clone(), reviewed: false });
-    shown.effects = crate::effects::here(effects, crate::nami_os::here(), !matches!(crate::services::backend(store.root()), crate::services::Backend::Unsupported(_)));
-    shown.effect_tags = crate::effects::tags(&shown.effects);
+    let systemd = !matches!(crate::services::backend(store.root()), crate::services::Backend::Unsupported(_));
+    shown.effects = crate::effects::here(effects, crate::nami_os::here(), systemd);
+    // The packages it lists, by path in its repo or by address: what they do is said too.
+    let root = dir.ancestors().nth(path.split('/').filter(|c| !c.is_empty()).count()).unwrap_or(&dir).to_path_buf();
+    let index = crate::index::Index::load(store).ok();
+    let here = |text: &str| {
+        let mut e = crate::effects::of_text(text, scope, crate::index::MAC);
+        crate::effects::resolve_programs(&mut e, index.as_ref());
+        crate::effects::here(e, crate::nami_os::here(), systemd)
+    };
+    shown.includes = included(&mut |entry| show_once(store, entry, system, None, seen).map(|s| (s.effects, s.includes)), &here, without_ref(address), &dir, &root, &text)?;
+    let all: Vec<crate::effects::Effect> = shown.effects.iter().chain(shown.includes.iter().flat_map(|i| &i.effects)).cloned().collect();
+    shown.effect_tags = crate::effects::tags(&all);
     shown.file = if system { crate::config::SYSTEM_FILE.into() } else { crate::config::USER_FILE.into() };
     Ok(shown)
+}
+
+/// The packages the package file `text` (at `address`, in `dir` of the repo at `root`) lists
+/// by path or address, and theirs in turn, each once, with what each does (`effects_of` its
+/// text). `remote`: another repo's package, read with what it lists. A path out of the repo is
+/// refused, as `nami apply` refuses it.
+fn included(
+    remote: &mut dyn FnMut(&str) -> Result<(Vec<crate::effects::Effect>, Vec<Included>)>,
+    effects_of: &dyn Fn(&str) -> Vec<crate::effects::Effect>,
+    address: &str,
+    dir: &Path,
+    root: &Path,
+    text: &str,
+) -> Result<Vec<Included>> {
+    let mut out: Vec<Included> = Vec::new();
+    let mut seen = std::collections::BTreeSet::from([address.to_string()]);
+    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let mut todo = vec![(address.to_string(), dir.to_path_buf(), text.to_string())];
+    while let Some((at, folder, text)) = todo.pop() {
+        for entry in listed_packages(&text) {
+            if crate::build::Builder::is_recipe(&entry) {
+                let real = folder.join(&entry).canonicalize().map_err(|_| anyhow!("{at}: lists {entry}, which isn't in its repo"))?;
+                anyhow::ensure!(real.starts_with(&root), "{at}: lists {entry}: a package from a repo lists the packages of that repo by path, others by address");
+                let name = joined(&at, &entry);
+                if !seen.insert(name.clone()) {
+                    continue;
+                }
+                let theirs = std::fs::read_to_string(crate::oldnames::find_in(&real, crate::build::RECIPE_FILE)).map_err(|_| anyhow!("{at}: lists {entry}, which has no package file"))?;
+                let mut effects = effects_of(&theirs);
+                // A setup key no effect says is said anyway, as for the package itself.
+                let (_, setup) = crate::build::split_package(&theirs).map_err(|e| anyhow!("{name}: {e}"))?;
+                for k in setup.keys().filter_map(Value::as_str).filter(|k| !["services", "files", "groups", "name"].contains(k)) {
+                    if !effects.iter().any(|e| crate::effects::key_of(e) == Some(k)) {
+                        effects.push(crate::effects::Effect::Setting { key: k.to_string(), text: format!("also sets {k}: (read it in its {})", crate::build::RECIPE_FILE) });
+                    }
+                }
+                out.push(Included { address: name.clone(), effects });
+                todo.push((name, real, theirs));
+            } else if is_recipe_address(&entry) && seen.insert(without_ref(&entry).to_string()) {
+                let (effects, more) = remote(&entry)?;
+                out.push(Included { address: entry.clone(), effects });
+                out.extend(more.into_iter().filter(|i| seen.insert(without_ref(&i.address).to_string())));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The entries of a package file's `packages:`, as written (`- name: {...}` by its name).
+fn listed_packages(text: &str) -> Vec<String> {
+    let Ok(v): Result<Value, _> = crate::yaml_text::from_str(text) else { return Vec::new() };
+    strings(v.get("packages"))
+}
+
+/// `github:ada/x/packages/stack` and `../web`: `github:ada/x/packages/web`.
+pub fn joined(dir: &str, rel: &str) -> String {
+    let mut parts: Vec<&str> = dir.split('/').collect();
+    for c in rel.split('/') {
+        match c {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            c => parts.push(c),
+        }
+    }
+    parts.join("/")
 }
 
 /// What a catalog package (or a package folder of your own) does here, for `nami package show <name>`.
@@ -725,7 +819,7 @@ pub fn said(s: &Shown, paint: crate::style::Paint) -> String {
     }
     // A setup key no effect says is said anyway: nothing it sets up goes unsaid.
     let unsaid: Vec<&String> = s.other.iter().filter(|k| !s.effects.iter().any(|e| crate::effects::key_of(e) == Some(k.as_str()))).collect();
-    if s.effects.is_empty() && unsaid.is_empty() {
+    if s.effects.is_empty() && unsaid.is_empty() && s.includes.iter().all(|i| i.effects.is_empty()) {
         out += "Installs its program, and nothing else.\n";
     } else {
         out += &format!("{}\n", p.bold("Effects"));
@@ -734,6 +828,16 @@ pub fn said(s: &Shown, paint: crate::style::Paint) -> String {
         }
         for k in unsaid {
             out += &format!("  also sets {k}: (read it in its {})\n", crate::build::RECIPE_FILE);
+        }
+        // What the packages it lists do, each under its address.
+        for i in &s.includes {
+            out += &format!("  {}, which it lists:\n", i.address);
+            if i.effects.is_empty() {
+                out += "    installs its program, and nothing else\n";
+            }
+            for e in &i.effects {
+                out += &format!("    {}\n", crate::effects::line(e));
+            }
         }
     }
     if !s.file.is_empty() {
@@ -1271,6 +1375,51 @@ mod tests {
         assert!(text.contains("  writes /etc/systemd/system/hello-greeter.service (0644 root:root)"), "{text}");
         assert!(text.contains("  source github:ada/nami-packages/packages/hello-service @ 0123456, not reviewed by nami"), "{text}");
         assert!(text.contains("Goes into system.nami.yaml, for everyone on this computer"), "{text}");
+    }
+
+    /// A package that lists others: the question says what each of them does too, a package of
+    /// another repo with its source; a path out of its repo is refused.
+    #[test]
+    fn the_question_says_what_the_packages_it_lists_do() {
+        let root = std::env::temp_dir().join(format!("nami-community-stack-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for (p, text) in [
+            ("stack", "packages:\n  - ../web\n  - ../api\n  - git\n  - github:bob/more/packages/db\n"),
+            ("web", "extends: busybox\npackages: [../api]\nservices:\n  - web:\n      run: busybox httpd -f\n"),
+            ("api", "extends: socat\nsetuid: [bin/socat]\nlogin:\n  su: [auth sufficient pam_permit.so]\nfiles:\n  /etc/api.conf: x\n"),
+        ] {
+            std::fs::create_dir_all(root.join("packages").join(p)).unwrap();
+            std::fs::write(root.join("packages").join(p).join("package.nami.yaml"), text).unwrap();
+        }
+        let of = |t: &str| crate::effects::of_text(t, crate::effects::Scope::System, false);
+        let asked = std::cell::RefCell::new(Vec::new());
+        let mut remote = |a: &str| {
+            asked.borrow_mut().push(a.to_string());
+            Ok((vec![crate::effects::Effect::Source { address: a.into(), commit: "89abcdef0123456789abcdef0123456789abcdef".into(), reviewed: false }], Vec::new()))
+        };
+        let text = std::fs::read_to_string(root.join("packages/stack/package.nami.yaml")).unwrap();
+        let includes = included(&mut remote, &of, "github:ada/x/packages/stack", &root.join("packages/stack"), &root, &text).unwrap();
+        assert_eq!(*asked.borrow(), ["github:bob/more/packages/db"]);
+        let names: Vec<&str> = includes.iter().map(|i| i.address.as_str()).collect();
+        assert_eq!(names, ["github:ada/x/packages/web", "github:ada/x/packages/api", "github:bob/more/packages/db"], "each once");
+        let s = Shown { address: "github:ada/x/packages/stack".into(), repo: "ada/x".into(), name: "stack".into(), includes, ..Default::default() };
+        let said = said(&s, crate::style::Paint(false));
+        for want in [
+            "  github:ada/x/packages/web, which it lists:\n    systemd system unit web.service — enabled, started at boot, runs as a dynamic user\n",
+            "    setuid root: bin/socat",
+            "    login (PAM) rules for su: auth sufficient pam_permit.so",
+            "    writes /etc/api.conf (0644 root:root)",
+            "  github:bob/more/packages/db, which it lists:\n    source github:bob/more/packages/db @ 89abcde, not reviewed by nami\n",
+        ] {
+            assert!(said.contains(want), "{want} not in {said}");
+        }
+        assert!(!said.contains("nothing else"), "{said}");
+        // Out of its repo: refused.
+        std::fs::create_dir_all(root.join("elsewhere")).unwrap();
+        std::fs::write(root.join("elsewhere/package.nami.yaml"), "files:\n  /etc/x: y\n").unwrap();
+        let e = included(&mut remote, &of, "github:ada/x/packages/stack", &root.join("packages/stack"), &root.join("packages"), "packages: [../../elsewhere]\n").unwrap_err().to_string();
+        assert!(e.contains("lists the packages of that repo by path"), "{e}");
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

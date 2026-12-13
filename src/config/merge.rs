@@ -283,7 +283,13 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
         own = Value::Mapping(Default::default());
     }
     versioned_packages(&mut own, name)?;
-    resolve_names(&mut own, base);
+    // A package's bare names are the catalog's; the top file's and a set's look in packages/ first.
+    let by_name = if is_package_nami(name) {
+        super::read::resolve_package_names(&mut own, base, repo.is_some())
+    } else {
+        resolve_names(&mut own, base);
+        Vec::new()
+    };
     old_outputs(&mut own, name);
     let scope = scope.unwrap_or_else(|| Scope::of(name, &own));
     if kind != Kind::Project {
@@ -327,15 +333,20 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
     // is the catalog's package of its name, set up.
     // A recipe folder in a repo (`github:ada/recipes/packages/fzf`, a community recipe) is one
     // of these too: its repo pinned as a layer's, it's built and set up from its files there.
-    let mut folders: Vec<(String, std::path::PathBuf, String, Option<std::path::PathBuf>)> = Vec::new();
+    let mut folders: Vec<(String, std::path::PathBuf, String, Option<std::path::PathBuf>, bool)> = Vec::new();
     let mut own_setup = serde_yaml::Mapping::new();
     if depth == 0 {
         OWN_SETUP.with(|o| o.borrow_mut().clear());
+        CHAIN.with(|c| c.borrow_mut().clear());
+        SET_UP.with(|s| s.borrow_mut().clear());
+        NAMED.with(|s| s.borrow_mut().clear());
+        SET_UP_HERE.with(|s| s.borrow_mut().clear());
     }
     if let Some(list) = own.get_mut("packages").and_then(Value::as_sequence_mut) {
         for p in list.iter_mut() {
             let remote = p.as_str().filter(|p| crate::community::is_recipe_address(p)).map(String::from);
             let mut from_repo = None;
+            let named = p.as_str().is_some_and(|p| by_name.iter().any(|b| b == p));
             let (path, dir) = match &remote {
                 Some(address) => {
                     let (root, file) = layers.fetch_recipe(address).map_err(|e| anyhow::anyhow!("{name}: {address}: {e:#}"))?;
@@ -349,6 +360,11 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
                 None => {
                     let Some(path) = p.as_str().filter(|p| crate::build::Builder::is_recipe(p) && !is_set_file(p)).map(String::from) else { continue };
                     let dir = base.join(&path);
+                    // A package from a repo lists that repo's packages by path, never this computer's.
+                    if let Some(r) = repo {
+                        let inside = dir.canonicalize().ok().zip(r.canonicalize().ok()).is_none_or(|(d, r)| d.starts_with(r));
+                        anyhow::ensure!(inside, "{name}: {path}: a package from a repo lists the packages of that repo by path, others by address");
+                    }
                     (path, dir)
                 }
             };
@@ -378,6 +394,9 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
                 let pkg = program.clone().or(own_name).or(folder).ok_or_else(|| anyhow::anyhow!("{name}: {path}: which package? (name:)"))?;
                 FOLDERS.with(|f| f.borrow_mut().insert(crate::index::split_version(&pkg).0.to_string(), setup.clone()));
                 crate::package_settings::remember(&[&path, crate::index::split_version(&pkg).0], crate::index::split_version(&pkg).0, &text);
+                if let Some(real) = dir.canonicalize().ok().filter(|_| !named) {
+                    NAMED.with(|n| n.borrow_mut().insert(real, crate::index::split_version(&pkg).0.to_string()));
+                }
                 *p = Value::String(pkg);
             } else if let Some(folder) = dir.canonicalize().ok().and_then(|d| d.file_name().map(|f| f.to_string_lossy().into_owned())) {
                 // One that builds its program can still be a desktop, like niri.
@@ -388,7 +407,7 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
                 anyhow::bail!("{name}: {path}/package.nami.yaml: {k}: a package only adds; {k}: goes in the file that lists it");
             }
             // Even with nothing to set up, its checks.nami.yaml comes along.
-            folders.push((label, dir, serde_yaml::to_string(&Value::Mapping(setup))?, from_repo));
+            folders.push((label, dir, serde_yaml::to_string(&Value::Mapping(setup))?, from_repo, named));
         }
     }
     // How deep each package is listed, so for single values the nearer one wins.
@@ -427,36 +446,59 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
     let mut merged = Value::Mapping(Default::default());
     // What it lists sits side by side: none wins, so where two differ this file must say.
     let mut siblings: Vec<(String, Value)> = Vec::new();
-    for (label, dir, text, from_repo) in &folders {
+    for (label, dir, text, from_repo, named) in &folders {
         let source = match from_repo {
             Some(root) => repo_source(layers, root, &dir.join("package.nami.yaml")),
             None => top_source(label, dir),
         };
-        let repo = from_repo.as_deref().or(repo);
-        let (value, its_own) = match scope {
-            Scope::System => load_in(text, label, &source, dir, depth + 1, layers, repo, kind, Some(Scope::System))?,
-            Scope::User => {
-                let (value, mine) = load_in(text, label, &source, dir, depth + 1, layers, repo, kind, Some(Scope::User))?;
-                (personal_part(value, label), mine)
+        // How messages name it: from the top file's folder, or by its repo's address.
+        let said = match (depth, from_repo, repo) {
+            (0, _, _) | (_, Some(_), _) => label.clone(),
+            (_, None, Some(_)) => format!("{}/package.nami.yaml", crate::community::joined(name.trim_end_matches("/package.nami.yaml"), label.trim_end_matches("/package.nami.yaml"))),
+            (_, None, None) => {
+                let (full, top) = (absolute(dir), TOP.with(|t| t.borrow().clone()));
+                let shown = if full.starts_with(&top) { relative_to(&full, &top) } else { full.display().to_string() };
+                format!("{shown}/package.nami.yaml")
             }
         };
+        let repo = from_repo.as_deref().or(repo);
+        // A package that lists itself in turn, through others, is refused: it would never end.
+        let real = dir.canonicalize().unwrap_or_else(|_| dir.clone());
+        let chain: Vec<(std::path::PathBuf, String)> = CHAIN.with(|c| c.borrow().clone());
+        if let Some(at) = chain.iter().position(|(d, _)| *d == real) {
+            let names: Vec<String> = chain[at..].iter().map(|(_, n)| n.clone()).chain([chain[at].1.clone()]).collect();
+            anyhow::bail!("{name}: {}: these packages list each other in a circle: {}; take one of them out of the list", said.trim_end_matches("/package.nami.yaml"), names.join(" → "));
+        }
+        let short = real.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_else(|| said.clone());
+        CHAIN.with(|c| c.borrow_mut().push((real.clone(), short)));
+        let loaded = match scope {
+            Scope::System => load_in(text, label, &source, dir, depth + 1, layers, repo, kind, Some(Scope::System)),
+            Scope::User => load_in(text, label, &source, dir, depth + 1, layers, repo, kind, Some(Scope::User)).map(|(value, mine)| (personal_part(value, label), mine)),
+        };
+        CHAIN.with(|c| c.borrow_mut().pop());
+        let (value, its_own) = loaded?;
         siblings.push((label.clone(), value.clone()));
-        // A recipe the top file lists itself (its own folder, or one from a repo it said yes
-        // to) sets up its files and services on any Linux, as the file's own do, with the
-        // programs it lists (what its services run): what nami's packages set up, and what
-        // those programs set up in turn, stays namiOS's.
-        if depth == 0 && scope == Scope::System && !on_nami_os() {
+        // A package folder (your own, or one from a repo you said yes to) sets up its files and
+        // services on any Linux, as the file's own do, with the programs it lists (what its
+        // services run). A package it lists by path or address brings all of its setup the
+        // same way, each package once. nami's own packages, which list each other by name, and
+        // the setup nami has for a catalog program, stay namiOS's.
+        if scope == Scope::System && !on_nami_os() && !named && SET_UP.with(|s| s.borrow_mut().insert(real.clone())) {
             let mut its = serde_yaml::Mapping::new();
             for key in ["files", "services"] {
-                // Its own: not what it lists in turn.
+                // Its own, with what the packages it lists set up (its `mine` has both).
                 if let Some(v) = its_own.get(key).filter(|v| v.as_mapping().is_some_and(|m| !m.is_empty())) {
                     its.insert(key.into(), v.clone());
-                    OWN_SETUP.with(|o| o.borrow_mut().push(format!("{label}: {key}")));
+                    if own_key(text, key) {
+                        OWN_SETUP.with(|o| o.borrow_mut().push(format!("{said}: {key}")));
+                    }
                 }
             }
-            // The catalog's programs it lists, by name (a recipe it lists in turn stays namiOS's).
-            let programs: Vec<Value> = its_own.get("packages").and_then(Value::as_sequence).into_iter().flatten()
-                .filter(|p| p.as_str().is_some_and(super::is_plain_entry)).cloned().collect();
+            if let Some(n) = NAMED.with(|n| n.borrow().get(&real).cloned()) {
+                SET_UP_HERE.with(|s| s.borrow_mut().insert(n));
+            }
+            // The programs it lists, with those of the packages they list.
+            let programs: Vec<Value> = its_own.get("packages").and_then(Value::as_sequence).into_iter().flatten().cloned().collect();
             if !its.is_empty() && !programs.is_empty() {
                 its.insert("packages".into(), Value::Sequence(programs));
             }
@@ -467,9 +509,10 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
                     own_setup = m;
                 }
             }
-            // Groups are namiOS's alone: said, left out.
-            if its_own.get("groups").is_some_and(|g| g.as_mapping().is_some_and(|m| !m.is_empty())) {
-                OWN_SETUP.with(|o| o.borrow_mut().push(format!("{label}: groups (only on namiOS)")));
+            // Groups and the other keys only namiOS sets up: said, left out.
+            let left = only_nami_os_setup(text);
+            if !left.is_empty() {
+                OWN_SETUP.with(|o| o.borrow_mut().push(format!("{said}: {} (only on namiOS)", left.join(", "))));
             }
         }
         merged = merge(merged, value).map_err(|e| anyhow::anyhow!("{name}: {label}: {e}"))?;
@@ -531,6 +574,14 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
 thread_local! {
     /// What the top file's own recipes set up off namiOS ("./packages/caddy/package.nami.yaml: services").
     static OWN_SETUP: std::cell::RefCell<Vec<String>> = Default::default();
+    /// The package folders being read, outermost first, to refuse a circle.
+    static CHAIN: std::cell::RefCell<Vec<(std::path::PathBuf, String)>> = Default::default();
+    /// The package folders whose setup is taken off namiOS already: each once.
+    static SET_UP: std::cell::RefCell<std::collections::BTreeSet<std::path::PathBuf>> = Default::default();
+    /// A setup-only package folder -> the package name it's listed as.
+    static NAMED: std::cell::RefCell<std::collections::BTreeMap<std::path::PathBuf, String>> = Default::default();
+    /// The package names whose folder's setup applies off namiOS.
+    static SET_UP_HERE: std::cell::RefCell<std::collections::BTreeSet<String>> = Default::default();
     static TOP: std::cell::RefCell<std::path::PathBuf> = Default::default();
     static DEPTHS: std::cell::RefCell<std::collections::HashMap<String, usize>> = Default::default();
 }
@@ -552,10 +603,33 @@ fn on_nami_os() -> bool {
     TEST_ON_NAMI_OS.with(|c| c.get())
 }
 
-/// The setup the last file read takes from recipes it lists itself, off namiOS.
+/// The setup the last file read takes from the packages it lists, off namiOS.
 pub fn own_setup() -> Vec<String> {
     OWN_SETUP.with(|o| o.borrow().clone())
 }
+
+/// Whether the last file read applies the setup of the package folder listed as `name`, off
+/// namiOS: its services and files.
+pub fn set_up_here(name: &str) -> bool {
+    SET_UP_HERE.with(|s| s.borrow().contains(crate::index::split_version(name).0))
+}
+
+/// The setup keys a package file has that only namiOS sets up: all but files:, services: and packages:.
+fn only_nami_os_setup(text: &str) -> Vec<String> {
+    let Ok((_, setup)) = crate::build::split_package(text) else { return Vec::new() };
+    setup.iter()
+        .filter(|(_, v)| !v.is_null() && v.as_mapping().is_none_or(|m| !m.is_empty()) && v.as_sequence().is_none_or(|l| !l.is_empty()))
+        .filter_map(|(k, _)| k.as_str())
+        .filter(|k| !["files", "services", "packages", "name", "format", crate::build::FORKED_FROM].contains(k))
+        .map(String::from)
+        .collect()
+}
+
+/// Whether the package file itself has `key`, not only the packages it lists.
+fn own_key(text: &str, key: &str) -> bool {
+    crate::build::split_package(text).is_ok_and(|(_, s)| s.get(key).is_some_and(|v| v.as_mapping().is_some_and(|m| !m.is_empty()) || v.as_sequence().is_some_and(|l| !l.is_empty())))
+}
+
 
 fn note_depth(name: &str, depth: usize) {
     DEPTHS.with(|d| {

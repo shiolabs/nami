@@ -85,7 +85,19 @@ Zed, Claude Code and many other apps save to their settings file themselves. Thr
 
 Some apps save by writing a new file in place of the link. `nami apply`, `nami status` and the daily update take that file's changes into your `home/` file and link it again. When you changed the `home/` file too, the two are merged setting by setting, and your `home/` file wins where both changed the same setting. The app's version is then kept as `<file>.nami-backup`.
 
-nami merges JSON (with comments), TOML, YAML, INI, gitconfig and `.env` files setting by setting. Any other file, like a `.vimrc` or an `init.lua`, is taken whole.
+nami merges JSON (with comments), TOML, YAML, INI, gitconfig, `.env` and KDL files setting by setting. Any other file, like a `.vimrc` or an `init.lua`, is taken whole.
+
+### KDL files
+
+niri's and zellij's `config.kdl` are KDL files. In one, each node is a setting. A node's arguments and properties are its value. The nodes inside its `{ }` are settings of their own.
+
+nami matches the nodes of the two versions this way:
+
+- By name: `layout`, `gaps`, niri's bind `Mod+T`, zellij's mode `normal`.
+- By name and first argument, where a name repeats: `spawn-at-startup "waybar"`, `output "eDP-1"`, zellij's `bind "Ctrl g"`.
+- Whole, where a name repeats with the same first argument or with none, like niri's `window-rule` blocks. Nothing inside such a node is merged. When both versions changed the same one, the file gets both.
+
+The merged file is your `home/` file with the app's changes written into it. Its comments and layout stay. A node taken from the app's version brings that version's comments.
 
 ```sh
 nami home diff

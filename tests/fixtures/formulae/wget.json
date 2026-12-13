@@ -1,0 +1,187 @@
+{
+ "name": "wget",
+ "full_name": "wget",
+ "tap": "homebrew/core",
+ "oldnames": [],
+ "aliases": [],
+ "versioned_formulae": [],
+ "desc": "Internet file retriever",
+ "license": "GPL-3.0-or-later",
+ "homepage": "https://www.gnu.org/software/wget/",
+ "versions": {
+  "stable": "1.25.0",
+  "head": "HEAD",
+  "bottle": true
+ },
+ "patches": [
+  {
+   "strip": "p1",
+   "url": "https://gitlab.com/gnuwget/wget/-/commit/aaec8d52a06c46eeab570b8ef3e10760ebc66b7a.diff",
+   "sha256": "96aa2923ce9a12dbc2c82969705da4f72792816b087dbee19c04cd2cb2769ea8",
+   "type": "backport"
+  }
+ ],
+ "local_patch_checksums": {},
+ "revision": 2,
+ "version_scheme": 0,
+ "compatibility_version": 1,
+ "autobump": true,
+ "no_autobump_message": null,
+ "skip_livecheck": false,
+ "bottle": {
+  "stable": {
+   "rebuild": 0,
+   "root_url": "https://ghcr.io/v2/homebrew/core",
+   "manifest_sha256": "86645106ea591ef6135b4bef31035e26f0d51c077510538ebcec87515139b7a7",
+   "files": {
+    "arm64_golden_gate": {
+     "cellar": "/opt/homebrew/Cellar",
+     "url": "https://ghcr.io/v2/homebrew/core/wget/blobs/sha256:d89ea78fbc8ec79a80d52c7dcaa28e50c2bb435acd1470ee2cae4ef7646eff7e",
+     "sha256": "d89ea78fbc8ec79a80d52c7dcaa28e50c2bb435acd1470ee2cae4ef7646eff7e"
+    },
+    "arm64_tahoe": {
+     "cellar": "/opt/homebrew/Cellar",
+     "url": "https://ghcr.io/v2/homebrew/core/wget/blobs/sha256:38024004cafd418d1ce2e2cd6b11ecf8a5e6a24d2641ba624dd016bb650d2240",
+     "sha256": "38024004cafd418d1ce2e2cd6b11ecf8a5e6a24d2641ba624dd016bb650d2240"
+    },
+    "arm64_sequoia": {
+     "cellar": "/opt/homebrew/Cellar",
+     "url": "https://ghcr.io/v2/homebrew/core/wget/blobs/sha256:899cfc98a094aa22f54d7b46762f2e9529dfa621bc2103d2612747ad251c633c",
+     "sha256": "899cfc98a094aa22f54d7b46762f2e9529dfa621bc2103d2612747ad251c633c"
+    },
+    "arm64_linux": {
+     "cellar": "/home/linuxbrew/.linuxbrew/Cellar",
+     "url": "https://ghcr.io/v2/homebrew/core/wget/blobs/sha256:ba2ac22093f8e594a55574c7bf86a488dfe0a539faf5370d20fab3a3872d4254",
+     "sha256": "ba2ac22093f8e594a55574c7bf86a488dfe0a539faf5370d20fab3a3872d4254"
+    },
+    "x86_64_linux": {
+     "cellar": "/home/linuxbrew/.linuxbrew/Cellar",
+     "url": "https://ghcr.io/v2/homebrew/core/wget/blobs/sha256:32d971ac2d28eb31c50812004d459c597fbdd6691db82129e244b5e80c06f952",
+     "sha256": "32d971ac2d28eb31c50812004d459c597fbdd6691db82129e244b5e80c06f952"
+    }
+   }
+  }
+ },
+ "pour_bottle_only_if": null,
+ "keg_only": false,
+ "keg_only_reason": null,
+ "options": [],
+ "build_dependencies": [
+  "pkgconf"
+ ],
+ "dependencies": [
+  "libidn2",
+  "libpsl",
+  "openssl@4",
+  "gettext",
+  "libunistring"
+ ],
+ "test_dependencies": [],
+ "recommended_dependencies": [],
+ "optional_dependencies": [],
+ "no_linkage_dependencies": [],
+ "uses_from_macos": [],
+ "uses_from_macos_bounds": [],
+ "requirements": [],
+ "conflicts_with": [],
+ "conflicts_with_reasons": [],
+ "link_overwrite": [],
+ "installed": [],
+ "linked_keg": null,
+ "pinned": false,
+ "outdated": false,
+ "deprecated": false,
+ "deprecation_date": null,
+ "deprecation_reason": null,
+ "deprecation_replacement_formula": null,
+ "deprecation_replacement_cask": null,
+ "deprecate_args": null,
+ "disabled": false,
+ "disable_date": null,
+ "disable_reason": null,
+ "disable_replacement_formula": null,
+ "disable_replacement_cask": null,
+ "disable_args": null,
+ "post_install_steps": [],
+ "post_install_defined": false,
+ "service": null,
+ "tap_git_head": "ec383f7a7eab09a3cad9be3de8208b7920a8245b",
+ "ruby_source_path": "Formula/w/wget.rb",
+ "variations": {
+  "x86_64_linux": {
+   "dependencies": [
+    "libidn2",
+    "libpsl",
+    "openssl@4",
+    "util-linux",
+    "zlib-ng-compat"
+   ],
+   "head_dependencies": {
+    "build_dependencies": [
+     "autoconf",
+     "automake",
+     "xz",
+     "pkgconf"
+    ],
+    "dependencies": [
+     "libidn2",
+     "libpsl",
+     "openssl@4",
+     "util-linux",
+     "zlib-ng-compat"
+    ],
+    "test_dependencies": [],
+    "recommended_dependencies": [],
+    "optional_dependencies": [],
+    "no_linkage_dependencies": [],
+    "uses_from_macos": [],
+    "uses_from_macos_bounds": []
+   }
+  },
+  "arm64_linux": {
+   "dependencies": [
+    "libidn2",
+    "libpsl",
+    "openssl@4",
+    "util-linux",
+    "zlib-ng-compat"
+   ],
+   "head_dependencies": {
+    "build_dependencies": [
+     "autoconf",
+     "automake",
+     "xz",
+     "pkgconf"
+    ],
+    "dependencies": [
+     "libidn2",
+     "libpsl",
+     "openssl@4",
+     "util-linux",
+     "zlib-ng-compat"
+    ],
+    "test_dependencies": [],
+    "recommended_dependencies": [],
+    "optional_dependencies": [],
+    "no_linkage_dependencies": [],
+    "uses_from_macos": [],
+    "uses_from_macos_bounds": []
+   }
+  }
+ },
+ "executables": [
+  "wget"
+ ],
+ "github_packages_downloads": {
+  "source": "https://github.com/Homebrew/homebrew-core/pkgs/container/core%2Fwget",
+  "all_time": 23040453,
+  "last_30_days": 142443,
+  "start_date": "2026-11-12",
+  "end_date": "2026-12-11",
+  "fetched_at": "2026-12-12T00:58:19Z",
+  "analytics_30d": 23100,
+  "analytics_start_date": "2026-11-12",
+  "analytics_end_date": "2026-12-12",
+  "analytics_ratio": 6.17
+ }
+}

@@ -1,0 +1,123 @@
+{
+ "name": "jq",
+ "full_name": "jq",
+ "tap": "homebrew/core",
+ "oldnames": [],
+ "aliases": [],
+ "versioned_formulae": [],
+ "desc": "Lightweight and flexible command-line JSON processor",
+ "license": "MIT",
+ "homepage": "https://jqlang.github.io/jq/",
+ "versions": {
+  "stable": "1.8.2",
+  "head": "HEAD",
+  "bottle": true
+ },
+ "patches": [],
+ "local_patch_checksums": {},
+ "revision": 0,
+ "version_scheme": 0,
+ "compatibility_version": 1,
+ "autobump": true,
+ "no_autobump_message": null,
+ "skip_livecheck": false,
+ "bottle": {
+  "stable": {
+   "rebuild": 1,
+   "root_url": "https://ghcr.io/v2/homebrew/core",
+   "manifest_sha256": "7c28e4577c7de12e592984c2e7f37ce8d1e0fd0717ad6cdd9256fb216f50546b",
+   "files": {
+    "arm64_golden_gate": {
+     "cellar": ":any",
+     "url": "https://ghcr.io/v2/homebrew/core/jq/blobs/sha256:d048dd4c28d867e939065a3bc8209f37e2a5be3e2c18d18c8c7da8f4d1629a4a",
+     "sha256": "d048dd4c28d867e939065a3bc8209f37e2a5be3e2c18d18c8c7da8f4d1629a4a"
+    },
+    "arm64_tahoe": {
+     "cellar": ":any",
+     "url": "https://ghcr.io/v2/homebrew/core/jq/blobs/sha256:ca67c64d0aaf1e5472790ec2cc081ff7972316f27095d8a8aab81b3321247036",
+     "sha256": "ca67c64d0aaf1e5472790ec2cc081ff7972316f27095d8a8aab81b3321247036"
+    },
+    "arm64_sequoia": {
+     "cellar": ":any",
+     "url": "https://ghcr.io/v2/homebrew/core/jq/blobs/sha256:ef70e236f58a8a781436ee400f9bdf847ad7d12e75115871fb6a94b9214a1a41",
+     "sha256": "ef70e236f58a8a781436ee400f9bdf847ad7d12e75115871fb6a94b9214a1a41"
+    },
+    "arm64_sonoma": {
+     "cellar": ":any",
+     "url": "https://ghcr.io/v2/homebrew/core/jq/blobs/sha256:39f30266edd431962b606353091035a9cec9a61437252f448a3a8cf69dbc0551",
+     "sha256": "39f30266edd431962b606353091035a9cec9a61437252f448a3a8cf69dbc0551"
+    },
+    "sonoma": {
+     "cellar": ":any",
+     "url": "https://ghcr.io/v2/homebrew/core/jq/blobs/sha256:af9ddba2379910ceed96961891002b1c8c133f6f3f290ccb3d7c7d877dd4e9e9",
+     "sha256": "af9ddba2379910ceed96961891002b1c8c133f6f3f290ccb3d7c7d877dd4e9e9"
+    },
+    "arm64_linux": {
+     "cellar": ":any",
+     "url": "https://ghcr.io/v2/homebrew/core/jq/blobs/sha256:d67a00e578f6684163660fed1accb56ef87b01651e37dec737d362d09ece9eab",
+     "sha256": "d67a00e578f6684163660fed1accb56ef87b01651e37dec737d362d09ece9eab"
+    },
+    "x86_64_linux": {
+     "cellar": ":any",
+     "url": "https://ghcr.io/v2/homebrew/core/jq/blobs/sha256:631787d9b19df5e5557cc83f972080e541f543f8df2d1f212ca4290ff23e9764",
+     "sha256": "631787d9b19df5e5557cc83f972080e541f543f8df2d1f212ca4290ff23e9764"
+    }
+   }
+  }
+ },
+ "pour_bottle_only_if": null,
+ "keg_only": false,
+ "keg_only_reason": null,
+ "options": [],
+ "build_dependencies": [],
+ "dependencies": [
+  "oniguruma"
+ ],
+ "test_dependencies": [],
+ "recommended_dependencies": [],
+ "optional_dependencies": [],
+ "no_linkage_dependencies": [],
+ "uses_from_macos": [],
+ "uses_from_macos_bounds": [],
+ "requirements": [],
+ "conflicts_with": [],
+ "conflicts_with_reasons": [],
+ "link_overwrite": [],
+ "installed": [],
+ "linked_keg": null,
+ "pinned": false,
+ "outdated": false,
+ "deprecated": false,
+ "deprecation_date": null,
+ "deprecation_reason": null,
+ "deprecation_replacement_formula": null,
+ "deprecation_replacement_cask": null,
+ "deprecate_args": null,
+ "disabled": false,
+ "disable_date": null,
+ "disable_reason": null,
+ "disable_replacement_formula": null,
+ "disable_replacement_cask": null,
+ "disable_args": null,
+ "post_install_steps": [],
+ "post_install_defined": false,
+ "service": null,
+ "tap_git_head": "ec383f7a7eab09a3cad9be3de8208b7920a8245b",
+ "ruby_source_path": "Formula/j/jq.rb",
+ "variations": {},
+ "executables": [
+  "jq"
+ ],
+ "github_packages_downloads": {
+  "source": "https://github.com/Homebrew/homebrew-core/pkgs/container/core%2Fjq",
+  "all_time": 14696437,
+  "last_30_days": 264036,
+  "start_date": "2026-11-12",
+  "end_date": "2026-12-11",
+  "fetched_at": "2026-12-12T00:58:01Z",
+  "analytics_30d": 52210,
+  "analytics_start_date": "2026-11-12",
+  "analytics_end_date": "2026-12-12",
+  "analytics_ratio": 5.06
+ }
+}

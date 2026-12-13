@@ -11,7 +11,8 @@ store_mb=${2:-6000}
 if [ -n "${NAMI_TEST_INDEX:-}" ]; then
   nami update --from "$NAMI_TEST_INDEX" --unsigned >/dev/null || { echo "the catalog didn't load"; exit 1; }
 else
-  nami update >/dev/null || { echo "the catalog didn't load"; exit 1; }
+  # The catalog every computer updates to (`nami update` asks where from).
+  nami update --from https://namios.dev/menu/nixos-unstable >/dev/null || { echo "the catalog didn't load"; exit 1; }
 fi
 nami daemon 2>/tmp/daemon.log &
 sleep 1

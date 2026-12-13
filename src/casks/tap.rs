@@ -92,23 +92,28 @@ pub fn newest_commit(tap: &Tap) -> Result<String> {
 /// The cask's file at `commit`: `Casks/<token>.rb`, or `Casks/<first letter>/<token>.rb` in a
 /// tap that sorts them so.
 pub fn fetch(tap: &Tap, commit: &str) -> Result<String> {
-    ensure!(is_commit(commit), "{commit:?} isn't a commit");
     let first = &tap.token[..1];
-    for path in [format!("Casks/{}.rb", tap.token), format!("Casks/{first}/{}.rb", tap.token)] {
+    fetch_one_of(tap, commit, &[format!("Casks/{}.rb", tap.token), format!("Casks/{first}/{}.rb", tap.token)], "cask")
+}
+
+/// The first of `paths` the tap has at `commit` (a formula's or a cask's file): `what` it is.
+pub fn fetch_one_of(tap: &Tap, commit: &str, paths: &[String], what: &str) -> Result<String> {
+    ensure!(is_commit(commit), "{commit:?} isn't a commit");
+    for path in paths {
         let url = format!("{}/{}/{}/{commit}/{path}", raw(), tap.owner, tap.repo);
         match super::http().get(&url).call() {
             Ok(answer) => {
                 let mut data = Vec::new();
                 std::io::Read::read_to_end(&mut std::io::Read::take(answer.into_reader(), MAX_RB + 1), &mut data)?;
-                ensure!(data.len() as u64 <= MAX_RB, "{}'s cask file is bigger than a cask is", tap.address());
-                return String::from_utf8(data).with_context(|| format!("{}'s cask file isn't text", tap.address()));
+                ensure!(data.len() as u64 <= MAX_RB, "{}'s {what} file is bigger than a {what} is", tap.address());
+                return String::from_utf8(data).with_context(|| format!("{}'s {what} file isn't text", tap.address()));
             }
             Err(crate::net::Error::Status(404, _)) => continue,
             Err(crate::net::Error::Status(code, _)) => bail!("GitHub answered {code} for {url}"),
             Err(crate::net::Error::Transport(t)) => bail!("couldn't reach GitHub ({t})"),
         }
     }
-    bail!("the tap {} has no cask {} (no Casks/{}.rb at {})", tap.name(), tap.token, tap.token, &commit[..12])
+    bail!("the tap {} has no {what} {} (no {} at {})", tap.name(), tap.token, paths.first().map_or("file", String::as_str), &commit[..12])
 }
 
 // ---------- Reading the Ruby subset ----------

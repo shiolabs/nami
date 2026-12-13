@@ -97,6 +97,7 @@ packages:
   itstool: itstool
   gtk-doc: gtk-doc
   docbook-xsl: docbook-xsl-nons
+  docbook-xml: docbook_xml_dtd_45
   # Libraries whose names differ.
   # (The most asked for by the AUR's most used packages, tests/aur-batch.sh found.)
   glib2: glib
@@ -231,3 +232,26 @@ packages:
   python-dbus: python3Packages.dbus-python
   python-cairo: python3Packages.pycairo
   python-pillow: python3Packages.pillow
+  python-jinja: python3Packages.jinja2
+  pyside6: python3Packages.pyside6
+  shiboken6: python3Packages.shiboken6
+  # More whose names differ (in the AUR's most used packages).
+  glib2-devel: glib
+  tinyxml2: tinyxml-2
+  crypto++: cryptopp
+  boost-libs: boost
+  wxwidgets-gtk3: wxwidgets_3_2
+  wxwidgets-common: wxwidgets_3_2
+  linux-headers: linuxHeaders
+  startup-notification: libstartup_notification
+  udisks2: udisks
+  7zip: _7zz
+  ttf-dejavu: dejavu_fonts
+  adwaita-cursors: adwaita-icon-theme
+  kvantum: kdePackages.qtstyleplugin-kvantum
+  r: R
+  java-runtime-headless: jre_headless
+  cbindgen: rust-cbindgen
+  xorg-server-xvfb: xvfb
+  qtermwidget: lxqt.qtermwidget
+  iso-codes: isocodes

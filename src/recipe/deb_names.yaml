@@ -204,6 +204,7 @@ sonames:
   libgudev-1.0.so.0: libgudev
   libvte-2.91.so.0: vte
   libayatana-appindicator3.so.1: libayatana-appindicator
+  libappindicator3.so.1: libappindicator
   libwebkit2gtk-4.1.so.0: webkitgtk_4_1
   libjavascriptcoregtk-4.1.so.0: webkitgtk_4_1
   libgstreamer-1.0.so.0: gst_all_1.gstreamer

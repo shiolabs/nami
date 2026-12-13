@@ -1,0 +1,108 @@
+{
+ "name": "ca-certificates",
+ "full_name": "ca-certificates",
+ "tap": "homebrew/core",
+ "oldnames": [],
+ "aliases": [],
+ "versioned_formulae": [],
+ "desc": "Mozilla CA certificate store",
+ "license": "MPL-2.0",
+ "homepage": "https://curl.se/docs/caextract.html",
+ "versions": {
+  "stable": "2026-12-03",
+  "head": null,
+  "bottle": true
+ },
+ "patches": [],
+ "local_patch_checksums": {},
+ "revision": 0,
+ "version_scheme": 0,
+ "compatibility_version": 1,
+ "autobump": true,
+ "no_autobump_message": null,
+ "skip_livecheck": false,
+ "bottle": {
+  "stable": {
+   "rebuild": 0,
+   "root_url": "https://ghcr.io/v2/homebrew/core",
+   "manifest_sha256": "5d8582d72223c74d488d07e5b952a04ef38a726d832700827951fd8d8ece7d5d",
+   "files": {
+    "all": {
+     "cellar": ":any_skip_relocation",
+     "url": "https://ghcr.io/v2/homebrew/core/ca-certificates/blobs/sha256:e1aab6afe1de59785c1f8ae904b26146abab439ff21954bc3bca35002c5b2eac",
+     "sha256": "e1aab6afe1de59785c1f8ae904b26146abab439ff21954bc3bca35002c5b2eac"
+    }
+   }
+  }
+ },
+ "pour_bottle_only_if": null,
+ "keg_only": false,
+ "keg_only_reason": null,
+ "options": [],
+ "build_dependencies": [],
+ "dependencies": [],
+ "test_dependencies": [],
+ "recommended_dependencies": [],
+ "optional_dependencies": [],
+ "no_linkage_dependencies": [],
+ "uses_from_macos": [],
+ "uses_from_macos_bounds": [],
+ "requirements": [],
+ "conflicts_with": [],
+ "conflicts_with_reasons": [],
+ "link_overwrite": [],
+ "installed": [],
+ "linked_keg": null,
+ "pinned": false,
+ "outdated": false,
+ "deprecated": false,
+ "deprecation_date": null,
+ "deprecation_reason": null,
+ "deprecation_replacement_formula": null,
+ "deprecation_replacement_cask": null,
+ "deprecate_args": null,
+ "disabled": false,
+ "disable_date": null,
+ "disable_reason": null,
+ "disable_replacement_formula": null,
+ "disable_replacement_cask": null,
+ "disable_args": null,
+ "post_install_steps": [
+  {
+   "command": {
+    "base": "libexec",
+    "path": "post-install"
+   },
+   "type": "run",
+   "args": [
+    "{{pkgshare}}/cacert.pem",
+    "{{pkgetc}}/cert.pem"
+   ]
+  }
+ ],
+ "post_install_defined": false,
+ "service": null,
+ "tap_git_head": "ec383f7a7eab09a3cad9be3de8208b7920a8245b",
+ "ruby_source_path": "Formula/c/ca-certificates.rb",
+ "variations": {
+  "x86_64_linux": {
+   "caveats": "CA certificates have been bootstrapped from both the Mozilla CA store and the system CA store at\none of the following locations, depending on your distro:\n\n  /etc/ssl/certs/ca-certificates.crt                 # Debian/Ubuntu, Alpine Linux, Arch Linux\n  /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem  # RHEL/CentOS/Fedora, Amazon Linux\n  /etc/ssl/ca-bundle.pem                             # SUSE/openSUSE\n\n"
+  },
+  "arm64_linux": {
+   "caveats": "CA certificates have been bootstrapped from both the Mozilla CA store and the system CA store at\none of the following locations, depending on your distro:\n\n  /etc/ssl/certs/ca-certificates.crt                 # Debian/Ubuntu, Alpine Linux, Arch Linux\n  /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem  # RHEL/CentOS/Fedora, Amazon Linux\n  /etc/ssl/ca-bundle.pem                             # SUSE/openSUSE\n\n"
+  }
+ },
+ "executables": [],
+ "github_packages_downloads": {
+  "source": "https://github.com/Homebrew/homebrew-core/pkgs/container/core%2Fca-certificates",
+  "all_time": 175489121,
+  "last_30_days": 5649241,
+  "start_date": "2026-11-12",
+  "end_date": "2026-12-11",
+  "fetched_at": "2026-12-12T00:57:43Z",
+  "analytics_30d": 517110,
+  "analytics_start_date": "2026-11-12",
+  "analytics_end_date": "2026-12-12",
+  "analytics_ratio": 10.92
+ }
+}

@@ -32,7 +32,7 @@ fn updated(before: &[Entry], after: &[Entry]) -> Vec<String> {
         .filter(|e| before.iter().any(|b| b.attr == e.attr && b.name != e.name))
         .map(|e| match casks::entry_token(e) {
             Some(t) => casks::find(t).map(|s| s.name.clone()).unwrap_or_else(|| t.to_string()),
-            None => e.attr.clone(),
+            None => crate::formulae::entry_formula(e).map(String::from).unwrap_or_else(|| e.attr.clone()),
         })
         .collect()
 }
@@ -46,6 +46,10 @@ fn update_other_linux(store: &Store, profiles: &Profiles) -> Result<Vec<String>>
         match casks::refresh() {
             Ok(n) => println!("Homebrew's casks: {n}"),
             Err(e) => eprintln!("Homebrew's casks weren't refreshed: {e:#}"),
+        }
+        match crate::formulae::refresh() {
+            Ok(n) => println!("Homebrew's formulae: {n}"),
+            Err(e) => eprintln!("Homebrew's formulae weren't refreshed: {e:#}"),
         }
     }
     if let Some(file) = not_applied(profiles)? {

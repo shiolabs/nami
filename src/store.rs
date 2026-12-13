@@ -608,7 +608,11 @@ impl Store {
         if sweep.progress && apps > 0 {
             crate::say!("removed {apps} {} from Homebrew's casks ({:.1} MiB)", if apps == 1 { "app" } else { "apps" }, size as f64 / 1048576.0);
         }
-        Ok((deleted + apps, freed + size))
+        let (kegs, keg_size) = crate::formulae::sweep(self);
+        if sweep.progress && kegs > 0 {
+            crate::say!("removed {kegs} {} of Homebrew's formulae ({:.1} MiB)", if kegs == 1 { "keg" } else { "kegs" }, keg_size as f64 / 1048576.0);
+        }
+        Ok((deleted + apps + kegs, freed + size + keg_size))
     }
 
     fn gc_paths(&self, live: &BTreeSet<String>, sweep: &Sweep) -> Result<(usize, u64)> {

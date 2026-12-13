@@ -13,6 +13,7 @@ pub(crate) mod setup;
 pub(crate) mod daemon;
 pub(crate) mod propose;
 pub(crate) mod catalog;
+pub(crate) mod fork;
 pub(crate) mod desktop;
 pub(crate) mod misc;
 pub(crate) mod self_uninstall;

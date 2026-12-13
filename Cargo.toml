@@ -12,6 +12,9 @@ base64 = "0.23"
 clap = { version = "4", features = ["derive"] }
 ed25519-dalek = "3"
 flate2 = "1"
+# KDL (niri's and zellij's config.kdl), read to merge them setting by setting (kdl_merge.rs):
+# KDL 2, and KDL 1 where a file is written in it. Only where each node is in the text is used.
+kdl = { version = "6", default-features = false, features = ["span", "v1-fallback"] }
 libc = "0.2"
 # xz (xz2's successor, the same API), built from its own source into nami.
 liblzma = { version = "0.4", features = ["static"] }

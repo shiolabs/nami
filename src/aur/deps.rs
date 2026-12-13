@@ -20,8 +20,13 @@ fn table() -> &'static BTreeMap<String, Option<String>> {
 
 /// nixpkgs' package that comes with another for a build, as Arch's one package has both: rust
 /// is cargo and rustc, meson runs ninja, wayland has wayland-scanner, mesa has libgbm, fftw has
-/// its float and long double builds.
-pub const COMPANIONS: &[(&str, &str)] = &[("cargo", "rustc"), ("rustc", "cargo"), ("meson", "ninja"), ("wayland", "wayland-scanner"), ("mesa", "libgbm"), ("fftw", "fftwFloat"), ("fftw", "fftwLongDouble")];
+/// its float and long double builds, extra-cmake-modules (KDE's) needs cmake, clang has libclang
+/// (bindgen's), gtk-doc and
+/// xmlto DocBook's stylesheets and DTDs (Arch's depend on them; nixpkgs' are given them apart).
+pub const COMPANIONS: &[(&str, &str)] = &[
+    ("cargo", "rustc"), ("rustc", "cargo"), ("meson", "ninja"), ("wayland", "wayland-scanner"), ("mesa", "libgbm"), ("fftw", "fftwFloat"), ("fftw", "fftwLongDouble"),
+    ("kdePackages.extra-cmake-modules", "cmake"), ("clang", "libclang.lib"), ("gtk-doc", "docbook-xsl-nons"), ("gtk-doc", "docbook_xml_dtd_43"), ("xmlto", "docbook-xsl-nons"), ("xmlto", "docbook_xml_dtd_45"),
+];
 
 /// The libraries in Arch's build root whatever a PKGBUILD names: base-devel's own (pacman's
 /// curl, openssl, gpgme and archives; gnupg's libgcrypt and gnutls; bash's readline and
@@ -138,6 +143,23 @@ fn candidates(name: &str) -> Vec<String> {
         }).collect();
         out.push(format!("perlPackages.{camel}"));
     }
+    // KDE's (Frameworks, Plasma, Gear: kconfig, kirigami, breeze), which nixpkgs keeps in
+    // kdePackages; Arch's Qt 5 build of one ends in 5 (kpackage5), libsForQt5's.
+    if !name.starts_with("python-") && !name.starts_with("perl-") && !name.starts_with("qt") {
+        out.push(format!("kdePackages.{name}"));
+        if let Some(stem) = name.strip_suffix('5').filter(|s| s.len() > 1) {
+            out.push(format!("libsForQt5.{stem}"));
+        }
+    }
+    // An X.Org program by Arch's name (xorg-xrdb: xrdb).
+    if let Some(m) = name.strip_prefix("xorg-") {
+        out.push(m.to_string());
+    }
+    // A library Arch names with lib before it, nixpkgs without (libinih: inih, libsoxr: soxr).
+    if let Some(m) = name.strip_prefix("lib").filter(|m| m.len() > 2 && !name.starts_with("lib32-")) {
+        out.push(m.to_string());
+        out.push(format!("kdePackages.{m}"));
+    }
     // Arch's lib32-, -git, -bin and -nightly are other builds of a thing: not nixpkgs' plain one.
     if name.starts_with("lib32-") || name.ends_with("-git") || name.ends_with("-bin") || name.ends_with("-nightly") {
         out.clear();
@@ -178,6 +200,21 @@ mod tests {
         assert_eq!(map("zlib-git", &has), Mapped::Elsewhere("zlib-git".into()), "another build of it");
         // A table entry nixpkgs no longer has is looked for elsewhere.
         assert_eq!(map("tbb", &has), Mapped::Elsewhere("tbb".into()));
+    }
+
+    #[test]
+    fn kde_xorg_and_lib_names() {
+        let catalog = ["kdePackages.kconfig", "kdePackages.breeze", "libsForQt5.kpackage", "xrdb", "inih", "kdePackages.accounts-qt", "libnotify", "notify"];
+        let has = |a: &str| catalog.contains(&a);
+        assert_eq!(map("kconfig", &has), Mapped::Nix("kdePackages.kconfig".into()), "KDE's, in kdePackages");
+        assert_eq!(map("breeze>=6", &has), Mapped::Nix("kdePackages.breeze".into()));
+        assert_eq!(map("kpackage5", &has), Mapped::Nix("libsForQt5.kpackage".into()), "a KDE Frameworks 5 one");
+        assert_eq!(map("xorg-xrdb", &has), Mapped::Nix("xrdb".into()));
+        assert_eq!(map("libinih", &has), Mapped::Nix("inih".into()), "without lib");
+        assert_eq!(map("libaccounts-qt", &has), Mapped::Nix("kdePackages.accounts-qt".into()));
+        assert_eq!(map("libnotify", &has), Mapped::Nix("libnotify".into()), "its own name first");
+        assert_eq!(map("kconfig-git", &has), Mapped::Elsewhere("kconfig-git".into()));
+        assert_eq!(map("python-kconfig", &has), Mapped::Elsewhere("python-kconfig".into()));
     }
 
     #[test]

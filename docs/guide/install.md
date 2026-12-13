@@ -58,6 +58,8 @@ Open a new Terminal window and try `nami install ripgrep`. Your apps, your user.
 | Projects | `project.nami.yaml`, `nami shell`, `nami run` and its tasks, `nami env`, `nami hook` |
 | Apps with a window | In Applications, in a folder named nami Apps |
 | Mac apps from Homebrew's casks | `nami install cask:rectangle`, or `- cask:rectangle` in your user.nami.yaml |
+| Mac App Store apps | `nami install appstore:497799835` (Xcode), or `- appstore:497799835` in your user.nami.yaml |
+| Command-line tools from Homebrew's formulae | `nami install formula:blueutil`, or `- formula:blueutil` |
 | Everything else | Tab completion in zsh and bash, `nami self-update` |
 
 Apps with a window, like Alacritty or IINA, go in your Applications folder, in a folder named **nami Apps**, so you can open them from Spotlight, the Dock or Finder like any other app. Apps you install for everyone with `sudo nami install --system` go in nami Apps in the Mac's Applications folder. When you remove an app, or undo the change that added it, nami takes it out of Applications too, and it leaves anything else you put in nami Apps alone. Each app is a full copy, so it takes its size again on your disk.
@@ -111,6 +113,64 @@ nami install cask:ada/tools/agy      # Casks/agy.rb in github.com/ada/homebrew-t
 The first time, nami shows what the cask is and does, read from the tap's newest commit, and asks whether to install it and trust the tap from now on. Nobody at nami or Homebrew reviews a tap. nami.lock pins the tap's commit, so the same cask is installed again on another Mac. `nami upgrade` moves it to the tap's newest commit and says what changed: the version, where it downloads from, what it puts in place. The daily update doesn't change it.
 
 A cask file is Ruby, and nami never runs it. It reads only plain lines: `version`, `sha256`, `url` (with `#{version}` in it, and nothing else), `name`, `desc`, `homepage`, `app`, `binary`, `font` and `depends_on macos:`. A cask with anything more, like `on_arm`, `if`, `preflight`, an uninstall script, or anything else in `#{...}`, isn't installed, and nami says what it couldn't read.
+
+### Mac App Store apps
+
+Apps from the Mac App Store, like Xcode, Things or Final Cut Pro, are written by their id. The id is the number in the app's App Store address: `apps.apple.com/app/xcode/id497799835` is `appstore:497799835`.
+
+```sh
+nami search xcode                  # the App Store's apps come after the catalog's and Homebrew's
+nami install appstore:497799835
+```
+
+In your user.nami.yaml, write `- appstore:497799835` under `packages:`. App Store apps belong to your Apple Account, so they go in your user.nami.yaml, never in system.nami.yaml. On Linux, nami leaves them out and says so.
+
+The App Store installs the app, through [mas](https://github.com/mas-cli/mas), a command-line tool for the App Store. nami takes mas from nixpkgs, or from its signed release on GitHub, checked by its sha256. The App Store puts the app in /Applications.
+
+- **Sign in first.** The App Store must be signed in to your Apple Account. If it isn't, nami says so and leaves the app out. Open the App Store, sign in, then run `nami apply` again. nami never asks for your Apple Account's password. macOS may ask for it in its own window.
+- **Free apps** are added to your Apple Account when nami installs them.
+- **Paid apps** must be bought in the App Store first. nami says the price. `open macappstore://apps.apple.com/app/id<id>` shows the app's page in the App Store.
+- **Bought with another Apple Account:** nami says so. Sign in with that account, or remove the app and get it again with yours.
+- **Your Mac's password.** Apple's installer runs as root, so mas asks for your Mac's password with sudo. That needs a terminal: in the nami app, install App Store apps from Terminal.
+
+nami.lock keeps each app's id and the version that was installed. The App Store installs only an app's current version. `nami apply --locked` installs the current one and says which version nami.lock had.
+
+The App Store updates its apps itself, unless you turned that off in its settings. `nami upgrade` runs `mas upgrade` for the apps your user.nami.yaml lists. `nami remove appstore:<id>` moves the app to the Trash. Undoing the change that added it does too. nami removes only the apps it installed. An app that was on your Mac before you listed it stays in Applications. nami says so.
+
+### Command-line tools from Homebrew's formulae
+
+Some command-line tools exist only for a Mac, like blueutil, duti or mas, and nixpkgs doesn't have them. Homebrew's formulae do. nami installs them from Homebrew's bottles, its ready-built packages. You don't need Homebrew.
+
+```sh
+nami search bluetooth              # a formula shows only where nixpkgs has nothing of that name, or for a Mac-only tool
+nami install formula:blueutil
+```
+
+In your user.nami.yaml, write `- formula:blueutil` under `packages:`. A plain name is always nixpkgs'. On Linux, nami leaves formulae out and says so.
+
+nami reads the formula from Homebrew's API, downloads its bottle for your Mac from ghcr.io and checks it against the formula's sha256. The formula's dependencies are formulae too: each one is downloaded, checked and installed first. A formula's Ruby code never runs.
+
+Bottles are built for Homebrew's folder, so that's where they go: /opt/homebrew on Apple silicon, /usr/local on an Intel Mac. Each formula has its folder in `Cellar/<name>/<version>`, with a link `opt/<name>` to it. If /opt/homebrew isn't there, nami makes it yours first. sudo asks for your password for that. The formula's programs are linked into your PATH. `nami remove`, undo and rollback take them out of your PATH; the formula's folder goes once no change in your history uses it, when nami cleans up.
+
+If Homebrew is installed too, nami shares its Cellar. A formula Homebrew installed is used where it is, and nami never removes it. Homebrew sees the formulae nami installed as its own; remove those with nami. nami lists what it installed in /nami/backends/homebrew/formulae.json for everyone's, or in ~/Library/Application Support/nami/formulae.json for yours.
+
+- Formulae have only the newest version. `openssl@3` is a formula of its own name, so it works; `formula:jq@1.7.1` doesn't.
+- nami.lock keeps each bottle's address and sha256, its dependencies' too. With [`keep:`](keep.md) the bottles are kept, so `nami apply --locked` installs the same ones again, years later.
+- `nami upgrade` moves each formula to its newest version, with its dependencies.
+- A formula without a bottle for your Mac isn't installed, because nami doesn't build formulae. Neither is one that needs Linux, Xcode, a newer macOS, or a post-install step written in Ruby. `nami info formula:<name>` says why.
+- Post-install steps written as data (a link, a folder, a file, one of the formula's own programs run) are done after the bottle is in place. The ca-certificates and openssl@3 formulae use them.
+
+#### Formulae from a tap
+
+A formula from someone's tap is written `formula:<owner>/<tap>/<name>`:
+
+```sh
+nami install formula:ada/tools/hello-cli     # Formula/hello-cli.rb in github.com/ada/homebrew-tools
+```
+
+The first time, nami shows what the formula is and where its bottle comes from, read from the tap's newest commit. Then it asks whether to install it and trust the tap from now on. A tap you have a cask from is trusted already. nami.lock pins the tap's commit.
+
+nami reads only a formula's plain lines: `desc`, `homepage`, `url`, `version`, `revision`, `license`, `keg_only`, `depends_on`, and the `bottle do` block with its `root_url`, `rebuild` and each `sha256`. `def install`, `test do` and `livecheck do` blocks are skipped. A formula with more, like `if`, `on_sonoma`, or a `post_install`, isn't installed. nami says what it couldn't read. Most taps have no bottles, only Ruby to build from: those aren't installed either.
 
 The installer also puts [the nami app](nami-app.md) in your Applications folder, as **nami**. It opens like any other app. Don't want the app? Install with `curl -fsSL https://namios.dev/install | sh -s -- --no-app`. To remove it, drag nami from Applications to the Trash, and updates leave it out. To add it later, run the installer again.
 

@@ -12,7 +12,7 @@ use crate::store::Store;
 use crate::cmd::files::{CHILD_APPS, base_of, default_config, ensure_system_config, is_system_config, personal_config, system_config};
 use crate::cmd::generations::clean_up_early;
 use crate::cmd::setup::{repo_note_seen, repo_note_set_seen, repo_system_file, sha256_hex, system_use};
-use crate::{auto_update, bundle_app, casks, cleanup, config, config_edit, errors, etc, flathub, foreign, hardware, home, import, index, lock, log, machine, oldnames, ops, profile, project, python_env, replace, schema, services, store, style, tell};
+use crate::{appstore, auto_update, bundle_app, casks, formulae, cleanup, config, config_edit, errors, etc, flathub, foreign, hardware, home, import, index, lock, log, machine, oldnames, ops, profile, project, python_env, replace, schema, services, store, style, tell};
 
 pub(crate) fn check_default(cwd: &std::path::Path) -> Option<PathBuf> {
     project::find(cwd).map(|f| config::path_from(cwd, &f))
@@ -180,6 +180,14 @@ pub(crate) fn apply_config(store: &Store, profiles: &Profiles, file: &std::path:
     apply_config_with(store, profiles, file, locked, upgrade, false)
 }
 
+/// `a, b and c`.
+fn and_list(parts: &[String]) -> String {
+    match parts.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => parts.join(""),
+    }
+}
+
 fn services_status(profiles: &Profiles) -> Result<Vec<serde_json::Value>> {
     let Some(s) = profiles.current()?.and_then(|m| m.services) else { return Ok(Vec::new()) };
     let Some(target) = profiles.services_target() else { return Ok(Vec::new()) };
@@ -233,7 +241,7 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
     let problems: Vec<_> = config::check_tier(&text, &base, if locked { None } else { index.as_ref() }, tier)
         .into_iter()
         .filter(|d| d.severity == config::Severity::Error)
-        .filter(|d| match d.message.strip_suffix(" isn't in the catalog").or_else(|| d.message.strip_suffix(casks::NOT_A_CASK)) {
+        .filter(|d| match d.message.strip_suffix(" isn't in the catalog").or_else(|| d.message.strip_suffix(casks::NOT_A_CASK)).or_else(|| d.message.strip_suffix(formulae::NOT_A_FORMULA)) {
             Some(p) if old_lock.packages.contains_key(p) => false,
             Some(p) => {
                 left_out.push((p.to_string(), d.hint.clone().unwrap_or_default()));
@@ -274,13 +282,17 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
             let (recipe, what) = said.rsplit_once(": ").unwrap_or((&said, ""));
             let recipe = recipe.trim_end_matches("/package.nami.yaml");
             match what.strip_suffix(" (only on namiOS)") {
-                Some(left) => eprintln!("{}: {recipe}: leaving out its {left}: only namiOS sets them up", file.display()),
+                Some(left) => {
+                    let keys: Vec<String> = left.split(", ").map(String::from).collect();
+                    eprintln!("{}: {recipe}: leaving out its {}: only namiOS sets them up", file.display(), and_list(&keys))
+                }
                 None => eprintln!("{}: {recipe}: its {what} too, as the file's own", file.display()),
             }
         }
     }
     let config = if index::MAC { mac_only(config, file) } else { config };
     let (config, cask_wanted) = casks_of(config, index.as_ref(), file, &left_out);
+    let (config, appstore_wanted, formula_wanted) = mac_sources_of(config, file, &left_out, profiles.is_system());
     tell::set_cleanup(config.cleanup.unwrap_or_default().words(), profiles.is_system() && profile::is_root());
     if !dry_run && cleanup::space_low(&store.phys(store::STORE_DIR)) {
         clean_up_early(store, profiles, &config);
@@ -309,12 +321,21 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
         for p in &config.packages {
             let plain = config::is_plain_entry(p);
             if plain && config::is_set(p, index) && !left_out.iter().any(|(l, _)| l == p) {
-                eprintln!("{}: leaving out {p}: it's a set for namiOS; {} keeps its own system", file.display(), crate::machine::distro_name().unwrap_or_else(|| "this distribution".into()));
+                // No program of its name to install. Its services and files apply here when
+                // its folder is listed by path (what's left out was said above); nami's own
+                // packages' setup is namiOS's.
+                if !config::set_up_here(p) {
+                    let parts = config::package_setup(p);
+                    let distro = crate::machine::distro_name().unwrap_or_else(|| "this distribution".into());
+                    if !parts.is_empty() {
+                        eprintln!("{}: leaving out {p} ({}): only namiOS sets it up; {distro} keeps its own system", file.display(), and_list(&parts));
+                    }
+                }
                 left_out.push((p.clone(), String::new()));
             } else if plain && index.get(p).is_err() && !old_lock.packages.contains_key(p) && !left_out.iter().any(|(l, _)| l == p) {
                 eprintln!("{}: leaving out {p}: it isn't in the catalog (a set lists it)", file.display());
                 left_out.push((p.clone(), String::new()));
-            } else if plain && !left_out.iter().any(|(l, _)| l == p) {
+            } else if plain && !left_out.iter().any(|(l, _)| l == p) && !config::set_up_here(p) {
                 // nami sets this program up on its own computers; here it comes alone.
                 let parts = config::package_setup(p);
                 if !parts.is_empty() {
@@ -323,10 +344,7 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
                         Some(deb) if std::path::Path::new("/usr/bin/apt").exists() => format!("for those, this system's own: sudo apt install {deb}"),
                         _ => "for those, this system's own package".to_string(),
                     };
-                    let parts = match parts.split_last() {
-                        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
-                        _ => parts.join(""),
-                    };
+                    let parts = and_list(&parts);
                     eprintln!("{}: {p}: the program alone here; on a computer nami makes (`nami usb`) it also gets {parts}; {own}", file.display());
                 }
             }
@@ -571,6 +589,8 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
         wanted.extend(flathub::entries(&from_flathub));
         wanted.extend(bundle_app::entries(&foreign::Places::here(), &bundles));
         wanted.extend(casks::entries(&cask_wanted, &old_lock));
+        wanted.extend(formulae::entries(&formula_wanted, &old_lock));
+        wanted.extend(appstore::entries(&appstore_wanted, &old_lock));
         return dry_run_report(store, profiles, file, &wanted, units.as_ref(), etc_files.as_ref());
     }
     let (from_flathub, flathub_left, flathub_now) = flathub::install_pinned(&from_flathub, &old_lock.flathub, upgrade);
@@ -594,6 +614,29 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
         anyhow::bail!("{p} wasn't installed: {why}");
     }
     for (p, why) in &casks_left {
+        eprintln!("{}: leaving out {p}: {why}", file.display());
+    }
+    // Homebrew's formulae, poured into its prefix; the App Store's apps, installed by it.
+    let (from_formulae, formulae_left) = formulae::install(store, &formula_wanted, &old_lock, upgrade, locked, profiles.is_system());
+    for f in from_formulae {
+        let carried = old_lock.packages.get(&f.entry.attr).is_some_and(|l| l.paths == f.lock.paths);
+        match (f.downloads.is_empty(), carried) {
+            (false, _) => drop(downloads_now.insert(f.entry.attr.clone(), f.downloads)),
+            (true, true) => drop(old_lock.downloads.get(&f.entry.attr).map(|d| downloads_now.insert(f.entry.attr.clone(), d.clone()))),
+            (true, false) => {}
+        }
+        locked_now.insert(f.entry.attr.clone(), f.lock);
+        wanted.push(f.entry);
+    }
+    let (from_appstore, appstore_left) = appstore::install(store, &appstore_wanted, &old_lock, upgrade, locked);
+    for a in from_appstore {
+        locked_now.insert(a.entry.attr.clone(), a.lock);
+        wanted.push(a.entry);
+    }
+    if let Some((p, why)) = formulae_left.iter().chain(&appstore_left).find(|(p, _)| tell::installing().contains(p)) {
+        anyhow::bail!("{p} wasn't installed: {why}");
+    }
+    for (p, why) in formulae_left.iter().chain(&appstore_left) {
         eprintln!("{}: leaving out {p}: {why}", file.display());
     }
     // One no longer listed comes off as the profile switches (bundle_app::follow).
@@ -671,6 +714,14 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
     if !casks_left.is_empty() {
         let names: Vec<&str> = casks_left.iter().map(|(p, _)| p.as_str()).collect();
         eprintln!("everything else is set up; left out (Homebrew's casks, not installed): {}. `nami apply` again tries again", names.join(", "));
+    }
+    if !formulae_left.is_empty() {
+        let names: Vec<&str> = formulae_left.iter().map(|(p, _)| p.as_str()).collect();
+        eprintln!("everything else is set up; left out (Homebrew's formulae, not installed): {}. `nami apply` again tries again", names.join(", "));
+    }
+    if !appstore_left.is_empty() {
+        let names: Vec<&str> = appstore_left.iter().map(|(p, _)| p.as_str()).collect();
+        eprintln!("everything else is set up; left out (the App Store's, not installed): {}. Each says what to do above; then `nami apply` again", names.join(", "));
     }
     if !services_skipped.is_empty() {
         eprintln!("everything else is set up; the services ({}) need systemd, which isn't running here", services_skipped.join(", "));
@@ -864,6 +915,29 @@ fn casks_of(mut config: Config, index: Option<&Index>, file: &std::path::Path, l
     let wanted: Vec<casks::Wanted> = casks::want(&config.packages, index, |t| casks::known(t) == Some(true)).into_iter().filter(|w| !left_out.iter().any(|(l, _)| *l == w.listed)).collect();
     config.packages.retain(|p| !wanted.iter().any(|w| w.listed == *p) && !(casks::is_cask(p) && left_out.iter().any(|(l, _)| l == p)));
     (config, wanted)
+}
+
+/// Take the file's App Store apps and Homebrew formulae out of its packages: a Mac installs them,
+/// Linux leaves them out with a line. App Store apps are a person's (their Apple Account's).
+fn mac_sources_of(mut config: Config, file: &std::path::Path, left_out: &[(String, String)], system: bool) -> (Config, Vec<appstore::Wanted>, Vec<formulae::Wanted>) {
+    let ours = |p: &String| appstore::is_appstore(p) || formulae::is_formula(p);
+    if !index::MAC {
+        let (macs, packages): (Vec<String>, Vec<String>) = config.packages.into_iter().partition(ours);
+        config.packages = packages;
+        if !macs.is_empty() {
+            eprintln!("{}: leaving out {}: Mac apps and tools (the App Store's, Homebrew's formulae), not on Linux", file.display(), tell::and_list(&macs));
+        }
+        return (config, Vec::new(), Vec::new());
+    }
+    let (macs, packages): (Vec<String>, Vec<String>) = config.packages.into_iter().partition(ours);
+    config.packages = packages;
+    let macs: Vec<String> = macs.into_iter().filter(|p| !left_out.iter().any(|(l, _)| l == p)).collect();
+    let (stores, formulae): (Vec<String>, Vec<String>) = macs.into_iter().partition(|p| appstore::is_appstore(p));
+    if system && !stores.is_empty() {
+        eprintln!("{}: leaving out {}: App Store apps are each person's (their Apple Account's): list them in your user.nami.yaml", file.display(), tell::and_list(&stores));
+        return (config, Vec::new(), formulae::want(&formulae));
+    }
+    (config, appstore::want(&stores), formulae::want(&formulae))
 }
 
 /// A nami file as a change's last line names it: `your user.nami.yaml`, `system.nami.yaml`.
@@ -1169,5 +1243,24 @@ mod tests {
             assert!(wanted.is_empty());
         }
         assert_eq!(config.packages, ["ripgrep", "flathub:org.gnome.Calculator"]);
+    }
+
+    /// App Store apps and Homebrew's formulae come out of the packages: a Mac installs them, Linux
+    /// leaves them out; an App Store app in system.nami.yaml is left out on a Mac too.
+    #[test]
+    fn app_store_apps_and_formulae_are_taken_apart() {
+        let text = "packages:\n  - ripgrep\n  - appstore:497799835\n  - formula:blueutil\n  - formula:ada/tools/hello-cli\n";
+        let config = config::load_text(text, "user.nami.yaml", std::path::Path::new(".")).unwrap();
+        let (left, stores, formulae) = mac_sources_of(config, std::path::Path::new("user.nami.yaml"), &[], false);
+        assert_eq!(left.packages, ["ripgrep"]);
+        if index::MAC {
+            assert_eq!(stores.iter().map(|w| w.id.as_str()).collect::<Vec<_>>(), ["497799835"]);
+            assert_eq!(formulae.iter().map(|w| w.name.as_str()).collect::<Vec<_>>(), ["blueutil", "ada/tools/hello-cli"]);
+            let config = config::load_text(text, "system.nami.yaml", std::path::Path::new(".")).unwrap();
+            let (_, stores, formulae) = mac_sources_of(config, std::path::Path::new("system.nami.yaml"), &[], true);
+            assert!(stores.is_empty() && formulae.len() == 2);
+        } else {
+            assert!(stores.is_empty() && formulae.is_empty());
+        }
     }
 }

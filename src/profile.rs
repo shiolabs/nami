@@ -621,6 +621,7 @@ impl<'a> Profiles<'a> {
         if !self.system {
             let pins = if back { manifest.config.as_ref().map(crate::keep::restoring) } else { None };
             crate::flathub::follow(&was, &manifest.packages, pins.as_ref());
+            crate::appstore::follow(self.store, &was, &manifest.packages);
             if !is_root() {
                 crate::bundle_app::follow(&crate::foreign::Places::here(), &was, &manifest.packages);
             }

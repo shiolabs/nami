@@ -1,0 +1,44 @@
+{
+ "totalHits": 5,
+ "data": [
+  {
+   "id": "CSharpier",
+   "version": "1.4.2",
+   "description": "CSharpier is an opinionated code formatter for c#.",
+   "summary": "",
+   "licenseUrl": "https://www.nuget.org/packages/CSharpier/1.4.2/license",
+   "totalDownloads": 23908522,
+   "packageTypes": [
+    {
+     "name": "DotnetTool"
+    }
+   ]
+  },
+  {
+   "id": "CSharpier-Config",
+   "version": "0.29.2.2",
+   "description": "CSharpier is an not opinionated code formatter for c#.",
+   "summary": "",
+   "licenseUrl": "https://www.nuget.org/packages/CSharpier-Config/0.29.2.2/license",
+   "totalDownloads": 2567,
+   "packageTypes": [
+    {
+     "name": "DotnetTool"
+    }
+   ]
+  },
+  {
+   "id": "CSharpier-Flex",
+   "version": "2.0.0",
+   "description": "CSharpier-Flex: CSharpier fork with ReSharper-style formatting options.",
+   "summary": "",
+   "licenseUrl": "https://www.nuget.org/packages/CSharpier-Flex/2.0.0/license",
+   "totalDownloads": 294,
+   "packageTypes": [
+    {
+     "name": "DotnetTool"
+    }
+   ]
+  }
+ ]
+}

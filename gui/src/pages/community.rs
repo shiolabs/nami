@@ -311,7 +311,7 @@ pub fn default_is_cancel(unreviewed: bool) -> bool {
 }
 
 /// Said in an AUR package's question, under where it's from.
-pub const AUR_ASKED: &str = "Experimental. It's built on this computer from its PKGBUILD, which nami hasn't reviewed.";
+pub const AUR_ASKED: &str = "It's built on this computer from its PKGBUILD, which nami hasn't reviewed.";
 
 fn install(g: &mut Shell, cx: &mut Context<Shell>) {
     let Some(a) = g.explore.asking.take() else { return };

@@ -1,0 +1,146 @@
+{
+ "name": "openssl@3",
+ "full_name": "openssl@3",
+ "tap": "homebrew/core",
+ "oldnames": [],
+ "aliases": [
+  "openssl@3.5"
+ ],
+ "versioned_formulae": [
+  "openssl@4",
+  "openssl@3.6",
+  "openssl@3.0"
+ ],
+ "desc": "Cryptography and SSL/TLS Toolkit",
+ "license": "Apache-2.0",
+ "homepage": "https://openssl-library.org",
+ "versions": {
+  "stable": "3.5.10",
+  "head": null,
+  "bottle": true
+ },
+ "patches": [],
+ "local_patch_checksums": {},
+ "revision": 0,
+ "version_scheme": 1,
+ "compatibility_version": 1,
+ "autobump": true,
+ "no_autobump_message": null,
+ "skip_livecheck": false,
+ "bottle": {
+  "stable": {
+   "rebuild": 0,
+   "root_url": "https://ghcr.io/v2/homebrew/core",
+   "manifest_sha256": "0833735223c12d8a9652b6a36f50a13801553a34ff32aee6c20bb9a8c81096cf",
+   "files": {
+    "arm64_golden_gate": {
+     "cellar": "/opt/homebrew/Cellar",
+     "url": "https://ghcr.io/v2/homebrew/core/openssl/3/blobs/sha256:c4a227bd0b48b17941afa50594a4694baae152874cf7a9f37055c79bf8bedee4",
+     "sha256": "c4a227bd0b48b17941afa50594a4694baae152874cf7a9f37055c79bf8bedee4"
+    },
+    "arm64_tahoe": {
+     "cellar": "/opt/homebrew/Cellar",
+     "url": "https://ghcr.io/v2/homebrew/core/openssl/3/blobs/sha256:1fed5d2f0cda8d96635396c25ef1e277ec4c8adac3f452d1b0d0eea460280e8b",
+     "sha256": "1fed5d2f0cda8d96635396c25ef1e277ec4c8adac3f452d1b0d0eea460280e8b"
+    },
+    "arm64_sequoia": {
+     "cellar": "/opt/homebrew/Cellar",
+     "url": "https://ghcr.io/v2/homebrew/core/openssl/3/blobs/sha256:eb56ed4fdd3af6052b641db5185817375af1549d17ec94cdf081c95e680bfe68",
+     "sha256": "eb56ed4fdd3af6052b641db5185817375af1549d17ec94cdf081c95e680bfe68"
+    },
+    "arm64_linux": {
+     "cellar": "/home/linuxbrew/.linuxbrew/Cellar",
+     "url": "https://ghcr.io/v2/homebrew/core/openssl/3/blobs/sha256:c3a9f078128bec0935cb995dc6bfd8d17d8b2dd3c62d62f25b7865c8758ea097",
+     "sha256": "c3a9f078128bec0935cb995dc6bfd8d17d8b2dd3c62d62f25b7865c8758ea097"
+    },
+    "x86_64_linux": {
+     "cellar": "/home/linuxbrew/.linuxbrew/Cellar",
+     "url": "https://ghcr.io/v2/homebrew/core/openssl/3/blobs/sha256:0d6ad376dfe783c1e38a9d53df73a7244c27e71c149b2689708ae01b8b25315d",
+     "sha256": "0d6ad376dfe783c1e38a9d53df73a7244c27e71c149b2689708ae01b8b25315d"
+    }
+   }
+  }
+ },
+ "pour_bottle_only_if": null,
+ "keg_only": true,
+ "keg_only_reason": {
+  "reason": ":versioned_formula",
+  "explanation": ""
+ },
+ "options": [],
+ "build_dependencies": [],
+ "dependencies": [
+  "ca-certificates"
+ ],
+ "test_dependencies": [],
+ "recommended_dependencies": [],
+ "optional_dependencies": [],
+ "no_linkage_dependencies": [
+  "ca-certificates"
+ ],
+ "uses_from_macos": [],
+ "uses_from_macos_bounds": [],
+ "requirements": [],
+ "conflicts_with": [],
+ "conflicts_with_reasons": [],
+ "link_overwrite": [],
+ "installed": [],
+ "linked_keg": null,
+ "pinned": false,
+ "outdated": false,
+ "deprecated": false,
+ "deprecation_date": "2030-04-08",
+ "deprecation_reason": null,
+ "deprecation_replacement_formula": null,
+ "deprecation_replacement_cask": null,
+ "deprecate_args": {
+  "date": "2030-04-08",
+  "because": "unmaintained",
+  "replacement_formula": null,
+  "replacement_cask": null
+ },
+ "disabled": false,
+ "disable_date": "2031-04-08",
+ "disable_reason": null,
+ "disable_replacement_formula": null,
+ "disable_replacement_cask": null,
+ "disable_args": {
+  "date": "2031-04-08",
+  "because": "unmaintained",
+  "replacement_formula": null,
+  "replacement_cask": null
+ },
+ "post_install_steps": [
+  {
+   "source": {
+    "path": "{{etc}}/ca-certificates/cert.pem"
+   },
+   "target": {
+    "path": "{{pkgetc}}/cert.pem"
+   },
+   "force": true,
+   "type": "symlink"
+  }
+ ],
+ "post_install_defined": false,
+ "service": null,
+ "tap_git_head": "ec383f7a7eab09a3cad9be3de8208b7920a8245b",
+ "ruby_source_path": "Formula/o/openssl@3.rb",
+ "variations": {},
+ "executables": [
+  "c_rehash",
+  "openssl"
+ ],
+ "github_packages_downloads": {
+  "source": "https://github.com/Homebrew/homebrew-core/pkgs/container/core%2Fopenssl%2F3",
+  "all_time": 116636972,
+  "last_30_days": 1558198,
+  "start_date": "2026-11-12",
+  "end_date": "2026-12-11",
+  "fetched_at": "2026-12-12T00:57:47Z",
+  "analytics_30d": 144712,
+  "analytics_start_date": "2026-11-12",
+  "analytics_end_date": "2026-12-12",
+  "analytics_ratio": 10.77
+ }
+}

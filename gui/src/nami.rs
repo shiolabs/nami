@@ -259,12 +259,15 @@ pub struct Found {
     pub same: Vec<String>,
 }
 
-/// Where the package at `address` comes from: `flathub:`, `cask:`, `aur:` or the catalog's.
+/// Where the package at `address` comes from: `flathub:`, `cask:` or `formula:` (Homebrew's),
+/// `appstore:`, `aur:` or the catalog's.
 pub fn origin_of(address: &str) -> Origin {
     if address.starts_with("flathub:") {
         Origin::Flathub
-    } else if address.starts_with("cask:") {
+    } else if address.starts_with("cask:") || address.starts_with("formula:") {
         Origin::Homebrew
+    } else if address.starts_with("appstore:") {
+        Origin::AppStore
     } else if is_aur(address) {
         Origin::Aur
     } else {
@@ -349,8 +352,10 @@ pub enum Origin {
     Community,
     /// Apps the catalog's publisher builds and serves.
     Nami,
-    /// The Arch User Repository: built here from someone's PKGBUILD (experimental).
+    /// The Arch User Repository: built here from someone's PKGBUILD.
     Aur,
+    /// The Mac App Store (`appstore:<id>`): installed by the App Store, through mas.
+    AppStore,
 }
 
 impl Origin {
@@ -363,6 +368,7 @@ impl Origin {
             Origin::Community => "github",
             Origin::Nami => "mark",
             Origin::Aur => "arch",
+            Origin::AppStore => "appstore",
         }
     }
 
@@ -375,6 +381,7 @@ impl Origin {
             Origin::Community => "From the community, on GitHub",
             Origin::Nami => "From nami",
             Origin::Aur => "From the AUR",
+            Origin::AppStore => "From the Mac App Store",
         }
     }
 
@@ -387,6 +394,7 @@ impl Origin {
             Origin::Community => "Community",
             Origin::Nami => "nami",
             Origin::Aur => "AUR",
+            Origin::AppStore => "App Store",
         }
     }
 }
@@ -562,7 +570,8 @@ impl Found {
     pub fn origin(&self) -> Origin {
         match self.source.as_deref() {
             _ if self.community() => Origin::Community,
-            _ if self.cask() => Origin::Homebrew,
+            _ if self.cask() || self.formula() => Origin::Homebrew,
+            _ if self.appstore() => Origin::AppStore,
             _ if self.flathub() => Origin::Flathub,
             _ if self.aur() => Origin::Aur,
             None if self.publisher.is_some() => Origin::Nami,
@@ -610,6 +619,16 @@ impl Found {
 
     pub fn cask(&self) -> bool {
         self.source.as_deref() == Some("cask") || self.attr.starts_with("cask:")
+    }
+
+    /// One of Homebrew's formulae (`formula:<name>`): a command-line tool poured into its prefix.
+    pub fn formula(&self) -> bool {
+        self.source.as_deref() == Some("formula") || self.attr.starts_with("formula:")
+    }
+
+    /// A Mac App Store app (`appstore:<id>`): installed and updated by the App Store.
+    pub fn appstore(&self) -> bool {
+        self.source.as_deref() == Some("appstore") || self.attr.starts_with("appstore:")
     }
 
     pub fn name(&self) -> String {
@@ -817,7 +836,7 @@ fn a_community_package_is_read_from_search_and_show() {
     assert!(flat.origin() == Origin::Flathub && flat.from_said() == "From Flathub");
     assert_eq!(of(serde_json::json!({ "attr": "cask:firefox", "source": "cask" })).origin(), Origin::Homebrew);
     // The AUR's: its own mark, said as nami's search says it.
-    let aur = of(serde_json::json!({ "attr": "aur:spotifast-bin", "source": "aur", "publisher": "someone", "effect_tags": ["experimental", "builds with nami"] }));
+    let aur = of(serde_json::json!({ "attr": "aur:spotifast-bin", "source": "aur", "publisher": "someone", "effect_tags": ["builds with nami"] }));
     assert!(aur.aur() && aur.origin() == Origin::Aur && aur.from_said() == "From the AUR" && !aur.community());
     assert_eq!(aur.name(), "spotifast-bin");
     // An address without the index's word: its repo from the address.

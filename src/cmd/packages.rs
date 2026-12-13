@@ -17,7 +17,7 @@ use crate::{casks, community, config, config_edit, errors, flathub, foreign, ind
 pub(crate) fn install_split(packages: Vec<String>, system: bool) -> (Vec<String>, Vec<String>) {
     packages.into_iter().partition(|p| {
         let p = index::strip_nixpkgs(p);
-        !flathub::is_flathub(p) && (system || new::sets_up_system(p) || new::is_own_app(p))
+        !flathub::is_flathub(p) && !crate::appstore::is_appstore(p) && (system || new::sets_up_system(p) || new::is_own_app(p))
     })
 }
 
@@ -60,7 +60,7 @@ fn refused_for_user(theirs: &[String], op: &str) -> anyhow::Error {
 
 /// Splits a removal into (everyone's, yours): yours when your user.nami.yaml lists it or it's from Flathub.
 pub(crate) fn remove_split(packages: Vec<String>, mine: &str, dir: &std::path::Path) -> (Vec<String>, Vec<String>) {
-    packages.into_iter().partition(|p| !flathub::is_flathub(p) && config::remove_package_in(mine, &config_name(p, dir), dir).is_empty() && !cask_listed(mine, p, dir))
+    packages.into_iter().partition(|p| !flathub::is_flathub(p) && !crate::appstore::is_appstore(p) && config::remove_package_in(mine, &config_name(p, dir), dir).is_empty() && !cask_listed(mine, p, dir))
 }
 
 /// On a Mac, whether `mine` lists `p` as the other name of the same cask (`cask:iterm2`, `iterm2`).
@@ -256,10 +256,18 @@ pub(crate) fn versions(root: &std::path::Path, packages: Vec<String>, json: bool
     for (n, a) in packages.iter().enumerate() {
         // Flathub keeps only its newest; so do Homebrew's casks.
         let cask = casks::is_cask(a) || (index::MAC && index.find(a).is_none() && casks::find(a).is_some());
-        if flathub::is_flathub(a) || cask {
+        if flathub::is_flathub(a) || cask || crate::formulae::is_formula(a) || crate::appstore::is_appstore(a) {
             all_json.insert(a.clone(), serde_json::json!([]));
             if !json {
-                let keeps = if cask { "Homebrew's casks have" } else { "Flathub keeps" };
+                let keeps = if cask {
+                    "Homebrew's casks have"
+                } else if crate::formulae::is_formula(a) {
+                    "Homebrew's formulae have"
+                } else if crate::appstore::is_appstore(a) {
+                    "The App Store installs"
+                } else {
+                    "Flathub keeps"
+                };
                 println!("{}{a}: {keeps} only its newest version.", if n > 0 { "\n" } else { "" });
             }
             continue;
@@ -328,6 +336,23 @@ pub(crate) fn info(root: &std::path::Path, packages: Vec<String>, json: bool, sc
         }
         if let Some(id) = flathub::id(a) {
             items.extend(flathub::info(id));
+            continue;
+        }
+        // An App Store app: Apple's word on it, by its id.
+        if let Some(id) = crate::appstore::id(a) {
+            match crate::appstore::info(id, &installed) {
+                Some(i) => items.push(i),
+                None if !json => eprintln!("{a}: the App Store has no Mac app {id} (in this Mac's store)"),
+                None => {}
+            }
+            continue;
+        }
+        if let Some(n) = crate::formulae::name(a) {
+            match crate::formulae::info(n, &installed) {
+                Some(i) => items.push(i),
+                None if !json => eprintln!("{}", if index::MAC { format!("{n}{}", crate::formulae::NOT_A_FORMULA) } else { format!("{a}: Homebrew's formulae are Mac tools") }),
+                None => {}
+            }
             continue;
         }
         // A cask: `cask:<token>`, or a name nixpkgs has no ready-built Mac build of.
@@ -441,6 +466,9 @@ pub(crate) fn search(root: &std::path::Path, term: String, all: bool, category: 
     }
     if index::MAC && category.is_none() {
         casks::add_to_search(&mut items, &term, 20, &index, &profiles.current_packages().unwrap_or_default(), &Profiles::system(&store).current_packages().unwrap_or_default());
+        // Homebrew's formulae where nixpkgs has no such program, then the App Store's apps.
+        crate::formulae::add_to_search(&mut items, &term, 10, &index, &profiles.current_packages().unwrap_or_default());
+        crate::appstore::add_to_search(&mut items, &term, 10, &Profiles::personal(&store).and_then(|p| p.current_packages()).unwrap_or_default());
     }
     // People's recipes, after the catalog's: what their files list is installed.
     if category.is_none() {
@@ -452,7 +480,7 @@ pub(crate) fn search(root: &std::path::Path, term: String, all: bool, category: 
     if category.is_none() && (aur_asked || (!json && source.is_none())) && crate::aur::here().is_ok() {
         crate::aur::add_to_search(&store, &mut items, &term, if aur_asked { 40 } else { 5 }, &listed_in_files(&profiles), aur_asked);
     }
-    // Languages' registries (PyPI, npm, crates.io, Go, RubyGems): asked for, or on a terminal
+    // Languages' registries (PyPI, npm, crates.io, Go, RubyGems, NuGet, Hackage, LuaRocks): asked for, or on a terminal
     // each one's package of exactly that name.
     let lang_asked = source.as_deref().and_then(crate::langs::Lang::by_source).is_some();
     if category.is_none() && (lang_asked || (!json && source.is_none())) {
@@ -462,7 +490,7 @@ pub(crate) fn search(root: &std::path::Path, term: String, all: bool, category: 
     if let Some(src) = source.as_deref() {
         items.retain(|i| match src {
             "nixpkgs" => matches!(show::source_tag(i), "nixpkgs" | "nami"),
-            "homebrew" => show::source_tag(i) == "cask",
+            "homebrew" => matches!(i.source.as_deref(), Some(casks::SOURCE | crate::formulae::SOURCE)),
             other => i.source.as_deref() == Some(other) || show::source_tag(i) == other,
         });
     }
@@ -511,6 +539,12 @@ pub(crate) fn install(store: &Store, profiles: &Profiles, packages: Vec<String>)
             _ if crate::langs::split_approved(&p).1.is_some() => {
                 let (a, v) = crate::langs::split_approved(&p);
                 lang_approved.push((a.to_string(), v.unwrap_or_default().to_string()));
+                a.to_string()
+            }
+            // A tap's formula said yes to at a commit: poured at that commit, which nami.lock keeps.
+            _ if crate::formulae::split_approved(&p).1.is_some() => {
+                let (a, c) = crate::formulae::split_approved(&p);
+                crate::formulae::approve(a, c.unwrap_or_default());
                 a.to_string()
             }
             // A tap's cask said yes to at a commit: set up at that commit, which nami.lock keeps.
@@ -574,8 +608,8 @@ pub(crate) fn install(store: &Store, profiles: &Profiles, packages: Vec<String>)
             let tier = if profiles.is_system() { config::Tier::System } else { config::Tier::User };
             let before: Vec<String> = config::check_tier(&text, &dir, Some(&index), tier).into_iter().map(|d| d.message).collect();
             let new: Vec<config::Diagnostic> = config::check_tier(&after, &dir, Some(&index), tier).into_iter().filter(|d| !before.contains(&d.message)).collect();
-            if let Some(d) = new.iter().find(|d| d.message.ends_with(" isn't in the catalog") || d.message.ends_with(casks::NOT_A_CASK)) {
-                let name = d.message.trim_end_matches(" isn't in the catalog").trim_end_matches(casks::NOT_A_CASK);
+            if let Some(d) = new.iter().find(|d| d.message.ends_with(" isn't in the catalog") || d.message.ends_with(casks::NOT_A_CASK) || d.message.ends_with(crate::formulae::NOT_A_FORMULA)) {
+                let name = d.message.trim_end_matches(" isn't in the catalog").trim_end_matches(casks::NOT_A_CASK).trim_end_matches(crate::formulae::NOT_A_FORMULA);
                 return Err(errors::coded_hint(errors::Code::NotFound, format!("{}; nothing was changed", d.message), d.hint.clone().unwrap_or_else(|| format!("`nami search {name}` looks for it."))));
             }
             if let Some(d) = new.iter().find(|d| d.severity == config::Severity::Error && d.message.contains("Homebrew's casks have only")) {
@@ -755,15 +789,15 @@ pub(crate) fn list(store: &Store, profiles: &Profiles, json: bool) -> Result<()>
 /// Whether installing `p` asks first: a community package always, one with effects here too.
 pub(crate) fn asks_first(p: &str) -> bool {
     // A cask from someone's tap, the first time: its tap's owner is trusted from then on.
-    if index::MAC && casks::is_tap_entry(p) {
+    if index::MAC && (casks::is_tap_entry(p) || crate::formulae::is_tap_entry(p)) {
         return true;
     }
     if crate::aur::is_aur(p) {
         return true;
     }
     // Where the registry's code may run as it's built: a crate's build scripts, a gem's
-    // extension (asked about only when the resolution has one).
-    if matches!(crate::langs::lang_of(p), Some(crate::langs::Lang::Crates | crate::langs::Lang::Gem)) {
+    // extension, Template Haskell, a rock's Makefile (asked about only when the resolution has one).
+    if crate::langs::lang_of(p).is_some_and(|l| l.may_ask()) {
         return true;
     }
     let p = index::strip_nixpkgs(community::split_approved(p).0);
@@ -869,6 +903,33 @@ fn confirm_tap(given: &str, listed: &[String], system: bool, terminal: bool) -> 
     Ok(approved)
 }
 
+/// A tap's formula, asked about before it's installed, as a tap's cask is: what it is and pours,
+/// read at the tap's newest commit (or the one carried), No by default. A tap the file already has
+/// a formula or cask from is trusted.
+fn confirm_formula_tap(given: &str, listed: &[String], system: bool, terminal: bool) -> Result<String> {
+    use std::io::Write;
+    use crate::formulae;
+    let (p, carried) = formulae::split_approved(given);
+    let tap = formulae::tap_of(p).unwrap_or_default();
+    if listed.iter().any(|l| formulae::tap_of(l).as_deref() == Some(tap.as_str()) || casks::tap_of(l).as_deref() == Some(tap.as_str())) {
+        return Ok(given.to_string());
+    }
+    let (text, commit) = formulae::show_tap(p, carried, system)?;
+    eprint!("{text}");
+    let approved = formulae::approved(p, &commit);
+    if !terminal {
+        return Err(errors::coded_hint(errors::Code::NeedsInput, format!("{p} is a formula from someone's tap ({tap}); nothing was changed"), format!("Read what it pours above, then: nami install --yes {approved}")));
+    }
+    eprint!("Install it, and trust the tap {tap} from now on? [y/N] ");
+    std::io::stderr().flush()?;
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer)?;
+    if !matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
+        anyhow::bail!("not installed; nothing was changed");
+    }
+    Ok(approved)
+}
+
 /// Before a package that does more than install its program goes in a file: what it does, and
 /// a yes. A community package asks with No as the answer by default, and without a terminal
 /// (or with --json) only --yes says it; one of nami's with effects asks with Yes by default,
@@ -890,6 +951,14 @@ pub(crate) fn confirm_packages(root: &std::path::Path, packages: &[String], syst
                 out.push(given.clone());
             } else {
                 out.push(confirm_tap(given, &listed, system, terminal)?);
+            }
+            continue;
+        }
+        if index::MAC && crate::formulae::is_tap_entry(given) {
+            if listed.iter().any(|l| l == crate::formulae::split_approved(given).0) {
+                out.push(given.clone());
+            } else {
+                out.push(confirm_formula_tap(given, &listed, system, terminal)?);
             }
             continue;
         }

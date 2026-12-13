@@ -128,6 +128,12 @@ pub fn source_of(item: &Item) -> Option<String> {
     if item.attr.starts_with("cask:") {
         return Some("from Homebrew's casks".into());
     }
+    if item.attr.starts_with("formula:") {
+        return Some("from Homebrew's formulae".into());
+    }
+    if item.attr.starts_with("appstore:") {
+        return Some("from the Mac App Store".into());
+    }
     item.kept.as_ref().map(|v| format!("kept at {v}"))
 }
 

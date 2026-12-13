@@ -1,0 +1,11 @@
+package	luacheck
+version	1.2.0-1
+source	git+https://github.com/lunarmodules/luacheck.git
+summary	A static analyzer and a linter for Lua
+homepage	https://github.com/lunarmodules/luacheck
+license	MIT
+dependencies	lua >= 5.1
+dependencies	argparse >= 0.6.0
+dependencies	luafilesystem >= 1.6.3
+build_type	builtin
+bin	luacheck

@@ -186,6 +186,14 @@ impl Platform {
         let c = self.codename()?;
         Some(if self.arm { format!("arm64_{c}") } else { c.to_string() })
     }
+
+    /// This Mac's tag, then its processor's for each older macOS, newest first: a bottle made for
+    /// an older macOS runs on a newer one.
+    pub fn tags_down(&self) -> Vec<String> {
+        let mut out: Vec<String> = CODENAMES.iter().rev().filter(|(v, _)| self.macos != (0, 0) && cmp_macos(*v, self.macos) != std::cmp::Ordering::Greater).map(|(_, c)| if self.arm { format!("arm64_{c}") } else { c.to_string() }).collect();
+        out.dedup();
+        out
+    }
 }
 
 fn macos_version() -> Option<(u32, u32)> {
@@ -208,7 +216,7 @@ pub fn parse_macos(s: &str) -> Option<(u32, u32)> {
 }
 
 /// From 11 on, macOS versions compare by the first number alone.
-fn cmp_macos(a: (u32, u32), b: (u32, u32)) -> std::cmp::Ordering {
+pub fn cmp_macos(a: (u32, u32), b: (u32, u32)) -> std::cmp::Ordering {
     if a.0 >= 11 || b.0 >= 11 {
         a.0.cmp(&b.0)
     } else {

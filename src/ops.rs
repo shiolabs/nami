@@ -112,7 +112,7 @@ pub fn updates(profiles: &Profiles, index: &Index) -> Result<Vec<crate::query::U
     let installed = profiles.current_packages()?;
     let mut out = Vec::new();
     for e in &installed {
-        if Builder::is_recipe(&e.attr) || crate::casks::is_cask_entry(e) {
+        if Builder::is_recipe(&e.attr) || crate::casks::is_cask_entry(e) || crate::formulae::is_entry(e) || crate::appstore::is_entry(e) {
             continue;
         }
         if let Ok(pkg) = index.get(&e.attr)
@@ -121,6 +121,7 @@ pub fn updates(profiles: &Profiles, index: &Index) -> Result<Vec<crate::query::U
             }
     }
     out.extend(crate::casks::updates(&installed).into_iter().map(|(attr, from, to)| crate::query::Update { attr, from, to }));
+    out.extend(crate::formulae::updates(&installed).into_iter().chain(crate::appstore::updates(&installed)).map(|(attr, from, to)| crate::query::Update { attr, from, to }));
     Ok(out)
 }
 
@@ -133,7 +134,7 @@ pub fn upgrade(store: &Store, profiles: &Profiles, index: &Index) -> Result<Opti
         .iter()
         // Flathub's apps are Flatpak's to update; bundles update themselves; casks move
         // only as their file is applied with upgrade.
-        .map(|e| if crate::flathub::is_flathub(&e.attr) || crate::bundle_app::is_entry(&e.attr) || crate::casks::is_cask_entry(e) { Ok(e.clone()) } else { resolve(&builder, index, Path::new("/"), &e.attr) })
+        .map(|e| if crate::flathub::is_flathub(&e.attr) || crate::bundle_app::is_entry(&e.attr) || crate::casks::is_cask_entry(e) || crate::formulae::is_entry(e) || crate::appstore::is_entry(e) { Ok(e.clone()) } else { resolve(&builder, index, Path::new("/"), &e.attr) })
         .collect::<Result<Vec<_>>>()?;
     profiles.commit(Some(index), wanted, None, None, None)
 }

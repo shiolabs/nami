@@ -90,9 +90,8 @@ fn own_package_folders() {
     std::fs::remove_dir_all(&d).unwrap();
 }
 
-// Off namiOS, a recipe the file lists itself sets up its services and files there too, as the
-// file's own; its groups are namiOS's; nami's own packages' setup, and what a recipe lists in
-// turn, stays namiOS's.
+// Off namiOS, a package the file lists sets up its services and files there too, as the
+// file's own, with all a package it lists by path sets up in turn; its groups are namiOS's.
 #[test]
 fn own_recipes_set_up_off_namios() {
     let d = std::env::temp_dir().join(format!("nami-own-recipes-off-{}", std::process::id()));
@@ -112,20 +111,142 @@ fn own_recipes_set_up_off_namios() {
     let off = off.unwrap();
     assert_eq!(off.services["greeter"]["run"], Value::from("greeter serve"), "{:?}", off.services);
     assert_eq!(off.files["/etc/greeter.conf"], Value::from("hi"));
-    assert!(!off.files.contains_key("/etc/helper.conf"), "what a recipe lists in turn stays namiOS's: {:?}", off.files);
-    // Two recipes' services, side by side; the catalog's programs they run come along.
+    assert_eq!(off.files["/etc/helper.conf"], Value::from("deep"), "what a package lists by path sets up too: {:?}", off.files);
+    // Two packages' services, side by side; the programs they list come along, the one it builds too.
     assert_eq!(off.services["db"]["run"], Value::from("redis-server"), "{:?}", off.services);
-    for p in ["postgresql", "redis"] {
-        assert!(off.packages.iter().any(|x| x == p), "{p} isn't installed with the service that runs it: {:?}", off.packages);
+    for p in ["postgresql", "redis", "./packages/helper"] {
+        assert!(off.packages.iter().any(|x| x == p), "{p} isn't installed with the package that lists it: {:?}", off.packages);
     }
-    assert!(!off.packages.iter().any(|x| x.contains("helper")), "{:?}", off.packages);
-    assert_eq!(said[..3], ["./packages/greeter/package.nami.yaml: files".to_string(), "./packages/greeter/package.nami.yaml: services".into(), "./packages/greeter/package.nami.yaml: groups (only on namiOS)".into()]);
-    assert_eq!(said[3], "./packages/db/package.nami.yaml: services");
+    assert_eq!(said, [
+        "./packages/helper/package.nami.yaml: files".to_string(),
+        "./packages/greeter/package.nami.yaml: files".into(),
+        "./packages/greeter/package.nami.yaml: services".into(),
+        "./packages/greeter/package.nami.yaml: groups (only on namiOS)".into(),
+        "./packages/db/package.nami.yaml: services".into(),
+    ]);
     // On namiOS, as before: the computer's, all of it.
     let on = load_text(text, SYSTEM_FILE, &d).unwrap();
     assert!(on.files.is_empty() && on.services.is_empty());
     assert_eq!(on.os.as_ref().unwrap().files["/etc/greeter.conf"], Value::from("hi"));
+    assert_eq!(on.os.as_ref().unwrap().files["/etc/helper.conf"], Value::from("deep"));
     std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// A stack: a package that only lists two service packages by path. Listed once, off namiOS,
+/// both services run, each package's setup taken once (two list the same), and nothing is
+/// said to be left out of the stack itself.
+#[test]
+fn a_stack_of_packages_sets_up_each() {
+    let d = std::env::temp_dir().join(format!("nami-stack-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    for p in ["stack", "web", "api", "common"] {
+        std::fs::create_dir_all(d.join("packages").join(p)).unwrap();
+    }
+    std::fs::write(d.join("packages/stack/package.nami.yaml"), "packages:\n  - ../web\n  - ../api\n").unwrap();
+    std::fs::write(d.join("packages/web/package.nami.yaml"), "extends: busybox\npackages:\n  - ../common\nservices:\n  - web:\n      run: busybox httpd -f -p 8080\n").unwrap();
+    std::fs::write(d.join("packages/api/package.nami.yaml"), "extends: socat\npackages:\n  - ../common\nservices:\n  - api:\n      run: socat TCP-LISTEN:8081,fork EXEC:cat\nfiles:\n  /etc/api.conf: x\n").unwrap();
+    std::fs::write(d.join("packages/common/package.nami.yaml"), "extends: jq\nfiles:\n  /etc/common.conf: shared\n").unwrap();
+    let text = "packages:\n  - ./packages/stack\n";
+    super::merge::TEST_ON_NAMI_OS.with(|c| c.set(false));
+    let off = load_text(text, SYSTEM_FILE, &d);
+    let said = own_setup();
+    let here = [set_up_here("stack"), set_up_here("busybox"), set_up_here("socat")];
+    super::merge::TEST_ON_NAMI_OS.with(|c| c.set(true));
+    let off = off.unwrap();
+    assert_eq!(off.services["web"]["run"], Value::from("busybox httpd -f -p 8080"), "{:?}", off.services);
+    assert_eq!(off.services["api"]["run"], Value::from("socat TCP-LISTEN:8081,fork EXEC:cat"));
+    assert_eq!(off.files["/etc/api.conf"], Value::from("x"));
+    assert_eq!(off.files["/etc/common.conf"], Value::from("shared"));
+    for p in ["busybox", "socat", "jq"] {
+        assert!(off.packages.iter().any(|x| x == p), "{p}: {:?}", off.packages);
+    }
+    assert_eq!(said.iter().filter(|s| s.contains("common")).count(), 1, "each package once: {said:?}");
+    assert!(said.iter().any(|s| s == "./packages/web/package.nami.yaml: services"), "{said:?}");
+    assert_eq!(here, [true, true, true]);
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// Packages that list each other in a circle are refused, with the circle.
+#[test]
+fn packages_in_a_circle_are_refused() {
+    let d = std::env::temp_dir().join(format!("nami-circle-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    for p in ["a", "b"] {
+        std::fs::create_dir_all(d.join("packages").join(p)).unwrap();
+    }
+    std::fs::write(d.join("packages/a/package.nami.yaml"), "packages:\n  - ../b\nfiles:\n  /etc/a: a\n").unwrap();
+    std::fs::write(d.join("packages/b/package.nami.yaml"), "packages:\n  - ../a\n").unwrap();
+    for on in [false, true] {
+        super::merge::TEST_ON_NAMI_OS.with(|c| c.set(on));
+        let e = load_text("packages:\n  - ./packages/a\n", SYSTEM_FILE, &d).map(|_| String::new()).unwrap_or_else(|e| e.to_string());
+        super::merge::TEST_ON_NAMI_OS.with(|c| c.set(true));
+        assert!(e.contains("these packages list each other in a circle: a → b → a"), "{e}");
+    }
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// A bare name in a package's `packages:` is the catalog's package, even with a folder of that
+/// name beside it; `../git` is that folder. `nami check` says which is which.
+#[test]
+fn a_bare_name_in_a_package_is_the_catalogs() {
+    let d = std::env::temp_dir().join(format!("nami-bare-in-package-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    for p in ["forgejo", "git", "site"] {
+        std::fs::create_dir_all(d.join("packages").join(p)).unwrap();
+    }
+    std::fs::write(d.join("packages/forgejo/package.nami.yaml"), "packages:\n  - git\nservices:\n  - forgejo:\n      run: forgejo web\n").unwrap();
+    std::fs::write(d.join("packages/git/package.nami.yaml"), "files:\n  /etc/gitconfig: from the folder\n").unwrap();
+    std::fs::write(d.join("packages/site/package.nami.yaml"), "packages:\n  - ../git\n").unwrap();
+    for on in [false, true] {
+        super::merge::TEST_ON_NAMI_OS.with(|c| c.set(on));
+        let c = load_text("packages:\n  - ./packages/forgejo\n", SYSTEM_FILE, &d);
+        super::merge::TEST_ON_NAMI_OS.with(|c| c.set(true));
+        let c = c.unwrap();
+        let os = c.os.clone().unwrap_or_default();
+        assert!(!c.files.contains_key("/etc/gitconfig") && !os.files.contains_key("/etc/gitconfig"), "the folder git isn't the catalog's git: {:?} {:?}", c.files, os.files);
+        let all: Vec<String> = c.packages.iter().chain(&os.packages).cloned().collect();
+        assert!(all.iter().any(|p| p == "git") && !all.iter().any(|p| p.contains("packages/git")), "{all:?}");
+        // By its path: the folder.
+        super::merge::TEST_ON_NAMI_OS.with(|c| c.set(on));
+        let c = load_text("packages:\n  - ./packages/site\n", SYSTEM_FILE, &d);
+        super::merge::TEST_ON_NAMI_OS.with(|c| c.set(true));
+        let c = c.unwrap();
+        let files = if on { c.os.unwrap().files } else { c.files };
+        assert_eq!(files["/etc/gitconfig"], Value::from("from the folder"), "on namiOS: {on}");
+    }
+    // The top file's bare name still looks in packages/ first.
+    let top = load_text("packages:\n  - git\n", SYSTEM_FILE, &d).unwrap();
+    assert_eq!(top.os.unwrap().files["/etc/gitconfig"], Value::from("from the folder"));
+    // nami check says which one a bare name is.
+    let forgejo = std::fs::read_to_string(d.join("packages/forgejo/package.nami.yaml")).unwrap();
+    let said = check(&forgejo, &d.join("packages/forgejo/package.nami.yaml").display().to_string(), &d.join("packages/forgejo"), None);
+    let w: Vec<&Diagnostic> = said.iter().filter(|x| x.message.contains("is the catalog's git")).collect();
+    assert_eq!(w.len(), 1, "{said:?}");
+    assert_eq!((w[0].severity, w[0].line), (Severity::Warning, 2));
+    assert_eq!(w[0].message, "packages: git is the catalog's git, not the package ../git beside this one");
+    let site = std::fs::read_to_string(d.join("packages/site/package.nami.yaml")).unwrap();
+    assert!(!check(&site, &d.join("packages/site/package.nami.yaml").display().to_string(), &d.join("packages/site"), None).iter().any(|x| x.message.contains("catalog's")));
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// nami's own packages list each other by name: namios's `- niri` is niri's folder beside it.
+#[test]
+fn namis_own_packages_list_each_other_by_name() {
+    let dir = examples_folder();
+    let mut v: Value = serde_yaml::from_str("packages:\n  - niri\n  - ripgrep\n").unwrap();
+    let by_name = super::read::resolve_package_names(&mut v, &dir.join(a_computer()), false);
+    if a_computer() == "niri" {
+        // niri itself: its own name is the catalog's program.
+        assert!(by_name.is_empty(), "{by_name:?}");
+    } else {
+        assert_eq!(by_name, ["../niri"], "{v:?}");
+        assert_eq!(v["packages"][0], Value::from("../niri"));
+    }
+    assert_eq!(v["packages"][1], Value::from("ripgrep"));
+    // From a repo, never: a community package's bare name is the catalog's.
+    let mut v: Value = serde_yaml::from_str("packages:\n  - niri\n").unwrap();
+    assert!(super::read::resolve_package_names(&mut v, &dir.join(a_computer()), true).is_empty());
+    assert_eq!(v["packages"][0], Value::from("niri"));
 }
 
 pub(crate) fn examples() -> Vec<(String, String, String)> {

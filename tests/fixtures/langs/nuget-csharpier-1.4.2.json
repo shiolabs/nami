@@ -1,0 +1,449 @@
+{
+ "@id": "https://api.nuget.org/v3/catalog0/data/2026.11.28.02.29.19/csharpier.1.4.2.json",
+ "id": "CSharpier",
+ "version": "1.4.2",
+ "listed": true,
+ "packageHash": "wny7qh6k9cumUcwbx77iXny4T2MHIzZArOqk4YoiScsVSE1FwYK4VHXVSeI0Rud+6BK4G9Wkosmy0ozqYHacTw==",
+ "packageHashAlgorithm": "SHA512",
+ "packageSize": 13562903,
+ "packageTypes": [
+  {
+   "@id": "https://api.nuget.org/v3/catalog0/data/2026.11.28.02.29.19/csharpier.1.4.2.json#packagetypes/DotnetTool",
+   "@type": "PackageType",
+   "name": "DotnetTool"
+  }
+ ],
+ "licenseExpression": "MIT",
+ "description": "CSharpier is an opinionated code formatter for c#.",
+ "packageEntries": [
+  {
+   "fullName": "CSharpier.nuspec"
+  },
+  {
+   "fullName": "README.md"
+  },
+  {
+   "fullName": "logo.png"
+  },
+  {
+   "fullName": "tools/net10.0/any/CSharpier.Core.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/CSharpier.Core.pdb"
+  },
+  {
+   "fullName": "tools/net10.0/any/CSharpier.deps.json"
+  },
+  {
+   "fullName": "tools/net10.0/any/CSharpier.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/CSharpier.pdb"
+  },
+  {
+   "fullName": "tools/net10.0/any/CSharpier.runtimeconfig.json"
+  },
+  {
+   "fullName": "tools/net10.0/any/DotnetToolSettings.xml"
+  },
+  {
+   "fullName": "tools/net10.0/any/INIFileParser.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/Microsoft.CodeAnalysis.CSharp.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/Microsoft.CodeAnalysis.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/Microsoft.Extensions.Configuration.Abstractions.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/Microsoft.Extensions.Configuration.Binder.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/Microsoft.Extensions.Configuration.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/Microsoft.Extensions.DependencyInjection.Abstractions.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/Microsoft.Extensions.DependencyInjection.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/Microsoft.Extensions.Logging.Abstractions.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/Microsoft.Extensions.Logging.Configuration.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/Microsoft.Extensions.Logging.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/Microsoft.Extensions.Options.ConfigurationExtensions.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/Microsoft.Extensions.Options.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/Microsoft.Extensions.Primitives.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/NReco.Logging.File.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/System.CommandLine.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/System.IO.Abstractions.TestingHelpers.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/System.IO.Abstractions.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/System.IO.Hashing.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/TestableIO.System.IO.Abstractions.TestingHelpers.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/TestableIO.System.IO.Abstractions.Wrappers.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/TestableIO.System.IO.Abstractions.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/Testably.Abstractions.FileSystem.Interface.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/XmlDiffPatch.View.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/XmlDiffPatch.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/YamlDotNet.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/cs/Microsoft.CodeAnalysis.CSharp.resources.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/cs/Microsoft.CodeAnalysis.resources.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/cs/System.CommandLine.resources.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/de/Microsoft.CodeAnalysis.CSharp.resources.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/de/Microsoft.CodeAnalysis.resources.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/de/System.CommandLine.resources.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/es/Microsoft.CodeAnalysis.CSharp.resources.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/es/Microsoft.CodeAnalysis.resources.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/es/System.CommandLine.resources.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/fr/Microsoft.CodeAnalysis.CSharp.resources.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/fr/Microsoft.CodeAnalysis.resources.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/fr/System.CommandLine.resources.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/it/Microsoft.CodeAnalysis.CSharp.resources.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/it/Microsoft.CodeAnalysis.resources.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/it/System.CommandLine.resources.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/ja/Microsoft.CodeAnalysis.CSharp.resources.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/ja/Microsoft.CodeAnalysis.resources.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/ja/System.CommandLine.resources.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/ko/Microsoft.CodeAnalysis.CSharp.resources.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/ko/Microsoft.CodeAnalysis.resources.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/ko/System.CommandLine.resources.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/pl/Microsoft.CodeAnalysis.CSharp.resources.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/pl/Microsoft.CodeAnalysis.resources.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/pl/System.CommandLine.resources.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/pt-BR/Microsoft.CodeAnalysis.CSharp.resources.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/pt-BR/Microsoft.CodeAnalysis.resources.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/pt-BR/System.CommandLine.resources.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/ru/Microsoft.CodeAnalysis.CSharp.resources.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/ru/Microsoft.CodeAnalysis.resources.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/ru/System.CommandLine.resources.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/tr/Microsoft.CodeAnalysis.CSharp.resources.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/tr/Microsoft.CodeAnalysis.resources.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/tr/System.CommandLine.resources.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/zh-Hans/Microsoft.CodeAnalysis.CSharp.resources.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/zh-Hans/Microsoft.CodeAnalysis.resources.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/zh-Hans/System.CommandLine.resources.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/zh-Hant/Microsoft.CodeAnalysis.CSharp.resources.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/zh-Hant/Microsoft.CodeAnalysis.resources.dll"
+  },
+  {
+   "fullName": "tools/net10.0/any/zh-Hant/System.CommandLine.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/CSharpier.Core.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/CSharpier.Core.pdb"
+  },
+  {
+   "fullName": "tools/net11.0/any/CSharpier.deps.json"
+  },
+  {
+   "fullName": "tools/net11.0/any/CSharpier.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/CSharpier.pdb"
+  },
+  {
+   "fullName": "tools/net11.0/any/CSharpier.runtimeconfig.json"
+  },
+  {
+   "fullName": "tools/net11.0/any/DotnetToolSettings.xml"
+  },
+  {
+   "fullName": "tools/net11.0/any/INIFileParser.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/Microsoft.CodeAnalysis.CSharp.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/Microsoft.CodeAnalysis.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/Microsoft.Extensions.Configuration.Binder.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/Microsoft.Extensions.Configuration.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/Microsoft.Extensions.DependencyInjection.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/Microsoft.Extensions.Logging.Configuration.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/Microsoft.Extensions.Logging.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/Microsoft.Extensions.Options.ConfigurationExtensions.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/NReco.Logging.File.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/System.CommandLine.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/System.IO.Abstractions.TestingHelpers.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/System.IO.Abstractions.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/System.IO.Hashing.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/TestableIO.System.IO.Abstractions.TestingHelpers.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/TestableIO.System.IO.Abstractions.Wrappers.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/TestableIO.System.IO.Abstractions.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/Testably.Abstractions.FileSystem.Interface.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/XmlDiffPatch.View.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/XmlDiffPatch.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/YamlDotNet.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/cs/Microsoft.CodeAnalysis.CSharp.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/cs/Microsoft.CodeAnalysis.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/cs/System.CommandLine.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/de/Microsoft.CodeAnalysis.CSharp.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/de/Microsoft.CodeAnalysis.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/de/System.CommandLine.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/es/Microsoft.CodeAnalysis.CSharp.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/es/Microsoft.CodeAnalysis.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/es/System.CommandLine.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/fr/Microsoft.CodeAnalysis.CSharp.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/fr/Microsoft.CodeAnalysis.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/fr/System.CommandLine.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/it/Microsoft.CodeAnalysis.CSharp.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/it/Microsoft.CodeAnalysis.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/it/System.CommandLine.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/ja/Microsoft.CodeAnalysis.CSharp.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/ja/Microsoft.CodeAnalysis.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/ja/System.CommandLine.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/ko/Microsoft.CodeAnalysis.CSharp.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/ko/Microsoft.CodeAnalysis.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/ko/System.CommandLine.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/pl/Microsoft.CodeAnalysis.CSharp.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/pl/Microsoft.CodeAnalysis.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/pl/System.CommandLine.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/pt-BR/Microsoft.CodeAnalysis.CSharp.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/pt-BR/Microsoft.CodeAnalysis.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/pt-BR/System.CommandLine.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/ru/Microsoft.CodeAnalysis.CSharp.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/ru/Microsoft.CodeAnalysis.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/ru/System.CommandLine.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/tr/Microsoft.CodeAnalysis.CSharp.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/tr/Microsoft.CodeAnalysis.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/tr/System.CommandLine.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/zh-Hans/Microsoft.CodeAnalysis.CSharp.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/zh-Hans/Microsoft.CodeAnalysis.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/zh-Hans/System.CommandLine.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/zh-Hant/Microsoft.CodeAnalysis.CSharp.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/zh-Hant/Microsoft.CodeAnalysis.resources.dll"
+  },
+  {
+   "fullName": "tools/net11.0/any/zh-Hant/System.CommandLine.resources.dll"
+  },
+  {
+   "fullName": ".signature.p7s"
+  }
+ ]
+}

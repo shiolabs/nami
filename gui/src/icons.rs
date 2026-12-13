@@ -208,6 +208,7 @@ const SOURCES: &[(&str, &str)] = &[
     ("flathub", include_str!("../icons/source/flathub.svg")),
     ("github", include_str!("../icons/source/github.svg")),
     ("arch", include_str!("../icons/source/arch.svg")),
+    ("appstore", include_str!("../icons/source/appstore.svg")),
 ];
 
 /// Where a package comes from: its source's mark (`nixos`, `homebrew`, `flathub`, `github`, `arch`,

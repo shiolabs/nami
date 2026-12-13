@@ -539,6 +539,48 @@ pub(crate) fn resolve_names(value: &mut Value, base: &Path) {
     }
 }
 
+/// A package.nami.yaml's own `packages:`: a bare name is the catalog's package, even with a
+/// folder of that name beside it; another package is named by its path (`../git`). nami's own
+/// packages (the ones it ships, copied into a computer's packages/) list each other by name:
+/// those are rewritten into the folder's path, as [`resolve_names`] does, and returned.
+/// `from_repo`: a community package, read from its repo.
+pub(crate) fn resolve_package_names(value: &mut Value, base: &Path, from_repo: bool) -> Vec<String> {
+    let mut by_name = Vec::new();
+    let dir = packages_dir(base);
+    let here = absolute(base);
+    let ours = !from_repo && here.file_name().and_then(|f| f.to_str()).is_some_and(|f| crate::new::is_package(&crate::oldnames::package(f).map(String::from).unwrap_or_else(|| f.to_string())));
+    for p in value.get_mut("packages").and_then(Value::as_sequence_mut).into_iter().flatten() {
+        if let Some(n) = p.as_str().and_then(|n| n.strip_prefix(CATALOG_PREFIX)) {
+            *p = Value::String(n.to_string());
+            continue;
+        }
+        let (Some(dir), true) = (&dir, ours) else { continue };
+        let Some(n) = p.as_str().filter(|n| is_bare_name(n)).map(String::from) else { continue };
+        let now = crate::oldnames::package(&n).unwrap_or(&n).to_string();
+        if crate::new::is_package(&now) && crate::oldnames::is_file(&dir.join(&now).join("package.nami.yaml")) && dir.join(&now) != here {
+            let path = super::merge::relative_to(&dir.join(&now), &here);
+            by_name.push(path.clone());
+            *p = Value::String(path);
+        }
+    }
+    by_name
+}
+
+/// The names in a package.nami.yaml's `packages:` that are the catalog's while a folder of
+/// that name is beside it: `nami check` says which path names the folder.
+pub(crate) fn names_beside(text: &str, base: &Path) -> Vec<(String, String)> {
+    let Ok(v) = crate::yaml_text::from_str(text) else { return Vec::new() };
+    let Some(dir) = packages_dir(base) else { return Vec::new() };
+    let here = absolute(base);
+    let mut copy = v.clone();
+    let by_name = resolve_package_names(&mut copy, base, false);
+    v.get("packages").and_then(Value::as_sequence).into_iter().flatten().filter_map(Value::as_str)
+        .filter(|n| is_bare_name(n) && crate::oldnames::is_file(&dir.join(n).join("package.nami.yaml")) && dir.join(n) != here)
+        .map(|n| (n.to_string(), super::merge::relative_to(&dir.join(n), &here)))
+        .filter(|(_, path)| !by_name.contains(path))
+        .collect()
+}
+
 /// `nixpkgs:<name>`: the catalog's package alone, where a folder of that name would set up
 /// more. niri's folder is the desktop; a login screen only wants the program.
 pub const CATALOG_PREFIX: &str = "nixpkgs:";

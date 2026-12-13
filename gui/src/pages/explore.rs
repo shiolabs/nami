@@ -902,8 +902,9 @@ pub fn sources_of(f: &Found) -> Vec<String> {
     }
     all.sort_by_key(|s| match s {
         s if s.starts_with("flathub:") => 1,
-        s if s.starts_with("cask:") => 2,
+        s if s.starts_with("cask:") || s.starts_with("formula:") => 2,
         s if nami::is_aur(s) => 3,
+        s if s.starts_with("appstore:") => 4,
         _ => 0,
     });
     all
@@ -913,8 +914,10 @@ pub fn sources_of(f: &Found) -> Vec<String> {
 pub fn source_name(attr: &str) -> &'static str {
     if attr.starts_with("flathub:") {
         nami::Origin::Flathub.name()
-    } else if attr.starts_with("cask:") {
+    } else if attr.starts_with("cask:") || attr.starts_with("formula:") {
         nami::Origin::Homebrew.name()
+    } else if attr.starts_with("appstore:") {
+        nami::Origin::AppStore.name()
     } else if nami::is_aur(attr) {
         nami::Origin::Aur.name()
     } else {
@@ -944,7 +947,9 @@ pub fn other_source(f: &Found, attr: &str) -> Found {
     o.attr = attr.to_string();
     o.source = match nami::origin_of(attr) {
         nami::Origin::Flathub => Some("flathub".into()),
+        nami::Origin::Homebrew if attr.starts_with("formula:") => Some("formula".into()),
         nami::Origin::Homebrew => Some("cask".into()),
+        nami::Origin::AppStore => Some("appstore".into()),
         nami::Origin::Aur => Some("aur".into()),
         _ => None,
     };
@@ -1202,6 +1207,14 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
             let now = if f.version.is_empty() { String::new() } else { format!("Version {}. ", f.version) };
             versions = versions.child(quiet(format!("{now}Homebrew's casks have only the newest version of an app.")));
         }
+        _ if f.formula() => {
+            let now = if f.version.is_empty() { String::new() } else { format!("Version {}. ", f.version) };
+            versions = versions.child(quiet(format!("{now}Homebrew's formulae have only the newest version of a tool.")));
+        }
+        _ if f.appstore() => {
+            let now = if f.version.is_empty() { String::new() } else { format!("Version {}. ", f.version) };
+            versions = versions.child(quiet(format!("{now}The App Store installs only an app's current version, and updates it.")));
+        }
         Some(_) if mac_newest_only => {
             let now = if f.version.is_empty() { String::new() } else { format!("Version {}. ", f.version) };
             versions = versions.child(quiet(format!("{now}Earlier versions aren't available on a Mac yet.")));
@@ -1278,7 +1291,7 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     let fact = |label: &str, value: AnyElement| div().flex().items_center().gap(px(6.)).child(div().font_weight(FontWeight::SEMIBOLD).text_color(rgb(color::text())).child(label.to_string())).child(value);
     let text_el = |t: String| div().child(crate::tip::cut(t)).into_any_element();
     let mut facts = Vec::new();
-    if !f.cask() {
+    if !f.cask() && !f.appstore() {
         facts.push(fact("Licence", text_el(f.license.clone().unwrap_or_else(|| licence.to_string()))));
     }
     // (A web page only: an address of another kind isn't opened.)
@@ -1392,6 +1405,9 @@ mod tests {
         assert_eq!(sources_of(&found("ripgrep", &[])), ["ripgrep"]);
         assert_eq!(sources_of(&found("gimp", &["cask:gimp", "flathub:org.gimp.GIMP"])), ["gimp", "flathub:org.gimp.GIMP", "cask:gimp"]);
         assert_eq!([source_name("gimp"), source_name("flathub:org.gimp.GIMP"), source_name("cask:gimp")], ["nixpkgs", "Flathub", "Homebrew"]);
+        assert_eq!([source_name("formula:blueutil"), source_name("appstore:497799835")], ["Homebrew", "App Store"]);
+        assert_eq!(sources_of(&found("xcodes", &["appstore:497799835", "formula:xcodes"])), ["xcodes", "formula:xcodes", "appstore:497799835"]);
+        assert_eq!(other_source(&found("xcodes", &["appstore:497799835"]), "appstore:497799835").source.as_deref(), Some("appstore"));
         // The other source's page: its own attr and marks, the rest offered from there.
         let o = other_source(&found("gimp", &["flathub:org.gimp.GIMP"]), "flathub:org.gimp.GIMP");
         assert_eq!((o.attr.as_str(), o.flathub(), o.also.clone()), ("flathub:org.gimp.GIMP", true, vec!["gimp".to_string()]));

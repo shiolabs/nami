@@ -309,7 +309,7 @@ pub fn list(index: Option<&Index>, profiles: &Profiles) -> Result<Vec<Item>> {
     Ok(installed
         .iter()
         .map(|e| {
-            if let Some(it) = crate::flathub::list_item(e).or_else(|| crate::casks::list_item(e)) {
+            if let Some(it) = crate::flathub::list_item(e).or_else(|| crate::casks::list_item(e)).or_else(|| crate::formulae::list_item(e)).or_else(|| crate::appstore::list_item(e)) {
                 return it;
             }
             let pkg = index.and_then(|i| i.get(&e.attr).ok());

@@ -40,7 +40,7 @@ Changes merge key by key and app by app, so an app added on each computer keeps 
 
 The files in `home/` next to your user.nami.yaml ([Keep a program's settings](program-settings.md)) sync too. A file changed on one computer comes to the others and is linked there.
 
-When two computers change the same file, nami merges it setting by setting, for JSON, TOML, YAML, INI, gitconfig and `.env` files. Where both changed the same setting, the newer change wins. Any other file, like a `.vimrc`, goes to the newer whole. The version that didn't win is kept next to your file as `<file>.nami-backup`, and `nami sync now` says so:
+When two computers change the same file, nami merges it setting by setting, for JSON, TOML, YAML, INI, gitconfig, `.env` and KDL files (niri's and zellij's `config.kdl`; [how KDL nodes are matched](program-settings.md#kdl-files)). Where both changed the same setting, the newer change wins. Any other file, like a `.vimrc`, goes to the newer whole. The version that didn't win is kept next to your file as `<file>.nami-backup`, and `nami sync now` says so:
 
 ```text
   both computers changed ~/.config/zed/settings.json: theme: kept this one's, the newer; the other version is in ~/.config/zed/settings.json.nami-backup
@@ -50,12 +50,20 @@ The secrets in your settings files, like a token in `~/.config/gh/hosts.yml`, ar
 
 ## Undo a sync
 
-`nami sync status` numbers what each sync brought in.
+`nami sync status` numbers what each sync brought in: changes to your user.nami.yaml and to the files in `home/`.
 
 ```sh
 nami sync undo 3    # take back what sync 3 changed, on all your computers
 nami sync off       # stop syncing this computer
 ```
+
+`nami sync undo` puts each file in `home/` back the way it was before that sync:
+
+- A file the sync changed gets its earlier text back.
+- A file the sync brought in is taken out. Its link in your home goes too.
+- A file the sync took out comes back, linked again.
+
+A file you changed again after that sync is merged setting by setting. Where your later change and the undo touch the same setting, your later change wins. When nami can't merge that file, it stays unchanged. `nami sync undo` says which file stayed. The next sync takes the undo to your other computers.
 
 When you turn sync off, this computer keeps its apps and settings, and your other computers go on syncing.
 

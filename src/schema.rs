@@ -24,7 +24,7 @@ const RECIPE: &[(&str, &str)] = &[
     ("build-system", "How it's built, when its files shouldn't decide: cargo, go, python, node, meson, cmake, autotools or make. Without it, nami works it out from the source."),
     ("deps", "Libraries and what it needs when it runs (nixpkgs' buildInputs)."),
     ("build-deps", "Tools needed only while building (nixpkgs' nativeBuildInputs)."),
-    ("runtime-deps", "Libraries a prebuilt program loads itself (dlopen): added to its RPATH."),
+    ("runtime-deps", "Libraries a prebuilt program loads itself (dlopen): added to the RUNPATH of its programs and libraries."),
     ("patches", "Patches to apply, in the package's folder."),
     ("configure-flags", "Flags for ./configure."),
     ("cmake-flags", "Flags for cmake."),
@@ -573,6 +573,21 @@ mod tests {
         check(&s, &as_json("port: web\nrunn: x\nenv: { X: [1] }\n"), "", &mut e);
         assert_eq!(e.len(), 3, "{e:?}");
         assert!(s["properties"]["ready-timeout"]["markdownDescription"].as_str().unwrap().contains("5m"));
+    }
+
+    /// home/'s one key: described, true or false, a person's alone.
+    #[test]
+    fn keep_settings_is_told_in_editors() {
+        let user = schema("user").unwrap();
+        let p = &user["properties"]["keep-settings"];
+        assert_eq!(p["type"], "boolean");
+        assert!(p["description"].as_str().unwrap().contains("home/"), "{p}");
+        let mut e = Vec::new();
+        check(&user, &as_json("packages: [zed-editor]\nkeep-settings: false\n"), "", &mut e);
+        assert!(e.is_empty(), "{e:?}");
+        check(&user, &as_json("keep-settings: maybe\n"), "", &mut e);
+        assert_eq!(e.len(), 1, "{e:?}");
+        assert!(schema("computer").unwrap()["properties"].get("keep-settings").is_none());
     }
 
     #[test]

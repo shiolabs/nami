@@ -31,10 +31,13 @@ mod doctor;
 mod config_edit;
 mod daemon;
 mod deb;
+mod dlopen;
 mod elf;
 mod errors;
 mod flake;
 mod casks;
+mod appstore;
+mod formulae;
 mod flathub;
 mod gitref;
 mod foreign;
@@ -56,6 +59,7 @@ mod home;
 mod import;
 mod index;
 mod index_file;
+mod kdl_merge;
 mod launchd;
 mod layers;
 mod keep;
@@ -276,8 +280,16 @@ fn run(cli: Parsed) -> Result<()> {
     if let Command::Recipe { command: RecipeCommand::Show { address, system, json } } = &cli.command {
         return cmd::catalog::recipe_show(&root, address, *system || profile::is_root(), *json);
     }
-    if let Command::Recipe { command: RecipeCommand::Fork { what, system, json, yes } } = &cli.command {
+    if let Command::Recipe { command: RecipeCommand::Fork { what, system, github, listed, json, yes } } = &cli.command {
         let system = *system || profile::is_root();
+        // nami's daemon, for --system --github: the copy is pushed already.
+        if let Some(l) = listed {
+            return cmd::fork::list_pushed(&root, what, l, system, *json);
+        }
+        // gh's login and git's name are yours, not root's.
+        if github.is_some() && profile::is_root() && std::env::var_os("SUDO_USER").is_some() {
+            anyhow::bail!("a copy on GitHub is made as you, with your gh login: run it without sudo (nami package fork --github --system {what})");
+        }
         let mut copy = what.clone();
         // A copy in the computer's packages/ folder is set up for everyone: what it does, and a
         // yes, first, as an install asks. The commit shown is the one copied.
@@ -289,17 +301,20 @@ fn run(cli: Parsed) -> Result<()> {
                 copy = format!("{a}@{c}");
             }
             // Someone who isn't root: nami's daemon copies it, already asked.
-            if !profile::is_root() {
+            if !profile::is_root() && github.is_none() {
                 let mut args: Vec<String> = std::env::args().skip(1).map(|a| if a == *what { copy.clone() } else { a }).collect();
                 args.push("--yes".into());
                 let code = daemon::client::run(&store::daemon_socket(&root), &args, &std::env::current_dir()?)?;
                 std::process::exit(code);
             }
         }
-        return cmd::catalog::recipe_fork(&root, &copy, system, *json);
+        if let Some(repo) = github {
+            return cmd::fork::fork_github(&root, &copy, repo, system, *json);
+        }
+        return cmd::fork::fork(&root, &copy, system, *json);
     }
-    if let Command::Recipe { command: RecipeCommand::Diff { name, system, json } } = &cli.command {
-        return cmd::catalog::recipe_diff(&root, name, *system || profile::is_root(), *json);
+    if let Command::Recipe { command: RecipeCommand::Diff { name, apply, system, json } } = &cli.command {
+        return cmd::fork::diff(&root, name, *apply, *system || profile::is_root(), *json);
     }
     if let Command::Catalog { command: CatalogCommand::Patch { old, new, out } } = &cli.command {
         return cmd::catalog::patch(old.clone(), new.clone(), out.clone());

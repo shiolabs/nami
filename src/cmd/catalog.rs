@@ -43,6 +43,10 @@ pub(crate) fn refresh(store: &Store) -> Result<()> {
             Ok(n) => println!("{}", style::out().line(&format!("✓ Homebrew's casks refreshed · {} casks", tell::thousands(n)))),
             Err(e) => eprintln!("Homebrew's casks weren't refreshed: {e:#}"),
         }
+        match crate::formulae::refresh() {
+            Ok(n) => println!("{}", style::out().line(&format!("✓ Homebrew's formulae refreshed · {} formulae", tell::thousands(n)))),
+            Err(e) => eprintln!("Homebrew's formulae weren't refreshed: {e:#}"),
+        }
     }
     Ok(())
 }
@@ -212,73 +216,6 @@ pub(crate) fn recipe_show(root: &std::path::Path, address: &str, system: bool, j
         println!("{}", serde_json::to_string(&shown)?);
     } else {
         print!("{}", crate::community::said(&shown, style::out()));
-    }
-    Ok(())
-}
-
-/// The file `nami recipe fork` and `diff` mean: system.nami.yaml with sudo (or --system), else yours.
-fn recipe_file(root: &std::path::Path, system: bool) -> PathBuf {
-    if system {
-        return crate::cmd::files::system_config();
-    }
-    Store::open_direct_readonly(root).ok().and_then(|s| Profiles::personal(&s).ok()?.managed_config().ok().flatten()).unwrap_or_else(crate::cmd::files::personal_config)
-}
-
-/// `nami recipe fork <name|address>`.
-pub(crate) fn recipe_fork(root: &std::path::Path, what: &str, system: bool, json: bool) -> Result<()> {
-    // Into the computer's own folder, as someone who isn't root: nami's daemon does it, after an
-    // administrator's password, as it does every change for everyone.
-    if system && !crate::profile::is_root() {
-        let args: Vec<String> = std::env::args().skip(1).collect();
-        let code = daemon::client::run(&store::daemon_socket(root), &args, &std::env::current_dir()?)?;
-        std::process::exit(code);
-    }
-    let store = Store::open_to_look(root)?;
-    let file = recipe_file(root, system);
-    let forked = if crate::community::is_recipe_address(what) {
-        let (repo, path) = crate::community::repo_and_path(what).context("a community package is github:owner/repo/packages/<name>")?;
-        let at = crate::gitref::parse(what, crate::gitref::Use::Repo)?.git_ref.map(|r| format!("@{r}")).unwrap_or_default();
-        let (dir, sha, _) = crate::project::fetch_github(&store, &format!("{repo}/{path}{at}"))?;
-        recipe::fork::fork_into(&file, what, Some((&dir, &sha)), None)?
-    } else {
-        anyhow::ensure!(!what.contains(':') && !what.contains('/'), "{what}: fork a catalog package by its name, or a community package as github:owner/repo/packages/<name>");
-        let index = Index::load(&store)?;
-        let name = index::split_version(what).0;
-        let pkg = index.get(name)?;
-        recipe::fork::fork_into(&file, name, None, Some(&crate::query::version_of(&pkg.name)))?
-    };
-    if json {
-        println!("{}", serde_json::to_string(&forked)?);
-    } else {
-        let o = style::out();
-        println!("{}", o.line(&format!("✓ Copied to {} · {} lists {} now", forked.folder.display(), forked.file.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default(), forked.listed)));
-        println!("  {}", o.dim(&format!("Change it, then `nami apply`. `nami package diff {}` shows what changes where it came from.", forked.folder.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default())));
-    }
-    Ok(())
-}
-
-/// `nami recipe diff <name>`: what changed upstream since the copy.
-pub(crate) fn recipe_diff(root: &std::path::Path, name: &str, system: bool, json: bool) -> Result<()> {
-    let store = Store::open_to_look(root)?;
-    let file = recipe_file(root, system);
-    let dir = recipe::fork::find_copy(name, &file)?;
-    let index = Index::load(&store).ok();
-    let up = recipe::fork::upstream(&dir, &store, |n| index.as_ref().and_then(|i| i.get(n).ok()).map(|p| crate::query::version_of(&p.name)))?;
-    if json {
-        println!("{}", serde_json::to_string(&up)?);
-        return Ok(());
-    }
-    let o = style::out();
-    if up.changes.is_empty() {
-        println!("No changes since your copy: {} is where it came from, and it's the same there now.", up.forked_from);
-        return Ok(());
-    }
-    println!("{}", o.bold(&format!("Changed since your copy of {}:", up.forked_from)));
-    for c in &up.changes {
-        println!("{}", c.trim_end());
-    }
-    if up.forked_from.starts_with("github:") {
-        println!("\n  {}", o.dim(&format!("To take them: change your copy as above, then set forked-from: to @{}.", &up.now)));
     }
     Ok(())
 }

@@ -202,7 +202,18 @@ fn provider(store: &Store, name: &str) -> Result<Option<Info>> {
 pub fn head(store: &Store, base: &str) -> Result<String> {
     let url = format!("{}/{base}.git/info/refs?service=git-upload-pack", site());
     let mut data = Vec::new();
-    store.http().get(&url).call().map_err(|e| anyhow!("asking the AUR for {base}'s newest commit: {e}"))?.into_reader().take(1 << 20).read_to_end(&mut data)?;
+    // Two more tries for a network that blinks, as for the RPC.
+    let mut tries = 0;
+    let answer = loop {
+        match store.http().get(&url).call() {
+            Err(crate::net::Error::Transport(_)) if tries < 2 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_secs(2 * tries));
+            }
+            r => break r.map_err(|e| anyhow!("asking the AUR for {base}'s newest commit: {e}"))?,
+        }
+    };
+    answer.into_reader().take(1 << 20).read_to_end(&mut data)?;
     head_of(&data).with_context(|| format!("the AUR has no commits of {base}"))
 }
 
@@ -331,6 +342,10 @@ pub struct Made {
     pub path: String,
     pub commit: String,
     pub name: String,
+    /// What it was built against (nixpkgs' libraries, with their headers): what a build
+    /// against it needs too, as on Arch they're installed with it (gtk2's atk and pango, which
+    /// gtk+-2.0.pc names).
+    pub with: Vec<String>,
 }
 
 /// What a dependency became.
@@ -511,23 +526,35 @@ impl<'a> Aur<'a> {
         // doesn't pass them on itself.
         let index = self.index;
         let has = |a: &str| index.get(crate::build::split_output(index, a).0).is_ok_and(|p| crate::build::split_output(index, a).1.is_none_or(|o| p.outputs.contains_key(o)));
+        // (All the way down, as pacman installs them: libxcursor's libx11's libxcb, a few levels.)
         let mut below: Vec<String> = Vec::new();
         if let Some(db) = arch::sync_db(self.store) {
-            for d in pkg.makedepends.iter().chain(&pkg.build_depends).filter(|d| !multilib.contains(d)) {
-                let name = srcinfo::dep_name(d);
-                if !matches!(deps::map(name, &has), deps::Mapped::Nix(_)) {
-                    continue;
-                }
-                for n in db.packages.get(name).map(|f| f.depends.as_slice()).unwrap_or_default() {
-                    // (Libraries alone, by their headers: a name nixpkgs gives a program isn't
-                    // what Arch means by it.)
-                    if let deps::Mapped::Nix(attr) = deps::map(srcinfo::dep_name(n), &has)
-                        && index.get(crate::build::split_output(index, &attr).0).is_ok_and(|p| p.outputs.contains_key("dev"))
-                        && !below.contains(&attr)
-                    {
-                        below.push(attr);
+            let mut level: Vec<String> = pkg.makedepends.iter().chain(&pkg.build_depends).filter(|d| !multilib.contains(d)).map(|d| srcinfo::dep_name(d).to_string()).collect();
+            let mut seen: BTreeSet<String> = level.iter().cloned().collect();
+            for _ in 0..4 {
+                let mut next = Vec::new();
+                for name in &level {
+                    if !matches!(deps::map(name, &has), deps::Mapped::Nix(_)) {
+                        continue;
+                    }
+                    for n in db.packages.get(name.as_str()).map(|f| f.depends.as_slice()).unwrap_or_default() {
+                        let n = srcinfo::dep_name(n);
+                        // (Libraries alone, by their headers: a name nixpkgs gives a program isn't
+                        // what Arch means by it. And a Python module's Python modules: sphinx's
+                        // sphinxcontrib-devhelp.)
+                        if let deps::Mapped::Nix(attr) = deps::map(n, &has)
+                            && (index.get(crate::build::split_output(index, &attr).0).is_ok_and(|p| p.outputs.contains_key("dev")) || (name.starts_with("python-") && n.starts_with("python-")))
+                        {
+                            if !below.contains(&attr) {
+                                below.push(attr);
+                            }
+                            if seen.insert(n.to_string()) {
+                                next.push(n.to_string());
+                            }
+                        }
                     }
                 }
+                level = next;
             }
         }
         for attr in &below {
@@ -587,7 +614,14 @@ impl<'a> Aur<'a> {
         }
         let tool_inputs: Vec<String> = tools.iter().map(|d| d.build.clone()).filter(|p| !p.is_empty()).collect();
         // (nixpkgs' alone: an Arch library before a nixpkgs tool's own could break the tool.)
-        let run_libs: Vec<String> = libs.iter().filter(|d| d.shown.starts_with("nixpkgs ") && !d.run.is_empty()).map(|d| d.run.clone()).collect();
+        let mut run_libs: Vec<String> = libs.iter().filter(|d| d.shown.starts_with("nixpkgs ") && !d.run.is_empty()).map(|d| d.run.clone()).collect();
+        // (And the compiler's libstdc++ and libgcc_s, which every Arch computer has: a prebuilt
+        // program a PKGBUILD runs links them whether it names gcc-libs or not.)
+        if let Ok(d) = self.nix("libgcc.lib", false)
+            && !run_libs.contains(&d.run)
+        {
+            run_libs.push(d.run);
+        }
         let pkgdir = make::makepkg(self.builder, self.index, &job_name, &version, &repo.path, &sources, &build_inputs, &run_libs, &tool_inputs, &pre).with_context(|| format!("{what}'s PKGBUILD didn't build; nothing was installed"))?;
         let pkgdir = pkgdir.install_paths().into_iter().next().context("the build gave no folder")?;
 
@@ -607,11 +641,14 @@ impl<'a> Aur<'a> {
         });
         let result = laid.and_then(|u| {
             let libs = self.libraries(&tmp, what, &pkg.depends, &mut libs, &unmatched, true)?;
+            let optional = self.optional_libraries(&tmp, &pkg.optdepends, &runtime, what)?;
             let src = self.store.add_path(&tmp, &format!("{job_name}-{version}-files"))?;
-            Ok((u, src, libs))
+            Ok((u, src, libs, optional))
         });
         let _ = remove_tree(&tmp);
-        let (unpacked, src, unfound) = result?;
+        let (unpacked, src, unfound, optional) = result?;
+        runtime.extend(optional.iter().map(|d| d.run.clone()));
+        libs.extend(optional);
         let deps: Vec<String> = libs.iter().map(|d| d.run.clone()).chain(libs.iter().map(|d| d.build.clone())).filter(|p| !p.is_empty()).collect();
         let built = make::fixup(self.builder, self.index, &job_name, &version, &src, &unpacked.redirects, &deps, &runtime, !pkg.options.iter().any(|o| o == "!strip"), &unfound).with_context(|| format!("making {what}'s programs run here; nothing was installed"))?;
         let out = built.install_paths().into_iter().next().context("the build gave nothing")?;
@@ -621,7 +658,7 @@ impl<'a> Aur<'a> {
             let said: Vec<String> = missing.iter().map(|(l, f)| format!("{l} (needed by {f})")).collect();
             bail!("{what} can't run here: {} can't be found; nothing was installed", said.join(", "));
         }
-        Ok(Made { path: out, commit: repo.commit.clone(), name: format!("{job_name}-{version}") })
+        Ok(Made { path: out, commit: repo.commit.clone(), name: format!("{job_name}-{version}"), with: build_inputs })
     }
 
     /// Its sources in the store, each held to its sums.
@@ -783,6 +820,45 @@ impl<'a> Aur<'a> {
         Ok(Dep { build, run, shown: format!("nixpkgs {attr}"), with })
     }
 
+    /// Of its optional dependencies (`optdepends`, `name: what for`), the nixpkgs libraries its
+    /// files at `dir` name and `have` (store paths) hasn't: what it loads as it runs when
+    /// they're there, as a winit program does libxkbcommon-x11 in an X11 session (dlopen.rs).
+    /// Known by a library of theirs in nami's table of libraries: no program, no Arch package,
+    /// nothing is fetched to find out.
+    fn optional_libraries(&self, dir: &Path, optdepends: &[String], have: &[String], what: &str) -> Result<Vec<Dep>> {
+        if optdepends.is_empty() {
+            return Ok(Vec::new());
+        }
+        let index = self.index;
+        let has = |a: &str| index.get(crate::build::split_output(index, a).0).is_ok_and(|p| crate::build::split_output(index, a).1.is_none_or(|o| p.outputs.contains_key(o)));
+        // nixpkgs' package of each library it names: its store path, and that library.
+        let mut named: BTreeMap<String, String> = BTreeMap::new();
+        for soname in crate::dlopen::spelled_out(dir)? {
+            if let Some(Some(attr)) = crate::recipe::soname_package(&soname)
+                && has(&attr)
+                && let Ok(d) = self.nix(&attr, false)
+            {
+                named.entry(d.run).or_insert(soname);
+            }
+        }
+        let mut deps: Vec<(String, Dep)> = Vec::new();
+        for o in optdepends {
+            let name = srcinfo::dep_name(o.split(':').next().unwrap_or(o));
+            if let deps::Mapped::Nix(attr) = deps::map(name, &has)
+                && let Ok(d) = self.nix(&attr, false)
+            {
+                deps.push((name.to_string(), d));
+            }
+        }
+        let offered: Vec<(String, String)> = deps.iter().map(|(n, d)| (n.clone(), d.run.clone())).collect();
+        let mut out = Vec::new();
+        for (name, run, soname) in crate::dlopen::optional(&offered, &named, have) {
+            crate::say!("{what}: {name}, which it may use, for {soname}: it loads it as it runs");
+            out.extend(deps.iter().find(|(_, d)| d.run == run).map(|(_, d)| d.clone()));
+        }
+        Ok(out)
+    }
+
     /// One of its dependencies, by Arch's name: None when every build has it.
     fn dependency(&mut self, dep: &str, what: &str, tool: bool, unmatched: &mut Vec<String>) -> Result<Option<Dep>> {
         let index = self.index;
@@ -841,7 +917,7 @@ impl<'a> Aur<'a> {
     fn aur_dep(&mut self, name: &str, what: &str) -> Result<Dep> {
         crate::say!("{what} needs aur:{name}: building it first");
         let m = self.make(name, None)?;
-        Ok(Dep { build: m.path.clone(), run: m.path, shown: format!("AUR {name}"), with: Vec::new() })
+        Ok(Dep { build: m.path.clone(), run: m.path, shown: format!("AUR {name}"), with: m.with })
     }
 
     fn keyring(&mut self) -> Result<Rc<Vec<crate::openpgp::Key>>> {
@@ -924,6 +1000,8 @@ impl<'a> Aur<'a> {
                 libs.push(dep);
             }
         }
+        // What it names to run with, as an AUR package's are (dlopen.rs).
+        let runtime: Vec<String> = libs.iter().map(|d| d.run.clone()).filter(|p| !p.is_empty()).collect();
         let version = store_name(&pkginfo.version.replace(':', "_"));
         let tmp = self.store.cache_dir().join(format!(".arch-layout-{}-{}", std::process::id(), store_name(name)));
         if tmp.symlink_metadata().is_ok() {
@@ -941,11 +1019,14 @@ impl<'a> Aur<'a> {
                 // An Arch package is here for what the AUR package uses of it: a library only
                 // its other parts need (a plugin, a Python module) is left unfound, and said.
                 let unfound = if empty { Vec::new() } else { self.libraries(&tmp, &format!("Arch's {name}"), &pkginfo.depends, &mut libs, &unmatched, false)? };
+                let optional = if empty { Vec::new() } else { self.optional_libraries(&tmp, &pkginfo.optdepends, &runtime, &format!("Arch's {name}"))? };
                 let src = if empty { String::new() } else { self.store.add_path(&tmp, &format!("arch-{}-{version}-files", store_name(name)))? };
-                Ok((u, src, unfound))
+                Ok((u, src, unfound, optional))
             });
         let _ = remove_tree(&tmp);
-        let (unpacked, src, unfound) = result?;
+        let (unpacked, src, unfound, optional) = result?;
+        let runtime: Vec<String> = runtime.into_iter().chain(optional.iter().map(|d| d.run.clone())).collect();
+        libs.extend(optional);
         // Its dependencies, for a build against it, as Arch has them installed with it.
         let mut with: Vec<String> = Vec::new();
         for p in libs.iter().flat_map(|d| std::iter::once(&d.build).chain(&d.with)) {
@@ -958,7 +1039,7 @@ impl<'a> Aur<'a> {
             return Ok((Dep { shown, with, ..Default::default() }, pkginfo.provides));
         }
         let deps: Vec<String> = libs.iter().map(|d| d.run.clone()).chain(libs.iter().map(|d| d.build.clone())).filter(|p| !p.is_empty()).collect();
-        let built = make::fixup(self.builder, self.index, &format!("arch-{}", store_name(name)), &version, &src, &unpacked.redirects, &deps, &[], true, &unfound)
+        let built = make::fixup(self.builder, self.index, &format!("arch-{}", store_name(name)), &version, &src, &unpacked.redirects, &deps, &runtime, true, &unfound)
             .with_context(|| format!("making Arch's {name} run here, for {what}"))?;
         let out = built.install_paths().into_iter().next().context("the build gave nothing")?;
         Ok((Dep { build: out.clone(), run: out, shown, with }, pkginfo.provides))
@@ -1285,7 +1366,7 @@ fn shown_of(i: &Info, repo: &Repo, pkg: &Package, commits: &BTreeMap<String, Str
         deps,
         as_root: system,
         file: if system { crate::config::SYSTEM_FILE.into() } else { crate::config::USER_FILE.into() },
-        effect_tags: ["experimental".to_string()].into_iter().chain(tested::tag(&i.name)).collect(),
+        effect_tags: tested::tag(&i.name).into_iter().collect(),
         effects,
         ..Default::default()
     }
@@ -1303,7 +1384,6 @@ fn said(i: &Info, repo: &Repo, pkg: &Package, commits: &BTreeMap<String, String>
         out += &format!("{}\n", pkg.description);
     }
     out += &format!("{}\n", p.dim(&format!("Built here from its PKGBUILD at commit {}, not reviewed by nami.", &repo.commit[..7])));
-    out += &format!("{}\n", p.dim("AUR support is experimental."));
     if let Some(l) = tested::line(&pkg.pkgname) {
         for l in l.lines() {
             out += &format!("{}\n", p.dim(l));
@@ -1389,7 +1469,7 @@ pub fn item(i: &Info, installed: bool) -> crate::query::Item {
         unavailable: here().err().map(|e| e.to_string()),
         community: None,
         effects: Vec::new(),
-        effect_tags: ["experimental".to_string()].into_iter().chain(tested::tag(&i.name)).collect(),
+        effect_tags: tested::tag(&i.name).into_iter().collect(),
         also: Vec::new(), same: Vec::new(),
     }
 }
@@ -1507,7 +1587,7 @@ mod tests {
         let commits = BTreeMap::from([("git+https://x.org/foo.git#tag=v1".to_string(), "d".repeat(40))]);
         let s = said(&i, &repo, &pkg, &commits, "user.nami.yaml", crate::style::Paint(false));
         assert!(s.starts_with("foo 1.0-2 · AUR package, maintained by ada · 12 votes\nA tool\n"), "{s}");
-        assert!(s.contains("Built here from its PKGBUILD at commit a856562, not reviewed by nami.\nAUR support is experimental.\n"), "{s}");
+        assert!(s.contains("Built here from its PKGBUILD at commit a856562, not reviewed by nami.\nEffects\n"), "{s}");
         assert!(s.contains("  if nixpkgs' libraries don't build it: builds it with makepkg on Arch Linux"), "{s}");
         assert!(s.contains("  runs its PKGBUILD's build(), package() in nami's build sandbox: no network, no files outside its build\n"), "{s}");
         assert!(s.contains("  fetches https://x.org/foo-1.0.tar.gz (checked against the PKGBUILD's checksum)\n"), "{s}");
@@ -1522,7 +1602,7 @@ mod tests {
         let shown = shown_of(&i, &repo, &pkg, &commits, false);
         assert_eq!((shown.address.as_str(), shown.version.as_str(), shown.commit.as_str()), ("aur:foo", "1.0-2", "a856562dc26bb1ea060e167983cd22ca6bcac9ec"));
         assert_eq!(shown.deps, ["gtk3"]);
-        assert_eq!(shown.effect_tags[0], "experimental");
+        assert!(shown.effect_tags.iter().all(|t| t != "experimental"), "AUR packages aren't tagged experimental");
         let kinds: Vec<String> = shown.effects.iter().map(|e| serde_json::to_value(e).unwrap()["kind"].as_str().unwrap().to_string()).collect();
         assert_eq!(kinds, ["build", "download", "download", "setting", "setting", "setting", "setting", "source"]);
         let json = serde_json::to_string(&shown.effects).unwrap();

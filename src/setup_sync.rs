@@ -384,6 +384,10 @@ impl Place {
     fn last(&self) -> PathBuf {
         self.state.join("last.json")
     }
+    /// home/'s files as sync `id` found them (before/) and left them (after/).
+    fn undo_dir(&self, id: u64) -> PathBuf {
+        self.state.join("undo").join(id.to_string())
+    }
 }
 
 /// What `nami sync on` said.
@@ -414,6 +418,18 @@ pub struct Entry {
     pub after: String,
     #[serde(default)]
     pub undone: bool,
+    /// home/'s files this sync changed here, by their path in home/. What each was before
+    /// and after is kept in the state's undo/<id>/ (private: secrets are in them plainly).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub home: Vec<String>,
+}
+
+/// What undoing a sync did.
+#[derive(Debug)]
+pub struct Undone {
+    pub summary: String,
+    /// home/'s files that stayed, and why.
+    pub notes: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -499,6 +515,11 @@ pub fn this_computer() -> (String, String, String) {
 
 // ---------- home/: your dotfiles, file by file ----------
 
+/// A file's bytes, or None: there's no file.
+type Was = Option<Vec<u8>>;
+/// A file of home/ a sync changed: its path in home/, what it was, what it is now.
+type Changed = (String, Was, Was);
+
 /// What syncing home/ decided for one file.
 #[derive(Debug, Default)]
 struct HomeSync {
@@ -506,6 +527,8 @@ struct HomeSync {
     send: Vec<(String, Option<Vec<u8>>)>,
     /// What changed here, said.
     took: Vec<String>,
+    /// Each file changed here: what it was, and what it is now (None: there was none, or it's gone).
+    changed: Vec<Changed>,
     /// What was sent, said.
     sent: Vec<String>,
     clashes: Vec<Clash>,
@@ -616,7 +639,7 @@ fn sync_home(place: &Place, git: &Git, dir: &Path, remote: &str, head: Option<&s
                 (Some(o), Some(t)) => {
                     let ours_newer = mtime(&here) > theirs_time();
                     let (newer, older) = if ours_newer { (o, t) } else { (t, o) };
-                    let merged = base.as_ref().and_then(|b| merge_file(&rel, b, newer, older));
+                    let merged = base.as_ref().and_then(|b| crate::home::merge_texts(&rel, b, newer, older));
                     match merged {
                         Some((text, conflicts)) => {
                             if !conflicts.is_empty() {
@@ -644,6 +667,7 @@ fn sync_home(place: &Place, git: &Git, dir: &Path, remote: &str, head: Option<&s
                 }
             }
             out.took.push(rel.clone());
+            out.changed.push((rel.clone(), ours.clone(), now.clone()));
         }
         if now != theirs {
             let send = match &now {
@@ -684,14 +708,6 @@ fn sync_home(place: &Place, git: &Git, dir: &Path, remote: &str, head: Option<&s
         }
     }
     Ok(out)
-}
-
-/// Both sides of a file merged setting by setting from what they last agreed on: `newer`
-/// wins a setting both changed (returned as a conflict). None when nami can't read it as settings.
-fn merge_file(rel: &str, base: &[u8], newer: &[u8], older: &[u8]) -> Option<(String, Vec<Vec<String>>)> {
-    let parse = |b: &[u8]| crate::drift::parse(rel, std::str::from_utf8(b).ok()?).ok().flatten();
-    let (merged, conflicts) = crate::drift::merge(&parse(base)?, &parse(newer)?, &parse(older)?);
-    Some((crate::home::render(rel, &merged).ok()?, conflicts))
 }
 
 // ---------- git ----------
@@ -883,6 +899,8 @@ fn once(place: &Place, git: &Git, system: &str, apply: &dyn Fn(&Path) -> Result<
     done.home_out = home.sent.clone();
     done.notes = home.notes.clone();
     let mut applied = false;
+    // The file's new text and its clashes, when something came into it.
+    let mut file_change: Option<(String, Vec<Clash>)> = None;
     let merged_text = match &theirs_text {
         None => ours_text.clone(),
         Some(tt) => {
@@ -903,9 +921,7 @@ fn once(place: &Place, git: &Git, system: &str, apply: &dyn Fn(&Path) -> Result<
                     ensure!(found.iter().all(|f| f.sealed), "a secret in the repo's user.nami.yaml isn't sealed, so nothing was taken from it: seal it there (`nami secret seal`)");
                 }
                 write_file(&place.user_file, text.as_bytes())?;
-                let from = computers_since(git, &dir, s.synced.as_deref(), &remote, &s.computer);
-                let entry = log_entry(place, Entry { id: 0, when: epoch(), from, summary: summary(&ours_text, &text), clashes: m.clashes.clone(), before: ours_text.clone(), after: text.clone(), undone: false })?;
-                done.came_in = Some(entry);
+                file_change = Some((text.clone(), m.clashes.clone()));
                 applied = true;
                 if let Err(e) = apply(&place.user_file) {
                     apply_error = Some(format!("{e:#}"));
@@ -915,6 +931,17 @@ fn once(place: &Place, git: &Git, system: &str, apply: &dyn Fn(&Path) -> Result<
         }
     };
 
+    // What came in, logged to undo: the file's change and home/'s, as one.
+    if file_change.is_some() || !home.changed.is_empty() {
+        let from = computers_since(git, &dir, s.synced.as_deref(), &remote, &s.computer);
+        let (after, mut clashes) = file_change.clone().unwrap_or_else(|| (ours_text.clone(), Vec::new()));
+        clashes.extend(home.clashes.iter().cloned());
+        let said: Vec<String> = file_change.as_ref().map(|_| summary(&ours_text, &after)).into_iter().chain(home_summary(&home.changed)).collect();
+        let entry = Entry { id: 0, when: epoch(), from, summary: said.join("; "), clashes, before: ours_text.clone(), after, undone: false, home: home.changed.iter().map(|(rel, _, _)| rel.clone()).collect() };
+        let id = log_entry(place, entry)?;
+        keep_for_undo(place, id, &home.changed)?;
+        done.came_in = Some(id);
+    }
     if !home.took.is_empty() && !applied
         && let Err(e) = apply(&place.user_file)
     {
@@ -1028,15 +1055,60 @@ fn log_entry(place: &Place, mut e: Entry) -> Result<u64> {
     let keep = log.len().saturating_sub(200);
     log.drain(..keep);
     write_json(&place.log(), &log)?;
+    // home/'s files of the syncs no longer in the log go with them.
+    if let Ok(dirs) = std::fs::read_dir(place.state.join("undo")) {
+        for d in dirs.flatten() {
+            let n = d.file_name().to_string_lossy().parse::<u64>().ok();
+            if !n.is_some_and(|n| log.iter().any(|e| e.id == n)) {
+                let _ = std::fs::remove_dir_all(d.path());
+            }
+        }
+    }
     Ok(id)
+}
+
+/// `added ~/.zshrc`, `changed ~/.vimrc and ~/.gitconfig`, `removed ~/.npmrc`.
+fn home_summary(changed: &[Changed]) -> Vec<String> {
+    let files = |pick: fn(&Was, &Was) -> bool| -> Vec<String> { changed.iter().filter(|(_, b, a)| pick(b, a)).map(|(rel, _, _)| format!("~/{rel}")).collect() };
+    let mut out = Vec::new();
+    for (word, list) in [("added", files(|b, a| b.is_none() && a.is_some())), ("changed", files(|b, a| b.is_some() && a.is_some())), ("removed", files(|b, a| b.is_some() && a.is_none()))] {
+        if !list.is_empty() {
+            out.push(format!("{word} {}", crate::cmd::files::and_list(&list)));
+        }
+    }
+    out
+}
+
+/// home/'s files before and after sync `id`, for `nami sync undo`: private, like base-home/.
+fn keep_for_undo(place: &Place, id: u64, changed: &[Changed]) -> Result<()> {
+    if changed.is_empty() {
+        return Ok(());
+    }
+    let undo = place.state.join("undo");
+    let dir = place.undo_dir(id);
+    let _ = std::fs::remove_dir_all(&dir);
+    for d in [&undo, &dir] {
+        std::fs::create_dir_all(d)?;
+        std::fs::set_permissions(d, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
+    }
+    for (rel, before, after) in changed {
+        for (side, bytes) in [("before", before), ("after", after)] {
+            if let Some(b) = bytes {
+                crate::secrets::install_file(&dir.join(side).join(rel), b, 0o600)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 pub fn entries(place: &Place) -> Vec<Entry> {
     read_json(&place.log()).unwrap_or_default()
 }
 
-/// Each thing entry `id` changed goes back, unless it's been changed again since.
-pub fn undo(place: &Place, id: u64) -> Result<String> {
+/// Each thing entry `id` changed goes back, unless it's been changed again since: in the
+/// file, setting by setting; in home/, file by file. A home/ file changed again since is
+/// merged setting by setting, its change since winning; one nami can't merge stays.
+pub fn undo(place: &Place, id: u64) -> Result<Undone> {
     let _l = lock(place)?;
     let mut log = entries(place);
     let e = log.iter_mut().find(|e| e.id == id).with_context(|| format!("there's no change {id} to undo (`nami sync status` lists them)"))?;
@@ -1045,11 +1117,57 @@ pub fn undo(place: &Place, id: u64) -> Result<String> {
     let (after, before, current) = (doc(&e.after)?, doc(&e.before)?, doc(&current_text)?);
     let back = merge(Some(&after), &current, &before, false).value;
     let text = rewrite(&current_text, &back);
-    write_file(&place.user_file, text.as_bytes())?;
+    if text != current_text {
+        write_file(&place.user_file, text.as_bytes())?;
+    }
+    let mut notes = Vec::new();
+    let mine = home_dir_of(place);
+    let kept = place.undo_dir(id);
+    for rel in e.home.iter().filter(|r| crate::home::check_rel(r).is_ok()) {
+        let here = mine.join(rel);
+        if here.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink()) {
+            notes.push(format!("~/{rel} is a link in home/ now, so it stays"));
+            continue;
+        }
+        let (was, left, now) = (read_bytes(&kept.join("before").join(rel)), read_bytes(&kept.join("after").join(rel)), read_bytes(&here));
+        let back = if now == left {
+            was
+        } else if now == was {
+            continue;
+        } else {
+            match (&left, &now, &was) {
+                (Some(l), Some(n), Some(w)) => match crate::home::merge_texts(rel, l, n, w) {
+                    Some((text, _)) => Some(text.into_bytes()),
+                    None => {
+                        notes.push(format!("~/{rel} changed again since, so it stays"));
+                        continue;
+                    }
+                },
+                _ => {
+                    notes.push(format!("~/{rel} changed again since, so it stays"));
+                    continue;
+                }
+            }
+        };
+        match &back {
+            Some(b) => write_file(&here, b)?,
+            None => {
+                std::fs::remove_file(&here).with_context(|| format!("taking out {}", here.display()))?;
+                // And the folders it leaves empty, up to home/.
+                let mut d = here.parent();
+                while let Some(p) = d.filter(|p| *p != mine && p.starts_with(&mine)) {
+                    if std::fs::remove_dir(p).is_err() {
+                        break;
+                    }
+                    d = p.parent();
+                }
+            }
+        }
+    }
     e.undone = true;
-    let said = e.summary.clone();
+    let summary = e.summary.clone();
     write_json(&place.log(), &log)?;
-    Ok(said)
+    Ok(Undone { summary, notes })
 }
 
 pub fn status(place: &Place, git: Option<&Git>) -> Status {
@@ -1365,9 +1483,6 @@ pub fn cli(command: SyncCommand) -> Result<()> {
                     None if done.sent => eprintln!("Sent this computer's changes."),
                     None => eprintln!("Up to date."),
                 }
-                if !done.home_in.is_empty() {
-                    eprintln!("Settings files from your other computers: {}", done.home_in.iter().map(|r| format!("~/{r}")).collect::<Vec<_>>().join(", "));
-                }
                 for c in &done.clashes {
                     match c.path.starts_with("~/") {
                         // A settings file: the newer one won, the other is kept beside it.
@@ -1423,8 +1538,11 @@ pub fn cli(command: SyncCommand) -> Result<()> {
             Ok(())
         }
         SyncCommand::Undo { id, no_apply } => {
-            let said = undo(&place, id)?;
-            eprintln!("Undid: {said}");
+            let undone = undo(&place, id)?;
+            eprintln!("Undid: {}", undone.summary);
+            for n in &undone.notes {
+                eprintln!("  {n}");
+            }
             applier(no_apply)(&place.user_file)?;
             if settings(&place).is_some() {
                 let git = git_here(&root, false)?;
@@ -1823,6 +1941,99 @@ mod tests {
             let d = now(p, &w.git, "Linux", &apply).unwrap();
             assert!(!d.sent && d.home_in.is_empty(), "{d:?}");
         }
+    }
+
+    /// Undoing a sync brings home/'s files back as they were before it, on both computers: a
+    /// changed file's old text, a file it brought taken out again. One changed again since
+    /// is merged, the change since winning.
+    #[test]
+    #[cfg_attr(not(target_os = "linux"), ignore = "nami sync is Linux's for now")]
+    fn undo_brings_home_files_back() {
+        let Some(w) = World::new("undo-home") else { return };
+        let apply = |_: &Path| -> Result<()> { Ok(()) };
+        let laptop = w.home("laptop");
+        let desktop = w.home("desktop");
+        write(&laptop, "packages: [jq]\n");
+        put(&laptop, ".vimrc", "set number\n");
+        put(&laptop, ".config/zed/settings.json", "{\n  \"theme\": \"One Dark\",\n  \"vim_mode\": true\n}\n");
+        on(&laptop, &w.git, &w.repo, ("laptop", "aaa", "Linux"), &apply).unwrap();
+        on(&desktop, &w.git, &w.repo, ("desktop", "bbb", "Linux"), &apply).unwrap();
+
+        // The laptop changes .vimrc and settings.json, adds niri's config and gimp.
+        put(&laptop, ".vimrc", "set number\nset mouse=a\n");
+        put(&laptop, ".config/zed/settings.json", "{\n  \"theme\": \"Ayu\",\n  \"vim_mode\": true\n}\n");
+        put(&laptop, ".config/niri/config.kdl", "layout {\n    gaps 16\n}\n");
+        write(&laptop, "packages: [jq, gimp]\n");
+        now(&laptop, &w.git, "Linux", &apply).unwrap();
+        let d = now(&desktop, &w.git, "Linux", &apply).unwrap();
+        let e = entries(&desktop).into_iter().find(|e| Some(e.id) == d.came_in).unwrap();
+        assert_eq!(e.summary, "added gimp; added ~/.config/niri/config.kdl; changed ~/.config/zed/settings.json and ~/.vimrc");
+        assert_eq!(e.home, [".config/niri/config.kdl", ".config/zed/settings.json", ".vimrc"]);
+        // What it kept to undo it is private.
+        let kept = desktop.state.join("undo").join(e.id.to_string());
+        assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&kept).unwrap().permissions()) & 0o777, 0o700);
+
+        // Changed again since on the desktop: vim_mode, a setting the sync didn't touch.
+        put(&desktop, ".config/zed/settings.json", "{\n  \"theme\": \"Ayu\",\n  \"vim_mode\": false\n}\n");
+        let u = undo(&desktop, e.id).unwrap();
+        assert!(u.notes.is_empty(), "{:?}", u.notes);
+        assert_eq!(get(&desktop, ".vimrc").as_deref(), Some("set number\n"));
+        assert!(get(&desktop, ".config/niri/config.kdl").is_none());
+        assert!(!desktop.user_file.parent().unwrap().join("home/.config/niri").exists(), "its empty folder goes too");
+        assert_eq!(get(&desktop, ".config/zed/settings.json").as_deref(), Some("{\n  \"theme\": \"One Dark\",\n  \"vim_mode\": false\n}\n"));
+        assert!(!read(&desktop)["packages"].as_sequence().unwrap().contains(&Value::from("gimp")));
+        assert!(undo(&desktop, e.id).is_err(), "undone once");
+
+        // The undoing is synced: the laptop's files go back too.
+        let d = now(&desktop, &w.git, "Linux", &apply).unwrap();
+        assert!(d.sent, "{d:?}");
+        now(&laptop, &w.git, "Linux", &apply).unwrap();
+        assert_eq!(get(&laptop, ".vimrc").as_deref(), Some("set number\n"));
+        assert!(get(&laptop, ".config/niri/config.kdl").is_none());
+        assert_eq!(get(&laptop, ".config/zed/settings.json").as_deref(), Some("{\n  \"theme\": \"One Dark\",\n  \"vim_mode\": false\n}\n"));
+
+        // A file nami can't merge, changed again since: it stays, and that's said.
+        put(&laptop, ".vimrc", "set number\nset hlsearch\n");
+        now(&laptop, &w.git, "Linux", &apply).unwrap();
+        let d = now(&desktop, &w.git, "Linux", &apply).unwrap();
+        put(&desktop, ".vimrc", "set number\nset hlsearch\nset ruler\n");
+        let u = undo(&desktop, d.came_in.unwrap()).unwrap();
+        assert_eq!(u.notes, ["~/.vimrc changed again since, so it stays"]);
+        assert_eq!(get(&desktop, ".vimrc").as_deref(), Some("set number\nset hlsearch\nset ruler\n"));
+    }
+
+    /// Both computers change niri's config.kdl, different settings: merged, on both, comments
+    /// kept; the same setting: the newer wins, the other kept beside.
+    #[test]
+    #[cfg_attr(not(target_os = "linux"), ignore = "nami sync is Linux's for now")]
+    fn kdl_files_merge_setting_by_setting() {
+        let Some(w) = World::new("kdl") else { return };
+        let apply = |_: &Path| -> Result<()> { Ok(()) };
+        let laptop = w.home("laptop");
+        let desktop = w.home("desktop");
+        write(&laptop, "packages: []\n");
+        let base = "// Ada's niri\nlayout {\n    gaps 16\n}\nbinds {\n    Mod+T { spawn \"alacritty\"; }\n}\n";
+        put(&laptop, ".config/niri/config.kdl", base);
+        on(&laptop, &w.git, &w.repo, ("laptop", "aaa", "Linux"), &apply).unwrap();
+        on(&desktop, &w.git, &w.repo, ("desktop", "bbb", "Linux"), &apply).unwrap();
+        put(&laptop, ".config/niri/config.kdl", &base.replace("gaps 16", "gaps 24"));
+        now(&laptop, &w.git, "Linux", &apply).unwrap();
+        put(&desktop, ".config/niri/config.kdl", &base.replace("    Mod+T", "    Mod+Q { close-window; }\n    Mod+T"));
+        let d = now(&desktop, &w.git, "Linux", &apply).unwrap();
+        assert!(d.clashes.is_empty(), "{:?}", d.clashes);
+        let merged = "// Ada's niri\nlayout {\n    gaps 24\n}\nbinds {\n    Mod+Q { close-window; }\n    Mod+T { spawn \"alacritty\"; }\n}\n";
+        assert_eq!(get(&desktop, ".config/niri/config.kdl").as_deref(), Some(merged));
+        now(&laptop, &w.git, "Linux", &apply).unwrap();
+        assert_eq!(get(&laptop, ".config/niri/config.kdl").as_deref(), Some(merged));
+
+        put(&laptop, ".config/niri/config.kdl", &merged.replace("gaps 24", "gaps 8"));
+        now(&laptop, &w.git, "Linux", &apply).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        put(&desktop, ".config/niri/config.kdl", &merged.replace("gaps 24", "gaps 32"));
+        let d = now(&desktop, &w.git, "Linux", &apply).unwrap();
+        assert_eq!(d.clashes.iter().map(|c| c.path.as_str()).collect::<Vec<_>>(), ["~/.config/niri/config.kdl: layout.gaps"]);
+        assert_eq!(get(&desktop, ".config/niri/config.kdl").as_deref(), Some(merged.replace("gaps 24", "gaps 32").as_str()));
+        assert!(std::fs::read_to_string(w.tmp.join("desktop/.config/niri/config.kdl.nami-backup")).unwrap().contains("gaps 8"));
     }
 
     /// A computer without the key: what it can't open never replaces its own file.

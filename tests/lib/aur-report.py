@@ -79,7 +79,7 @@ def main():
         "date": max((r["date"] for r in rows), default=""),
         "version": max((r["version"] for r in rows), default=""),
         "packages": {r["name"]: entry(r) for r in sorted(rows, key=lambda r: r["name"]) if r["class"] != "pending"},
-        # The road to AUR support that isn't experimental: how many build with nixpkgs' libraries.
+        # How many build with nixpkgs' libraries, how many on Arch Linux, and how many don't.
         "counts": {"nixpkgs": sum(r["class"] == "ok" for r in rows), "arch": sum(r["class"] == "built-on-arch" for r in rows), "failed": sum(r["result"] != "ok" for r in rows), "total": len(rows)},
     }
     with open(os.path.join(out, "tested.json"), "w") as f:

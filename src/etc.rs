@@ -227,9 +227,20 @@ pub fn run_on_change(what: &str, on: &OnChange) -> Vec<String> {
         return said;
     }
     for u in &on.restart {
+        // A unit that isn't loaded yet (its package comes with this apply) has nothing to restart.
+        let state = crate::services::systemctl().args(["show", "-p", "LoadState", "--value", u]).env("PATH", &path).output();
+        if state.is_ok_and(|o| !restartable(&String::from_utf8_lossy(&o.stdout))) {
+            continue;
+        }
         run(crate::services::systemctl().args(["try-restart", u]), &format!("systemctl try-restart {u}"));
     }
     said
+}
+
+/// Whether a unit of this `LoadState` can be restarted: one systemd has loaded. `not-found`
+/// (no such unit yet) and `masked` have nothing to restart.
+fn restartable(load_state: &str) -> bool {
+    !matches!(load_state.trim(), "not-found" | "masked")
 }
 
 /// The content and mode if the value is the `{ content|source, mode }` wrapper, else the value itself.
@@ -552,6 +563,17 @@ pub fn restore_backup(dest: &Path, said: &mut Vec<String>) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A file's `restarts:` naming a unit that isn't there yet (its package comes with this
+    /// apply) restarts nothing, and says nothing.
+    #[test]
+    fn restarts_only_a_loaded_unit() {
+        assert!(restartable("loaded\n"));
+        assert!(!restartable("not-found\n"));
+        assert!(!restartable("masked"));
+        // systemctl said nothing (no systemd): tried, and its failure said.
+        assert!(restartable(""));
+    }
 
     #[test]
     fn copies_out_never_write_through_a_link() {

@@ -293,6 +293,16 @@ pub fn pin_approved(lock: &Path, inc: &str, rev: &str) -> Result<()> {
     crate::lock::save(lock, &l)
 }
 
+/// Pins `inc`'s repo in `lock` at `rev`, wherever it was pinned before: a commit you made in
+/// your own repo (`nami package fork --github`, `nami package diff --apply`).
+pub fn move_pin(lock: &Path, inc: &str, rev: &str) -> Result<()> {
+    ensure!(is_commit(rev), "{rev:?} isn't a commit");
+    let src = parse(inc)?;
+    let mut l = crate::lock::load(lock)?;
+    l.layers.insert(src.key.clone(), Pin { url: src.url, git_ref: src.git_ref, rev: rev.to_lowercase() });
+    crate::lock::save(lock, &l)
+}
+
 pub fn layer_file(root: &Path, layer: &str) -> Option<PathBuf> {
     let layer = if layer.is_empty() { DEFAULT_LAYER } else { layer };
     let f = crate::oldnames::find(&root.join(format!("{layer}.nami.yaml")));
@@ -495,6 +505,10 @@ mod tests {
         assert!(pin_approved(&lock, pkg, &b).unwrap_err().to_string().contains("the commit you were shown"));
         assert_eq!(pinned_rev(&lock, pkg).as_deref(), Some(a.as_str()));
         assert!(pin_approved(&lock, pkg, "main").is_err());
+        // A commit you pushed to your own repo: the pin moves, for each of its packages.
+        move_pin(&lock, pkg, &b.to_uppercase()).unwrap();
+        assert_eq!(pinned_rev(&lock, "github:ada/p/packages/y").as_deref(), Some(b.as_str()));
+        assert!(move_pin(&lock, pkg, "main").is_err());
         std::fs::remove_dir_all(&d).unwrap();
     }
 

@@ -518,9 +518,17 @@ impl<'a> Builder<'a> {
             }
             ensure!(!env.contains_key("preFixup"), "build-env: preFixup is set by nami for a .deb");
             env.insert("preFixup".into(), deb_fixup(&redirects));
-        }
-        if !runtime_deps.is_empty() {
-            env.insert("runtimeDependencies".into(), runtime_deps.join(" "));
+            // What its programs and libraries load as they run (dlopen.rs): its runtime-deps,
+            // and what its files name that its deps have, or what they need.
+            if let Some(src) = &src {
+                let named: Vec<String> = runtime_deps.iter().chain(&deps).cloned().collect();
+                self.store.realise(&named)?;
+                let looked_in = crate::dlopen::lib_dirs(self.store, &named)?;
+                crate::dlopen::add(&mut env, &crate::dlopen::folders(self.store, &self.store.phys(src), &runtime_deps, &looked_in)?);
+            }
+        } else {
+            // (autoPatchelfHook's, when the package file has it: on its libraries' RUNPATH too.)
+            crate::dlopen::add(&mut env, &runtime_deps.iter().map(|p| format!("{p}/lib")).collect::<Vec<_>>());
         }
         self.store.realise(std::slice::from_ref(&stdenv))?;
         let shell = stdenv_shell(self.store, &stdenv)?;
@@ -605,6 +613,8 @@ impl<'a> Builder<'a> {
         append("buildInputs", &deps);
         append("nativeBuildInputs", &build_deps);
         append("runtimeDependencies", &runtime_deps);
+        // (On its libraries' RUNPATH too, where it has autoPatchelfHook: dlopen.rs.)
+        append("appendRunpaths", &runtime_deps.iter().map(|p| format!("{p}/lib")).collect::<Vec<_>>());
         append("configureFlags", &recipe.configure_flags);
         append("cmakeFlags", &recipe.cmake_flags);
         append("mesonFlags", &recipe.meson_flags);

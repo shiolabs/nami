@@ -9,6 +9,9 @@
 //!   (GOPROXY), so `go mod download` and `go build` work offline.
 //! - Node.js: package-lock.json's packages, each checked against its integrity, in npm's
 //!   cache (npm_config_cache, offline), so `npm ci` and `npm install` work offline.
+//! - Zig: build.zig.zon's packages (and theirs, all the way down), each held to the sha256 of
+//!   its first fetch, put into whatever global cache zig is given (`zig fetch` of each, which
+//!   files it by the hash build.zig.zon names), so `zig build --fetch` works offline.
 //!
 //! The lock files are read from the PKGBUILD's sources before the build: its archives, its
 //! git sources at their pinned commit, and files beside the PKGBUILD. Only for a build that
@@ -28,6 +31,7 @@ pub enum Tool {
     Cargo,
     Go,
     Npm,
+    Zig,
 }
 
 /// The tools a build's makedepends name, by Arch's names.
@@ -39,6 +43,7 @@ pub fn tools(makedepends: &[String]) -> Vec<Tool> {
             "rust" | "cargo" | "rustup" | "rust-nightly" | "cargo-nightly" => Tool::Cargo,
             "go" | "go-tools" => Tool::Go,
             _ if n == "npm" || n == "nodejs" || n.starts_with("nodejs-") || n == "pnpm" || n == "yarn" => Tool::Npm,
+            _ if n == "zig" || n.starts_with("zig0") => Tool::Zig,
             _ => continue,
         };
         if !out.contains(&t) {
@@ -55,6 +60,7 @@ fn lock_names(t: Tool) -> &'static [&'static str] {
         Tool::Cargo => &["Cargo.lock"],
         Tool::Go => &["go.sum"],
         Tool::Npm => &["package-lock.json", "npm-shrinkwrap.json"],
+        Tool::Zig => &["build.zig.zon"],
     }
 }
 
@@ -73,7 +79,7 @@ pub struct Locks(pub BTreeMap<Tool, Vec<(String, String)>>);
 impl Locks {
     pub fn add(&mut self, path: &str, data: &[u8]) {
         let name = path.rsplit('/').next().unwrap_or(path);
-        let Some(t) = [Tool::Cargo, Tool::Go, Tool::Npm].into_iter().find(|t| lock_names(*t).contains(&name)) else { return };
+        let Some(t) = [Tool::Cargo, Tool::Go, Tool::Npm, Tool::Zig].into_iter().find(|t| lock_names(*t).contains(&name)) else { return };
         let Ok(text) = std::str::from_utf8(data) else { return };
         let list = self.0.entry(t).or_default();
         if !list.iter().any(|(_, t)| t == text) {
@@ -120,8 +126,10 @@ pub fn fetch(store: &Store, locks: &Locks, pins: &[crate::lock::Download], what:
         let Some((first, _)) = list.first() else { continue };
         match tool {
             Tool::Cargo => {
-                // One vendor folder: the top Cargo.lock's (a workspace has one).
-                let text = &list[0].1;
+                // One vendor folder for every Cargo.lock (a workspace has one; a project with a
+                // crate of its own beside, built apart, has two): their crates, each once.
+                let merged = merge_cargo_locks(list).with_context(|| format!("{what}: its {first}"))?;
+                let text = &merged;
                 let crates = crate::vendor::cargo_lock(text).with_context(|| format!("{what}: its {first}"))?;
                 for c in &crates {
                     if let Some(Some(attr)) = crate::recipe::names::build_names().crates.get(&c.name)
@@ -129,6 +137,10 @@ pub fn fetch(store: &Store, locks: &Locks, pins: &[crate::lock::Download], what:
                     {
                         out.libs.push(attr.clone());
                     }
+                }
+                // bindgen's libclang (clang-sys), which Arch's clang package has.
+                if crates.iter().any(|c| c.name == "clang-sys") && !out.libs.iter().any(|l| l == "libclang.lib") {
+                    out.libs.push("libclang.lib".into());
                 }
                 if crates.iter().any(|c| matches!(c.from, crate::vendor::CrateSource::Git { .. })) {
                     // A crate from git: vendor.rs fetches its forge's tarball of the commit.
@@ -190,9 +202,186 @@ pub fn fetch(store: &Store, locks: &Locks, pins: &[crate::lock::Download], what:
                 out.script += NPM_SHIM;
                 out.inputs.push(set);
             }
+            Tool::Zig => {
+                let files = zig_packages(store, list, pins, what)?;
+                if files.is_empty() {
+                    continue;
+                }
+                crate::say!("{what}: {} Zig packages from its {first}, for a build with no network", files.len());
+                out.files.push((".zig-packages".into(), files.iter().map(|f| format!("{f}\n")).collect()));
+                out.script += ZIG_SHIM;
+                out.inputs.extend(files);
+            }
         }
     }
     Ok(out)
+}
+
+/// The packages build.zig.zon files name (`.url = "..."`), each a file in the store, and the
+/// packages their own build.zig.zon names, a few levels down. A git one (`git+https://...#<commit>`)
+/// is its forge's tarball of that commit. Each is held to nami.lock's sha256, else to the one
+/// it has now, which nami.lock keeps.
+fn zig_packages(store: &Store, list: &[(String, String)], pins: &[crate::lock::Download], what: &str) -> Result<Vec<String>> {
+    let mut todo: Vec<(String, usize)> = list.iter().flat_map(|(_, t)| zon_urls(t)).map(|u| (u, 0)).collect();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    while let Some((url, depth)) = todo.pop() {
+        if !seen.insert(url.clone()) {
+            continue;
+        }
+        let Some(fetch) = zig_fetch_url(&url) else {
+            crate::say!("{what}: leaving out Zig package {url}: nami fetches them over https");
+            continue;
+        };
+        let name = zig_file_name(&fetch);
+        let want = pins.iter().find(|d| d.url == fetch).and_then(|d| sha256_bytes(&d.sha256));
+        let path = match crate::build::fetch_url(store, &fetch, &name, want.as_ref()) {
+            Ok(crate::build::Fetched::Ok { path, .. }) => path,
+            Ok(crate::build::Fetched::Mismatch { got }) => anyhow::bail!("{fetch} changed since nami.lock recorded it: its sha256 is {}, the lock says another; nothing was installed", crate::aur::hex(&got)),
+            // (One that can't be had may be one its build doesn't fetch: a lazy one. Said, and left.)
+            Err(e) => {
+                crate::say!("{what}: Zig package {url} left out: {}", super::onarch::short_reason(&e));
+                continue;
+            }
+        };
+        if depth < 6
+            && let Ok(tree) = crate::archive::peek(&store.phys(&path), &|p| p == "build.zig.zon")
+            && let Some(zon) = tree.files.get("build.zig.zon")
+        {
+            todo.extend(zon_urls(&String::from_utf8_lossy(zon)).into_iter().map(|u| (u, depth + 1)));
+        }
+        out.push(path);
+    }
+    out.sort();
+    out.dedup();
+    Ok(out)
+}
+
+/// The `.url = "..."` of a build.zig.zon's dependencies.
+fn zon_urls(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    // (Not a comment's: `zig init`'s example, `//.url = "https://example.com/foo.tar.gz"`.)
+    let code = |l: &str| -> String {
+        let (mut out, mut quoted, mut escaped, mut prev) = (String::new(), false, false, ' ');
+        for c in l.chars() {
+            if !quoted && prev == '/' && c == '/' {
+                out.pop();
+                break;
+            }
+            if quoted && !escaped && c == '"' || !quoted && c == '"' {
+                quoted = !quoted;
+            }
+            escaped = quoted && !escaped && c == '\\';
+            out.push(c);
+            prev = c;
+        }
+        out
+    };
+    let text: String = text.lines().map(code).collect::<Vec<_>>().join("\n");
+    for (at, _) in text.match_indices(".url") {
+        let rest = &text[at + 4..];
+        let Some(rest) = rest.trim_start().strip_prefix('=') else { continue };
+        let Some(v) = rest.trim_start().strip_prefix('"').and_then(|r| r.split('"').next()) else { continue };
+        if !v.is_empty() && !out.iter().any(|o| o == v) {
+            out.push(v.to_string());
+        }
+    }
+    out
+}
+
+/// Where a Zig package's URL is fetched from: itself, or for `git+https://host/repo[?ref=x]#commit`,
+/// its forge's tarball of the commit.
+fn zig_fetch_url(url: &str) -> Option<String> {
+    if let Some(rest) = url.strip_prefix("git+") {
+        let (repo, commit) = rest.split_once('#')?;
+        let repo = repo.split('?').next().unwrap_or(repo);
+        return crate::vendor::git_tarball(repo, commit).ok();
+    }
+    (url.starts_with("https://") || url.starts_with("http://")).then(|| url.to_string())
+}
+
+/// A file name that keeps the archive's kind (zig fetch reads it from the name).
+fn zig_file_name(url: &str) -> String {
+    let last = url.split(['?', '#']).next().unwrap_or(url).trim_end_matches('/').rsplit('/').next().unwrap_or("package");
+    let kinds = [".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.zst", ".tzst", ".zip", ".tar"];
+    match kinds.iter().find(|k| last.ends_with(*k)) {
+        Some(_) => last.to_string(),
+        None => format!("{last}.tar.gz"),
+    }
+}
+
+fn sha256_bytes(h: &str) -> Option<[u8; 32]> {
+    if h.len() != 64 {
+        return None;
+    }
+    let mut o = [0u8; 32];
+    for (i, b) in o.iter_mut().enumerate() {
+        *b = u8::from_str_radix(h.get(2 * i..2 * i + 2)?, 16).ok()?;
+    }
+    Some(o)
+}
+
+/// zig, run by a PKGBUILD: first each package fetched before the build put in the global cache
+/// it's given (--global-cache-dir, ZIG_GLOBAL_CACHE_DIR, else ~/.cache/zig), once per cache, by
+/// `zig fetch` (which takes the cache from ZIG_GLOBAL_CACHE_DIR alone).
+const ZIG_SHIM: &str = r#"if real=$(command -v zig); then
+  mkdir -p /build/.nami-bin
+  cat > /build/.nami-bin/zig <<NAMI_EOF
+#!$BASH
+# nami: the Zig packages fetched before the build, in the cache this zig uses.
+cache=\${ZIG_GLOBAL_CACHE_DIR:-\${XDG_CACHE_HOME:-\$HOME/.cache}/zig}
+prev=
+for a in "\$@"; do
+  [ "\$prev" = --global-cache-dir ] && cache=\$a
+  case \$a in --global-cache-dir=*) cache=\${a#*=} ;; esac
+  prev=\$a
+done
+if [ ! -e "\$cache/.nami-fetched" ]; then
+  mkdir -p "\$cache"
+  while read -r f; do
+    [ -n "\$f" ] && ZIG_GLOBAL_CACHE_DIR="\$cache" "$real" fetch "\$f" >/dev/null 2>/build/.zig-fetch.log || { echo "nami: zig fetch \$f didn't take it:" >&2; cat /build/.zig-fetch.log >&2; }
+  done < /build/.zig-packages
+  touch "\$cache/.nami-fetched"
+fi
+exec "$real" "\$@"
+NAMI_EOF
+  chmod +x /build/.nami-bin/zig
+  export PATH="/build/.nami-bin:$PATH"
+fi
+"#;
+
+/// Cargo.lock files as one: every [[package]] once (by name, version and source), with the
+/// first format's checksums ([metadata]) too. One alone is as it is.
+fn merge_cargo_locks(list: &[(String, String)]) -> Result<String> {
+    if list.len() == 1 {
+        return Ok(list[0].1.clone());
+    }
+    let mut packages: Vec<toml::Value> = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut metadata = toml::Table::new();
+    let mut version = None;
+    for (path, text) in list {
+        let v: toml::Table = toml::from_str(text).with_context(|| format!("reading {path}"))?;
+        version = version.or_else(|| v.get("version").cloned());
+        for p in v.get("package").and_then(|p| p.as_array()).into_iter().flatten() {
+            let key = ["name", "version", "source"].map(|k| p.get(k).and_then(|v| v.as_str()).unwrap_or_default().to_string());
+            if seen.insert(key) {
+                packages.push(p.clone());
+            }
+        }
+        if let Some(m) = v.get("metadata").and_then(|m| m.as_table()) {
+            metadata.extend(m.iter().map(|(k, v)| (k.clone(), v.clone())));
+        }
+    }
+    let mut out = toml::Table::new();
+    if let Some(v) = version {
+        out.insert("version".into(), v);
+    }
+    out.insert("package".into(), toml::Value::Array(packages));
+    if !metadata.is_empty() {
+        out.insert("metadata".into(), toml::Value::Table(metadata));
+    }
+    Ok(toml::to_string(&out)?)
 }
 
 /// npm's cache at /build/.npm, from the set at $set: each tarball listed in /build/.npm-cache
@@ -290,6 +479,41 @@ mod tests {
     }
 
     #[test]
+    fn zig_packages_by_build_zig_zon() {
+        let zon = r#".{
+    .name = .shelly,
+    .dependencies = .{
+        .zigimg = .{
+            .url = "https://github.com/zigimg/zigimg/archive/0ce4eca.tar.gz",
+            .hash = "zigimg-0.1.0-abc",
+        },
+        .vaxis = .{ .url = "git+https://github.com/rockorager/libvaxis?ref=main#6a1b2c3d", .hash = "vaxis-0.5.1-def", .lazy = true },
+        .local = .{ .path = "../local" },
+    },
+}"#;
+        assert_eq!(zon_urls(zon), ["https://github.com/zigimg/zigimg/archive/0ce4eca.tar.gz", "git+https://github.com/rockorager/libvaxis?ref=main#6a1b2c3d"]);
+        assert!(zon_urls("    //.url = \"https://example.com/foo.tar.gz\",\n").is_empty(), "a comment's");
+        assert_eq!(zig_fetch_url("git+https://github.com/rockorager/libvaxis?ref=main#6a1b2c3d").as_deref(), Some("https://github.com/rockorager/libvaxis/archive/6a1b2c3d.tar.gz"));
+        assert_eq!(zig_fetch_url("file:///x"), None);
+        assert_eq!(zig_file_name("https://github.com/zigimg/zigimg/archive/0ce4eca.tar.gz"), "0ce4eca.tar.gz");
+        assert_eq!(zig_file_name("https://codeload.example/x/zip/refs/heads/main"), "main.tar.gz");
+        assert_eq!(tools(&["zig>=0.17".to_string()]), [Tool::Zig]);
+        assert!(wanted("Shelly.Ui.Gtk/build.zig.zon", &[Tool::Zig]));
+    }
+
+    #[test]
+    fn two_cargo_locks_as_one() {
+        let a = "version = 3\n\n[[package]]\nname = \"app\"\nversion = \"1.0.0\"\n\n[[package]]\nname = \"libc\"\nversion = \"0.2.1\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"aa\"\n";
+        let b = "version = 3\n\n[[package]]\nname = \"libc\"\nversion = \"0.2.1\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"aa\"\n\n[[package]]\nname = \"fs2\"\nversion = \"0.4.3\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"bb\"\n";
+        let one = vec![("Cargo.lock".to_string(), a.to_string())];
+        assert_eq!(merge_cargo_locks(&one).unwrap(), a, "one alone as it is");
+        let both = vec![("Cargo.lock".to_string(), a.to_string()), ("native/x/Cargo.lock".to_string(), b.to_string())];
+        let crates = crate::vendor::cargo_lock(&merge_cargo_locks(&both).unwrap()).unwrap();
+        let names: Vec<(&str, &str)> = crates.iter().map(|c| (c.name.as_str(), c.version.as_str())).collect();
+        assert_eq!(names, [("libc", "0.2.1"), ("fs2", "0.4.3")], "each once, the project's own left out");
+    }
+
+    #[test]
     fn lock_files_near_the_top() {
         let all = [Tool::Cargo, Tool::Go, Tool::Npm];
         assert!(wanted("Cargo.lock", &all));
@@ -297,6 +521,7 @@ mod tests {
         assert!(wanted("go.sum", &[Tool::Go]));
         assert!(!wanted("go.sum", &[Tool::Cargo]), "a build without Go");
         assert!(!wanted("node_modules/x/package-lock.json", &all));
+        assert!(wanted("native/crate/Cargo.lock", &all));
         assert!(!wanted("a/b/c/Cargo.lock", &all));
         assert!(!wanted("vendor/x/go.sum", &all));
         let mut l = Locks::default();

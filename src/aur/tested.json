@@ -1,24 +1,17 @@
 {
 "counts": {
-"arch": 31,
-"failed": 43,
-"nixpkgs": 201,
+"arch": 19,
+"failed": 38,
+"nixpkgs": 218,
 "total": 275
 },
-"date": "2026-12-11",
+"date": "2026-12-13",
 "packages": {
 "1password": {
 "ok": true
 },
 "accounts-qml-module": {
-"arch": {
-"date": "2026-12-10",
-"mb": 505,
-"packages": 144
-},
-"class": "built-on-arch",
-"ok": true,
-"reason": "nixpkgs' libraries didn't build it"
+"ok": true
 },
 "adwaita-qt5": {
 "arch": {
@@ -28,7 +21,7 @@
 },
 "class": "built-on-arch",
 "ok": true,
-"reason": "aur:adwaita-qt5's PKGBUILD didn't build: build failed (exit status: 1)"
+"reason": "qtbase-6.12.0/include/QtCore/qmap.h:859:30: error: \u2018using QMapData<std::map<const QObject*, QPointer<Adwaita::BusyIndicatorData>, std::less<const QObject*>, std::allocator<std::pair<const QObject\u2026"
 },
 "adwaita-qt6": {
 "arch": {
@@ -38,15 +31,13 @@
 },
 "class": "built-on-arch",
 "ok": true,
-"reason": "aur:adwaita-qt6's PKGBUILD didn't build: build failed (exit status: 1)"
+"reason": "qtbase-6.12.0/include/QtCore/qmap.h:859:30: error: \u2018using QMapData<std::map<const QObject*, QPointer<Adwaita::BusyIndicatorData>, std::less<const QObject*>, std::allocator<std::pair<const QObject\u2026"
 },
 "airwindows-consolidated-bin": {
 "ok": true
 },
 "amethyst-mod-manager": {
-"class": "fails-on-arch",
-"ok": false,
-"reason": "makepkg failed: its build() failed: Caused by: `cargo metadata` exited with an error:"
+"ok": true
 },
 "android-apktool-bin": {
 "ok": true
@@ -92,19 +83,10 @@
 "reason": "makepkg failed: its build() failed: warning: build failed, waiting for other jobs to finish..."
 },
 "aseprite": {
-"arch": {
-"date": "2026-12-10",
-"mb": 383,
-"packages": 106
-},
-"class": "built-on-arch",
-"ok": true,
-"reason": "nixpkgs' libraries didn't build it"
+"ok": true
 },
 "ashell": {
-"class": "fails-on-arch",
-"ok": false,
-"reason": "makepkg failed: its build() failed: can't checkout from 'https://github.com/MalpenZibo/softbuffer': you are in the offline mode (--frozen)"
+"ok": true
 },
 "aur-auto-vote-git": {
 "ok": true
@@ -116,9 +98,7 @@
 "ok": true
 },
 "azahar": {
-"class": "fails-on-arch",
-"ok": false,
-"reason": "makepkg failed: its build() failed: </FindSDL2.cmake>"
+"ok": true
 },
 "baidunetdisk-bin": {
 "class": "fails-on-arch",
@@ -150,14 +130,7 @@
 "ok": true
 },
 "bubblejail": {
-"arch": {
-"date": "2026-12-10",
-"mb": 564,
-"packages": 179
-},
-"class": "built-on-arch",
-"ok": true,
-"reason": "aur:bubblejail's PKGBUILD didn't build: bubblejail-0.10.4-1-pkgdir didn't build: the Python module jinja2 wasn't found: add `python3Packages.jinja2` to deps"
+"ok": true
 },
 "caja-open-any-terminal": {
 "ok": true
@@ -170,7 +143,7 @@
 },
 "class": "built-on-arch",
 "ok": true,
-"reason": "aur:calibre-bin's PKGBUILD didn't build: build failed (exit status: 1)"
+"reason": "ImportError: libxcb.so.1: cannot open shared object file: No such file or directory"
 },
 "cbonsai": {
 "ok": true
@@ -212,7 +185,7 @@
 },
 "class": "built-on-arch",
 "ok": true,
-"reason": "aur:cloudflare-warp-bin needs libpcap.so.0.8 (needed by bin/warp-dex), which neither nixpkgs nor Arch's packages have"
+"reason": "needs libpcap.so.0.8 (needed by bin/warp-dex), which neither"
 },
 "comfy-desktop": {
 "class": "fails-on-arch",
@@ -223,9 +196,7 @@
 "ok": true
 },
 "deckcraft": {
-"class": "fails-on-arch",
-"ok": false,
-"reason": "makepkg failed: its build() failed: warning: build failed, waiting for other jobs to finish..."
+"ok": true
 },
 "deckcraft-bin": {
 "ok": true
@@ -237,14 +208,7 @@
 "ok": true
 },
 "dsh-desktop-linux-bin": {
-"arch": {
-"date": "2026-12-10",
-"mb": 1633,
-"packages": 184
-},
-"class": "built-on-arch",
-"ok": true,
-"reason": "aur:dsh-desktop-linux-bin can't run here: (needed by opt/dsh-desktop-linux-bin/resources/runtime/primary-runtime/dependencies/python/bin/python3.12) can't be found"
+"ok": true
 },
 "dux-calendar-bin": {
 "ok": true
@@ -327,7 +291,7 @@
 },
 "class": "built-on-arch",
 "ok": true,
-"reason": "aur:grandorgue's PKGBUILD didn't build: build failed (exit status: 1)"
+"reason": "/build/src/grandorgue/src/grandorgue/sound/ports/GOSoundRtPort.h:33:24: error: \u2018RtAudioErrorType\u2019 has not been declared; did you mean \u2018RtAudioError\u2019?"
 },
 "gridcraft": {
 "class": "fails-on-arch",
@@ -341,14 +305,7 @@
 "ok": true
 },
 "gtk-engine-murrine": {
-"arch": {
-"date": "2026-12-10",
-"mb": 173,
-"packages": 117
-},
-"class": "built-on-arch",
-"ok": true,
-"reason": "aur:gtk-engine-murrine's PKGBUILD didn't build: gtk-engine-murrine-0.98.2-5-pkgdir didn't build: the build stopped: GTK+-2.18 is required to compile murrine"
+"ok": true
 },
 "gvim-classic": {
 "ok": true
@@ -379,14 +336,7 @@
 "ok": true
 },
 "hexchat": {
-"arch": {
-"date": "2026-12-10",
-"mb": 198,
-"packages": 150
-},
-"class": "built-on-arch",
-"ok": true,
-"reason": "aur:hexchat's PKGBUILD didn't build: hexchat-2.16.2-6-pkgdir didn't build: the pkg-config module atk wasn't found: add `atk` to deps"
+"ok": true
 },
 "hypr-kdeconnect-fix-git": {
 "ok": true
@@ -417,14 +367,7 @@
 "ok": true
 },
 "kirigami2": {
-"arch": {
-"date": "2026-12-10",
-"mb": 433,
-"packages": 142
-},
-"class": "built-on-arch",
-"ok": true,
-"reason": "aur:kirigami2's PKGBUILD didn't build: kirigami2-5.116.0-3-pkgdir didn't build: the build runs cmake, which isn't there: add `cmake` to build-deps"
+"ok": true
 },
 "ktailctl": {
 "class": "fails-on-arch",
@@ -439,22 +382,13 @@
 },
 "class": "built-on-arch",
 "ok": true,
-"reason": "aur:kwi-git's PKGBUILD didn't build: build failed (exit status: 1)"
+"reason": "needs libKirigami.so.6 (needed by lib/libkwi-terminal.so.0.2.80, lib/plugins/kf6/parts/kwipart.so, bin/kwi), libKirigamiPlatform.so.6 (needed by lib/libkwi-terminal.so.0.2.80, lib/plugins/kf6/parts/kwipart.so, bin/kwi), which neither"
 },
 "kwin-kiri": {
-"class": "timeout",
-"ok": false,
-"reason": "didn't finish within the time limit"
+"ok": true
 },
 "kwin-x11": {
-"arch": {
-"date": "2026-12-10",
-"mb": 699,
-"packages": 289
-},
-"class": "built-on-arch",
-"ok": true,
-"reason": "aur:kwin-x11's PKGBUILD didn't build: kwin-x11-6.7.6-1-pkgdir didn't build: the build runs cmake, which isn't there: add `cmake` to build-deps"
+"ok": true
 },
 "ladybird-bin": {
 "ok": true
@@ -509,14 +443,7 @@
 "ok": true
 },
 "libsoup": {
-"arch": {
-"date": "2026-12-10",
-"mb": 123,
-"packages": 83
-},
-"class": "built-on-arch",
-"ok": true,
-"reason": "aur:libsoup's PKGBUILD didn't build: build failed (exit status: 1)"
+"ok": true
 },
 "libsoup-docs": {
 "ok": true
@@ -592,7 +519,7 @@
 },
 "class": "built-on-arch",
 "ok": true,
-"reason": "aur:mavernix's PKGBUILD didn't build: build failed (exit status: 1)"
+"reason": "mavernix-0.7.1/meson.build:31:10: ERROR: Dependency lookup for wayfire with method 'pkg-config' failed: Invalid version, need 'wayfire' ['>=0.11.0'] found '0.10.1'."
 },
 "microsoft-edge-stable-bin": {
 "ok": true
@@ -653,17 +580,10 @@
 },
 "class": "built-on-arch",
 "ok": true,
-"reason": "nixpkgs' libraries didn't build it"
+"reason": "collect2: error: ld returned 1 exit status"
 },
 "octopi": {
-"arch": {
-"date": "2026-12-10",
-"mb": 422,
-"packages": 141
-},
-"class": "built-on-arch",
-"ok": true,
-"reason": "aur:qt-sudo's PKGBUILD didn't build: build failed (exit status: 2)"
+"ok": true
 },
 "oh-my-pi-bin": {
 "ok": true
@@ -773,14 +693,7 @@
 "ok": true
 },
 "qt-sudo": {
-"arch": {
-"date": "2026-12-10",
-"mb": 422,
-"packages": 141
-},
-"class": "built-on-arch",
-"ok": true,
-"reason": "aur:qt-sudo's PKGBUILD didn't build: build failed (exit status: 2)"
+"ok": true
 },
 "qt6ct-kde": {
 "ok": true
@@ -789,9 +702,9 @@
 "ok": true
 },
 "qwarp": {
-"class": "other",
+"class": "library-check",
 "ok": false,
-"reason": "asking the AUR for qwarp's newest commit: couldn't reach aur.archlinux.org"
+"reason": "needs libpcap.so.0.8 (needed by bin/warp-dex), which neither"
 },
 "raddebugger": {
 "ok": true
@@ -810,7 +723,7 @@
 },
 "class": "built-on-arch",
 "ok": true,
-"reason": "aur:rstudio-desktop-bin needs libR.so (needed by lib/rstudio/resources/app/bin/rsession), which neither nixpkgs nor Arch's packages have"
+"reason": "needs libR.so (needed by lib/rstudio/resources/app/bin/rsession), which neither"
 },
 "rua": {
 "ok": true
@@ -835,7 +748,7 @@
 },
 "class": "built-on-arch",
 "ok": true,
-"reason": "aur:shelly's PKGBUILD didn't build: build failed (exit status: 1)"
+"reason": "./build.zig.zon:41:21: error: hash mismatch: manifest declares gobject-0.3.2-Skun7LuIogBbEh-6WrLeEzMaRCnOMB3eOf__RaPYSMCZ but the fetched package has N-V-__8AALuIogBrpbP7x4QS0azIsadaMEtb_Sc-YFYbArMH"
 },
 "shelly-bin": {
 "ok": true
@@ -848,7 +761,7 @@
 },
 "class": "built-on-arch",
 "ok": true,
-"reason": "aur:shelly-flatpak-backend's PKGBUILD didn't build: build failed (exit status: 1)"
+"reason": "./build.zig.zon:41:21: error: hash mismatch: manifest declares gobject-0.3.2-Skun7LuIogBbEh-6WrLeEzMaRCnOMB3eOf__RaPYSMCZ but the fetched package has N-V-__8AALuIogBrpbP7x4QS0azIsadaMEtb_Sc-YFYbArMH"
 },
 "shelly-flatpak-backend-bin": {
 "ok": true
@@ -860,22 +773,15 @@
 "ok": true
 },
 "snapcast": {
-"arch": {
-"date": "2026-12-10",
-"mb": 86,
-"packages": 77
-},
-"class": "built-on-arch",
-"ok": true,
-"reason": "aur:snapcast's PKGBUILD didn't build: build failed (exit status: 2)"
+"ok": true
 },
 "solidcraft-bin": {
 "ok": true
 },
 "sonic-workspace": {
-"class": "timeout",
+"class": "build-error",
 "ok": false,
-"reason": "didn't finish within the time limit"
+"reason": "CMake Error at sonic-frameworks-archive-6.31.0-1/lib/cmake/KF6Archive/KF6ArchiveTargets.cmake:93 (message):"
 },
 "spotifast-bin": {
 "ok": true
@@ -1136,5 +1042,5 @@
 "ok": true
 }
 },
-"version": "0.26.1"
+"version": "0.26.4"
 }

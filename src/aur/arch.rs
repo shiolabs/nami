@@ -212,6 +212,8 @@ pub struct PkgInfo {
     pub name: String,
     pub version: String,
     pub depends: Vec<String>,
+    /// `name: what for`, as a PKGBUILD's optdepends.
+    pub optdepends: Vec<String>,
     pub provides: Vec<String>,
 }
 
@@ -224,6 +226,7 @@ pub fn parse_pkginfo(text: &str) -> PkgInfo {
             "pkgname" => out.name = v,
             "pkgver" => out.version = v,
             "depend" => out.depends.push(v),
+            "optdepend" => out.optdepends.push(v),
             "provides" => out.provides.push(v),
             _ => {}
         }

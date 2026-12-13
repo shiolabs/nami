@@ -23,7 +23,7 @@ How to use nami, on the distribution you have. The same pages are at
 - [Projects](projects.md)
 - [Apps from other distributions](other-distributions.md)
 - [Packages from the AUR](aur.md)
-- [Tools from PyPI, npm, crates.io, Go and RubyGems](language-tools.md)
+- [Tools from PyPI, npm, crates.io, Go, RubyGems, NuGet, Hackage and LuaRocks](language-tools.md)
 - [Your own packages](packages.md)
 - [Ship your app](ship-your-app.md)
 - [Share builds](share-builds.md)

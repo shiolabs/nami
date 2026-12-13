@@ -19,8 +19,9 @@ use sha2::{Digest, Sha256, Sha512};
 use crate::lock::Pins;
 use crate::store::{base_name, remove_tree, Store};
 
-/// Bump when a vendor folder is laid out differently.
-const LAYOUT: u32 = 2;
+/// Bump when a vendor folder is laid out differently (3: a git crate's path dependencies name
+/// its repo; 4: each git source's crates in a folder of their own).
+const LAYOUT: u32 = 4;
 const AT_ONCE: usize = 8;
 
 fn hex(b: &[u8]) -> String {
@@ -206,17 +207,35 @@ pub fn cargo(store: &Store, lock: &str, pins: &mut Pins) -> Result<Cargo> {
         }
     }
     let pins = Mutex::new(pins);
+    // Each repo's crates Cargo.lock names first (one repo at two commits gives each its own),
+    // then the repos' other crates where there's room.
+    let mut unpacked = Vec::new();
     for ((url, commit), members) in &repos {
         let tarball = git_tarball(url, commit)?;
         let data = pinned(store, &tarball, &pins)?;
         let tmp = dir.join(format!(".git-{}", &hex(&Sha256::digest(tarball.as_bytes()))[..16]));
         crate::archive::unpack_bytes(&data, &tmp, true).with_context(|| format!("unpacking {tarball}"))?;
         let manifests = crate_dirs(&tmp)?;
+        // Where the repo's crates come from, for their path dependencies on each other.
+        let reference = members.iter().find_map(|c| match &c.from {
+            CrateSource::Git { reference, .. } => reference.clone(),
+            _ => None,
+        });
+        // (By its address as Cargo.lock spells it: with .git when it has that.)
+        let spelled = if lock.contains(&format!("\"git+{url}.git")) { format!("{url}.git") } else { url.clone() };
+        let source = git_source_keys(&spelled, reference.as_ref());
+        // (Each git source's crates in a folder of its own, as Cargo reads each source apart: a
+        // crate there of the same name and version as crates.io's, or as the same repo's at
+        // another commit, is its own.)
+        let home = dir.join(git_source_dir(url, reference.as_ref()));
         for c in members {
             let from = manifests.get(&c.name).ok_or_else(|| anyhow!("{url} at {commit} has no crate named {}", c.name))?;
-            let dest = dir.join(format!("{}-{}", c.name, c.version));
-            vendor_git_crate(&tmp, from, &dest).with_context(|| format!("{} {}'s Cargo.toml", c.name, c.version))?;
+            let dest = home.join(format!("{}-{}", c.name, c.version));
+            vendor_git_crate(&tmp, from, &dest, &source).with_context(|| format!("{} {}'s Cargo.toml", c.name, c.version))?;
         }
+        unpacked.push((tmp, manifests, source, members, home));
+    }
+    for (tmp, manifests, source, members, home) in unpacked {
         // The repository's other crates too, as Cargo wants a [patch] naming one from it to
         // find it there (egui's repo patched in whole, its demo crate unused). One that
         // can't be read is left out: nothing uses it.
@@ -230,11 +249,11 @@ pub fn cargo(store: &Store, lock: &str, pins: &mut Pins) -> Result<Cargo> {
             if unpublished {
                 continue;
             }
-            let dest = dir.join(format!("{name}-{version}"));
+            let dest = home.join(format!("{name}-{version}"));
             if dest.exists() {
                 continue;
             }
-            if vendor_git_crate(&tmp, from, &dest).is_err() {
+            if vendor_git_crate(&tmp, from, &dest, &source).is_err() {
                 let _ = remove_tree(&dest);
             }
         }
@@ -258,10 +277,23 @@ fn crate_version(top: &Path, from: &Path) -> Option<String> {
     }
 }
 
+/// The keys a dependency on a crate of the git repo at `url` has (`git`, and its `rev`, `tag`
+/// or `branch`), as the crates of that repo name each other.
+fn git_source_keys(url: &str, reference: Option<&(String, String)>) -> toml::Table {
+    let mut t = toml::Table::new();
+    t.insert("git".into(), toml::Value::String(url.to_string()));
+    if let Some((k, v)) = reference {
+        t.insert(k.clone(), toml::Value::String(v.clone()));
+    }
+    t
+}
+
 /// A crate from a git repo unpacked at `top` (at `from`), copied to `dest` in the vendor
 /// folder. Out of its workspace, a crate can't take what it inherits from it: written in, as
-/// `cargo vendor` does.
-fn vendor_git_crate(top: &Path, from: &Path, dest: &Path) -> Result<()> {
+/// `cargo vendor` does. `source`: the repo's keys (git_source_keys), which its path
+/// dependencies on the repo's other crates take, so Cargo finds those where Cargo.lock has
+/// them (from the repo, not crates.io).
+fn vendor_git_crate(top: &Path, from: &Path, dest: &Path, source: &toml::Table) -> Result<()> {
     copy_tree(from, dest)?;
     let manifest = dest.join("Cargo.toml");
     let text = fs::read_to_string(&manifest)?;
@@ -272,7 +304,7 @@ fn vendor_git_crate(top: &Path, from: &Path, dest: &Path) -> Result<()> {
         let dir = if base { root.clone()? } else { from.to_path_buf() };
         crate_version(top, &dir.join(path))
     };
-    let fixed = inherit_workspace(&text, &ws, &version_at)?;
+    let fixed = inherit_workspace(&text, &ws, &version_at, source)?;
     fs::write(&manifest, fixed)?;
     fs::write(dest.join(".cargo-checksum.json"), "{\"files\":{},\"package\":null}")?;
     Ok(())
@@ -288,10 +320,12 @@ fn git_urls(crates: &[Crate]) -> Vec<String> {
         .collect()
 }
 
-/// Cargo's config: crates.io and each git source read from the vendor folder (`@vendor@`).
+/// Cargo's config: crates.io read from the vendor folder (`@vendor@`), each git source from its
+/// own folder in it (git_source_dir: a hidden one, which the vendor folder's own reading skips).
 pub(crate) fn cargo_config(crates: &[Crate]) -> String {
     let mut text = String::from("[source.crates-io]\nreplace-with = \"vendored-sources\"\n\n");
     let mut seen = BTreeSet::new();
+    let mut dirs = String::new();
     for c in crates {
         let CrateSource::Git { url, reference, .. } = &c.from else { continue };
         let key = match reference {
@@ -301,14 +335,28 @@ pub(crate) fn cargo_config(crates: &[Crate]) -> String {
         if !seen.insert(key.clone()) {
             continue;
         }
+        let dir = git_source_dir(url, reference.as_ref());
+        let name = format!("vendored-{}", dir.trim_start_matches('.'));
         text += &format!("[source.\"{key}\"]\ngit = \"{url}\"\n");
         if let Some((k, v)) = reference {
             text += &format!("{k} = \"{v}\"\n");
         }
-        text += "replace-with = \"vendored-sources\"\n\n";
+        text += &format!("replace-with = \"{name}\"\n\n");
+        dirs += &format!("[source.{name}]\ndirectory = \"@vendor@/{dir}\"\n\n");
     }
+    text += &dirs;
     text += "[source.vendored-sources]\ndirectory = \"@vendor@\"\n";
     text
+}
+
+/// The vendor folder's folder for a git source's crates: hidden (Cargo's reading of the vendor
+/// folder for crates.io skips it), named by the source.
+fn git_source_dir(url: &str, reference: Option<&(String, String)>) -> String {
+    let key = match reference {
+        Some((k, v)) => format!("{url}?{k}={v}"),
+        None => url.to_string(),
+    };
+    format!(".git-source-{}", &hex(&Sha256::digest(key.as_bytes()))[..12])
 }
 
 /// The folder of the workspace `dir` is in (within `top`), if it's in one.
@@ -331,7 +379,7 @@ fn workspace_root(top: &Path, dir: &Path) -> Option<PathBuf> {
 /// `serde = { workspace = true, features = [...] }`) written in from the workspace's.
 /// Path dependencies are made version ones (`version_at(from the workspace's folder, path)`), and
 /// a test's that has none is left out, as `cargo package` does.
-pub(crate) fn inherit_workspace(member: &str, workspace: &str, version_at: &dyn Fn(bool, &str) -> Option<String>) -> Result<String> {
+pub(crate) fn inherit_workspace(member: &str, workspace: &str, version_at: &dyn Fn(bool, &str) -> Option<String>, source: &toml::Table) -> Result<String> {
     use toml::{Table, Value};
     let mut m: Table = toml::from_str(member)?;
     let ws: Table = if workspace.is_empty() { Table::new() } else { toml::from_str(workspace)? };
@@ -359,18 +407,21 @@ pub(crate) fn inherit_workspace(member: &str, workspace: &str, version_at: &dyn 
                 t.entry("default-features").or_insert(x);
             }
             if !inherits(v) {
-                // Its own path dependency: by the version there.
+                // Its own path dependency: by the version there, from the same repo.
                 if let Some(t) = v.as_table_mut()
                     && let Some(path) = t.get("path").and_then(Value::as_str).map(String::from)
                 {
                     t.remove("path");
-                    if !t.contains_key("version") && !t.contains_key("git") {
-                        match version_at(false, &path) {
-                            Some(ver) if !dev => {
-                                t.insert("version".into(), Value::String(format!("={ver}")));
+                    if !t.contains_key("git") {
+                        if !t.contains_key("version") {
+                            match version_at(false, &path) {
+                                Some(ver) if !dev => {
+                                    t.insert("version".into(), Value::String(format!("={ver}")));
+                                }
+                                _ => gone.push(name.clone()),
                             }
-                            _ => gone.push(name.clone()),
                         }
+                        t.extend(source.clone());
                     }
                 }
                 continue;
@@ -381,20 +432,23 @@ pub(crate) fn inherit_workspace(member: &str, workspace: &str, version_at: &dyn 
                 Some(Value::Table(t)) => t.clone(),
                 _ => continue,
             };
-            // A path is the workspace's: here the crate comes from the vendor folder, by its version.
+            // A path is the workspace's: here the crate comes from the vendor folder, by its
+            // version, from the same repo.
             if let Some(path) = d.remove("path").and_then(|p| p.as_str().map(String::from))
-                && !d.contains_key("version")
                 && !d.contains_key("git")
             {
-                match version_at(true, &path) {
-                    Some(ver) if !dev => {
-                        d.insert("version".into(), Value::String(format!("={ver}")));
-                    }
-                    _ => {
-                        gone.push(name.clone());
-                        continue;
+                if !d.contains_key("version") {
+                    match version_at(true, &path) {
+                        Some(ver) if !dev => {
+                            d.insert("version".into(), Value::String(format!("={ver}")));
+                        }
+                        _ => {
+                            gone.push(name.clone());
+                            continue;
+                        }
                     }
                 }
+                d.extend(source.clone());
             }
             for (k, val) in own {
                 match k.as_str() {
@@ -701,7 +755,8 @@ mod tests {
             (false, "../own") => Some("2.0.0".to_string()),
             _ => None,
         };
-        let out: toml::Table = toml::from_str(&inherit_workspace(member, ws, &version_at).unwrap()).unwrap();
+        let source = git_source_keys("https://github.com/acme/colors", Some(&("rev".to_string(), "abc".to_string())));
+        let out: toml::Table = toml::from_str(&inherit_workspace(member, ws, &version_at, &source).unwrap()).unwrap();
         assert_eq!(out["package"]["edition"].as_str(), Some("2021"));
         assert_eq!(out["package"]["version"].as_str(), Some("0.3.0"));
         let deps = out["dependencies"].as_table().unwrap();
@@ -709,6 +764,9 @@ mod tests {
         assert_eq!(deps["serde"]["features"].as_array().unwrap().len(), 2);
         assert_eq!(deps["serde"]["optional"].as_bool(), Some(true));
         assert!(deps["emath"].get("path").is_none() && deps["emath"]["version"].as_str() == Some("0.3.0"), "by its version, from the vendor folder");
+        assert_eq!((deps["emath"]["git"].as_str(), deps["emath"]["rev"].as_str()), (Some("https://github.com/acme/colors"), Some("abc")), "from the same repo, as Cargo.lock has it");
+        assert_eq!(deps["own"]["git"].as_str(), Some("https://github.com/acme/colors"));
+        assert!(deps["serde"].get("git").is_none(), "crates.io's stays crates.io's");
         assert_eq!(deps["log"]["version"].as_str(), Some("0.4"));
         assert_eq!(deps["epaint"]["version"].as_str(), Some("=0.3.1"), "a path: the version there");
         assert_eq!(deps["own"]["version"].as_str(), Some("=2.0.0"));
@@ -745,7 +803,10 @@ source = "git+https://github.com/acme/gitdep?branch=main#0123456789abcdef0123456
         let CrateSource::Git { url, reference, commit } = &crates[1].from else { panic!() };
         assert_eq!((url.as_str(), reference.clone(), commit.as_str()), ("https://github.com/acme/gitdep", Some(("branch".into(), "main".into())), "0123456789abcdef0123456789abcdef01234567"));
         let config = cargo_config(&crates);
-        assert!(config.contains("[source.\"git+https://github.com/acme/gitdep?branch=main\"]\ngit = \"https://github.com/acme/gitdep\"\nbranch = \"main\"\nreplace-with = \"vendored-sources\""), "{config}");
+        let dir = git_source_dir("https://github.com/acme/gitdep", Some(&("branch".to_string(), "main".to_string())));
+        assert!(dir.starts_with(".git-source-"), "hidden: not read as crates.io's");
+        assert!(config.contains(&format!("[source.\"git+https://github.com/acme/gitdep?branch=main\"]\ngit = \"https://github.com/acme/gitdep\"\nbranch = \"main\"\nreplace-with = \"vendored-{}\"", dir.trim_start_matches('.'))), "{config}");
+        assert!(config.contains(&format!("[source.vendored-{}]\ndirectory = \"@vendor@/{dir}\"", dir.trim_start_matches('.'))), "{config}");
         assert!(config.ends_with("[source.vendored-sources]\ndirectory = \"@vendor@\"\n"));
         assert_eq!(git_tarball(url, commit).unwrap(), "https://github.com/acme/gitdep/archive/0123456789abcdef0123456789abcdef01234567.tar.gz");
         assert!(git_tarball("https://example.org/x.git", "ab").is_err());

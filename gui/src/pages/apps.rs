@@ -358,7 +358,7 @@ pub fn render(g: &mut Shell, system: bool, cx: &mut Context<Shell>) -> Div {
             .child(div().mt(px(-8.)).text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).child(said))
             .child(list);
     }
-    // The AUR's, last: experimental, each built here.
+    // The AUR's, last: each built here.
     if let Some((_, aur)) = apart(g.found_aur.clone()).filter(|(w, f)| *w == words && !f.is_empty()) {
         let mut list = div().flex().flex_col();
         for (n, f) in aur.into_iter().take(6).enumerate() {

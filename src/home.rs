@@ -874,7 +874,15 @@ fn take_back(home_dir: &Path, rel: &str, dest: &Path, target: &Path, repo: &Path
     Ok(())
 }
 
-fn merge_texts(rel: &str, base: &[u8], mine: &[u8], app: &[u8]) -> Option<(String, Vec<Vec<String>>)> {
+/// A settings file's two versions merged setting by setting from what they last agreed on:
+/// `mine` wins a setting both changed (returned as a conflict, its path). KDL keeps mine's
+/// text, with app's changes edited in (kdl_merge.rs); the other formats are written again.
+/// None when nami can't read it as settings.
+pub fn merge_texts(rel: &str, base: &[u8], mine: &[u8], app: &[u8]) -> Option<(String, Vec<Vec<String>>)> {
+    if crate::kdl_merge::is_kdl(rel) {
+        let text = |b: &[u8]| std::str::from_utf8(b).ok().map(str::to_string);
+        return crate::kdl_merge::merge(&text(base)?, &text(mine)?, &text(app)?);
+    }
     let parse = |b: &[u8]| crate::drift::parse(rel, std::str::from_utf8(b).ok()?).ok().flatten();
     let (merged, conflicts) = crate::drift::merge(&parse(base)?, &parse(mine)?, &parse(app)?);
     Some((render(rel, &merged).ok()?, conflicts))
@@ -1094,6 +1102,18 @@ mod tests {
 
     fn y(s: &str) -> Value {
         serde_yaml::from_str(s).unwrap()
+    }
+
+    /// niri's config.kdl, saved by an app while the repo's changed too: merged, the repo's
+    /// winning the setting both changed, its comments kept.
+    #[test]
+    fn kdl_is_merged_setting_by_setting() {
+        let base = "// mine\nlayout {\n    gaps 16\n}\nbinds {\n    Mod+T { spawn \"alacritty\"; }\n}\n";
+        let mine = "// mine\nlayout {\n    gaps 24\n}\nbinds {\n    Mod+T { spawn \"alacritty\"; }\n}\n";
+        let app = "layout {\n    gaps 8\n}\nbinds {\n    Mod+T { spawn \"alacritty\"; }\n    Mod+Q { close-window; }\n}\n";
+        let (text, conflicts) = merge_texts(".config/niri/config.kdl", base.as_bytes(), mine.as_bytes(), app.as_bytes()).unwrap();
+        assert_eq!(text, "// mine\nlayout {\n    gaps 24\n}\nbinds {\n    Mod+T { spawn \"alacritty\"; }\n    Mod+Q { close-window; }\n}\n");
+        assert_eq!(conflicts, vec![vec!["layout".to_string(), "gaps".to_string()]]);
     }
 
     #[test]

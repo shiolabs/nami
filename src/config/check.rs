@@ -284,7 +284,11 @@ fn read_config(text: &str, name: &str, base: &Path) -> Result<Config, Diagnostic
     })?;
     let mut value = value;
     versioned_packages(&mut value, "file").map_err(|e| diag(find_line(text, None, "packages"), Severity::Error, e.to_string().trim_start_matches("file: "), None))?;
-    resolve_names(&mut value, base);
+    if is_package_nami(name) {
+        super::read::resolve_package_names(&mut value, base, false);
+    } else {
+        resolve_names(&mut value, base);
+    }
     // A program's settings under its package: the kinds of values its package file says.
     crate::package_settings::expand(&mut value, name, base).map_err(|e| {
         let msg = e.to_string();
@@ -383,6 +387,25 @@ pub fn check(text: &str, name: &str, base: &Path, index: Option<&Index>) -> Vec<
 }
 
 fn check_file(text: &str, name: &str, base: &Path, index: Option<&Index>) -> Vec<Diagnostic> {
+    thread_local! {
+        /// Inside a package file's check: its setup is checked again on its own.
+        static INSIDE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+    let outer = is_package_nami(name) && !INSIDE.with(|i| i.replace(true));
+    let mut out = check_file_in(text, name, base, index);
+    if outer {
+        INSIDE.with(|i| i.set(false));
+    }
+    // A package's bare name is the catalog's, even with a folder of that name beside it.
+    if outer {
+        for (n, path) in super::read::names_beside(text, base) {
+            out.push(diag(find_line(text, Some("packages"), &n), Severity::Warning, format!("packages: {n} is the catalog's {n}, not the package {path} beside this one"), Some(format!("for that package, write {path}; for the catalog's, nixpkgs:{n} says so"))));
+        }
+    }
+    out
+}
+
+fn check_file_in(text: &str, name: &str, base: &Path, index: Option<&Index>) -> Vec<Diagnostic> {
     if is_package_nami(name)
         && let Err(e) = crate::package_settings::declared(text, "")
     {
@@ -892,6 +915,14 @@ fn check_packages_in(text: &str, packages: &[String], base: &Path, index: Option
             if let Some((severity, message, hint)) = crate::casks::check_entry(p) {
                 out.push(diag(line, severity, message, hint));
             }
+        } else if crate::appstore::is_appstore(p) {
+            if let Some((severity, message, hint)) = crate::appstore::check_entry(p, false) {
+                out.push(diag(line, severity, message, hint));
+            }
+        } else if crate::formulae::is_formula(p) {
+            if let Some((severity, message, hint)) = crate::formulae::check_entry(p) {
+                out.push(diag(line, severity, message, hint));
+            }
         } else if crate::bundle_app::is_entry(p) {
             match crate::bundle_app::parse_entry(p) {
                 None => out.push(diag(line, Severity::Error, format!("{p}: a bundle is bundle:github:<owner>/<repo>, or bundle:https://<the folder it updates from>"), None)),
@@ -1079,7 +1110,7 @@ fn project_problems(text: &str, base: &Path, index: Option<&Index>) -> Vec<Diagn
         }
     }
     check_packages_in(text, &project.packages, base, index, &mut out, false);
-    for p in project.packages.iter().filter(|p| crate::flathub::is_flathub(p) || crate::bundle_app::is_entry(p) || crate::casks::is_cask(p)) {
+    for p in project.packages.iter().filter(|p| crate::flathub::is_flathub(p) || crate::bundle_app::is_entry(p) || crate::casks::is_cask(p) || crate::appstore::is_appstore(p) || crate::formulae::is_formula(p)) {
         out.push(diag(find_line(text, Some("packages"), p), Severity::Error, format!("{p}: an app from a download is a person's (their user.nami.yaml), not a project's tool"), None));
     }
     for p in project.packages.iter().filter(|p| index.is_some_and(|i| is_set(p, i))) {
@@ -1135,6 +1166,9 @@ pub fn check_tier(text: &str, base: &Path, index: Option<&Index>, tier: Tier) ->
     if tier == Tier::System {
         for p in config.packages.iter().filter(|p| crate::flathub::is_flathub(p)) {
             out.push(diag(find_line(text, Some("packages"), p), Severity::Error, format!("{p}: Flathub's apps are each person's own (flatpak --user)"), Some("list it in your user.nami.yaml (Your Apps in Settings)".into())));
+        }
+        for p in config.packages.iter().filter(|p| crate::appstore::is_appstore(p)) {
+            out.push(diag(find_line(text, Some("packages"), p), Severity::Error, format!("{p}: App Store apps are each person's (their Apple Account's)"), Some("list it in your user.nami.yaml".into())));
         }
         for p in config.packages.iter().filter(|p| crate::bundle_app::is_entry(p)) {
             out.push(diag(find_line(text, Some("packages"), p), Severity::Error, format!("{p}: a bundle is each person's own app"), Some("list it in your user.nami.yaml (Your Apps in Settings)".into())));

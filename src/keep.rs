@@ -555,6 +555,10 @@ fn answers(url: &str) -> bool {
     if url.starts_with("file://") || url.starts_with('/') {
         return Path::new(url.trim_start_matches("file://")).is_file();
     }
+    // A bottle on ghcr.io answers only with a token.
+    if url.starts_with("https://ghcr.io/v2/") {
+        return crate::formulae::answers(url);
+    }
     match http().head(url).timeout(std::time::Duration::from_secs(20)).call() {
         Ok(r) => (200..300).contains(&r.status()),
         // Some servers refuse HEAD: ask for the file, and read none of it.

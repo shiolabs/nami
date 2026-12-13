@@ -16,11 +16,11 @@ const POPULAR: usize = 8;
 const MAC_WINDOWS: &str = "Apps with a window install too. nami adds them to Applications, in a folder named nami Apps, so you can open them from Spotlight, the Dock or Finder.";
 pub const MAC_CASKS: &str = "From Homebrew's casks. nami downloads each app from its developer, checks it, and adds it to Applications, in nami Apps. macOS asks before you open it the first time.";
 const PAGE: usize = 24;
-/// The sources a search's results can be narrowed to, on this computer (Homebrew's casks on a
+/// The sources a search's results can be narrowed to, on this computer (Homebrew and the App Store on a
 /// Mac, Flathub on Linux, and the AUR where nami builds its packages).
 pub fn sources() -> Vec<Origin> {
     if crate::look::MAC {
-        vec![Origin::Nixpkgs, Origin::Homebrew, Origin::Community]
+        vec![Origin::Nixpkgs, Origin::Homebrew, Origin::AppStore, Origin::Community]
     } else if crate::nami::aur_here() {
         vec![Origin::Nixpkgs, Origin::Flathub, Origin::Community, Origin::Aur]
     } else {
@@ -29,7 +29,7 @@ pub fn sources() -> Vec<Origin> {
 }
 
 /// What's said under the AUR's packages, where they are.
-pub const AUR_SAID: &str = "AUR packages are experimental. Each is built on this computer from its PKGBUILD, which nami hasn't reviewed.";
+pub const AUR_SAID: &str = "Each AUR package is built on this computer from its PKGBUILD, which nami hasn't reviewed.";
 
 /// A search's results as one list, in nami's order (the catalog's, then Flathub's or
 /// Homebrew's, then the community's, then the AUR's), narrowed to one source when one is

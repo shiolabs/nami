@@ -1,0 +1,25 @@
+What mas 7.0.0 writes when an install fails, one case per "--- <name>" section: its own lines
+as its source prints them (Printer.error: "Error: Failed to <action> app for ADAM ID <id>", then
+the error's description on the next line), with the App Store frameworks' and sudo's words from
+mas's known issues and bug reports. Not recorded on a Mac: tests/mac/sources.sh checks the
+sign-in case for real.
+--- sudo-no-terminal
+sudo: a terminal is required to read the password; either use the -S option to read from standard input or configure an askpass helper
+sudo: a password is required
+--- other-account
+Error: Failed to install app for ADAM ID 497799835
+Error Domain=PKPurchaseErrorDomain Code=1 "This redownload is not available for this Apple Account." UserInfo={NSLocalizedDescription=This redownload is not available for this Apple Account.}
+--- not-signed-in
+Error: Failed to get app for ADAM ID 497799835
+Error Domain=ISErrorDomain Code=-128 "Sign in to the App Store to download apps." UserInfo={NSLocalizedDescription=Sign in to the App Store to download apps.}
+--- sign-in-cancelled
+Error: Failed to get app for ADAM ID 497799835
+Error Domain=NSURLErrorDomain Code=-128 "The user canceled the authentication." UserInfo={NSLocalizedDescription=User canceled}
+--- unknown-id
+Error: No apps found in the App Store for ADAM ID 1
+--- commerce-500
+Error: Failed to install app for ADAM ID 904280696
+Error Domain=com.apple.commerce.client Code=500 "(null)"
+--- needs-macos
+Error: Failed to get app for ADAM ID 497799835
+Error Domain=ASDErrorDomain Code=600 "Xcode requires macOS 15.0 or later." UserInfo={NSLocalizedDescription=Xcode requires macOS 15.0 or later.}

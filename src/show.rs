@@ -181,9 +181,10 @@ pub fn search(t: &Term, items: &[Item], mine: impl Fn(&Item) -> bool, term: &str
 pub fn source_tag(i: &Item) -> &str {
     match i.source.as_deref() {
         Some("flathub") => "flathub",
-        Some(crate::casks::SOURCE) => "homebrew",
+        Some(crate::casks::SOURCE | crate::formulae::SOURCE) => "homebrew",
+        Some(crate::appstore::SOURCE) => "app store",
         Some(crate::community::SOURCE) => "github",
-        // A language's registry, as people know it: PyPI, npm, crates.io, Go, RubyGems.
+        // A language's registry, as people know it: PyPI, npm, crates.io, Go, RubyGems, NuGet, Hackage, LuaRocks.
         Some(s) if crate::langs::Lang::by_source(s).is_some() => crate::langs::Lang::by_source(s).map_or(s, |l| l.registry()),
         Some(s) => s,
         None if i.attr.starts_with("github:") => "github",
@@ -501,7 +502,13 @@ pub fn info(t: &Term, c: &Card) -> String {
         out += &format!("{}\n", facts.join(&dot(p)));
     }
     let cask = i.source.as_deref() == Some(crate::casks::SOURCE);
-    let opens = if cask { "App · in Applications, in nami Apps" } else { "App · opens from the launcher" };
+    let opens = if cask {
+        "App · in Applications, in nami Apps"
+    } else if i.source.as_deref() == Some(crate::appstore::SOURCE) {
+        "App · in Applications, updated by the App Store"
+    } else {
+        "App · opens from the launcher"
+    };
     let mut kind = vec![if i.app { opens.to_string() } else { "Command-line tool or library".to_string() }];
     // Which of the two kinds: a package, as its source has it, or a recipe, which builds or
     // sets something up (and who made it).
@@ -509,6 +516,8 @@ pub fn info(t: &Term, c: &Card) -> String {
         Some(crate::community::SOURCE) => format!("Community package from {}, not reviewed by nami", i.publisher.as_deref().unwrap_or("GitHub")),
         Some("flathub") => "Package from Flathub".to_string(),
         Some(crate::casks::SOURCE) => format!("Package {}", crate::casks::FROM),
+        Some(crate::formulae::SOURCE) => format!("Package {}", crate::formulae::FROM),
+        Some(crate::appstore::SOURCE) => format!("App {}", crate::appstore::FROM),
         _ if i.publisher.is_some() => "Package from nami".to_string(),
         _ => "Package from nixpkgs".to_string(),
     });

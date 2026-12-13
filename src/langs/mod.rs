@@ -1,10 +1,12 @@
 //! Command-line tools from language registries, built into the store: `pypi:ruff`,
-//! `npm:prettier`, `crates:ripgrep`, `go:github.com/charmbracelet/glow`, `gem:lolcat`, in place
-//! of pipx and `uv tool`, `npm -g`, `cargo install`, `go install` and `gem install`.
+//! `npm:prettier`, `crates:ripgrep`, `go:github.com/charmbracelet/glow`, `gem:lolcat`,
+//! `dotnet:csharpier`, `hackage:hlint`, `luarocks:luacheck`, in place of pipx and `uv tool`,
+//! `npm -g`, `cargo install`, `go install`, `gem install`, `dotnet tool install -g`,
+//! `cabal install` and `luarocks install`.
 //!
 //! - Resolved once, with the registry's own tool where there's one (uv, npm, cargo, go,
-//!   bundler, all from nixpkgs, run by nami with a scratch home): the exact set of files the
-//!   tool and what it needs are, each with its sha256.
+//!   bundler, cabal, all from nixpkgs, run by nami with a scratch home): the exact set of
+//!   files the tool and what it needs are, each with its sha256.
 //! - nami.lock keeps the version as the package's `rev` and every file in `downloads`, so
 //!   `keep:` keeps them all and `nami apply --locked` builds the same set again from them,
 //!   with no registry asked.
@@ -12,13 +14,17 @@
 //!   from nixpkgs; prebuilt programs and libraries (wheels, npm packages) are patched to
 //!   nixpkgs' libraries, and every library each needs must be found before it's installed.
 //! - Where the registry's code runs as it's built (a crate's build scripts and macros, a gem's
-//!   native extension), `nami install` says so and asks first. npm's install scripts never run.
+//!   native extension, Template Haskell and Setup.hs, a rock's Makefile or commands),
+//!   `nami install` says so and asks first. npm's install scripts never run.
 //! - Built on Linux; building isn't on Macs yet.
 
 pub mod crates;
 pub mod gem;
 pub mod golang;
+pub mod hackage;
+pub mod luarocks;
 pub mod npm;
+pub mod nuget;
 pub mod pypi;
 
 use std::collections::BTreeMap;
@@ -42,10 +48,13 @@ pub enum Lang {
     Crates,
     Go,
     Gem,
+    Dotnet,
+    Hackage,
+    Luarocks,
 }
 
 impl Lang {
-    pub const ALL: [Lang; 5] = [Lang::Pypi, Lang::Npm, Lang::Crates, Lang::Go, Lang::Gem];
+    pub const ALL: [Lang; 8] = [Lang::Pypi, Lang::Npm, Lang::Crates, Lang::Go, Lang::Gem, Lang::Dotnet, Lang::Hackage, Lang::Luarocks];
 
     /// What its entries start with: `pypi:`.
     pub fn prefix(self) -> &'static str {
@@ -55,6 +64,9 @@ impl Lang {
             Lang::Crates => "crates:",
             Lang::Go => "go:",
             Lang::Gem => "gem:",
+            Lang::Dotnet => "dotnet:",
+            Lang::Hackage => "hackage:",
+            Lang::Luarocks => "luarocks:",
         }
     }
 
@@ -71,6 +83,9 @@ impl Lang {
             Lang::Crates => "crates.io",
             Lang::Go => "Go",
             Lang::Gem => "RubyGems",
+            Lang::Dotnet => "NuGet",
+            Lang::Hackage => "Hackage",
+            Lang::Luarocks => "LuaRocks",
         }
     }
 
@@ -86,7 +101,16 @@ impl Lang {
             Lang::Crates => "crates:ripgrep",
             Lang::Go => "go:github.com/charmbracelet/glow",
             Lang::Gem => "gem:lolcat",
+            Lang::Dotnet => "dotnet:csharpier",
+            Lang::Hackage => "hackage:hlint",
+            Lang::Luarocks => "luarocks:luacheck",
         }
+    }
+
+    /// Whether the registry's code can run as its packages are built, so `nami install` may
+    /// ask first (when the resolution says what runs).
+    pub fn may_ask(self) -> bool {
+        matches!(self, Lang::Crates | Lang::Gem | Lang::Hackage | Lang::Luarocks)
     }
 }
 
@@ -146,6 +170,11 @@ pub fn valid_name(lang: Lang, name: &str) -> bool {
         },
         Lang::Crates => name.len() <= 64 && name.chars().next().is_some_and(|c| c.is_ascii_alphabetic()) && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'),
         Lang::Gem => plain(name, "._-"),
+        // NuGet's ids: letters, digits, `.`, `_` and `-`, 100 at most.
+        Lang::Dotnet => name.len() <= 100 && plain(name, "._-") && name.chars().last().is_some_and(|c| c.is_ascii_alphanumeric()),
+        // Hackage's: words of letters and digits joined by `-`, each with a letter in it.
+        Lang::Hackage => name.split('-').all(|w| !w.is_empty() && w.chars().all(|c| c.is_ascii_alphanumeric()) && w.chars().any(|c| c.is_ascii_alphabetic())),
+        Lang::Luarocks => plain(name, "._-"),
         Lang::Go => {
             let first = name.split('/').next().unwrap_or_default();
             name.contains('/')
@@ -455,14 +484,7 @@ pub fn resolve(builder: &Builder, index: &Index, entry: &str, rev: Option<&str>,
             if let Some(v) = rev {
                 spec.version = Some(v.to_string());
             }
-            match spec.lang {
-                Lang::Pypi => pypi::resolve(&cx, &spec),
-                Lang::Npm => npm::resolve(&cx, &spec),
-                Lang::Crates => crates::resolve(&cx, &spec),
-                Lang::Go => golang::resolve(&cx, &spec),
-                Lang::Gem => gem::resolve(&cx, &spec),
-            }
-            .with_context(|| format!("resolving {what} with {}", spec.lang.registry()))?
+            resolve_with(&cx, &spec).with_context(|| format!("resolving {what} with {}", spec.lang.registry()))?
         }
     };
     crate::say!("{what}: {} {} from {}, {} file{}", spec.name, resolved.version, spec.lang.registry(), resolved.files.len(), if resolved.files.len() == 1 { "" } else { "s" });
@@ -477,10 +499,33 @@ pub fn resolve(builder: &Builder, index: &Index, entry: &str, rev: Option<&str>,
         Lang::Crates => crates::build(&cx, &spec, &resolved),
         Lang::Go => golang::build(&cx, &spec, &resolved),
         Lang::Gem => gem::build(&cx, &spec, &resolved),
+        Lang::Dotnet => nuget::build(&cx, &spec, &resolved),
+        Lang::Hackage => hackage::build(&cx, &spec, &resolved),
+        Lang::Luarocks => luarocks::build(&cx, &spec, &resolved),
     }
     .with_context(|| format!("{what} didn't build; nothing was installed"))?;
     check_libraries(cx.store, &out, &what)?;
     Ok((Entry { attr: given.to_string(), name: format!("{}-{}", spec.short(), resolved.version.trim_start_matches('v')), paths: vec![out] }, resolved.version))
+}
+
+/// The registry's resolution of `spec`: its version and every file.
+fn resolve_with(cx: &Cx, spec: &Spec) -> Result<Resolved> {
+    match spec.lang {
+        Lang::Pypi => pypi::resolve(cx, spec),
+        Lang::Npm => npm::resolve(cx, spec),
+        Lang::Crates => crates::resolve(cx, spec),
+        Lang::Go => golang::resolve(cx, spec),
+        Lang::Gem => gem::resolve(cx, spec),
+        Lang::Dotnet => nuget::resolve(cx, spec),
+        Lang::Hackage => hackage::resolve(cx, spec),
+        Lang::Luarocks => luarocks::resolve(cx, spec),
+    }
+}
+
+/// The first of `attrs` the catalog has, as a note: that one installs ready-built.
+pub fn in_nixpkgs(index: &Index, attrs: &[String]) -> Option<String> {
+    let attr = attrs.iter().find(|a| index.get(a).is_ok())?;
+    Some(format!("nixpkgs has {attr} ready-built: `nami install {attr}` installs it with no build"))
 }
 
 /// `r`'s files in one folder in the store, each at the place `rel` gives it: the folder.
@@ -503,19 +548,15 @@ pub fn question(builder: &Builder, index: &Index, entry: &str, version: Option<&
     let mut spec = parse(entry).with_context(|| format!("{entry}: not a package name its registry has"))?;
     here(spec.lang)?;
     // Go and npm run nothing of the registry's as they're built (npm's install scripts are
-    // left out); a wheel is files: nothing to ask.
-    if matches!(spec.lang, Lang::Go | Lang::Npm | Lang::Pypi) {
+    // left out); a wheel is files, a .NET tool a folder of assemblies: nothing to ask.
+    if !spec.lang.may_ask() {
         return Ok(None);
     }
     if let Some(v) = version {
         spec.version = Some(v.to_string());
     }
     let cx = Cx::new(builder, index);
-    let r = match spec.lang {
-        Lang::Crates => crates::resolve(&cx, &spec)?,
-        Lang::Gem => gem::resolve(&cx, &spec)?,
-        _ => unreachable!(),
-    };
+    let r = resolve_with(&cx, &spec)?;
     if r.runs.is_empty() {
         return Ok(None);
     }
@@ -609,6 +650,9 @@ pub fn search(store: &Store, lang: Lang, q: &str, limit: usize) -> Result<Vec<cr
         Lang::Crates => crates::search(store, q, limit),
         Lang::Go => golang::search(store, q),
         Lang::Gem => gem::search(store, q, limit),
+        Lang::Dotnet => nuget::search(store, q, limit),
+        Lang::Hackage => hackage::search(store, q, limit),
+        Lang::Luarocks => luarocks::search(store, q, limit),
     }
 }
 
@@ -621,6 +665,9 @@ pub fn info(store: &Store, entry: &str) -> Result<crate::query::Item> {
         Lang::Crates => crates::info(store, &spec),
         Lang::Go => golang::info(store, &spec),
         Lang::Gem => gem::info(store, &spec),
+        Lang::Dotnet => nuget::info(store, &spec),
+        Lang::Hackage => hackage::info(store, &spec),
+        Lang::Luarocks => luarocks::info(store, &spec),
     }?;
     found.with_context(|| format!("{} has no package called {}", spec.lang.registry(), spec.name))
 }
@@ -654,6 +701,9 @@ fn how_built(lang: Lang) -> &'static str {
         Lang::Crates => "with cargo, from crates.io's crates as its Cargo.lock pins them (Rust from nixpkgs); its crates' build scripts run in nami's sandbox",
         Lang::Go => "with go install, from the module proxy's modules, checked against go.sum (Go from nixpkgs, without cgo)",
         Lang::Gem => "with gem install, from RubyGems' gems as bundler resolves them (Ruby from nixpkgs); native extensions are compiled in nami's sandbox",
+        Lang::Dotnet => "with dotnet tool install, from its package on NuGet (the .NET SDK from nixpkgs); it runs on nixpkgs' .NET runtime",
+        Lang::Hackage => "with cabal install, from Hackage's packages as cabal's solver pins them (GHC and cabal from nixpkgs); Template Haskell and Setup.hs run in nami's sandbox",
+        Lang::Luarocks => "with luarocks install, from LuaRocks' rocks (Lua and LuaRocks from nixpkgs); a rock's Makefile or build commands run in nami's sandbox",
     }
 }
 
@@ -682,8 +732,10 @@ pub fn add_to_search(store: &Store, items: &mut Vec<crate::query::Item>, q: &str
                     } else {
                         // Exactly that name, else nothing: a registry's every match would bury the rest.
                         match l {
-                            Lang::Npm | Lang::Gem | Lang::Crates | Lang::Pypi => info(store, &format!("{}{}", l.prefix(), q.to_lowercase())).map(|i| vec![i]).or_else(|_| Ok(Vec::new())),
                             Lang::Go => Ok(Vec::new()),
+                            // Hackage's names have capitals (ShellCheck): found as typed.
+                            Lang::Hackage => info(store, &format!("{}{q}", l.prefix())).map(|i| vec![i]).or_else(|_| Ok(Vec::new())),
+                            _ => info(store, &format!("{}{}", l.prefix(), q.to_lowercase())).map(|i| vec![i]).or_else(|_| Ok(Vec::new())),
                         }
                     };
                     (l, r)
@@ -729,7 +781,20 @@ mod tests {
         assert_eq!(parse("go:golang.org/x/tools/cmd/stringer").unwrap().short(), "stringer");
         assert_eq!(parse("crates:ripgrep").unwrap().lang, Lang::Crates);
         assert_eq!(parse("gem:lolcat@100.0.1").unwrap().version.as_deref(), Some("100.0.1"));
-        for bad in ["pypi:", "pypi:-x", "npm:Upper", "go:glow", "go:github.com/../x", "crates:9lives", "gem:a b", "pypi:ruff@", "pypi:ruff@ 1", "ruff", "cargo:ripgrep"] {
+        let s = parse("dotnet:dotnet-ef@9.0.0").unwrap();
+        assert_eq!((s.lang, s.name.as_str(), s.version.as_deref(), s.short()), (Lang::Dotnet, "dotnet-ef", Some("9.0.0"), "dotnet-ef".to_string()));
+        assert_eq!(parse("dotnet:Microsoft.dotnet-interactive").unwrap().name, "Microsoft.dotnet-interactive");
+        let s = parse("hackage:ShellCheck@0.11.0").unwrap();
+        assert_eq!((s.lang, s.name.as_str(), s.version.as_deref()), (Lang::Hackage, "ShellCheck", Some("0.11.0")));
+        assert_eq!(parse("hackage:ghc-lib-parser").unwrap().name, "ghc-lib-parser");
+        let s = parse("luarocks:luacheck@1.2.0-1").unwrap();
+        assert_eq!((s.lang, s.name.as_str(), s.version.as_deref()), (Lang::Luarocks, "luacheck", Some("1.2.0-1")));
+        assert!(Lang::Hackage.may_ask() && Lang::Luarocks.may_ask() && !Lang::Dotnet.may_ask());
+        for l in Lang::ALL {
+            assert_eq!(Lang::by_source(l.source()), Some(l));
+            assert!(parse(l.example()).is_some_and(|s| s.lang == l), "{}", l.example());
+        }
+        for bad in ["pypi:", "pypi:-x", "npm:Upper", "go:glow", "go:github.com/../x", "crates:9lives", "gem:a b", "pypi:ruff@", "pypi:ruff@ 1", "ruff", "cargo:ripgrep", "hackage:a_b", "hackage:x--y", "hackage:2048", "hackage:x.y", "dotnet:-x", "dotnet:a/b", "luarocks:a b"] {
             assert!(parse(bad).is_none(), "{bad}");
         }
         assert!(is_lang("pypi:anything") && !is_lang("aur:yay") && !is_lang("github:o/r"));

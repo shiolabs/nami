@@ -5,6 +5,8 @@
 
 mod from_deb;
 pub(crate) mod fork;
+pub(crate) mod fork_github;
+pub(crate) mod merge;
 mod from_source;
 pub(crate) mod names;
 mod update;

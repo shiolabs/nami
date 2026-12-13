@@ -1,0 +1,274 @@
+{
+ "resultCount": 5,
+ "results": [
+  {
+   "screenshotUrls": [
+    "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/d8/98/87/d89887d8-e25f-5be8-322a-2a8b33772922/Mac_-_1.png/800x500bb.jpg"
+   ],
+   "artworkUrl512": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a0/f2/57/a0f2575a-3541-0c81-7694-63d268d07bfe/AppIcon-0-0-85-220-0-0-6-0-2x.png/512x512bb.png",
+   "artistViewUrl": "https://apps.apple.com/us/developer/cultured-code-gmbh-co-kg/id284971784?mt=12&uo=4",
+   "artworkUrl60": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a0/f2/57/a0f2575a-3541-0c81-7694-63d268d07bfe/AppIcon-0-0-85-220-0-0-6-0-2x.png/60x60bb.png",
+   "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a0/f2/57/a0f2575a-3541-0c81-7694-63d268d07bfe/AppIcon-0-0-85-220-0-0-6-0-2x.png/100x100bb.png",
+   "kind": "mac-software",
+   "formattedPrice": "$49.99",
+   "averageUserRatingForCurrentVersion": 0,
+   "fileSizeBytes": "23053875",
+   "userRatingCountForCurrentVersion": 0,
+   "trackContentRating": "4+",
+   "sellerUrl": "https://culturedcode.com/things/",
+   "languageCodesISO2A": [
+    "EN"
+   ],
+   "averageUserRating": 0,
+   "trackCensoredName": "Things 3",
+   "trackViewUrl": "https://apps.apple.com/us/app/things-3/id904280696?mt=12&uo=4",
+   "contentAdvisoryRating": "4+",
+   "releaseNotes": "Introducing fully-optimized Touch support on Mac! With intuitive swipe gestures, smooth drag and drop, touch-optimized menus, and numerous refinements throughou…",
+   "artistId": 284971784,
+   "artistName": "Cultured Code GmbH & Co. KG",
+   "genres": [
+    "Productivity",
+    "Business"
+   ],
+   "releaseDate": "2017-05-18T16:42:04Z",
+   "minimumOsVersion": "13.3",
+   "bundleId": "com.culturedcode.ThingsMac",
+   "genreIds": [
+    "6007"
+   ],
+   "sellerName": "Cultured Code GmbH & Co. KG",
+   "primaryGenreName": "Productivity",
+   "primaryGenreId": 6007,
+   "isVppDeviceBasedLicensingEnabled": true,
+   "currentVersionReleaseDate": "2026-11-24T15:45:08Z",
+   "version": "3.25",
+   "wrapperType": "software",
+   "currency": "USD",
+   "description": "Get things done! The award-winning Things app helps you plan your day, manage your projects, and make real progress toward your goals.\n\nBest of all, it’s easy t…",
+   "price": 49.99,
+   "trackId": 904280696,
+   "trackName": "Things 3",
+   "userRatingCount": 0
+  },
+  {
+   "screenshotUrls": [
+    "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/02/68/ff/0268ffee-2a59-763d-3ed1-256758aae6ab/1.png/800x500bb.jpg"
+   ],
+   "artworkUrl512": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a2/db/3c/a2db3cf8-6c3c-6aa8-1eff-7100c412db6d/AppIcon-0-0-85-220-0-0-6-0-2x.png/512x512bb.png",
+   "artistViewUrl": "https://apps.apple.com/us/developer/todoist-inc/id572688858?mt=12&uo=4",
+   "artworkUrl60": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a2/db/3c/a2db3cf8-6c3c-6aa8-1eff-7100c412db6d/AppIcon-0-0-85-220-0-0-6-0-2x.png/60x60bb.png",
+   "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a2/db/3c/a2db3cf8-6c3c-6aa8-1eff-7100c412db6d/AppIcon-0-0-85-220-0-0-6-0-2x.png/100x100bb.png",
+   "kind": "mac-software",
+   "formattedPrice": "Free",
+   "averageUserRatingForCurrentVersion": 0,
+   "fileSizeBytes": "165805170",
+   "userRatingCountForCurrentVersion": 0,
+   "trackContentRating": "4+",
+   "sellerUrl": "https://todoist.com/",
+   "languageCodesISO2A": [
+    "DA"
+   ],
+   "averageUserRating": 0,
+   "trackCensoredName": "Todoist: To-Do List & Calendar",
+   "trackViewUrl": "https://apps.apple.com/us/app/todoist-to-do-list-calendar/id585829637?mt=12&uo=4",
+   "contentAdvisoryRating": "4+",
+   "releaseNotes": "We’ve done the usual fixing and squashing to keep things working as they should be.\n\nSelect “What’s New” in your settings to view even more polishes and bug squ…",
+   "artistId": 572688858,
+   "artistName": "Todoist Inc.",
+   "genres": [
+    "Productivity",
+    "Business"
+   ],
+   "releaseDate": "2012-12-16T17:29:28Z",
+   "minimumOsVersion": "13.0",
+   "bundleId": "com.todoist.mac.Todoist",
+   "genreIds": [
+    "6007"
+   ],
+   "sellerName": "Todoist Inc.",
+   "primaryGenreName": "Productivity",
+   "primaryGenreId": 6007,
+   "isVppDeviceBasedLicensingEnabled": true,
+   "currentVersionReleaseDate": "2026-12-01T19:50:59Z",
+   "version": "9.37.0",
+   "wrapperType": "software",
+   "currency": "USD",
+   "description": "You have enough on your plate without fighting your productivity tools. Todoist is the task manager that bridges personal and professional productivity, without…",
+   "price": 0.0,
+   "trackId": 585829637,
+   "trackName": "Todoist: To-Do List & Calendar",
+   "userRatingCount": 0
+  },
+  {
+   "screenshotUrls": [
+    "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/fe/64/8c/fe648cc3-8631-8c70-be42-976dc0970374/1.png/800x500bb.jpg"
+   ],
+   "artworkUrl512": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/e9/a6/e0/e9a6e018-92f3-17b6-7bf9-d2440f405d44/AppIcon-0-0-85-220-0-0-6-0-2x.png/512x512bb.png",
+   "artistViewUrl": "https://apps.apple.com/us/developer/appest-limited/id434073155?mt=12&uo=4",
+   "artworkUrl60": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/e9/a6/e0/e9a6e018-92f3-17b6-7bf9-d2440f405d44/AppIcon-0-0-85-220-0-0-6-0-2x.png/60x60bb.png",
+   "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/e9/a6/e0/e9a6e018-92f3-17b6-7bf9-d2440f405d44/AppIcon-0-0-85-220-0-0-6-0-2x.png/100x100bb.png",
+   "kind": "mac-software",
+   "formattedPrice": "Free",
+   "averageUserRatingForCurrentVersion": 0,
+   "fileSizeBytes": "78890004",
+   "userRatingCountForCurrentVersion": 0,
+   "trackContentRating": "4+",
+   "sellerUrl": "https://ticktick.com",
+   "languageCodesISO2A": [
+    "AR"
+   ],
+   "averageUserRating": 0,
+   "trackCensoredName": "TickTick:To-Do List, Calendar",
+   "trackViewUrl": "https://apps.apple.com/us/app/ticktick-to-do-list-calendar/id966085870?mt=12&uo=4",
+   "contentAdvisoryRating": "4+",
+   "releaseNotes": "- General fixes and improvements.\n\nRegular updates will be made to offer you an ever more smooth and stable journey at TickTick. \n\nTo follow what’s new, discove…",
+   "artistId": 434073155,
+   "artistName": "Appest Limited",
+   "genres": [
+    "Productivity",
+    "Business"
+   ],
+   "releaseDate": "2016-03-04T06:37:31Z",
+   "minimumOsVersion": "12.0",
+   "bundleId": "com.TickTick.task.mac",
+   "genreIds": [
+    "6007"
+   ],
+   "sellerName": "Appest Limited",
+   "primaryGenreName": "Productivity",
+   "primaryGenreId": 6007,
+   "isVppDeviceBasedLicensingEnabled": true,
+   "currentVersionReleaseDate": "2026-11-24T02:54:24Z",
+   "version": "8.2.60",
+   "wrapperType": "software",
+   "currency": "USD",
+   "description": "TickTick for Mac is a powerful to-do list and task management app with seamless cloud sync across all your devices. Whether you need to plan your schedule, take…",
+   "price": 0.0,
+   "trackId": 966085870,
+   "trackName": "TickTick:To-Do List, Calendar",
+   "userRatingCount": 0
+  },
+  {
+   "screenshotUrls": [
+    "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/be/78/c7/be78c7d2-9012-f3db-3947-003ea787cf57/01_iphone69.png/320x480bb.jpg"
+   ],
+   "ipadScreenshotUrls": [
+    "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/8d/bb/49/8dbb4934-c8e1-2290-190b-0a501a82924c/01_ipadPro2ndGen.png/360x480bb.jpg"
+   ],
+   "appletvScreenshotUrls": [],
+   "artworkUrl512": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/e6/fd/7e/e6fd7e83-d2a8-9fe1-6519-997bb672500b/AppIcon-0-0-1x_U007epad-0-0-0-1-0-0-sRGB-85-220.png/512x512bb.jpg",
+   "artistViewUrl": "https://apps.apple.com/us/developer/the-omni-group/id281731738?uo=4",
+   "artworkUrl60": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/e6/fd/7e/e6fd7e83-d2a8-9fe1-6519-997bb672500b/AppIcon-0-0-1x_U007epad-0-0-0-1-0-0-sRGB-85-220.png/60x60bb.jpg",
+   "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/e6/fd/7e/e6fd7e83-d2a8-9fe1-6519-997bb672500b/AppIcon-0-0-1x_U007epad-0-0-0-1-0-0-sRGB-85-220.png/100x100bb.jpg",
+   "isGameCenterEnabled": false,
+   "advisories": [],
+   "kind": "software",
+   "features": [
+    "iosUniversal"
+   ],
+   "supportedDevices": [
+    "MacDesktop-MacDesktop"
+   ],
+   "formattedPrice": "Free",
+   "averageUserRatingForCurrentVersion": 4.01149,
+   "fileSizeBytes": "144659456",
+   "userRatingCountForCurrentVersion": 348,
+   "trackContentRating": "4+",
+   "sellerUrl": "https://www.omnigroup.com/omnifocus",
+   "languageCodesISO2A": [
+    "AR"
+   ],
+   "averageUserRating": 4.01149,
+   "trackCensoredName": "OmniFocus 4",
+   "trackViewUrl": "https://apps.apple.com/us/app/omnifocus-4/id1542143627?uo=4",
+   "contentAdvisoryRating": "4+",
+   "releaseNotes": "OmniFocus 4.10.2 is a minor update focused on bug fixes.\n\nView full release notes in-app or on our website: www.omnigroup.com/releasenotes/omnifocus.\n\nIf you ha…",
+   "artistId": 281731738,
+   "artistName": "The Omni Group",
+   "genres": [
+    "Productivity",
+    "Lifestyle"
+   ],
+   "releaseDate": "2023-12-12T08:00:00Z",
+   "minimumOsVersion": "18.2",
+   "bundleId": "com.omnigroup.OmniFocus4",
+   "genreIds": [
+    "6007"
+   ],
+   "sellerName": "The Omni Group",
+   "primaryGenreName": "Productivity",
+   "primaryGenreId": 6007,
+   "isVppDeviceBasedLicensingEnabled": true,
+   "currentVersionReleaseDate": "2026-12-01T00:30:09Z",
+   "version": "4.10.2",
+   "wrapperType": "software",
+   "currency": "USD",
+   "description": "OmniFocus is powerful task management software for busy professionals. With tools to help tame the chaos, you can focus on the right tasks at the right time.\n\nT…",
+   "price": 0.0,
+   "trackId": 1542143627,
+   "trackName": "OmniFocus 4",
+   "userRatingCount": 348
+  },
+  {
+   "screenshotUrls": [
+    "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/a9/60/44/a9604436-a744-e978-efe6-287cb3499352/01-hero.png/320x480bb.jpg"
+   ],
+   "ipadScreenshotUrls": [
+    "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/03/88/36/038836ec-f553-3c0e-4f67-175c7733e62a/01-hero.png/360x480bb.jpg"
+   ],
+   "appletvScreenshotUrls": [],
+   "artworkUrl512": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/25/b7/55/25b7552e-dc29-ae86-240e-5b2c484daf43/AppIcon-0-0-1x_U007epad-0-0-0-1-0-0-85-220.png/512x512bb.jpg",
+   "artistViewUrl": "https://apps.apple.com/us/developer/ifeanyi-onuoha/id1639924654?uo=4",
+   "artworkUrl60": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/25/b7/55/25b7552e-dc29-ae86-240e-5b2c484daf43/AppIcon-0-0-1x_U007epad-0-0-0-1-0-0-85-220.png/60x60bb.jpg",
+   "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/25/b7/55/25b7552e-dc29-ae86-240e-5b2c484daf43/AppIcon-0-0-1x_U007epad-0-0-0-1-0-0-85-220.png/100x100bb.jpg",
+   "isGameCenterEnabled": false,
+   "advisories": [],
+   "kind": "software",
+   "features": [
+    "iosUniversal"
+   ],
+   "supportedDevices": [
+    "MacDesktop-MacDesktop"
+   ],
+   "formattedPrice": "Free",
+   "averageUserRatingForCurrentVersion": 3.96429,
+   "fileSizeBytes": "76657664",
+   "userRatingCountForCurrentVersion": 28,
+   "trackContentRating": "4+",
+   "sellerUrl": "https://usechecklist.app",
+   "languageCodesISO2A": [
+    "EN"
+   ],
+   "averageUserRating": 3.96429,
+   "trackCensoredName": "Checklist: Daily Routine Lists",
+   "trackViewUrl": "https://apps.apple.com/us/app/checklist-daily-routine-lists/id6443571010?uo=4",
+   "contentAdvisoryRating": "4+",
+   "releaseNotes": "Checklist 2.5.4: off to a quicker start.\n\n• Setting up Checklist is shorter, and ends with what your new list will do for you.\n• Type an item, then pick a place…",
+   "artistId": 1639924654,
+   "artistName": "Ifeanyi Onuoha",
+   "genres": [
+    "Productivity",
+    "Utilities"
+   ],
+   "releaseDate": "2022-10-01T07:00:00Z",
+   "minimumOsVersion": "17.0",
+   "bundleId": "ifeanyi.checklist.ios",
+   "genreIds": [
+    "6007"
+   ],
+   "sellerName": "Ifeanyi Onuoha",
+   "primaryGenreName": "Productivity",
+   "primaryGenreId": 6007,
+   "isVppDeviceBasedLicensingEnabled": true,
+   "currentVersionReleaseDate": "2026-12-12T14:20:37Z",
+   "version": "2.5.4",
+   "wrapperType": "software",
+   "currency": "USD",
+   "description": "Smarter lists you'll use again and again.\n\nChecklist is for the lists you come back to: packing, groceries, morning routines, cleaning, moving day. Make a list …",
+   "price": 0.0,
+   "trackId": 6443571010,
+   "trackName": "Checklist: Daily Routine Lists",
+   "userRatingCount": 28
+  }
+ ]
+}

@@ -4,7 +4,7 @@ name: AUR packages
 # built with `nami install --yes aur:<name>` in a container of its own on GitHub's runners
 # (tests/aur-batch.sh), a row each: built with nixpkgs' libraries, built on Arch Linux with
 # Arch's libraries (after nixpkgs' didn't: the reason is kept), or the reason it doesn't build.
-# The two numbers apart are the measure of AUR support that isn't experimental. The report (JSON,
+# The two numbers apart say how much of the AUR nixpkgs' libraries build. The report (JSON,
 # CSV and a summary) is kept as an artifact, and tested.json, what `nami search` and `nami info`
 # say of each AUR package ("builds with nami", "known not to build with nami: …"), goes into
 # src/aur/tested.json with the next release, by hand.

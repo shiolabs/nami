@@ -96,6 +96,12 @@ pub const OPTIONS: &[Option_] = &[
         example: "packages:\n  - zsh:\n      login-shell: true",
     },
     Option_ {
+        key: "keep-settings (user.nami.yaml)",
+        kind: "true | false (true unless said)",
+        summary: "Whether a program's settings file goes into your setup by itself. When a program nami knows is installed and writes its settings file (zed-editor's `~/.config/zed/settings.json`), the next apply or the daily update moves the file into the home/ folder beside your nami file and links it back. `false` turns that off: the program's files stay where it wrote them. Files already in home/ stay linked, and `nami home adopt <file>` still keeps the files you name.",
+        example: "packages:\n  - zed-editor\nkeep-settings: false",
+    },
+    Option_ {
         key: "with (packages: python3)",
         kind: "a list of package names",
         summary: "A Python with its packages, as nixpkgs' python3.withPackages makes one: `python3 -c 'import numpy'` works, `pip list` lists them, and their programs (django-admin) are on PATH. Under a Python in packages: (python3, python313), with `version:` for its line (3.13). The packages are that Python's own set in the catalog (python313Packages), with the Python packages each needs, so every one is made for that very interpreter. pip comes with it. In any nami file: your apps, the computer's, or a project's tools.",
@@ -116,7 +122,7 @@ pub const OPTIONS: &[Option_] = &[
     Option_ {
         key: "files (user.nami.yaml: source)",
         kind: "path, with source: ./path under it",
-        summary: "A file or folder copied from next to your nami file.",
+        summary: "A file or folder from next to your nami file, linked at this path. A file in the home/ folder beside your nami file needs no line: it's linked at the same path in your home (`home/.gitconfig` at `~/.gitconfig`). A `source:` line is for a file whose name differs from its place, or one file in two places, and it wins over home/ for its path.",
         example: "files:\n  ~/.config/nvim:\n    source: ./dotfiles/nvim",
     },
     Option_ {

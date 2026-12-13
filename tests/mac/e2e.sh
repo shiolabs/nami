@@ -33,6 +33,8 @@
 #   a project: nami shell -c 'node --version', nami run <task>, nami env
 #   nami undo, user.nami: apply / history / diff / undo
 #   services: in user.nami and system.nami  launchd jobs, running, restarted, undone (services.sh)
+#   formula:, appstore:                     Homebrew's formulae poured and run, the App Store's apps
+#                                           found and refused without a sign-in (sources.sh)
 #   the daily update                        launchd's dev.namios.update: sudo nami os-update, the
 #                                           job kickstarted, `updates: manual` takes it away; casks
 #                                           served here: one at its newer version, as the person,
@@ -971,6 +973,9 @@ job || { cat "$work/job.txt"; fail "dev.namios.update isn't loaded again"; }
 
 step "services: launchd jobs, yours and the computer's (tests/mac/services.sh)"
 sh "$here/services.sh"
+
+step "Homebrew's formulae and the App Store (tests/mac/sources.sh)"
+sh "$here/sources.sh"
 
 step "what doesn't uninstall nami: an app's name, no sudo, any answer but the word"
 # (Each said, then checked: `rc` is what it ended with.)

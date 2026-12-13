@@ -569,7 +569,7 @@ pub(crate) enum Command {
     AttachBundleRuntime { nami: PathBuf, runtime: PathBuf, net: Option<PathBuf>, arm: Option<PathBuf>, arm_net: Option<PathBuf> },
     /// Package files: write, show, copy or update one
     ///
-    /// A package file (package.nami.yaml) written for you, ready for `nami build`: from source code (`nami package from-url <repo or tarball URL>`, `nami package new <folder>`) or a Debian package (`nami package from-deb <url | file.deb | Ubuntu package>`); what a package does besides installing its program (`nami package show <name>`); a copy of one to change (`nami package fork`) and what changed since (`nami package diff`); one moved to its newest release (`nami package update <dir>`). `nami recipe` is the same, for now.
+    /// A package file (package.nami.yaml) written for you, ready for `nami build`: from source code (`nami package from-url <repo or tarball URL>`, `nami package new <folder>`) or a Debian package (`nami package from-deb <url | file.deb | Ubuntu package>`); what a package does besides installing its program (`nami package show <name>`); a copy of one to change (`nami package fork`), what changed since (`nami package diff`) and taking it in (`nami package diff --apply`); one moved to its newest release (`nami package update <dir>`). `nami recipe` is the same, for now.
     #[command(name = "package", alias = "recipe")]
     Recipe {
         #[command(subcommand)]
@@ -776,8 +776,8 @@ pub(crate) enum Command {
         flathub: bool,        /// Only community packages (people's, from GitHub): those that match, or every one
         #[arg(long, hide = true)]
         community: bool,
-        /// Only from one source: nixpkgs, homebrew, flathub, community, aur (the Arch User Repository's, built here), or a language's registry: pypi, npm, crates, go, gem
-        #[arg(long, value_parser = ["nixpkgs", "homebrew", "flathub", "community", "aur", "pypi", "npm", "crates", "go", "gem"])]
+        /// Only from one source: nixpkgs, homebrew, flathub, community, aur (the Arch User Repository's, built here), or a language's registry: pypi, npm, crates, go, gem, dotnet, hackage, luarocks
+        #[arg(long, value_parser = ["nixpkgs", "homebrew", "flathub", "community", "aur", "pypi", "npm", "crates", "go", "gem", "dotnet", "hackage", "luarocks"])]
         source: Option<String>,
     },
     /// Show details about packages
@@ -1204,13 +1204,23 @@ pub(crate) enum RecipeCommand {
         json: bool,
     },
     /// A copy of a package to change: a community package (github:owner/repo/packages/<name>)
-    /// or a catalog package (a package file that extends it), in your packages/ folder, with a
+    /// or a catalog package (a package file that extends it), in your packages/ folder (or your
+    /// GitHub repo, with --github), with a
     /// forked-from: line; your file lists the copy instead
     Fork {
         what: String,
-        /// Into system.nami.yaml's packages/ folder
+        /// For everyone: system.nami.yaml lists the copy
         #[arg(long)]
         system: bool,
+        /// The copy in your GitHub repo instead, as packages/<name> (default repo:
+        /// <your login>/nami-packages, made if it isn't there), committed and pushed with
+        /// gh's login; your file lists github:<login>/<repo>/packages/<name> at that commit
+        #[arg(long, value_name = "REPO", num_args = 0..=1, require_equals = true, default_missing_value = "")]
+        github: Option<String>,
+        /// The copy pushed already (address@commit): only list it and pin it. What nami's
+        /// daemon is asked to do for --system --github
+        #[arg(long, hide = true)]
+        listed: Option<String>,
         #[arg(long)]
         json: bool,
         /// Don't ask: you've read what it sets up for everyone
@@ -1219,8 +1229,14 @@ pub(crate) enum RecipeCommand {
     },
     /// What changed where your copy of a package came from, since you copied it
     Diff {
-        /// The copy: its name in your packages/ folder, or its folder
+        /// The copy: its name in your packages/ folder or your GitHub repo, or its folder
         name: String,
+        /// Take the changes into your copy: each file merged with yours, forked-from moved to
+        /// the original's newest commit. Lines you and the original both changed are marked
+        /// with <<<<<<< and >>>>>>>: nothing more happens until you fix them. A copy in your GitHub repo
+        /// is committed, pushed and pinned in nami.lock
+        #[arg(long)]
+        apply: bool,
         #[arg(long)]
         system: bool,
         #[arg(long)]

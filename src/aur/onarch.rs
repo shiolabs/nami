@@ -1,6 +1,5 @@
 //! An AUR package nixpkgs' libraries didn't build, built with makepkg on Arch Linux, with
-//! Arch's libraries. A stopgap while the nixpkgs build doesn't cover it (AUR support is
-//! experimental until it does).
+//! Arch's libraries: the fallback for a package the nixpkgs build doesn't cover.
 //!
 //! - Arch Linux at one date of its archive (archive.archlinux.org): its bootstrap system (its
 //!   signature checked against the Arch Linux keyring), and the packages pacman picks from the
@@ -468,7 +467,7 @@ impl Aur<'_> {
             closure.len(),
             bytes.div_ceil(1 << 20)
         );
-        Ok(Made { path: out, commit: repo.commit.clone(), name: format!("{}-{version}", store_name(pkgname)) })
+        Ok(Made { path: out, commit: repo.commit.clone(), name: format!("{}-{version}", store_name(pkgname)), with: Vec::new() })
     }
 }
 

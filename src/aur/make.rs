@@ -54,7 +54,16 @@ fn tool_path(index: &Index, attr: &str) -> Result<String> {
 
 /// What makepkg's own script does before and around a PKGBUILD's functions, as far as building
 /// one needs: CARCH and the folders it names, sources in place, `pkgname` the one being made.
-const RUNNER: &str = r#"source "$stdenv/setup"
+const RUNNER: &str = r#"# Qt 5 and Qt 6 side by side, as Arch has them (a split PKGBUILD that builds for both): each
+# one's setup hook refuses another Qt set up before it, so that one's mark is put aside first.
+source() {
+  if [[ -n "${__nix_qtbase-}" && "${1-}" == */nix-support/setup-hook ]] && grep -q __nix_qtbase "$1" 2>/dev/null && ! grep -qF "\"$__nix_qtbase\"" "$1"; then
+    unset __nix_qtbase
+  fi
+  builtin source "$@"
+}
+builtin source "$stdenv/setup"
+unset -f source
 # stdenv's setup turns on nounset; PKGBUILDs are written for makepkg, which doesn't.
 set +u
 set -o pipefail
@@ -66,6 +75,10 @@ startdir=/build/startdir srcdir=/build/src
 mkdir -p "$HOME" "$startdir" "$srcdir"
 cp -r --no-preserve=mode "$aurdir"/. "$startdir"/
 export CARCH=x86_64 CHOST=x86_64-pc-linux-gnu MAKEFLAGS="-j$NIX_BUILD_CORES"
+# As many jobs at once as the memory has room for (NIX_BUILD_CORES: make.rs's build_jobs), for
+# the other build tools too: cmake --build, ninja (below), which would take every core, and
+# cargo, half as many (rustc with one codegen unit and LTO takes 4 GiB and more).
+export CMAKE_BUILD_PARALLEL_LEVEL=$NIX_BUILD_CORES CARGO_BUILD_JOBS=$(( NIX_BUILD_CORES > 1 ? NIX_BUILD_CORES / 2 : 1 ))
 # No CC or CXX, as on Arch (a build script's own `${CC:-clang}` then picks clang; cc is gcc).
 unset CC CXX
 # A UTF-8 locale, as Arch's (bsdtar unpacks names in any script then).
@@ -156,16 +169,16 @@ if [ ! -e /usr/bin/env ] && mkdir -p /usr/bin 2>/dev/null; then
   ln -s "$(command -v env)" /usr/bin/env 2>/dev/null || true
 fi
 [ -e /bin/bash ] || ln -s "$BASH" /bin/bash 2>/dev/null || true
-# And Arch's /usr/bin for the interpreters PKGBUILDs name by their full path (/usr/bin/perl).
-for p in perl python3 python; do
-  [ ! -e "/usr/bin/$p" ] && command -v "$p" >/dev/null && ln -s "$(command -v "$p")" "/usr/bin/$p" 2>/dev/null
-done
-true
 # Arch's own helpers PKGBUILDs call: arch-meson, meson with Arch's defaults (its meson package's).
 mkdir -p /build/.nami-bin
 if command -v meson >/dev/null; then
   printf '#!/bin/sh\nexec meson setup --prefix /usr --libexecdir lib --sbindir bin --buildtype plain --auto-features enabled --wrap-mode nodownload -D b_pie=true -D python.bytecompile=1 "$@"\n' > /build/.nami-bin/arch-meson
   chmod +x /build/.nami-bin/arch-meson
+fi
+# ninja with as many jobs as make has (unless it's told how many).
+if real=$(command -v ninja); then
+  printf '#!%s\ncase " $* " in *" -j"*) exec %s "$@" ;; esac\nexec %s -j"$NIX_BUILD_CORES" "$@"\n' "$BASH" "$real" "$real" > /build/.nami-bin/ninja
+  chmod +x /build/.nami-bin/ninja
 fi
 # And pkgconf, Arch's pkg-config, by its own name.
 if ! command -v pkgconf >/dev/null && command -v pkg-config >/dev/null; then
@@ -173,12 +186,177 @@ if ! command -v pkgconf >/dev/null && command -v pkg-config >/dev/null; then
   chmod +x /build/.nami-bin/pkgconf
 fi
 export PATH="/build/.nami-bin:$PATH"
+# Whether a glob names a file (stdenv's bash has no compgen).
+nami_any() { [ -e "$1" ]; }
+# Qt's tools in one folder, as Arch has them: qmake's QT_INSTALL_BINS is qtbase's alone in
+# nixpkgs, where qttools' lrelease and qtdeclarative's qmlplugindump aren't. A copy of each
+# qmake goes in a folder of every Qt tool, with a qt.conf beside it (which qmake reads, and the
+# qmake its Makefiles run again is that copy): its paths as before, its tools that folder.
+nami_qt_tools() {
+  local q=$1 real v major d p f k val key
+  real=$(command -v "$q") || return 0
+  case $real in /build/*) return 0 ;; esac
+  v=$("$real" -query QT_VERSION 2>/dev/null) || return 0
+  major=${v%%.*}
+  d=/build/.nami-qt$major
+  if [ ! -e "$d/qt.conf" ]; then
+    mkdir -p "$d"
+    for p in "${pkgsBuildHost[@]}" "${pkgsHostTarget[@]}" $nativeBuildInputs $buildInputs; do
+      nami_any "$p"/lib/cmake/Qt"$major"* || continue
+      for f in "$p"/bin/* "$p"/libexec/*; do
+        [ -f "$f" ] && [ -x "$f" ] && [ ! -e "$d/${f##*/}" ] && ln -s "$f" "$d/${f##*/}"
+      done
+    done
+    {
+      echo '[Paths]'
+      "$real" -query | while IFS=: read -r k val; do
+        [ -n "$val" ] || continue
+        case $k in
+          QT_INSTALL_PREFIX) key=Prefix ;; QT_INSTALL_ARCHDATA) key=ArchData ;; QT_INSTALL_DATA) key=Data ;;
+          QT_INSTALL_DOCS) key=Documentation ;; QT_INSTALL_HEADERS) key=Headers ;; QT_INSTALL_LIBS) key=Libraries ;;
+          QT_INSTALL_LIBEXECS) key=LibraryExecutables ;; QT_INSTALL_TESTS) key=Tests ;; QT_INSTALL_PLUGINS) key=Plugins ;;
+          QT_INSTALL_QML) [ "$major" = 5 ] && key=Qml2Imports || key=QmlImports ;; QT_INSTALL_IMPORTS) key=Imports ;;
+          QT_INSTALL_TRANSLATIONS) key=Translations ;; QT_INSTALL_CONFIGURATION) key=Settings ;; QT_INSTALL_EXAMPLES) key=Examples ;;
+          QT_HOST_PREFIX) key=HostPrefix ;; QT_HOST_DATA) key=HostData ;; QT_HOST_LIBS) key=HostLibraries ;;
+          QT_HOST_LIBEXECS) key=HostLibraryExecutables ;; QMAKE_SPEC) key=HostSpec ;; QMAKE_XSPEC) key=TargetSpec ;;
+          *) continue ;;
+        esac
+        printf '%s=%s\n' "$key" "$val"
+      done
+      printf 'Binaries=%s\nHostBinaries=%s\n' "$d" "$d"
+    } > "$d/qt.conf"
+  fi
+  rm -f "$d/$q"
+  cp "$real" "$d/$q"
+  # (A script, not a link: qmake looks for qt.conf beside the path it's run by. And each tool
+  # named for qmake's qtPrepareTool, which nixpkgs' qmake looks for in qtbase's bin alone:
+  # lrelease for CONFIG += lrelease. A project's qmake runs again with what it was given.)
+  local tools=""
+  for f in "$d"/*; do
+    case ${f##*/} in qmake*|qt.conf) continue ;; esac
+    tools="$tools QT_TOOL.${f##*/}.binary=$f"
+  done
+  printf '#!%s\ncase "${1-}" in -query|-install|-set|-unset|-v|-version|-help|--help) exec %s "$@" ;; esac\nexec %s "$@"%s\n' "$BASH" "$d/$q" "$d/$q" "$tools" > "/build/.nami-bin/$q"
+  chmod +x "/build/.nami-bin/$q"
+}
+for q in qmake qmake6 qmake-qt5 qmake-qt6; do nami_qt_tools "$q"; done
+# DocBook's stylesheets and DTDs by their web addresses (gtk-doc's, xmlto's, a man page's
+# xsltproc), as /etc/xml/catalog finds them on Arch: every XML catalog the build has.
+for p in "${pkgsBuildHost[@]}" "${pkgsHostTarget[@]}" $nativeBuildInputs $buildInputs; do
+  for c in "$p"/xml/*/catalog.xml "$p"/xml/*/*/catalog.xml "$p"/share/xml/*/catalog.xml "$p"/share/xml/*/*/catalog.xml; do
+    [ -f "$c" ] || continue
+    case " ${XML_CATALOG_FILES:-} " in *" $c "*) ;; *) XML_CATALOG_FILES="${XML_CATALOG_FILES:+$XML_CATALOG_FILES }$c" ;; esac
+  done
+done
+[ -n "${XML_CATALOG_FILES:-}" ] && export XML_CATALOG_FILES
+# Arch's /usr/include, for a build that names a library's headers by their folder there
+# (Skia's -I/usr/include/harfbuzz, a Makefile's /usr/include/freetype2): each of the build's
+# libraries' header folders, the first of each name. The compilers' wrappers let such paths
+# through: there's nothing else under /usr in the sandbox.
+export NIX_ENFORCE_PURITY=0
+mkdir -p /usr/include 2>/dev/null
+# (nixpkgs' perl names /no-such-path/include in the flags it gives an embedding (ExtUtils::Embed):
+# there, empty, for a build that turns a missing folder into an error.)
+mkdir -p /no-such-path/include /no-such-path/lib 2>/dev/null
+for p in $buildInputs $nativeBuildInputs; do
+  [ -d "$p/include" ] || continue
+  for e in "$p"/include/*; do
+    [ -e "$e" ] && [ ! -e "/usr/include/${e##*/}" ] && ln -s "$e" "/usr/include/${e##*/}" 2>/dev/null
+  done
+done
+true
+# The time zones at /usr/share/zoneinfo, as glibc's tzdata has them on Arch (a prebuilt
+# program's Python that asks for UTC as it runs in the build).
+for p in $nativeBuildInputs; do
+  if [ -d "$p/share/zoneinfo" ] && [ ! -e /usr/share/zoneinfo ]; then
+    mkdir -p /usr/share 2>/dev/null && ln -s "$p/share/zoneinfo" /usr/share/zoneinfo 2>/dev/null
+    export TZDIR="$p/share/zoneinfo"
+  fi
+done
+# libclang for bindgen (a Rust crate's build that reads C headers), as nixpkgs' bindgenHook
+# gives it: where libclang is, and the C library's headers and the libraries' (-isystem).
+for p in "${pkgsBuildHost[@]}" "${pkgsHostTarget[@]}" $nativeBuildInputs $buildInputs; do
+  if [ -z "${LIBCLANG_PATH:-}" ] && nami_any "$p"/lib/libclang.so*; then
+    export LIBCLANG_PATH="$p/lib"
+  fi
+done
+if [ -n "${LIBCLANG_PATH:-}" ] && [ -z "${BINDGEN_EXTRA_CLANG_ARGS:-}" ]; then
+  export BINDGEN_EXTRA_CLANG_ARGS="$(cat "$NIX_CC/nix-support/libc-cflags" 2>/dev/null) ${NIX_CFLAGS_COMPILE:-}"
+fi
+# And Arch's /usr/bin, for the programs PKGBUILDs name by their full path (/usr/bin/perl,
+# /usr/bin/gradle): each of the build's programs, the first on PATH of each name.
+IFS=: read -ra nami_path <<< "$PATH"
+for d in "${nami_path[@]}"; do
+  [ -d "$d" ] && [ "$d" != /usr/bin ] || continue
+  for f in "$d"/*; do
+    [ -x "$f" ] && [ ! -e "/usr/bin/${f##*/}" ] && ln -s "$f" "/usr/bin/${f##*/}" 2>/dev/null
+  done
+done
+true
+# Python's install paths as Arch's (/usr/lib/python3.X/site-packages, /usr/bin), not its own
+# folder in the store: where `python -m installer --destdir` puts a package, and what a
+# PKGBUILD that asks sysconfig or site for them gets. (Python reads usercustomize from the
+# user's site folder as it starts; paths asked for with a prefix of their own are as they were.)
+if pyv=$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null); then
+  unset PYTHONNOUSERSITE
+  mkdir -p "$HOME/.local/lib/python$pyv/site-packages"
+  cat > "$HOME/.local/lib/python$pyv/site-packages/usercustomize.py" <<'NAMI_EOF'
+import site, sys, sysconfig
+_prefixes = sorted({sys.prefix, sys.base_prefix, sys.exec_prefix, sys.base_exec_prefix}, key=len, reverse=True)
+_keys = ("purelib", "platlib", "scripts", "data")
+def _arch(p):
+    for pre in _prefixes:
+        if isinstance(p, str) and pre and pre != "/usr" and (p == pre or p.startswith(pre + "/")):
+            return "/usr" + p[len(pre):]
+    return p
+def _vars(a, k):
+    return k.get("vars", a[1] if len(a) > 1 else None)
+_get_path, _get_paths, _getsitepackages = sysconfig.get_path, sysconfig.get_paths, site.getsitepackages
+def get_path(name, *a, **k):
+    p = _get_path(name, *a, **k)
+    return _arch(p) if name in _keys and _vars(a, k) is None else p
+def get_paths(*a, **k):
+    d = _get_paths(*a, **k)
+    return {n: (_arch(p) if n in _keys else p) for n, p in d.items()} if _vars(a, k) is None else d
+def getsitepackages(prefixes=None):
+    return [_arch(p) for p in _getsitepackages()] if prefixes is None else _getsitepackages(prefixes)
+sysconfig.get_path, sysconfig.get_paths, site.getsitepackages = get_path, get_paths, getsitepackages
+NAMI_EOF
+  # And Arch's /usr/lib/python3.X/site-packages: every Python package the build has, there and
+  # importable by that Python (a .pth in its user site), as each installed one is on Arch.
+  d=/usr/lib/python$pyv/site-packages
+  mkdir -p "$d" 2>/dev/null
+  # (A folder two packages have, a namespace package as sphinxcontrib, made a folder of both's.)
+  nami_merge() { # from, to, levels left
+    local e t
+    for e in "$1"/*; do
+      [ -e "$e" ] || continue
+      t="$2/${e##*/}"
+      if [ ! -e "$t" ] && [ ! -L "$t" ]; then
+        ln -s "$e" "$t" 2>/dev/null
+      elif [ "$3" -gt 0 ] && [ -d "$e" ] && [ -d "$t" ]; then
+        if [ -L "$t" ]; then
+          local was; was=$(readlink "$t")
+          rm "$t" && mkdir "$t" && nami_merge "$was" "$t" 0
+        fi
+        nami_merge "$e" "$t" $(( $3 - 1 ))
+      fi
+    done
+  }
+  for p in "${pkgsBuildHost[@]}" "${pkgsHostTarget[@]}" $nativeBuildInputs $buildInputs; do
+    [ -d "$p/lib/python$pyv/site-packages" ] && nami_merge "$p/lib/python$pyv/site-packages" "$d" 2
+  done
+  echo "$d" > "$HOME/.local/lib/python$pyv/site-packages/nami-arch-site.pth"
+fi
 # Arch's /usr/lib, for programs that come built and run in the build (an AppImage unpacking
 # itself, a prebuilt CLI making its docs): the loader looks in one folder of its nixpkgs
 # libraries (one: some programs refuse a long LD_LIBRARY_PATH).
 mkdir -p /build/.nami-lib
 for d in $namiRunLibs; do
   for f in "$d"/lib/*.so*; do
+    # (Not Qt's: Qt finds its own folder from where its library was loaded, and a Qt tool
+    # the build runs (qtpaths, for KDE's CMake modules) would find this one.)
+    case ${f##*/} in libQt[56]*) continue ;; esac
     [ -e "$f" ] && [ ! -e "/build/.nami-lib/${f##*/}" ] && ln -s "$f" "/build/.nami-lib/${f##*/}"
   done
   # (And GIO's modules, as in /usr/lib/gio/modules: glib-networking's TLS for a build that checks.)
@@ -235,10 +413,13 @@ pub fn makepkg(builder: &Builder, index: &Index, pkgname: &str, version: &str, a
     let store = builder.store();
     let stdenv = attr_path(index, "stdenv")?;
     let mut native: Vec<String> = Vec::new();
-    // makepkg's tools, and base-devel's, which PKGBUILDs take as there (gettext's msgfmt, pkg-config, the autotools).
-    for t in ["libarchive", "file", "fakeroot", "gnupatch", "which", "zstd", "unzip", "xz", "bzip2", "gettext", "pkg-config", "autoconf", "automake", "libtool", "bison", "flex", "gnum4", "curl", "dbus", "perl"] {
+    // makepkg's tools, and base-devel's, which PKGBUILDs take as there (gettext's msgfmt, pkg-config, the autotools),
+    // and Python, which an Arch build root has with nearly any package (CMake's FindPython3 in a vendored library),
+    // and glibc's tzdata (/usr/share/zoneinfo).
+    for t in ["libarchive", "file", "fakeroot", "gnupatch", "which", "zstd", "unzip", "xz", "bzip2", "gettext", "pkg-config", "autoconf", "automake", "libtool", "bison", "flex", "gnum4", "curl", "dbus", "perl", "python3"] {
         native.push(tool_path(index, t)?);
     }
+    native.push(attr_path(index, "tzdata")?);
     if sources.iter().any(|s| s.git.is_some()) {
         native.push(tool_path(index, "git")?);
     }
@@ -248,6 +429,7 @@ pub fn makepkg(builder: &Builder, index: &Index, pkgname: &str, version: &str, a
     let mut env = crate::build::build_env(&recipe(pkgname, version), &out, &stdenv, None, &[], deps, &native)?;
     env.insert("aurdir".into(), aurdir.into());
     env.insert("NAMI_PKGNAME".into(), pkgname.into());
+    env.insert("NIX_BUILD_CORES".into(), build_jobs().to_string());
     env.insert("namiRunLibs".into(), run_libs.join(" "));
     // (Tab-separated, `-` for none: read splits on runs of tabs.)
     let listed: String = sources.iter().map(|s| format!("{}\t{}\t{}\t{}\t{}\t{}\n", s.name, s.path, u8::from(s.extract), s.git.as_deref().unwrap_or("-"), s.url.as_deref().unwrap_or("-"), u8::from(s.submodule))).collect();
@@ -275,6 +457,43 @@ pub fn makepkg(builder: &Builder, index: &Index, pkgname: &str, version: &str, a
     })
 }
 
+/// How many jobs a PKGBUILD's build runs at once: a core each, as long as each has 2 GiB of
+/// the memory nami may use (its cgroup's limit, else the computer's), as a C++ compiler or a
+/// linker can take. (A container of 8 GiB on 16 cores: 4.)
+fn build_jobs() -> usize {
+    let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+    jobs_for(cores, memory_limit())
+}
+
+fn jobs_for(cores: usize, memory: Option<u64>) -> usize {
+    match memory {
+        Some(bytes) => cores.min((bytes / (2 << 30)) as usize).max(1),
+        None => cores,
+    }
+}
+
+/// The memory this process may use: its cgroup's memory.max (and its parents'), or the
+/// computer's total.
+fn memory_limit() -> Option<u64> {
+    let total = fs::read_to_string("/proc/meminfo").ok().and_then(|m| {
+        m.lines().find_map(|l| l.strip_prefix("MemTotal:")).and_then(|v| v.trim().trim_end_matches("kB").trim().parse::<u64>().ok()).map(|kb| kb * 1024)
+    });
+    let group = fs::read_to_string("/proc/self/cgroup").ok().and_then(|c| c.lines().find_map(|l| l.strip_prefix("0::").map(str::to_string)));
+    let mut limit = total;
+    if let Some(group) = group {
+        let mut dir = Path::new("/sys/fs/cgroup").join(group.trim_start_matches('/'));
+        loop {
+            if let Some(max) = fs::read_to_string(dir.join("memory.max")).ok().and_then(|v| v.trim().parse::<u64>().ok()) {
+                limit = Some(limit.map_or(max, |l| l.min(max)));
+            }
+            if dir == Path::new("/sys/fs/cgroup") || !dir.pop() {
+                break;
+            }
+        }
+    }
+    limit
+}
+
 /// .pc files say `prefix=/usr`: their package's folder, as the build fills it in.
 const PC_FIXUP: &str = r#"for pc in "$out"/lib/pkgconfig/*.pc "$out"/share/pkgconfig/*.pc; do
   [ -f "$pc" ] && [ ! -L "$pc" ] && sed -i -e "s|^prefix=/usr\$|prefix=$out|" -e "s|^exec_prefix=/usr\$|exec_prefix=$out|" "$pc"
@@ -284,7 +503,8 @@ done
 /// Job 2: files laid out at `src` (a store path) made to run here: autoPatchelf to `deps`'
 /// libraries, paths into /usr redirected. `strip`: unless the PKGBUILD says `!strip`.
 /// `runtime`: the packages it names to run with (store paths): each one's lib folder goes in
-/// its programs' RUNPATH, for what they load as they run (dlopen) rather than link.
+/// the RUNPATH of its programs and libraries, with every folder of `deps` (and what they need)
+/// that has a library its files name, for what they load as they run (dlopen.rs).
 /// `unfound`: libraries known to be nowhere (said already): autoPatchelf leaves what it can't
 /// find as it is, rather than stopping.
 #[allow(clippy::too_many_arguments)]
@@ -296,18 +516,7 @@ pub fn fixup(builder: &Builder, index: &Index, name: &str, version: &str, src: &
     // every lib folder in what they need, as their RUNPATHs would find them.
     store.realise(deps)?;
     // Its own dependencies' first: where a library is in two, theirs is the one.
-    let mut lib_dirs: Vec<String> = Vec::new();
-    let closure = store.closure(deps)?;
-    let firsts = deps.iter().map(|d| crate::store::base_name(d).to_string());
-    for base in firsts.chain(closure) {
-        let p = format!("{}/{base}", crate::store::STORE_DIR);
-        for l in ["lib", "lib64"] {
-            let d = format!("{p}/{l}");
-            if store.phys(&p).join(l).is_dir() && !lib_dirs.contains(&d) {
-                lib_dirs.push(d);
-            }
-        }
-    }
+    let lib_dirs = crate::dlopen::lib_dirs(store, deps)?;
     let mut hooks = Vec::new();
     if !redirects.is_empty() {
         hooks.push(attr_path(index, "libredirect")?);
@@ -319,12 +528,9 @@ pub fn fixup(builder: &Builder, index: &Index, name: &str, version: &str, src: &
     env.insert("dontBuild".into(), "1".into());
     env.insert("installPhase".into(), "runHook preInstall\nmkdir -p $out\ncp -a . $out/\nrunHook postInstall\n".into());
     env.insert("namiLibDirs".into(), lib_dirs.join(" "));
-    // (autoPatchelf puts each one's lib in its programs' RUNPATH, as nixpkgs does for a winit
-    // or glutin program: they dlopen libwayland-client, libxkbcommon, libEGL and libX11.)
-    let runtime = runtime_dependencies(store, runtime);
-    if !runtime.is_empty() {
-        env.insert("runtimeDependencies".into(), runtime.join(" "));
-    }
+    // What its programs and libraries load as they run: a winit program's libwayland-client,
+    // libxkbcommon and libEGL, Electron's ANGLE's libEGL.
+    crate::dlopen::add(&mut env, &crate::dlopen::folders(store, &store.phys(src), runtime, &lib_dirs)?);
     // What its programs say they may dlopen (.note.dlopen: Steam's API, an old GLES) is looked
     // for too, but one not found isn't missing: the program runs without it.
     // (And what its files for Android or musl, carried along, link: not run here.)
@@ -355,17 +561,6 @@ pub fn fixup(builder: &Builder, index: &Index, name: &str, version: &str, src: &
         files: vec![(".builder.sh".into(), "source \"$stdenv/setup\"\ngenericBuild\n".into())],
         inputs,
     })
-}
-
-/// Of `runtime` (store paths), those with a lib folder, once each.
-fn runtime_dependencies(store: &Store, runtime: &[String]) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for p in runtime {
-        if store.phys(p).join("lib").is_dir() && !out.contains(p) {
-            out.push(p.clone());
-        }
-    }
-    out
 }
 
 /// A package built on Arch Linux (onarch.rs), its files at `src` with Arch's libraries in
@@ -415,7 +610,7 @@ pub fn arch_layout(builder: &Builder, index: &Index, name: &str, version: &str, 
 pub fn needed(dir: &Path) -> Result<BTreeMap<String, Vec<String>>> {
     let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
     each_elf(dir, &mut |rel, l| {
-        for n in &l.needed {
+        for n in l.needed.iter().filter(|n| !n.is_empty()) {
             out.entry(n.clone()).or_default().push(rel.to_string());
         }
     })?;
@@ -594,7 +789,8 @@ pub fn unresolved(store: &Store, out: &str) -> Result<Vec<(String, String)>> {
         let origin = here.parent().map(|p| p.display().to_string()).unwrap_or_default();
         let dirs: Vec<String> = l.runpath.as_deref().or(l.rpath.as_deref()).unwrap_or_default().split(':').filter(|d| !d.is_empty()).map(|d| d.replace("${ORIGIN}", &origin).replace("$ORIGIN", &origin)).collect();
         for n in &l.needed {
-            if is_glibc(n) {
+            // (No name, as an ELF file read wrong would give, isn't a library to look for.)
+            if n.is_empty() || is_glibc(n) {
                 continue;
             }
             // A library named by its path (`$ORIGIN/../lib/libpython3.12.so.1.0`): that file.
@@ -646,6 +842,16 @@ pub fn has_library(store: &Store, paths: &[String], soname: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn jobs_by_memory() {
+        let gib = 1u64 << 30;
+        assert_eq!(jobs_for(16, Some(8 * gib)), 4, "a container of 8 GiB");
+        assert_eq!(jobs_for(8, Some(64 * gib)), 8, "a core each, with room");
+        assert_eq!(jobs_for(4, Some(gib)), 1, "at least one");
+        assert_eq!(jobs_for(12, None), 12);
+        assert!(build_jobs() >= 1);
+    }
 
     #[test]
     fn origin_and_dots_in_a_runpath() {
@@ -730,10 +936,6 @@ mod tests {
         fs::write(store.phys(out).join("lib/libown.so.1"), program(&[], "")).unwrap();
         assert!(own_libraries(&store.phys(out)).unwrap().contains("libown.so.1"));
         assert!(has_library(&store, &[lib.to_string()], "libfoo.so.1") && !has_library(&store, &[lib.to_string()], "libbar.so.2"));
-        // What it runs with: those with a lib folder (where what it dlopens is), once each.
-        let data = "/nix/store/22222222222222222222222222222222-data-1";
-        fs::create_dir_all(store.phys(data).join("share")).unwrap();
-        assert_eq!(runtime_dependencies(&store, &[lib.to_string(), data.to_string(), lib.to_string()]), [lib.to_string()]);
         fs::remove_dir_all(&root).unwrap();
     }
 }

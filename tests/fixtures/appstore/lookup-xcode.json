@@ -1,0 +1,53 @@
+{
+ "resultCount": 1,
+ "results": [
+  {
+   "kind": "mac-software",
+   "screenshotUrls": [
+    "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/5f/30/fa/5f30faee-60e7-cd12-56f5-24c643c160ef/1-HERO.png/800x500bb.jpg"
+   ],
+   "artworkUrl512": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/bc/a7/c9/bca7c9ca-4646-448b-783c-9fb4e348f8fd/Xcode-0-85-220-0-6-0-0-2x-P3-0-0.png/512x512bb.png",
+   "artworkUrl60": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/bc/a7/c9/bca7c9ca-4646-448b-783c-9fb4e348f8fd/Xcode-0-85-220-0-6-0-0-2x-P3-0-0.png/60x60bb.png",
+   "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/bc/a7/c9/bca7c9ca-4646-448b-783c-9fb4e348f8fd/Xcode-0-85-220-0-6-0-0-2x-P3-0-0.png/100x100bb.png",
+   "artistViewUrl": "https://apps.apple.com/us/developer/apple/id284417353?mt=12&uo=4",
+   "releaseNotes": "Xcode 27.2 includes Swift 6.4 and SDKs for iOS 27.2, iPadOS 27.2, tvOS 27.2, watchOS 27.2, visionOS 27.2, and macOS 27.2.\n\nThis update adds support for Touch on…",
+   "artistId": 284417353,
+   "artistName": "Apple",
+   "genres": [
+    "Developer Tools"
+   ],
+   "price": 0.0,
+   "bundleId": "com.apple.dt.Xcode",
+   "genreIds": [
+    "6026"
+   ],
+   "minimumOsVersion": "26.6",
+   "sellerName": "Apple Inc.",
+   "primaryGenreName": "Developer Tools",
+   "primaryGenreId": 6026,
+   "releaseDate": "2012-02-16T14:10:23Z",
+   "isVppDeviceBasedLicensingEnabled": true,
+   "trackName": "Xcode",
+   "trackId": 497799835,
+   "currentVersionReleaseDate": "2026-10-30T00:02:26Z",
+   "version": "27.2",
+   "wrapperType": "software",
+   "currency": "USD",
+   "description": "Xcode offers the tools you need to develop, test, and distribute apps for Apple platforms, including generative intelligence powered by frontier coding agents a…",
+   "sellerUrl": "http://developer.apple.com/xcode",
+   "languageCodesISO2A": [
+    "EN"
+   ],
+   "fileSizeBytes": "3119586528",
+   "formattedPrice": "Free",
+   "userRatingCountForCurrentVersion": 0,
+   "trackContentRating": "4+",
+   "averageUserRatingForCurrentVersion": 0,
+   "averageUserRating": 0,
+   "trackViewUrl": "https://apps.apple.com/us/app/xcode/id497799835?mt=12&uo=4",
+   "contentAdvisoryRating": "4+",
+   "trackCensoredName": "Xcode",
+   "userRatingCount": 0
+  }
+ ]
+}

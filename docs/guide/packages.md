@@ -57,7 +57,7 @@ nami install ./packages/hello
 +   - ./packages/hello
 ```
 
-Any nami file can list the folder the same way. A plain `- hello` also finds `./packages/hello`, since nami looks in the nearest `packages/` folder before the catalog; `- nixpkgs:hello` is always the catalog's.
+Any nami file can list the folder the same way. In your system.nami.yaml, user.nami.yaml or a set, a plain `- hello` also finds `./packages/hello`: nami looks in the nearest `packages/` folder before the catalog. In a package.nami.yaml, a plain name is the catalog's ([List other packages in a package](#list-other-packages-in-a-package)). `- nixpkgs:hello` is always the catalog's.
 
 ## Check a download's hash
 
@@ -251,7 +251,22 @@ services:
 
 A package file that changes the build (patches, flags, deps) can only rebuild the catalog's current version: with an older one, nami says so and asks you to drop the version or the changes.
 
-On namiOS, all of a package's setup applies. On another Linux with systemd, such as Ubuntu or Fedora, a package your file lists itself also starts its services and writes its files, as your file's own `services:` and `files:` do: one in your own `packages/` folder, or a community package you installed. Its `groups:` and the other keys that only namiOS sets up are left out, and `nami apply` says so. The setup of what a package lists in turn, and of nami's own packages, stays namiOS's: elsewhere you get the program alone. On a Mac, a package's services run as launchd jobs and its files go in the Mac's `/etc`, as [system.nami.yaml's do there](system-nami.md#on-a-mac). Without systemd or launchd, services are left out too, with the reason.
+On namiOS, all of a package's setup applies. On another Linux with systemd, such as Ubuntu or Fedora, a package your file lists also starts its services and writes its files: one in your own `packages/` folder, or a community package you installed. Its `groups:` and the other keys that only namiOS sets up are left out, and `nami apply` names them. nami's own packages stay namiOS's: elsewhere you get the program alone. On a Mac, a package's services run as launchd jobs and its files go in the Mac's `/etc` ([system.nami.yaml on a Mac](system-nami.md#on-a-mac)). Without systemd or launchd, services are left out too, with the reason.
+
+### List other packages in a package
+
+A package can list other packages under `packages:`. Each one brings all of its setup, the same as a line in your file. So do the packages they list. Each package applies once. Packages that list each other in a circle are refused.
+
+```yaml file="packages/stack/package.nami.yaml"
+packages:
+  - ../web     # the package in the folder web, beside this one
+  - ../api
+  - git        # the catalog's git
+```
+
+In a package, a plain name is the catalog's package, even when a folder of that name is beside it. Name another package by its path from the package's folder: `../web`. A package from a repo lists that repo's packages by path and other repos' packages by address (`github:ada/more/packages/db`). `nami check` warns when a plain name has a folder of that name beside it. `nixpkgs:git` names the catalog's git without a warning. nami's own packages, which come with nami, list each other by name.
+
+A community package that lists others asks before it installs. The question lists each one it brings with its effects.
 
 ## Fix a build that fails
 
@@ -314,7 +329,9 @@ nami installs the commit you were shown and pins it in `nami.lock`, as it does f
 
 ## Make a copy to change
 
-`nami package fork` copies a package into your own `packages/` folder (your config repo's, or `~/.config/nami/packages`) and lists the copy in your file instead:
+To change someone else's package, make a copy of your own. There are three ways to make one.
+
+**In your packages/ folder.** `nami package fork` copies the package into your own `packages/` folder (your config repo's, or `~/.config/nami/packages`). Your file then lists the copy in place of the original:
 
 ```sh
 nami package fork github:ada/nami-packages/packages/syncthing
@@ -326,7 +343,51 @@ forked-from: github:ada/nami-packages/packages/syncthing@1a2b3c4d5e6f708192a3b4c
 extends: syncthing@2.1
 ```
 
-A catalog package works too: `nami package fork jq` starts a package file that `extends: jq`, for setup steps of your own, a patch or a flag. Later, `nami package diff syncthing` shows what changed in the original since you copied it. (`nami recipe …`, the commands' earlier name, still works for now.)
+The `forked-from:` line names the original and the commit it was copied at. A catalog package works too: `nami package fork jq` writes a package file that `extends: jq`, for setup steps of your own, a patch or a flag. With `--system`, system.nami.yaml lists the copy, for everyone on the computer. (`nami recipe …`, the commands' earlier name, still works for now.)
+
+**In your GitHub repo.** `nami package fork --github` puts the copy in a repo of yours on GitHub:
+
+```sh
+nami package fork --github github:ada/nami-packages/packages/syncthing
+```
+
+It needs GitHub's `gh` command, logged in. Without it, nami says what to run (`nami try gh`, then `gh auth login`) and changes nothing. The copy goes into `<you>/nami-packages`. When you have no repo of that name, nami makes it: public, with a `packages/` folder and a short README. `--github=<repo>` picks another repo. The copy is `packages/syncthing/`, with its checks.nami.yaml and the `forked-from:` line. nami commits it under your git name and pushes it. Your file then lists the copy, pinned to that commit in nami.lock:
+
+```yaml file="~/.config/nami/user.nami.yaml" diff
+  packages:
+-   - github:ada/nami-packages/packages/syncthing
++   - github:<you>/nami-packages/packages/syncthing
+```
+
+Change the copy on GitHub, then run `nami layers --update`: it moves the pin to your newer commit. With `--system`, run it without sudo: gh and git run as you, and an administrator's password lets nami change system.nami.yaml.
+
+**A whole repo, forked on GitHub.** Fork the repo on github.com, then install the package from your fork:
+
+```sh
+nami install github:<you>/nami-packages/packages/syncthing
+```
+
+A fork made this way has no `forked-from:` line. GitHub's **Sync fork** button takes in the original's changes. `nami package diff` works with the first two ways.
+
+**See what changed, and take it in.** `nami package diff syncthing` shows what changed in the original since you copied it, file by file. `nami package diff syncthing --apply` takes those changes into your copy:
+
+- Each file is merged from three versions: the original at the commit on the `forked-from:` line, the original now, and your copy. A line only the original changed gets its change. A line only you changed stays yours.
+- The `forked-from:` line moves to the original's newest commit.
+- A copy in your GitHub repo is committed and pushed. nami.lock then pins the new commit.
+
+When you and the original changed the same lines, nami writes both versions between markers and stops:
+
+```text
+<<<<<<< your copy
+extends: syncthing@2.1
+=======
+extends: syncthing@2.2
+>>>>>>> github:ada/nami-packages/packages/syncthing@4f1c2a9b8d7e
+```
+
+Keep the lines you want and delete the markers. For a copy in your GitHub repo, run `nami package diff syncthing --apply` again: it commits and pushes the fixed files. A copy of a catalog package gets the catalog's new versions through `extends:`, so `--apply` only moves its `forked-from:` line.
+
+**Publish your copy.** To list your copy for everyone, publish it: see [Publish your packages](#publish-your-packages). On namios.dev/packages and in `nami search`, a copy shows which package it came from.
 
 ## Publish your packages
 
