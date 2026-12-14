@@ -444,7 +444,9 @@ mod tests {
         std::fs::create_dir_all(dir.join("packages/web")).unwrap();
         std::fs::write(dir.join("packages/web/package.nami.yaml"), "extends: caddy\nservices:\n  - caddy:\n      run: caddy run\nfiles:\n  /etc/caddy/Caddyfile:\n    content: x\n    mode: \"0640\"\n").unwrap();
         let lines: Vec<String> = package_effects("./packages/web", &dir, true).iter().map(crate::effects::line).collect();
-        assert!(lines.contains(&"systemd system unit caddy.service — enabled, started at boot, runs as a dynamic user".to_string()), "{lines:?}");
+        // (On a Mac a service is a launchd job.)
+        let unit = if cfg!(target_os = "macos") { "launchd agent dev.namios.svc.caddy — started at boot" } else { "systemd system unit caddy.service — enabled, started at boot, runs as a dynamic user" };
+        assert!(lines.contains(&unit.to_string()), "{lines:?}");
         assert!(lines.contains(&"writes /etc/caddy/Caddyfile (0640 root:root)".to_string()), "{lines:?}");
         assert!(package_effects("./packages/none", &dir, true).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
