@@ -3,6 +3,10 @@
 What's new in each release of nami, newest first. Each version links to its
 full notes, the ones the nami app shows in Updates.
 
+## [0.30.0](docs/releases/0.30.0.md) · 2026-12-14
+
+A new Search in namiOS: one line per result, actions on any result, and your favourite apps before you type.
+
 ## [0.29.1](docs/releases/0.29.1.md) · 2026-12-14
 
 Edit your settings files in the nami app, and New Project works again.
