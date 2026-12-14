@@ -3,6 +3,10 @@
 What's new in each release of nami, newest first. Each version links to its
 full notes, the ones the nami app shows in Updates.
 
+## [0.29.1](docs/releases/0.29.1.md) · 2026-12-14
+
+Edit your settings files in the nami app, and New Project works again.
+
 ## [0.29.0](docs/releases/0.29.0.md) · 2026-12-14
 
 nami for agents: plans to read and apply, errors with fixes, rules for what agents may do, and a record of who changed what.

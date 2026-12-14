@@ -59,6 +59,12 @@ On **Installed**, **Storage** shows how full the disk is and what nami takes: yo
 
 ![Your Setup, with your settings files and the apps they're for](https://namios.dev/screens/app/setup.webp)
 
+To change a file's text, click into it, edit, then click **Save** (Ctrl+S, ⌘S on a Mac). **Revert** (or Esc) puts back the text from the last save. JSON, TOML, YAML, INI and git config files are checked first: a mistake is shown at its line, and nothing is saved.
+
+- A file written in your user.nami.yaml is changed there and applied, as one change that `nami undo` takes back.
+- A file in `home/` is saved at once. `nami undo` doesn't change files in `home/`, so **Undo Save** puts back the text from before.
+- A file sealed as a secret in your user.nami.yaml is shown but not changed here: run `nami secret edit` on your user.nami.yaml instead.
+
 Under **Found in your home** are the settings files worth keeping: **Keep** adopts one, such as `.bashrc` (`nami home adopt`), and **Keep All** adopts them all. A file with a secret in it says so. When an app changes a file nami keeps, choose **Keep** or **Undo** ([user.nami.yaml](user-nami.md)).
 
 ## Work on a project
@@ -67,7 +73,7 @@ Under **Found in your home** are the settings files worth keeping: **Keep** adop
 
 ![Projects, with a project's tools, tasks and services](https://namios.dev/screens/app/projects.webp)
 
-**Open in Terminal** runs `nami shell`, and **Open in** your editor (VS Code, Zed and others) opens the folder with the project's tools on its `PATH`. **Start**, **Stop** and **Logs** run `nami up -d`, `nami down` and `nami logs`. **New Project…** starts one from C, Go, Node.js, Python, Rust or an empty folder.
+**Open in Terminal** runs `nami shell`, and **Open in** your editor (VS Code, Zed and others) opens the folder with the project's tools on its `PATH`. **Start**, **Stop** and **Logs** run `nami up -d`, `nami down` and `nami logs`. **New Project…** starts one from C, Go, Node.js, Python, Rust or an empty folder: give it a name, and it's made in the folder under **In Folder** (`nami new <folder> --from <starter>`).
 
 ## Go back to an earlier change
 

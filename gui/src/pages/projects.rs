@@ -2,6 +2,7 @@
 //! and a new one from a starter.
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 use gpui::prelude::*;
 use crate::look::Press;
@@ -28,8 +29,9 @@ pub struct Projects {
     pub list: Option<Result<Vec<Project>, String>>,
     pub tasks: HashMap<(String, String), Task>,
     pub services: HashMap<String, Vec<Service>>,
-    /// Starting a new one: the starter picked, and where.
+    /// Starting a new one: the starter picked, its name, and the folder it goes in.
     pub new: Option<String>,
+    pub name: Entity<TextInput>,
     pub folder: Entity<TextInput>,
     /// The starter language's release lines by package, newest first; the one picked (None: newest).
     pub lines: HashMap<String, Result<Vec<String>, String>>,
@@ -48,14 +50,18 @@ impl Projects {
     pub fn new(cx: &mut Context<Shell>) -> Self {
         let tool_search = cx.new(|cx| TextInput::new(cx, "Search tools, like nodejs, postgresql, ruff…", "", false));
         cx.observe(&tool_search, |g, _, cx| tool_search_changed(g, cx)).detach();
+        // Create is there once the project has a name.
+        let name = cx.new(|cx| TextInput::new(cx, "shop", "", false));
+        cx.observe(&name, |_, _, cx| cx.notify()).detach();
         Projects {
+            name,
             list: None,
             tasks: HashMap::new(),
             services: HashMap::new(),
             new: None,
             lines: HashMap::new(),
             version: None,
-            folder: cx.new(|cx| TextInput::new(cx, "~/code/shop", "", false)),
+            folder: cx.new(|cx| TextInput::new(cx, "~/Projects", "", false)),
             adding: None,
             tool_search,
             tool_found: None,
@@ -596,13 +602,58 @@ fn version_row(g: &Shell, starter: &str, cx: &mut Context<Shell>) -> Option<Div>
     Some(div().flex().flex_col().gap(px(8.)).child(label("Version")).child(row))
 }
 
+/// Where New Project suggests putting it: beside your other projects, or a folder of code
+/// you have (~/Projects, ~/code…), or else ~/Projects; with ~.
+pub fn default_parent(home: &Path, projects: &[String]) -> String {
+    let shown = |p: &Path| match p.strip_prefix(home) {
+        Ok(rest) if !home.as_os_str().is_empty() => format!("~/{}", rest.display()),
+        _ => p.display().to_string(),
+    };
+    if let Some(parent) = projects.iter().filter_map(|d| Path::new(d).parent()).find(|p| p.starts_with(home) && *p != home) {
+        return shown(parent);
+    }
+    ["Projects", "projects", "code", "Code", "src", "dev"].iter().map(|d| home.join(d)).find(|d| d.is_dir()).map_or_else(|| "~/Projects".to_string(), |d| shown(&d))
+}
+
+/// The new project's folder: `name` in `parent` (~ is your home; empty: your home).
+pub fn new_project_dir(parent: &str, name: &str, home: &str) -> Result<PathBuf, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("Give the project a name.".into());
+    }
+    if name.contains('/') || name == "." || name == ".." {
+        return Err("A name can't have a / in it.".into());
+    }
+    let parent = parent.trim();
+    let parent = match parent.strip_prefix('~') {
+        Some(rest) if rest.is_empty() || rest.starts_with('/') => format!("{home}{rest}"),
+        _ if parent.is_empty() => home.to_string(),
+        _ => parent.to_string(),
+    };
+    if !Path::new(&parent).is_absolute() {
+        return Err("The folder starts with / or ~/.".into());
+    }
+    Ok(Path::new(&parent).join(name))
+}
+
+/// `nami new <folder> --from <starter>`.
+pub fn new_project_args(dir: &Path, starter: &str) -> Vec<String> {
+    vec!["new".into(), dir.display().to_string(), "--from".into(), starter.to_string()]
+}
+
 pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     use crate::ui::{grey, ink, letters, list_row, page_title, quiet};
     let line = div().child("Each project's tools, services and tasks, from its project.nami.yaml. They're there only inside the project, so projects never clash.");
     let new = grey("new-project", "New Project…").when(g.projects.new.is_none(), |b| {
-        b.on_click(cx.listener(|g, _, _, cx| {
+        b.on_click(cx.listener(|g, _, window, cx| {
             g.projects.new = Some("node".into());
             g.projects.version = None;
+            let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+            let dirs: Vec<String> = g.projects.list.as_ref().and_then(|l| l.as_ref().ok()).map(|l| l.iter().map(|p| p.dir.clone()).collect()).unwrap_or_default();
+            let parent = default_parent(&home, &dirs);
+            g.projects.folder.update(cx, |t, cx| t.set(cx, &parent));
+            g.projects.name.update(cx, |t, cx| t.set(cx, ""));
+            window.focus(&gpui::Focusable::focus_handle(g.projects.name.read(cx), cx), cx);
             look_lines(g, "node", cx);
             cx.notify();
         }))
@@ -650,8 +701,22 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                         }))
                 })))
                 .children(version_row(g, &picked, cx))
-                .child(label("Folder"))
-                .child(g.projects.folder.clone())
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(12.))
+                        .child(div().flex_1().min_w_0().flex().flex_col().gap(px(8.)).child(label("Name")).child(g.projects.name.clone()))
+                        .child(div().flex_1().min_w_0().flex().flex_col().gap(px(8.)).child(label("In Folder")).child(g.projects.folder.clone())),
+                )
+                .children({
+                    let (name, parent) = (g.text(&g.projects.name.clone(), cx), g.text(&g.projects.folder.clone(), cx));
+                    let home = std::env::var("HOME").unwrap_or_default();
+                    match new_project_dir(&parent, &name, &home) {
+                        Ok(dir) => Some(quiet(format!("Creates {}", crate::nami::shown_path(&dir))).text_size(px(text::META))),
+                        Err(why) if !name.is_empty() => Some(quiet(why).text_size(px(text::META)).text_color(rgb(color::bad()))),
+                        Err(_) => None,
+                    }
+                })
                 .child(
                     div()
                         .flex()
@@ -661,13 +726,14 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                             g.projects.new = None;
                             cx.notify();
                         })))
-                        .child(button("new-make", "Create", true, true).on_click(cx.listener(move |g, _, _, cx| {
-                            let folder = g.text(&g.projects.folder.clone(), cx);
+                        .child(button("new-make", "Create", true, !g.text(&g.projects.name.clone(), cx).is_empty()).on_click(cx.listener(move |g, _, _, cx| {
+                            let (name, parent) = (g.text(&g.projects.name.clone(), cx), g.text(&g.projects.folder.clone(), cx));
                             // ~ is your home (nami::home is ~/nami, where computers go).
                             let home = std::env::var("HOME").unwrap_or_default();
-                            let folder = if folder.starts_with('~') { folder.replacen('~', &home, 1) } else { folder };
-                            let file = std::path::Path::new(&folder).join("project.nami.yaml").display().to_string();
-                            let mut cmds = vec![(vec!["new".into(), folder, "--from".into(), picked.clone()], None)];
+                            let Ok(dir) = new_project_dir(&parent, &name, &home) else { return };
+                            let folder = dir.display().to_string();
+                            let file = dir.join("project.nami.yaml").display().to_string();
+                            let mut cmds = vec![(new_project_args(&dir, &picked), None)];
                             if let Some(v) = g.projects.version.clone() {
                                 for attr in pins(&picked) {
                                     // Added before the plain one goes, so the list keeps its order.
@@ -678,6 +744,8 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                             }
                             g.start("Creating the project", cmds, cx);
                             g.projects.new = None;
+                            // Shown once it's listed.
+                            g.projects.picked = Some(folder);
                         }))),
                 ),
         );
@@ -724,6 +792,39 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_project_runs_nami_new_with_its_folder() {
+        let dir = new_project_dir("~/Projects", "shop", "/home/ada").unwrap();
+        assert_eq!(dir, Path::new("/home/ada/Projects/shop"));
+        let args = new_project_args(&dir, "node");
+        assert_eq!(args, vec!["new", "/home/ada/Projects/shop", "--from", "node"]);
+        // As nami's command line is now (src/cli.golden.json).
+        crate::cli_check::accepts(&args).unwrap();
+        // The version picked is set in the new file.
+        let pin = vec!["config".to_string(), "json".into(), json!({ "add": { "path": ["packages"], "value": { "nodejs": "22" } } }).to_string(), "--file".into(), dir.join("project.nami.yaml").display().to_string()];
+        crate::cli_check::accepts(&pin).unwrap();
+        assert_eq!(new_project_dir("", "shop", "/home/ada").unwrap(), Path::new("/home/ada/shop"));
+        assert_eq!(new_project_dir("/srv/code/", " shop ", "/home/ada").unwrap(), Path::new("/srv/code/shop"));
+        assert_eq!(new_project_dir("~/Projects", "", "/home/ada").unwrap_err(), "Give the project a name.");
+        assert!(new_project_dir("~/Projects", "a/b", "/home/ada").is_err());
+        assert!(new_project_dir("Projects", "shop", "/home/ada").is_err());
+        assert!(new_project_dir("~ada/x", "shop", "/home/ada").is_err());
+    }
+
+    #[test]
+    fn a_new_project_goes_beside_the_others() {
+        let home = std::env::temp_dir().join(format!("nami-gui-parent-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        assert_eq!(default_parent(&home, &[]), "~/Projects");
+        std::fs::create_dir_all(home.join("code")).unwrap();
+        assert_eq!(default_parent(&home, &[]), "~/code");
+        let shop = home.join("work/shop").display().to_string();
+        assert_eq!(default_parent(&home, &[shop]), "~/work");
+        assert_eq!(default_parent(&home, &["/srv/x".into()]), "~/code");
+        std::fs::remove_dir_all(&home).unwrap();
+    }
 
     #[test]
     fn a_projects_language_is_said_by_its_tools() {

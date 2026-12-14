@@ -13,6 +13,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{entry_name, packages};
+use crate::editor::lang::Mark;
+use crate::editor::{Editor, EscapeAsked, SaveAsked};
+use crate::file_check::Format;
 use crate::input::TextInput;
 use crate::ui::{color, column_heading, filter, filters, grey, icon, ink, letters, list_row, main_button, page_title, quiet, sheet};
 use crate::Shell;
@@ -240,6 +243,157 @@ pub enum Picked {
     Found(String),
 }
 
+/// Where Save puts a file's text.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Target {
+    /// Its text, or its settings, in a nami file at `at` (under `content:` when wrapped): Save
+    /// changes that file and applies it, one change in History that `nami undo` takes back.
+    /// `settings`: what it has now, when it's settings rather than text.
+    InFile { file: PathBuf, at: Vec<String>, wrapped: bool, settings: Option<Value> },
+    /// A file of its own (in home/, or a `source:`): Save writes it. `live`: the file in your
+    /// home is a link to it, so a save is in effect at once; else applying copies it.
+    OnDisk { path: PathBuf, live: bool },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Editable {
+    Yes { target: Target, text: String, format: Format },
+    /// Not changed here, and why (with the text, when it can be shown).
+    No { text: Option<String>, why: String },
+}
+
+/// Larger than this, a file is left to an editor of its own.
+const MOST: u64 = 512 * 1024;
+
+/// What the file's panel shows and where Save writes. `nami_file`: the file its entry is in
+/// (your user.nami.yaml, or a package folder's).
+pub fn editable(f: &SetupFile, nami_file: &Path, home: &Path) -> Editable {
+    let in_home = home.join(f.path.trim_start_matches("~/"));
+    let file_name = nami_file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "user.nami.yaml".into());
+    if is_secret(&f.content) {
+        return Editable::No {
+            text: None,
+            why: format!("This file holds a secret, so it's sealed in your {file_name} and can't be changed here. To change it, run nami secret edit {} in Terminal.", crate::nami::shown_path(nami_file)),
+        };
+    }
+    if let Some(src) = &f.source {
+        let dir = nami_file.parent().map(Path::to_path_buf).unwrap_or_else(|| home.to_path_buf());
+        let path = match src.strip_prefix("~/") {
+            Some(rest) => home.join(rest),
+            None => dir.join(src),
+        };
+        let meta = std::fs::metadata(&path);
+        if meta.as_ref().is_ok_and(|m| m.is_dir()) {
+            return Editable::No { text: None, why: "It's a folder. Open it in an editor to change its files.".into() };
+        }
+        if meta.as_ref().is_ok_and(|m| m.len() > MOST) {
+            return Editable::No { text: None, why: "It's too large to change here. Open it in an editor.".into() };
+        }
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            return Editable::No { text: None, why: if meta.is_ok() { "It isn't text, so it can't be changed here.".into() } else { "The file isn't there.".into() } };
+        };
+        if text.contains("nami-sealed:") {
+            return Editable::No { text: None, why: "Its secrets are sealed, and this computer doesn't have the key to open them.".into() };
+        }
+        let live = match (std::fs::canonicalize(&in_home), std::fs::canonicalize(&path)) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => false,
+        };
+        let format = crate::file_check::format_of(&f.path, false);
+        return Editable::Yes { target: Target::OnDisk { path, live }, text, format };
+    }
+    let file = nami_file.to_path_buf();
+    match &f.content {
+        Value::String(s) => Editable::Yes { target: Target::InFile { file, at: f.at.clone(), wrapped: f.wrapped, settings: None }, text: s.clone(), format: crate::file_check::format_of(&f.path, false) },
+        v if v.is_object() && has_secret(v) => Editable::No { text: None, why: "It has a secret in it, so it can't be changed as text. Change its other settings under Settings; the secret stays sealed.".into() },
+        v if v.is_object() => {
+            let format = crate::file_check::format_of(&f.path, true);
+            match std::fs::read_to_string(&in_home) {
+                Ok(text) if format != Format::Text => Editable::Yes { target: Target::InFile { file, at: f.at.clone(), wrapped: f.wrapped, settings: Some(v.clone()) }, text, format },
+                Ok(text) => Editable::No { text: Some(text), why: "nami can't tell this file's format from its name.".into() },
+                Err(_) => Editable::No { text: None, why: "The file isn't in your home yet. It's written there the next time your setup is applied.".into() },
+            }
+        }
+        _ => Editable::No { text: std::fs::read_to_string(&in_home).ok(), why: String::new() },
+    }
+}
+
+/// A `!secret` anywhere in it.
+pub fn has_secret(v: &Value) -> bool {
+    is_secret(v) || v.as_object().is_some_and(|m| m.values().any(has_secret)) || v.as_array().is_some_and(|a| a.iter().any(has_secret))
+}
+
+/// What Save does with the text.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Saving {
+    /// `nami config json <op> --file <file>`, then apply.
+    Edit { file: PathBuf, op: Value },
+    /// Write the file; then apply, when it isn't linked.
+    Write { path: PathBuf, text: String, apply: bool },
+}
+
+/// The text checked as its format, then what saving it does. A mistake saves nothing.
+pub fn saving(target: &Target, format: Format, text: &str) -> Result<Saving, crate::file_check::Mistake> {
+    let checked = crate::file_check::check(format, text)?;
+    Ok(match target {
+        Target::InFile { file, at, wrapped, settings } => {
+            let mut path = at.clone();
+            if *wrapped {
+                path.push("content".into());
+            }
+            let value = match settings {
+                None => Value::String(text.to_string()),
+                Some(old) => {
+                    let new = checked.filter(Value::is_object).ok_or_else(|| crate::file_check::Mistake { line: 1, message: "Its settings need names: a file of settings can't be a single value.".into() })?;
+                    match format {
+                        Format::Ini | Format::Git | Format::Env => crate::file_check::typed_like(new, Some(old)),
+                        _ => new,
+                    }
+                }
+            };
+            Saving::Edit { file: file.clone(), op: json!({ "set": { "path": path, "value": value } }) }
+        }
+        Target::OnDisk { path, live } => Saving::Write { path: path.clone(), text: text.to_string(), apply: !live },
+    })
+}
+
+/// Writes `text` over the file (the one a link leads to), all at once: its permissions stay.
+pub fn write_text(path: &Path, text: &str) -> std::io::Result<()> {
+    let real = std::fs::canonicalize(path)?;
+    let name = real.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    // nami never links a .nami-tmp from home/.
+    let tmp = real.with_file_name(format!("{name}.nami-tmp"));
+    let perms = std::fs::metadata(&real)?.permissions();
+    std::fs::write(&tmp, text)?;
+    std::fs::set_permissions(&tmp, perms)?;
+    std::fs::rename(&tmp, &real).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
+}
+
+/// What saving does to History, under the Save button.
+pub fn undo_line(target: &Target, nami_file: &str) -> String {
+    match target {
+        Target::InFile { .. } => format!("Saving changes this file in your {nami_file} and applies it, as one change you can undo in History."),
+        Target::OnDisk { live: true, .. } => "Saving changes the file at once. History doesn't keep files in home/, so nami undo leaves it alone; Undo Save puts back the text from before.".into(),
+        Target::OnDisk { live: false, .. } => "Saving changes this file and applies your setup. nami undo doesn't change the file itself; Undo Save puts back the text from before.".into(),
+    }
+}
+
+/// The file in the editor.
+pub struct Open {
+    pub key: String,
+    /// The text as last read from where it's kept.
+    pub read: String,
+    /// The text as last read or saved.
+    pub saved: String,
+    pub target: Target,
+    pub format: Format,
+    pub mistake: Option<crate::file_check::Mistake>,
+    /// A file of its own: the text it had before the last save, for Undo Save.
+    pub before: Option<String>,
+}
+
 pub struct YourSetup {
     pub drift: Option<Result<Vec<Drift>, String>>,
     /// The files nami keeps in your home (relative to it).
@@ -253,11 +407,24 @@ pub struct YourSetup {
     pub fields: HashMap<String, Entity<TextInput>>,
     pub adding: bool,
     pub add_path: Entity<TextInput>,
+    /// The picked file's text, to change and save.
+    pub editor: Entity<Editor>,
+    pub open: Option<Open>,
 }
 
 impl YourSetup {
     pub fn new(cx: &mut Context<Shell>) -> Self {
-        YourSetup { drift: None, kept: Vec::new(), home: HomeList::default(), found: Vec::new(), picked: None, as_text: false, fields: HashMap::new(), adding: false, add_path: cx.new(|cx| TextInput::new(cx, "~/.config/app/settings.toml", "", false)) }
+        let editor = cx.new(|cx| Editor::new(cx, ""));
+        cx.subscribe(&editor, |g, _, _: &SaveAsked, cx| save_text(g, cx)).detach();
+        cx.subscribe(&editor, |g, _, _: &EscapeAsked, cx| revert_text(g, cx)).detach();
+        // Save and Revert follow what's typed.
+        cx.observe(&editor, |_, _, cx| cx.notify()).detach();
+        YourSetup { drift: None, kept: Vec::new(), home: HomeList::default(), found: Vec::new(), picked: None, as_text: false, fields: HashMap::new(), adding: false, add_path: cx.new(|cx| TextInput::new(cx, "~/.config/app/settings.toml", "", false)), editor, open: None }
+    }
+
+    /// Typed and not saved.
+    pub fn unsaved(&self, cx: &gpui::App) -> bool {
+        self.open.as_ref().is_some_and(|o| self.editor.read(cx).content != o.saved)
     }
 
     pub fn changed(&self) -> usize {
@@ -418,14 +585,166 @@ fn settings_view(g: &mut Shell, f: &SetupFile, cx: &mut Context<Shell>) -> Div {
     div().flex().flex_col().gap(px(12.)).child(list).child(div().flex().child(grey("setup-save", "Save").on_click(cx.listener(move |g, _, _, cx| save(g, at.clone(), wrapped, file.clone(), folder.clone(), fields.clone(), cx)))))
 }
 
-fn text_view(f: &SetupFile) -> Div {
-    let text = match &f.content {
-        Value::String(s) => s.clone(),
-        v if is_secret(v) => "This file is a secret. It's encrypted in your file, and written into your home only for you.".to_string(),
-        _ => std::fs::read_to_string(home().join(f.path.trim_start_matches("~/"))).unwrap_or_else(|_| "The file isn't in your home yet. It's written there the next time your setup is applied.".to_string()),
-    };
+fn read_only(text: &str) -> Div {
     let text: String = text.lines().take(60).collect::<Vec<_>>().join("\n");
     div().p(px(14.)).rounded(px(11.)).bg(ink(0x0a)).font_family("Geist Mono").text_size(px(text::META)).line_height(px(19.)).child(text)
+}
+
+/// The file's nami file: its package folder's, or yours.
+fn nami_file_of(g: &Shell, f: &SetupFile) -> PathBuf {
+    match &f.folder {
+        Some((file, _)) => file.clone(),
+        None => g.file(false).unwrap_or_else(crate::nami::user_file),
+    }
+}
+
+/// Into the editor, when it's another file, or the file changed and nothing's typed.
+fn load(g: &mut Shell, key: String, target: Target, text: String, format: Format, cx: &mut Context<Shell>) {
+    let same = g.your_setup.open.as_ref().is_some_and(|o| o.key == key && o.target == target);
+    if same {
+        let typed = g.your_setup.editor.read(cx).content.clone();
+        let unsaved = g.your_setup.unsaved(cx);
+        let o = g.your_setup.open.as_mut().unwrap();
+        // Unchanged where it's kept (a save waiting for its apply too), or what's typed is kept.
+        if o.read == text || unsaved {
+            return;
+        }
+        if typed == text {
+            (o.read, o.saved) = (text.clone(), text);
+            return;
+        }
+    }
+    let before = if same { g.your_setup.open.as_ref().and_then(|o| o.before.clone()) } else { None };
+    g.your_setup.editor.update(cx, |e, cx| {
+        e.set(cx, &text);
+        e.vim = false;
+        e.kind = None;
+        e.yaml = format == Format::Yaml;
+    });
+    g.your_setup.open = Some(Open { key, read: text.clone(), saved: text, target, format, mistake: None, before });
+}
+
+fn save_text(g: &mut Shell, cx: &mut Context<Shell>) {
+    let Some(open) = &g.your_setup.open else { return };
+    let text = g.your_setup.editor.read(cx).content.clone();
+    if text == open.saved {
+        return;
+    }
+    let was = open.saved.clone();
+    match saving(&open.target, open.format, &text) {
+        Err(m) => {
+            let mark = Mark { line: m.line, message: m.message.clone(), hint: None, error: true };
+            g.your_setup.editor.update(cx, |e, cx| {
+                e.problems = vec![mark];
+                cx.notify();
+            });
+            if let Some(o) = &mut g.your_setup.open {
+                o.mistake = Some(m);
+            }
+        }
+        Ok(s) => {
+            g.your_setup.editor.update(cx, |e, cx| {
+                e.problems.clear();
+                cx.notify();
+            });
+            match s {
+                Saving::Edit { file, op } => {
+                    if let Some(o) = &mut g.your_setup.open {
+                        (o.saved, o.mistake) = (text, None);
+                    }
+                    g.edit_file(file, op, cx);
+                }
+                Saving::Write { path, text, apply } => match write_text(&path, &text) {
+                    Ok(()) => {
+                        if let Some(o) = &mut g.your_setup.open {
+                            (o.saved, o.mistake, o.before) = (text, None, Some(was));
+                        }
+                        if apply {
+                            g.apply_now(cx);
+                        }
+                        look(cx);
+                    }
+                    Err(e) => g.problem = Some(crate::Problem::of("Couldn't save the file.", e)),
+                },
+            }
+        }
+    }
+    cx.notify();
+}
+
+/// Back to the text as saved; Undo (Ctrl+Z) brings back what was typed.
+fn revert_text(g: &mut Shell, cx: &mut Context<Shell>) {
+    let Some(open) = &mut g.your_setup.open else { return };
+    let saved = open.saved.clone();
+    open.mistake = None;
+    g.your_setup.editor.update(cx, |e, cx| {
+        e.problems.clear();
+        e.replace_all(&saved, cx);
+    });
+    cx.notify();
+}
+
+/// A file of its own: the text from before the last save, written back.
+fn undo_save(g: &mut Shell, cx: &mut Context<Shell>) {
+    let Some(open) = &g.your_setup.open else { return };
+    let (Some(before), Target::OnDisk { path, live }) = (open.before.clone(), open.target.clone()) else { return };
+    match write_text(&path, &before) {
+        Ok(()) => {
+            if let Some(o) = &mut g.your_setup.open {
+                (o.saved, o.before, o.mistake) = (before.clone(), None, None);
+            }
+            g.your_setup.editor.update(cx, |e, cx| {
+                e.problems.clear();
+                e.replace_all(&before, cx);
+            });
+            if !live {
+                g.apply_now(cx);
+            }
+            look(cx);
+        }
+        Err(e) => g.problem = Some(crate::Problem::of("Couldn't put the file back.", e)),
+    }
+    cx.notify();
+}
+
+/// The file's text, to change and save, or shown with why it can't be.
+fn text_view(g: &mut Shell, f: &SetupFile, cx: &mut Context<Shell>) -> Div {
+    let nami_file = nami_file_of(g, f);
+    match editable(f, &nami_file, &home()) {
+        Editable::No { text, why } => {
+            g.your_setup.open = None;
+            div().flex().flex_col().gap(px(10.)).when(!why.is_empty(), |d| d.child(quiet(why))).children(text.as_deref().map(read_only))
+        }
+        Editable::Yes { target, text, format } => {
+            load(g, f.key(), target.clone(), text, format, cx);
+            let unsaved = g.your_setup.unsaved(cx);
+            let open = g.your_setup.open.as_ref();
+            let mistake = open.and_then(|o| o.mistake.clone());
+            let can_undo = open.is_some_and(|o| o.before.is_some()) && !unsaved;
+            let name = nami_file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let busy = g.busy();
+            let secrets = g.your_setup.home.files.iter().find(|h| format!("~/{}", h.file) == f.path).map(|h| h.secrets.clone()).unwrap_or_default();
+            let checked = (format != Format::Text).then(|| format!("Checked as {} before it's saved.", format.name()));
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(10.))
+                .child(g.your_setup.editor.clone())
+                .children(mistake.map(|m| div().text_size(px(text::CALLOUT)).text_color(rgb(color::bad())).child(format!("Line {}: {} Nothing was saved.", m.line, m.message))))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(div().flex_1().min_w_0().text_size(px(text::META)).text_color(rgb(color::muted())).children(checked))
+                        .when(can_undo, |d| d.child(grey("setup-undo-save", "Undo Save").when(!busy, |b| b.on_click(cx.listener(|g, _, _, cx| undo_save(g, cx))))))
+                        .child(grey("setup-revert", "Revert").when(unsaved, |b| b.on_click(cx.listener(|g, _, _, cx| revert_text(g, cx)))).when(!unsaved, |b| b.opacity(0.5)))
+                        .child(main_button("setup-save-text", "Save", unsaved && !busy).when(unsaved && !busy, |b| b.on_click(cx.listener(|g, _, _, cx| save_text(g, cx))))),
+                )
+                .child(quiet(undo_line(&target, &name)).text_size(px(text::META)))
+                .when(!secrets.is_empty(), |d| d.child(quiet(format!("It has a secret in it ({}). The file in your home keeps it; it's sealed before the file goes into git or Sync.", secrets.join("; "))).text_size(px(text::META))))
+        }
+    }
 }
 
 fn file_detail(g: &mut Shell, f: &SetupFile, cx: &mut Context<Shell>) -> Div {
@@ -455,14 +774,20 @@ fn file_detail(g: &mut Shell, f: &SetupFile, cx: &mut Context<Shell>) -> Div {
             Some(rest) => home().join(rest),
             None => dir.join(src),
         };
-        let said = if f.at.is_empty() { format!("Kept in your setup, at {src}, and linked into your home. Change it in the app, or there.") } else { format!("This comes from your repo, at {src}. Change it there.") };
+        let said = if f.at.is_empty() { format!("Kept in your setup, at {src}, and linked into your home.") } else { format!("From your repo, at {src}.") };
         let waits = g.your_setup.home.files.iter().find(|h| format!("~/{}", h.file) == f.path).and_then(|h| h.waiting.clone());
-        div().flex().flex_col().gap(px(10.)).child(quiet(said)).children(waits.map(|p| quiet(format!("It's linked once {} is installed.", g.app_name(&p))))).child(div().flex().child(grey("open-source", "Show in Editor").on_click(cx.listener(move |g, _, _, cx| {
-            g.problem = crate::launch::open_text_file(&at, None).err().map(crate::Problem::under("Couldn't open it."));
-            cx.notify();
-        }))))
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .child(div().flex().items_center().gap(px(10.)).child(div().flex_1().min_w_0().child(quiet(said))).child(grey("open-source", "Show in Editor").on_click(cx.listener(move |g, _, _, cx| {
+                g.problem = crate::launch::open_text_file(&at, None).err().map(crate::Problem::under("Couldn't open it."));
+                cx.notify();
+            }))))
+            .children(waits.map(|p| quiet(format!("It's linked once {} is installed.", g.app_name(&p)))))
+            .child(text_view(g, f, cx))
     } else if as_text {
-        text_view(f)
+        text_view(g, f, cx)
     } else {
         settings_view(g, f, cx)
     };
@@ -475,7 +800,7 @@ fn file_detail(g: &mut Shell, f: &SetupFile, cx: &mut Context<Shell>) -> Div {
         (None, true) => format!("The file you had before nami is kept as {name}.nami-backup."),
         (None, false) => String::new(),
     };
-    let note = if f.mutable { "The app can change this file. What it changes is shown above, to keep or undo." } else { "" };
+    let note = if f.mutable { "Its program can change this file too. Those changes show here, to keep or undo." } else { "" };
     sheet().flex_1().min_w_0().flex().flex_col().gap(px(14.)).px(px(20.)).py(px(18.))
         .child(head)
         .child(body)
@@ -550,6 +875,24 @@ fn intro(file: &str, mac: bool) -> String {
     }
 }
 
+/// Where your file really is, with ~: the file a link leads to (~/user.nami.yaml linked to
+/// ~/.config/nami/user.nami.yaml is the second), in a home that may itself be a link.
+fn real_path(file: &Path, home: &Path) -> String {
+    let tilde = |p: &Path, h: &Path| match p.strip_prefix(h) {
+        Ok(rest) if !h.as_os_str().is_empty() && h != Path::new("/") => Some(format!("~/{}", rest.display())),
+        _ => None,
+    };
+    let real = std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
+    let real_home = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
+    tilde(&real, &real_home).or_else(|| tilde(&real, home)).unwrap_or_else(|| real.display().to_string())
+}
+
+/// When nami uses a file right in your home (where it's looked for first), not ~/.config/nami.
+fn loose_line(shown: &str) -> Option<String> {
+    let rest = shown.strip_prefix("~/")?;
+    (!rest.contains('/')).then(|| format!("nami uses {shown} because it's right in your home folder. A new setup keeps it in ~/.config/nami instead."))
+}
+
 /// Under it, when your file has a name from before (user.nami): what nami says of it too.
 fn rename_line(file: &std::path::Path) -> Option<String> {
     let new = crate::nami::renamed(file)?;
@@ -564,7 +907,11 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     files.extend(linked);
     let user = g.file(false);
     let file = user.clone().unwrap_or_else(crate::nami::user_file);
-    let line = div().child(intro(&crate::nami::shown_path(&file), crate::look::MAC)).children(rename_line(&file).map(|l| div().mt(px(2.)).text_size(px(text::META)).child(l)));
+    let shown = real_path(&file, &home());
+    let line = div()
+        .child(intro(&shown, crate::look::MAC))
+        .children(rename_line(&file).map(|l| div().mt(px(2.)).text_size(px(text::META)).child(l)))
+        .children(loose_line(&shown).map(|l| div().mt(px(2.)).text_size(px(text::META)).child(l)));
     let reveal = user.clone();
     let show = grey("show-user-nami", "Show user.nami.yaml").on_click(cx.listener(move |g, _, _, cx| {
         if let Some(u) = user.clone() {
@@ -816,5 +1163,140 @@ mod tests {
         assert!(files[0].at.is_empty());
         assert_eq!(found_line(&list.candidates[0]), "Not kept by nami yet · Has a secret");
         assert_eq!(found_line(&list.candidates[1]), "helix's settings");
+    }
+
+    fn user_value() -> Value {
+        user()
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("nami-gui-setup-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// The op, made on the file's text as nami makes it (`nami config json`).
+    fn edited(text: &str, s: &Saving) -> String {
+        let Saving::Edit { op, .. } = s else { panic!("{s:?}") };
+        crate::config_edit::apply(text, &crate::config_edit::Op::from_json(&op.to_string()).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn text_in_your_file_is_saved_there_as_one_change() {
+        let user = Path::new("/home/ada/.config/nami/user.nami.yaml");
+        let files = files_of(&user_value());
+        let ssh = files.iter().find(|f| f.path == "~/.ssh/config").unwrap();
+        let Editable::Yes { target, text, format } = editable(ssh, user, Path::new("/home/ada")) else { panic!() };
+        assert_eq!((text.as_str(), format), ("Host work\n", Format::Text));
+        assert_eq!(target, Target::InFile { file: user.into(), at: vec!["files".into(), "~/.ssh/config".into()], wrapped: false, settings: None });
+        let s = saving(&target, format, "Host work\n  User ada\n").unwrap();
+        assert!(matches!(&s, Saving::Edit { file, .. } if file == user));
+        // Your file, changed where the entry is (comments kept); the app applies it then, so
+        // it's one change in History, and nami undo puts the file back.
+        let yaml = "# mine\nfiles:\n  ~/.ssh/config: |\n    Host work\n";
+        assert_eq!(edited(yaml, &s), "# mine\nfiles:\n  ~/.ssh/config: |\n    Host work\n      User ada\n");
+        assert!(undo_line(&target, "user.nami.yaml").contains("one change you can undo in History"));
+        // The command line the app runs for it is nami's.
+        crate::cli_check::accepts(&["config".into(), "json".into(), "-".into(), "--file".into(), user.display().to_string()]).unwrap();
+    }
+
+    #[test]
+    fn settings_as_text_are_checked_then_saved_as_settings() {
+        let home = scratch("settings");
+        let code = home.join(".config/Code/User/settings.json");
+        std::fs::create_dir_all(code.parent().unwrap()).unwrap();
+        std::fs::write(&code, "{\n  \"editor.fontSize\": 14\n}\n").unwrap();
+        let user = home.join(".config/nami/user.nami.yaml");
+        let files = files_of(&user_value());
+        let f = files.iter().find(|f| f.path == "~/.config/Code/User/settings.json").unwrap();
+        let Editable::Yes { target, format, .. } = editable(f, &user, &home) else { panic!() };
+        assert_eq!(format, Format::Json);
+        let e = saving(&target, format, "{\n  \"editor.fontSize\": 16\n  \"editor.tabSize\": 2\n}\n").unwrap_err();
+        assert_eq!(e.line, 3);
+        let s = saving(&target, format, "{\n  // bigger\n  \"editor.fontSize\": 16,\n}\n").unwrap();
+        let Saving::Edit { op, .. } = &s else { panic!() };
+        assert_eq!(op, &json!({ "set": { "path": ["packages", "- vscode", "~/.config/Code/User/settings.json", "content"], "value": { "editor.fontSize": 16 } } }));
+        // A file of settings with a secret in it: under Settings only.
+        let git = files.iter().find(|f| f.path == "~/.gitconfig").unwrap();
+        assert!(matches!(editable(git, &user, &home), Editable::No { text: None, .. }));
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn gitconfig_settings_keep_their_kinds() {
+        let target = Target::InFile { file: "/u".into(), at: vec!["files".into(), "~/.gitconfig".into()], wrapped: false, settings: Some(json!({ "core": { "autocrlf": false }, "pack": { "threads": 1 } })) };
+        let s = saving(&target, Format::Git, "[core]\n\tautocrlf = true\n[pack]\n\tthreads = 4\n").unwrap();
+        let Saving::Edit { op, .. } = s else { panic!() };
+        assert_eq!(op["set"]["value"], json!({ "core": { "autocrlf": true }, "pack": { "threads": 4 } }));
+        let e = saving(&target, Format::Git, "[core\n").unwrap_err();
+        assert_eq!(e.line, 1);
+    }
+
+    #[test]
+    fn a_sealed_secret_is_shown_with_why() {
+        let user = Path::new("/home/ada/.config/nami/user.nami.yaml");
+        let files = files_of(&user_value());
+        let netrc = files.iter().find(|f| f.path == "~/.netrc").unwrap();
+        let Editable::No { text, why } = editable(netrc, user, Path::new("/home/ada")) else { panic!() };
+        assert!(text.is_none() && why.contains("run nami secret edit ") && why.ends_with("user.nami.yaml in Terminal."), "{why}");
+        assert!(why.starts_with("This file holds a secret, so it's sealed in your user.nami.yaml"));
+    }
+
+    #[test]
+    fn a_home_file_is_written_where_nami_keeps_it() {
+        let home = scratch("home");
+        let kept = home.join(".config/nami/home/.config/zed/settings.json");
+        std::fs::create_dir_all(kept.parent().unwrap()).unwrap();
+        std::fs::write(&kept, "{ \"vim_mode\": false }\n").unwrap();
+        std::fs::set_permissions(&kept, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+        std::fs::create_dir_all(home.join(".config/zed")).unwrap();
+        std::os::unix::fs::symlink(&kept, home.join(".config/zed/settings.json")).unwrap();
+        let user = home.join(".config/nami/user.nami.yaml");
+        let list = vec![HomeFile { file: ".config/zed/settings.json".into(), from: kept.display().to_string(), package: Some("zed-editor".into()), shared: false, waiting: None, secrets: vec![] }];
+        let f = &home_files_of(&list, &[], &home)[0];
+        let Editable::Yes { target, text, format } = editable(f, &user, &home) else { panic!() };
+        assert_eq!((text.as_str(), format), ("{ \"vim_mode\": false }\n", Format::Json));
+        assert_eq!(target, Target::OnDisk { path: kept.clone(), live: true });
+        assert!(saving(&target, format, "{ \"vim_mode\": tru }\n").is_err());
+        let Saving::Write { path, text, apply } = saving(&target, format, "{ \"vim_mode\": true }\n").unwrap() else { panic!() };
+        assert!(!apply, "linked: in effect at once");
+        // Through the link in your home, the file in home/ changes; its permissions stay.
+        write_text(&home.join(".config/zed/settings.json"), &text).unwrap();
+        assert_eq!(path, kept);
+        assert_eq!(std::fs::read_to_string(&kept).unwrap(), "{ \"vim_mode\": true }\n");
+        assert!(home.join(".config/zed/settings.json").symlink_metadata().unwrap().file_type().is_symlink());
+        assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&kept).unwrap().permissions()) & 0o777, 0o600);
+        assert!(!kept.with_file_name("settings.json.nami-tmp").exists());
+        assert!(undo_line(&target, "user.nami.yaml").contains("nami undo leaves it alone; Undo Save puts back"));
+        // Sealed secrets this computer can't open: shown, not changed.
+        std::fs::write(&kept, "{ \"token\": \"nami-sealed:abc\" }\n").unwrap();
+        assert!(matches!(editable(f, &user, &home), Editable::No { .. }));
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn the_header_says_where_your_file_really_is() {
+        let home = scratch("header");
+        let inside = home.join(".config/nami/user.nami.yaml");
+        std::fs::create_dir_all(inside.parent().unwrap()).unwrap();
+        std::fs::write(&inside, "packages:\n").unwrap();
+        assert_eq!(real_path(&inside, &home), "~/.config/nami/user.nami.yaml");
+        assert_eq!(loose_line("~/.config/nami/user.nami.yaml"), None);
+        // ~/user.nami.yaml as a link to it: the file it leads to.
+        std::os::unix::fs::symlink(&inside, home.join("user.nami.yaml")).unwrap();
+        assert_eq!(real_path(&home.join("user.nami.yaml"), &home), "~/.config/nami/user.nami.yaml");
+        // A file of its own right in your home: that one, said so.
+        std::fs::remove_file(home.join("user.nami.yaml")).unwrap();
+        std::fs::write(home.join("user.nami.yaml"), "packages:\n").unwrap();
+        assert_eq!(real_path(&home.join("user.nami.yaml"), &home), "~/user.nami.yaml");
+        assert!(loose_line("~/user.nami.yaml").unwrap().starts_with("nami uses ~/user.nami.yaml because it's right in your home folder."));
+        // A home reached by a link.
+        let link = home.with_file_name(format!("{}-link", home.file_name().unwrap().to_string_lossy()));
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(&home, &link).unwrap();
+        assert_eq!(real_path(&link.join(".config/nami/user.nami.yaml"), &link), "~/.config/nami/user.nami.yaml");
+        std::fs::remove_file(&link).unwrap();
+        std::fs::remove_dir_all(&home).unwrap();
     }
 }

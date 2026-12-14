@@ -33,6 +33,9 @@ actions!(
 
 pub struct SaveAsked;
 
+/// Esc with nothing open to close (no list, no card, not Vim): the page may put the text back.
+pub struct EscapeAsked;
+
 /// Linux bindings (ctrl); mac.rs adds the cmd ones.
 pub fn bind_keys(cx: &mut App) {
     let c = Some("Editor");
@@ -122,6 +125,9 @@ pub struct Editor {
     pub vim: bool,
     /// Prose, not a nami file: no line numbers, colours or Vim.
     pub plain: bool,
+    /// YAML's colours, indent guides and list dashes (true); false: another kind of file, in
+    /// one colour, with line numbers.
+    pub yaml: bool,
     pub(crate) vi: crate::vim::State,
     /// `user`, `package`...; None for files nami doesn't know (the USB Writer's, a report).
     pub kind: Option<String>,
@@ -158,6 +164,7 @@ impl Editor {
             content: content.to_string(),
             vim: crate::pages::dev::setting("vim"),
             plain: false,
+            yaml: true,
             vi: Default::default(),
             kind: None,
             problems: Vec::new(),
@@ -195,6 +202,14 @@ impl Editor {
         self.hover = None;
         self.problems.clear();
         cx.notify();
+    }
+
+    /// All the text replaced, as one step Undo takes back.
+    pub fn replace_all(&mut self, text: &str, cx: &mut Context<Self>) {
+        if self.content != text {
+            let end = self.content.len();
+            self.splice(0..end, text, Some(0), cx);
+        }
     }
 
     pub fn kind_of(name: &str) -> Option<String> {
@@ -285,6 +300,8 @@ impl Editor {
             self.vim_escape(cx);
         } else if open {
             cx.notify();
+        } else {
+            cx.emit(EscapeAsked);
         }
     }
 
@@ -436,9 +453,9 @@ impl Editor {
         let at = self.cursor_offset();
         let (_, start) = self.line_of(at);
         let before = self.content[start..at].to_string();
-        if self.plain || !self.selected_range.is_empty() || self.marked_range.is_some() {
+        if self.plain || !self.yaml || !self.selected_range.is_empty() || self.marked_range.is_some() {
             let indent: String = before.chars().take_while(|c| *c == ' ').collect();
-            let dash = if !self.plain && before.trim_start().starts_with("- ") { "- " } else { "" };
+            let dash = if !self.plain && self.yaml && before.trim_start().starts_with("- ") { "- " } else { "" };
             return self.replace_text_in_range(None, &format!("\n{indent}{dash}"), window, cx);
         }
         let known = self.kind.as_deref().and_then(assist::cached);
@@ -991,7 +1008,7 @@ impl Element for EditorElement {
             } else if !editor.plain && focused && sel.is_empty() && i == cursor_line {
                 quads.push(fill(row(top), color::current_line()));
             }
-            let mut r = if editor.plain { vec![TextRun { len: text.len(), ..base.clone() }] } else { runs(text, base.clone()) };
+            let mut r = if editor.plain || !editor.yaml { vec![TextRun { len: text.len(), ..base.clone() }] } else { runs(text, base.clone()) };
             for m in editor.problems.iter().filter(|m| m.line == i + 1) {
                 let (span, _) = lang::mark_span(m, text);
                 r = underlined(r, span, rgb(if m.error { color::bad() } else { color::code_number() }).into());
@@ -1025,6 +1042,7 @@ impl Element for EditorElement {
             start = end + 1;
         }
         if !editor.plain
+            && editor.yaml
             && focused
             && let Some((top, column, last)) = lang::block(&editor.content, cursor_line)
             && let Some(at) = lines.get(top)
@@ -1404,6 +1422,7 @@ fn appearing(el: gpui::Stateful<gpui::Div>, id: ElementId, cx: &App) -> AnyEleme
 }
 
 impl gpui::EventEmitter<SaveAsked> for Editor {}
+impl gpui::EventEmitter<EscapeAsked> for Editor {}
 
 impl Focusable for Editor {
     fn focus_handle(&self, _: &App) -> FocusHandle {

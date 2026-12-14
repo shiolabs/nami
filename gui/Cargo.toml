@@ -28,6 +28,8 @@ serde_yaml = "0.9"
 # Where each value is written (src/yaml_text.rs, for config_edit.rs).
 unsafe-libyaml = "0.2"
 anyhow = "1"
+# Your Setup checks a TOML file before saving it (src/file_check.rs).
+toml = "1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

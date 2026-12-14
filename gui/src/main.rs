@@ -27,6 +27,9 @@ mod config_edit;
 #[path = "../../src/format.rs"]
 #[allow(dead_code)]
 mod format;
+#[cfg(test)]
+mod cli_check;
+mod file_check;
 mod file_lines;
 mod folders;
 mod icons;
