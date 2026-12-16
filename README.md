@@ -18,7 +18,7 @@
 
 **nami is a declarative package manager for Linux and macOS.** You list the apps you want in one plain file, your user.nami.yaml, and nami makes your computer match it. It's YAML, so there's no new language to learn. It works on the distribution you already have (Ubuntu, Fedora, Debian, Mint, Arch and the others), next to apt or dnf, and on a Mac, and you can undo every change.
 
-**Built on Nix:** the packages are [nixpkgs](https://github.com/NixOS/nixpkgs)': over 140,000, in the version you ask for, ready-built and signed. You don't install or learn Nix, and your setup is YAML, not the Nix language ([how nami relates to Nix](#how-does-nami-relate-to-nix)). Flathub apps, AUR packages and tools from PyPI, npm and six other registries go in the same file. On a Mac, so do Homebrew's casks and formulae and App Store apps.
+**Every source in one file:** nixpkgs' 140,000 packages in the version you ask for, Flathub apps, AUR packages, tools from PyPI, npm and six other registries, GitHub releases and your own downloads. On a Mac, Homebrew's casks and formulae and App Store apps too. Each install is ready-built and checked against its signature or checksum.
 
 <img src="docs/readme/sources.png" width="100%" alt="Every source, one file. A user.nami.yaml lists nixpkgs:ripgrep, nixpkgs:nodejs: 22, flathub:com.spotify.Client, cask:visual-studio-code, formula:blueutil, appstore:xcode, github:ada/nami-packages/syncthing, aur:google-chrome, pypi:ruff and ./packages/zed. Threads join each line to nami, and nami to its sources: nixpkgs (147,728 packages), Flathub (3,387 apps), Homebrew on a Mac (7,048 Mac apps), the App Store on a Mac, community packages (tested on every change), the AUR on Linux (built for you), language registries on Linux (PyPI, npm, crates.io and more), GitHub releases on Linux (always the newest) and downloads (.deb, .rpm, AppImage).">
 
@@ -250,32 +250,14 @@ Never run a nami you built with `sudo` on your own computer: try it in a contain
 
 ## Why nami
 
-- **Any app, in any version.** Over 140,000 packages from nixpkgs, each with its own libraries, so nothing clashes with your distro. Ask for `nodejs: 22` or `python3@3.12` and get the newest of that line.
+- **Any app, from any source.** nixpkgs, Flathub, Homebrew, the App Store, the AUR, language registries and GitHub releases, in one file. Ask for `nodejs: 22` or `python3@3.12` and get the newest of that line.
 - **nami doesn't change your distro.** Apps go in `/nix` and nami's own files in `/nami`, not `/usr`, so apt, dnf and your distribution's updates carry on as before.
 - **The same setup on every computer.** Put your user.nami.yaml in git, or turn on `nami sync`, and add an app on your laptop to have it on your desktop too.
 - **Search is instant, and works offline.** The whole catalog is on your computer.
 
 ## How does nami relate to Nix?
 
-nami is its own package manager, written in Rust. It uses nixpkgs' packages and their ready-built, signed downloads from cache.nixos.org, and works next to Nix and on NixOS. What's different:
-
-| | Nix | nami |
-|---|---|---|
-| Your setup | Written in the Nix language | One plain file, your user.nami.yaml, in YAML |
-| Installing it | Nix, then often home-manager and flakes | One program; nothing else to install or learn |
-| Finding a package | Evaluates nixpkgs on your computer | A signed catalog, already evaluated: search is instant and works offline |
-| Picking a version | Pin a nixpkgs revision, or an overlay | `nodejs: 22`: the newest of that line |
-| Dotfiles, settings, services | home-manager, NixOS modules | Your dotfiles in `home/`; `settings:` and `services:` in the same file |
-| Going back | Generations of a whole profile | `nami undo`: each change, named, and what it changed |
-| Software that isn't packaged | Write a derivation | `nami package from-url` writes a package file from a project's link |
-
-### Performance
-
-<img src="docs/readme/speed.png" width="100%" alt="nami against Nix: search all packages 11 ms against 1.3 s; a new computer with three tools 4.3 s against 8.4 s; start a project's tools again 8 ms against 0.07 s; what you install 33 MB against 114 MB.">
-
-Measured November 19, 2026: nami 0.18.7 and Nix 2.35.6, the same nixpkgs from cache.nixos.org, the middle of three runs, each in a new container. [tests/bench/nami-vs-nix.sh](tests/bench/nami-vs-nix.sh) runs the same comparison on your computer.
-
-Already use Nix? nami works next to it and on NixOS, sharing `/nix/store`, and `nami import` turns a home-manager configuration, a `shell.nix` or a flake into nami files ([Bring your Nix setup](docs/guide/install.md#bring-your-nix-setup)).
+nami is its own package manager, written in Rust. nixpkgs is one of its sources: nami installs its ready-built, signed packages from cache.nixos.org and doesn't need Nix. It works next to Nix and on NixOS, and `nami import` turns a home-manager configuration, a `shell.nix` or a flake into nami files ([Bring your Nix setup](docs/guide/install.md#bring-your-nix-setup)).
 
 ## Questions
 
