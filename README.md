@@ -257,7 +257,7 @@ Never run a nami you built with `sudo` on your own computer: try it in a contain
 
 ## How does nami relate to Nix?
 
-nami is its own package manager, written in Rust. nixpkgs is one of its sources: nami installs its ready-built, signed packages from cache.nixos.org and doesn't need Nix. It works next to Nix and on NixOS, and `nami import` turns a home-manager configuration, a `shell.nix` or a flake into nami files ([Bring your Nix setup](docs/guide/install.md#bring-your-nix-setup)).
+nami is its own package manager, written in Rust. nixpkgs is one of its sources: nami installs its ready-built, signed packages from cache.nixos.org and doesn't depend on Nix or the Nix language. It works next to Nix and on NixOS, and `nami import` turns a home-manager configuration, a `shell.nix` or a flake into nami files ([Bring your Nix setup](docs/guide/install.md#bring-your-nix-setup)).
 
 ## Questions
 
