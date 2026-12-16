@@ -762,6 +762,16 @@ impl Shell {
                 self.go_asked(&format!("app:{attr}"), cx);
                 pages::explore::Explorer::put(self, &attr, None, cx);
             }
+            // A notification's Add It (namios-desktop's): an app a namiOS update offers, and
+            // only one it offers now, installed for everyone (an admin's password asked for).
+            _ if page.starts_with("add-default:") => {
+                let attr = page["add-default:".len()..].to_string();
+                self.page = Page::Updates;
+                self.asked_for(Page::Updates, cx);
+                if pages::updates::is_offered(&attr) {
+                    pages::updates::add_offered(self, &attr, cx);
+                }
+            }
             _ if page.starts_with("app:") => {
                 self.page = Page::Discover;
                 let attr = page["app:".len()..].to_string();

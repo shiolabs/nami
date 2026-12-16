@@ -583,7 +583,9 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
     let which = if kernels { "list one kernel".to_string() } else { format!("write it in {name}") };
     anyhow::ensure!(clashes.is_empty(), "{name}: what it lists disagrees, so it says which ({which}):\n  {}", clashes.join("\n  "));
     if crate::flat::recording() {
-        crate::flat::record(source, &crate::wifi::expand(own.clone(), name).unwrap_or_else(|_| own.clone()), listed);
+        // A package inside another the top file lists: that line (`namios-base`), for `from`.
+        let via = CHAIN.with(|c| c.borrow().first().filter(|_| c.borrow().len() > 1).map(|(_, n)| n.clone()));
+        crate::flat::record(source, &crate::wifi::expand(own.clone(), name).unwrap_or_else(|_| own.clone()), listed, via);
     }
     let mine = merge(mine, read.clone()).map_err(|e| anyhow::anyhow!("{name}: {e}"))?;
     let mine = if own_setup.is_empty() { mine } else { merge(mine, Value::Mapping(own_setup)).map_err(|e| anyhow::anyhow!("{name}: {e}"))? };

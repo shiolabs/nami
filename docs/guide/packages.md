@@ -113,10 +113,10 @@ Many apps come only as a finished program that looks for its libraries in `/usr/
 
 ```yaml file="packages/bat-bin/package.nami.yaml"
 name: bat-bin
-version: 0.24.0
+version: 0.27.0
 source:
-  url: https://github.com/sharkdp/bat/releases/download/v0.24.0/bat-v0.24.0-x86_64-unknown-linux-gnu.tar.gz
-  sha256: 0faf5d51b85bf81b92495dc93bf687d5c904adc9818b16f61ec2e7a4f925c77a
+  url: https://github.com/sharkdp/bat/releases/download/v0.27.0/bat-v0.27.0-x86_64-unknown-linux-gnu.tar.gz
+  sha256: 0ac86f417ef02d5dc07ac641c84ee979d3781a6482656fa957b3803737955223
 build-deps:
   - autoPatchelfHook
 deps:  # for libgcc_s.so.1
@@ -132,10 +132,10 @@ A finished program is made for one kind of processor. To package it for x86_64 a
 ```yaml
 source:
   x86_64-linux:
-    url: https://github.com/sharkdp/bat/releases/download/v0.24.0/bat-v0.24.0-x86_64-unknown-linux-gnu.tar.gz
-    sha256: 0faf5d51b85bf81b92495dc93bf687d5c904adc9818b16f61ec2e7a4f925c77a
+    url: https://github.com/sharkdp/bat/releases/download/v0.27.0/bat-v0.27.0-x86_64-unknown-linux-gnu.tar.gz
+    sha256: 0ac86f417ef02d5dc07ac641c84ee979d3781a6482656fa957b3803737955223
   aarch64-linux:
-    url: https://github.com/sharkdp/bat/releases/download/v0.24.0/bat-v0.24.0-aarch64-unknown-linux-gnu.tar.gz
+    url: https://github.com/sharkdp/bat/releases/download/v0.27.0/bat-v0.27.0-aarch64-unknown-linux-gnu.tar.gz
     sha256: …
 ```
 

@@ -2,11 +2,11 @@
 # Microsoft's prebuilt tarball and lets nixpkgs' autoPatchelfHook point every
 # binary at nixpkgs libraries instead of /usr/lib, so it runs on any distro.
 name: vscode
-version: 1.141.0
+version: 1.150.0
 source:
-  url: https://update.code.visualstudio.com/1.141.0/linux-x64/stable
-  name: vscode-1.141.0.tar.gz
-  sha256: d77d588f0454cbaaa71e723497de4160d15b95fba4988abe177b1432e6bd570a
+  url: https://update.code.visualstudio.com/1.150.0/linux-x64/stable
+  name: vscode-1.150.0.tar.gz
+  sha256: eec9b2fef7f202ea964c29f4ad27a0925f5980e4b9932207a6555cd875661105
 build-deps:
   - autoPatchelfHook
 deps:

@@ -663,7 +663,7 @@ fn with_login_screen(mut value: Value, mine: &Value) -> anyhow::Result<Value> {
         // In the flat view, it's the file that lists that login screen.
         if let Some(who) = crate::flat::lister(p) {
             let mark = crate::flat::mark();
-            crate::flat::record(&who, &serde_yaml::from_str(&format!("login-screen: {dm}")).unwrap_or_default(), Default::default());
+            crate::flat::record(&who, &serde_yaml::from_str(&format!("login-screen: {dm}")).unwrap_or_default(), Default::default(), None);
             crate::flat::to_front(mark);
         }
         if let Some(m) = value.as_mapping_mut() {

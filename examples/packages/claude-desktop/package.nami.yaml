@@ -32,10 +32,10 @@
 # (its InRelease is signed by 31DD DE24 DDFA B679 F42D 7BD2 BAA9 29FF 1A7E CACE);
 # its Filename, Version and SHA256 go below.
 name: claude-desktop
-version: 4.16336.0
+version: 19.9903.1
 source:
-  url: https://downloads.claude.ai/claude-desktop/apt/stable/pool/main/c/claude-desktop/claude-desktop_4.16336.0_amd64.deb
-  sha256: 3810733e93792f70eae921175d13e53d1cc6bdce9dc23117f0588087521a64bc
+  url: https://downloads.claude.ai/claude-desktop/apt/stable/pool/main/c/claude-desktop/claude-desktop_19.9903.1_amd64.deb
+  sha256: 8b615bee7356063648abccaf8e8213bfd0bea095f57fb25415d0ab207a333ae3
 deps:
   - alsa-lib             # libasound.so.2
   - at-spi2-core         # libatk-1.0.so.0, libatk-bridge-2.0.so.0, libatspi.so.0
@@ -107,9 +107,11 @@ install: |
   # starts): the window's title bar style goes unread, and the frame is Electron's default.
   # (Electron checks an asar's contents only on macOS and Windows.) A version without it
   # fails here, rather than coming with its buttons over its menu.
-  grep -aq 'titleBarStyle:"hidden",titleBarOverlay:!0,trafficLightPosition' $app/resources/app.asar ||
+  # The main window's options are the ones whose preload is mainWindow.js.
+  main='titleBarStyle:"hidden",(icon:[^{]*\{preload:[^}]*\.vite/build/mainWindow\.js")'
+  [ "$(LC_ALL=C grep -aoE "$main" $app/resources/app.asar | wc -l)" = 1 ] ||
     { echo "claude-desktop: its main window's title bar style isn't where it was (see the recipe)"; exit 1; }
-  sed -i 's/titleBarStyle:"hidden",titleBarOverlay:!0,trafficLightPosition/titleBarStylX:"hidden",titleBarOverlay:!0,trafficLightPosition/' $app/resources/app.asar
+  LC_ALL=C sed -i -E "s|$main|titleBarStylX:\"hidden\",\1|" $app/resources/app.asar
 
   qemu=$(command -v qemu-system-x86_64)
   ovmf=

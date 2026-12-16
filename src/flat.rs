@@ -14,12 +14,15 @@ pub(crate) struct Source {
     pub own: Value,
     /// How it wrote the packages it lists, where nami reads them otherwise.
     pub listed: Listed,
+    /// The line of the top file that brought it, when that's another package (`namios-base`
+    /// for namios-boot's): said after its name, `from namios-base`.
+    pub via: Option<String>,
 }
 
 #[cfg(test)]
 impl Source {
     pub fn new(name: &str, own: Value) -> Source {
-        Source { name: name.to_string(), own, listed: Listed::default() }
+        Source { name: name.to_string(), own, listed: Listed::default(), via: None }
     }
 }
 
@@ -70,10 +73,10 @@ pub(crate) fn recording() -> bool {
     SOURCES.with(|s| s.borrow().is_some())
 }
 
-pub(crate) fn record(source: &str, own: &Value, listed: Listed) {
+pub(crate) fn record(source: &str, own: &Value, listed: Listed, via: Option<String>) {
     SOURCES.with(|s| {
         if let Some(list) = s.borrow_mut().as_mut() {
-            list.push(Source { name: source.to_string(), own: own.clone(), listed });
+            list.push(Source { name: source.to_string(), own: own.clone(), listed, via });
         }
     })
 }
@@ -184,6 +187,11 @@ impl Writer<'_> {
         self.out.push_str(text);
         self.out.push_str("  # ");
         self.out.push_str(&src);
+        // Brought by a package the top file lists: by which of its lines.
+        if let Some(via) = self.winner(path).and_then(|i| self.sources[i].via.as_deref()) {
+            self.out.push_str(", from ");
+            self.out.push_str(via);
+        }
         self.out.push('\n');
     }
 

@@ -3,6 +3,10 @@
 What's new in each release of nami, newest first. Each version links to its
 full notes, the ones the nami app shows in Updates.
 
+## [0.31.0](docs/releases/0.31.0.md) · 2026-12-16
+
+namiOS in parts with your apps listed, new default apps offered on update, Claude Desktop 19, and newer libraries throughout.
+
 ## [0.30.1](docs/releases/0.30.1.md) · 2026-12-14
 
 Tap to click, the weather and an automatic time zone, on to start with.

@@ -1142,6 +1142,7 @@ fn backup_of(path: &Path) -> PathBuf {
 }
 
 #[cfg(test)]
+#[allow(deprecated)] // age's x25519 keys
 mod tests {
     #[test]
     fn sources_in_your_home_are_live() {

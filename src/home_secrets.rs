@@ -584,6 +584,7 @@ pub fn guard_repo(dir: &Path) -> Result<bool> {
 }
 
 #[cfg(test)]
+#[allow(deprecated)] // age's x25519 keys
 mod tests {
     use super::*;
 

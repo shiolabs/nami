@@ -34,6 +34,9 @@ pub struct Updates {
     /// A newer version that couldn't start, and the one running instead (each's number and the
     /// namiOS that made it).
     pub didnt_start: Option<((u64, Option<String>), (u64, Option<String>))>,
+    /// Apps namiOS starts with now that this computer's file doesn't list (it lists its apps
+    /// itself), offered by an update: (package, name, namiOS version).
+    pub new_apps: Vec<(String, String, String)>,
     /// Getting the newest catalog, before looking.
     pub checking: bool,
     pub all_apps: bool,
@@ -92,7 +95,112 @@ pub fn found() -> Updates {
         let catalog = crate::page_times::took("updates: nami status", nami::catalog_date);
         (apps.join().unwrap_or_else(|_| Err("nami didn't answer.".into())), nami.join().unwrap_or_else(|_| Err("nami didn't answer.".into())), catalog)
     });
-    Updates { apps: Some(apps), nami: Some(nami), catalog, running, waiting, started, ready, didnt_start, ..Default::default() }
+    let new_apps = offered(&std::fs::read_to_string(OFFER).unwrap_or_default(), &not_now());
+    Updates { apps: Some(apps), nami: Some(nami), catalog, running, waiting, started, ready, didnt_start, new_apps, ..Default::default() }
+}
+
+/// What an update offers on namiOS (written by namiOS's updater, as root):
+/// `<package>\t<name>\t<namiOS version>` a line.
+pub const OFFER: &str = "/var/lib/namios/new-default-apps";
+
+/// The apps offered, but those the person said Not Now to (`not_now`).
+pub fn offered(text: &str, not_now: &[String]) -> Vec<(String, String, String)> {
+    text.lines()
+        .filter_map(|l| {
+            let mut f = l.split('\t');
+            let (a, n, v) = (f.next()?.trim(), f.next()?.trim(), f.next()?.trim());
+            let plain = !a.is_empty() && a.chars().all(|c| c.is_ascii_alphanumeric() || "-_.+".contains(c));
+            (plain && !not_now.iter().any(|x| x == a)).then(|| (a.to_string(), if n.is_empty() { a.to_string() } else { n.to_string() }, v.to_string()))
+        })
+        .collect()
+}
+
+/// Whether `attr` is offered now: what a notification's Add It may ask for.
+pub fn is_offered(attr: &str) -> bool {
+    offered(&std::fs::read_to_string(OFFER).unwrap_or_default(), &[]).iter().any(|(a, _, _)| a == attr)
+}
+
+/// What's said of one: "namiOS 0.27.0 adds Maps." (the notification says the same).
+pub fn offer_words(version: &str, name: &str) -> String {
+    if version.is_empty() { format!("namiOS adds {name}.") } else { format!("namiOS {version} adds {name}.") }
+}
+
+/// The person's Not Now, a package a line (the notification's too).
+fn not_now_file() -> Option<std::path::PathBuf> {
+    let state = std::env::var_os("XDG_STATE_HOME").map(std::path::PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".local/state")))?;
+    Some(state.join("nami/default-apps-not-now"))
+}
+
+fn not_now() -> Vec<String> {
+    not_now_file().and_then(|f| std::fs::read_to_string(f).ok()).map(|t| t.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect()).unwrap_or_default()
+}
+
+fn say_not_now(g: &mut Shell, attr: &str, cx: &mut Context<Shell>) {
+    use std::io::Write;
+    if let Some(f) = not_now_file() {
+        let _ = std::fs::create_dir_all(f.parent().unwrap_or(std::path::Path::new("/")));
+        if let Ok(mut out) = std::fs::OpenOptions::new().create(true).append(true).open(&f) {
+            let _ = writeln!(out, "{attr}");
+        }
+    }
+    g.updates.new_apps.retain(|(a, _, _)| a != attr);
+    cx.notify();
+}
+
+/// Add It: installed for everyone, as Install on System does (its line in system.nami.yaml,
+/// applied; an admin's password asked for).
+pub fn add_offered(g: &mut Shell, attr: &str, cx: &mut Context<Shell>) {
+    g.install_asked(attr, true, cx);
+    cx.notify();
+}
+
+/// Each offered app not in the computer's file yet, with Not Now and Add It. For admins, who
+/// can add it (and read the file); a notification says it too.
+fn new_apps_card(g: &mut Shell, cx: &mut Context<Shell>) -> Option<Div> {
+    if !g.admin() {
+        return None;
+    }
+    let listed: Vec<String> = crate::pages::packages(&g.system).iter().map(crate::pages::entry_name).collect();
+    let shown: Vec<(String, String, String)> = g.updates.new_apps.iter().filter(|(a, _, _)| !listed.contains(a)).cloned().collect();
+    if shown.is_empty() {
+        return None;
+    }
+    let n = shown.len();
+    let rows: Vec<Div> = shown
+        .into_iter()
+        .enumerate()
+        .map(|(i, (attr, name, version))| {
+            let going = g.job(&attr).is_some_and(|j| matches!(j.state, crate::jobs::State::Waiting | crate::jobs::State::Going));
+            let (a, b) = (attr.clone(), attr.clone());
+            crate::look::group_row(i + 1 == n)
+                .child(
+                    div()
+                        .flex()
+                        .flex_1()
+                        .min_w_0()
+                        .items_center()
+                        .gap(px(10.))
+                        .child(icon(catalog_icon(&attr).or_else(|| g.catalog.get(&attr).and_then(|f| f.icon.clone())).as_deref(), &attr, 28.))
+                        .child(div().min_w_0().flex().flex_col().child(div().truncate().text_size(px(text::BODY)).child(offer_words(&version, &name))).child(div().text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).child("Add it for everyone on this computer?"))),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .gap(px(8.))
+                        .child(crate::ui::grey(ElementId::Name(format!("new-app-later-{attr}").into()), "Not Now").stop(cx).on_click(cx.listener(move |g, _, _, cx| say_not_now(g, &a, cx))))
+                        .child(
+                            crate::ui::main_button(ElementId::Name(format!("new-app-add-{attr}").into()), if going { "Adding…" } else { "Add It" }, !going)
+                                .relative()
+                                // (Where the first is, for tests/vm-quick.sh to click.)
+                                .when(i == 0, |d| d.child(crate::look::placed("new-app-add")))
+                                .stop(cx)
+                                .when(!going, |d| d.on_click(cx.listener(move |g, _, _, cx| add_offered(g, &b, cx)))),
+                        ),
+                )
+        })
+        .collect();
+    Some(div().flex().flex_col().gap(px(6.)).child(crate::look::group_heading("New in namiOS")).child(crate::look::group().children(rows)))
 }
 
 fn keep(g: &mut Shell, found: Updates, cx: &mut Context<Shell>) {
@@ -553,6 +661,7 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     let top = status(g, cx);
     let mut page = div().flex().flex_col().gap(px(18.)).child(crate::look::group().px(px(crate::look::shape::MODULE_INSET + 4.)).py(px(16.)).child(top));
     page = page.children(didnt_start_card(g));
+    page = page.children(new_apps_card(g, cx));
     // While updating or failed, what's coming stays listed under it.
     page = page.children(whats_new(g, cx));
     page = page.child(automatic_card(g, cx));
@@ -597,6 +706,16 @@ mod tests {
         assert_eq!(nami::didnt_start_of("6"), None);
         assert_eq!(nami::didnt_start_of("6 five"), None);
         assert_eq!(nami::didnt_start_of("6 5 4"), None);
+    }
+
+    #[test]
+    fn new_apps_an_update_offers() {
+        let text = "gnome-maps\tMaps\t0.27.0\ngnome-weather\t\t0.27.0\n../etc\tX\t1\nbad line\n";
+        assert_eq!(offered(text, &[]), [("gnome-maps".to_string(), "Maps".to_string(), "0.27.0".to_string()), ("gnome-weather".to_string(), "gnome-weather".to_string(), "0.27.0".to_string())]);
+        // Not Now: not shown again to that person.
+        assert_eq!(offered(text, &["gnome-maps".into()]).len(), 1);
+        assert_eq!(offer_words("0.27.0", "Maps"), "namiOS 0.27.0 adds Maps.");
+        assert_eq!(offer_words("", "Maps"), "namiOS adds Maps.");
     }
 
     #[test]

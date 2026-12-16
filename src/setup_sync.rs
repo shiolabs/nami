@@ -1577,6 +1577,7 @@ pub fn cli(command: SyncCommand) -> Result<()> {
 }
 
 #[cfg(test)]
+#[allow(deprecated)] // age's x25519 keys
 mod tests {
     use super::*;
     use age::secrecy::ExposeSecret;

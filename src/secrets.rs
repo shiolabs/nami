@@ -100,6 +100,8 @@ fn read_age_key(path: &Path) -> Result<age::x25519::Identity> {
     age::x25519::Identity::from_str(line.trim()).map_err(|e| anyhow!("{}: {e}", path.display()))
 }
 
+// x25519 (age deprecates it for post-quantum keys): the key every nami before age 0.13 reads.
+#[allow(deprecated)]
 pub fn make_age_key(path: &Path, what: &str) -> Result<String> {
     if let Ok(id) = read_age_key(path) {
         return Ok(id.to_public().to_string());
@@ -279,6 +281,7 @@ pub fn my_public_key(make: bool) -> Result<Option<String>> {
     Ok(Some(public))
 }
 
+#[allow(deprecated)] // x25519 and SSH: the keys nami files name
 pub fn recipient(key: &str) -> Result<Box<dyn age::Recipient + Send>> {
     let key = key.trim();
     if key.starts_with("age1") {
@@ -1276,6 +1279,7 @@ pub fn install_file_owned(dest: &Path, data: &[u8], mode: u32, owner: Option<(u3
 }
 
 #[cfg(test)]
+#[allow(deprecated)] // x25519 keys, as every nami before age 0.13 reads them
 mod tests {
     use super::*;
 

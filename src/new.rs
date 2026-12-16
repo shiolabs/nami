@@ -582,6 +582,11 @@ fn agents_md(project_file: &Path) -> String {
     template.replace("{tasks}", &listed)
 }
 
+/// A new computer's `packages:` lines for `name`: its line.
+fn listed_lines(name: &str) -> String {
+    format!("  - {name}\n")
+}
+
 /// The package and what it lists into packages/ next to `folder`, and `folder`/system.nami.yaml
 /// listing it, for a whole computer.
 fn new_computer(folder: &Path, name: &str) -> Result<()> {
@@ -610,9 +615,10 @@ fn new_computer(folder: &Path, name: &str) -> Result<()> {
         std::fs::write(
             &computer,
             format!(
-                "# {host}, from nami's {name} example: {}.\n# `nami usb {} --to /dev/sdX` makes a USB drive of it.\nhostname: {host}\n# A name is nixpkgs' package, set up by its folder in ../packages when\n# there is one (yours to change); namios, niri and the like are only there.\npackages:\n  - {name}\nusers:\n  {user}:\n    admin: true\n",
+                "# {host}, from nami's {name} example: {}.\n# `nami usb {} --to /dev/sdX` makes a USB drive of it.\nhostname: {host}\n# A name is nixpkgs' package, set up by its folder in ../packages when\n# there is one (yours to change); namios, niri and the like are only there.\npackages:\n{}users:\n  {user}:\n    admin: true\n",
                 about(Kind::Package, name),
-                folder.display()
+                folder.display(),
+                listed_lines(name)
             ),
         )?;
         println!("wrote {}, and {name} with the packages it lists in {}", computer.display(), shared.display());

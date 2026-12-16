@@ -16,8 +16,8 @@ serde_json = "1"
 futures = "0.3"
 unicode-segmentation = "1"
 # namios-installer's (the namiOS USB Writer's) and Move to namiOS's: the release (signed checksums) and the download.
-# (HTTP as nami has it: nami's src/net.rs.)
-ureq = { version = "3", default-features = false, features = ["rustls"] }
+# (HTTP as nami has it: nami's src/net.rs; 3.5 as there.)
+ureq = { version = "~3.5", default-features = false, features = ["rustls"] }
 sha2 = "0.11"
 ed25519-dalek = "3"
 base64 = "0.23"
@@ -37,13 +37,13 @@ libc = "0.2"
 uuid = { version = "1", features = ["v5"] }
 zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
-# A wallpaper drawn from its SVG, at the size of the screen.
+# A wallpaper drawn from its SVG, at the size of the screen. (0.46: the one gpui 0.3.9 has.)
 resvg = { version = "0.46", default-features = false }
 # namiOS's desktop's (the `namios` feature): receiving and sending files nearby (LocalSend's
 # protocol), and the phone (KDE Connect's protocol): HTTPS/TLS with a certificate of the
 # computer's own, made once.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"], optional = true }
-rcgen = { version = "0.13", default-features = false, features = ["crypto", "ring"], optional = true }
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring"], optional = true }
 ring = { version = "0.17", optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]

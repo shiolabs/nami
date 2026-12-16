@@ -1556,12 +1556,13 @@ fn flat_file_says_which_file_lists_each_package() {
     write("shell/package.nami.yaml", "packages:\n  - nixpkgs:fish:\n      login-shell: true\n");
     let top = "packages:\n  - ./dev\n  - ./shell\n  - jq\n";
     let flat = flat_text(top, USER_FILE, &d).unwrap();
+    // Each brought by a package inside one the file lists says which of the file's lines.
     for line in [
-        "  - nixpkgs:air  # dev/go/package.nami.yaml\n",
-        "  - nixpkgs:go  # dev/go/package.nami.yaml\n",
-        "  - gopls  # dev/go/package.nami.yaml\n",
-        "  - nixpkgs:bun  # dev/js/package.nami.yaml\n",
-        "  - nixpkgs:biome  # dev/js/package.nami.yaml\n",
+        "  - nixpkgs:air  # dev/go/package.nami.yaml, from dev\n",
+        "  - nixpkgs:go  # dev/go/package.nami.yaml, from dev\n",
+        "  - gopls  # dev/go/package.nami.yaml, from dev\n",
+        "  - nixpkgs:bun  # dev/js/package.nami.yaml, from dev\n",
+        "  - nixpkgs:biome  # dev/js/package.nami.yaml, from dev\n",
         "  - nixpkgs:fish  # shell/package.nami.yaml\n",
         "  - js  # dev/package.nami.yaml\n",
         "  - dev  # user.nami.yaml\n",
