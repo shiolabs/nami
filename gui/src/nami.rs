@@ -710,10 +710,10 @@ pub fn is_tap_cask(attr: &str) -> bool {
     attr.strip_prefix("cask:").is_some_and(|t| t.split('#').next().unwrap_or(t).split('/').count() == 3)
 }
 
-/// A yes to a tap's cask file, `cask:owner/tap/token#approved=<commit>-<digest>`: nami installs
-/// that cask by running its file, so it's installed at exactly this yes, as an AUR package is.
+/// A yes to a cask's file or steps, `cask:<token>#approved=<commit>-<digest>` (a tap's, or Homebrew's own): nami installs
+/// that cask by running them, so it's installed at exactly this yes, as an AUR package is.
 pub fn is_file_yes(token: &str) -> bool {
-    is_tap_cask(token) && token.split_once("#approved=").is_some_and(|(_, s)| s.contains('-'))
+    token.starts_with("cask:") && token.split_once("#approved=").is_some_and(|(_, s)| s.contains('-'))
 }
 
 #[cfg(test)]
@@ -725,6 +725,7 @@ fn a_taps_cask_and_a_yes_to_its_file() {
     assert!(is_file_yes(&format!("cask:nikitabobko/tap/aerospace#approved={c}-{d}")));
     assert!(!is_file_yes(&format!("cask:nikitabobko/tap/aerospace#approved={c}")), "a yes to a commit alone: applied as before");
     assert!(!is_file_yes(&format!("aur:yay#approved={c}-{d}")) && !is_file_yes("cask:nikitabobko/tap/aerospace"));
+    assert!(is_file_yes(&format!("cask:zoom#approved={c}-{d}")), "Homebrew's own, with a yes to its steps");
 }
 
 /// Said when an AUR package wasn't built for want of a yes here (`AUR_NEEDS_OK`), or the yes

@@ -277,6 +277,12 @@ fn unreviewed(a: &Asking) -> bool {
 /// Said in the question of a tap's cask that nami installs by running its file.
 pub const FILE_ASKED: &str = "nami installs it by running its cask file, Ruby from the tap. It runs as you, without network access, and can change only its own download.";
 
+/// The same for one of Homebrew's casks that runs steps as it's installed (its steps.json).
+pub const STEPS_ASKED: &str = "It runs these steps as it's installed. Installing says yes to them; changed steps ask again.";
+
+/// The same for one of Homebrew's casks that runs its cask file (Ruby) as it's installed.
+pub const HOMEBREW_FILE_ASKED: &str = "nami installs it by running its cask file from Homebrew. It runs as you, without network access, and can change only its own download.";
+
 /// Install pressed on a package that asks: ask, with what nami says it does.
 pub fn ask(g: &mut Shell, target: Target, attr: &str, cx: &mut Context<Shell>) {
     asking(g, target, attr, false, cx)
@@ -413,7 +419,7 @@ fn asking_overlay(g: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
         && s.approved.as_deref().is_some_and(nami::is_file_yes)
         && let Some((name, text)) = s.package_files.iter().next()
     {
-        card = card.child(div().pt(px(4.)).child(note(FILE_ASKED)));
+        card = card.child(div().pt(px(4.)).child(note(if nami::is_tap_cask(&a.attr) { FILE_ASKED } else if name.ends_with(".rb") { HOMEBREW_FILE_ASKED } else { STEPS_ASKED })));
         card = card.child(div().id("cask-file").mt(px(6.)).max_h(px(280.)).overflow_y_scroll().child(code(name, text, true).0));
     }
     let lines = effects_of(&a.shown, &a.known);

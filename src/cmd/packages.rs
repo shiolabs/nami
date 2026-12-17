@@ -828,6 +828,10 @@ pub(crate) fn asks_first(p: &str) -> bool {
     if index::MAC && (casks::is_tap_entry(p) || crate::formulae::is_tap_entry(p)) {
         return true;
     }
+    // One of Homebrew's casks that runs steps as it's installed: they're shown, and a yes is to them.
+    if index::MAC && api_cask_asks(p) {
+        return true;
+    }
     if crate::aur::is_aur(p) {
         return true;
     }
@@ -863,7 +867,7 @@ fn refuse_unshown_aur(store: &Store, given: &str, listed: &[String], lock: &std:
 pub(crate) fn refuse_unshown_aur_entries(root: &std::path::Path, packages: &[String], system: bool) -> Result<()> {
     let bare: Vec<&String> = packages.iter().filter(|p| crate::aur::is_aur(p) && crate::aur::split_approved(p).1.is_none()).collect();
     // A tap's cask without a yes to its file: refused if nami installs it by running that file.
-    let casks: Vec<&String> = packages.iter().filter(|p| index::MAC && (unshown_tap_cask(p) || (system && casks::is_tap_entry(p)))).collect();
+    let casks: Vec<&String> = packages.iter().filter(|p| index::MAC && (unshown_tap_cask(p) || (system && casks::is_tap_entry(p)) || api_cask(p))).collect();
     if bare.is_empty() && casks.is_empty() {
         return Ok(());
     }
@@ -872,7 +876,12 @@ pub(crate) fn refuse_unshown_aur_entries(root: &std::path::Path, packages: &[Str
         let entry = casks::split_approved(p).0;
         let l = crate::lock::load(&lock).ok();
         let locked = l.as_ref().and_then(|l| l.packages.get(entry)).and_then(casks::locked_file);
-        casks::refuse_unshown(p, listed.iter().any(|x| x == entry), locked, system)?;
+        let listed_here = listed.iter().any(|x| x == entry);
+        if casks::is_tap_entry(p) {
+            casks::refuse_unshown(p, listed_here, locked, system)?;
+        } else {
+            casks::refuse_unshown_api(p, listed_here, locked, system)?;
+        }
     }
     if bare.is_empty() {
         return Ok(());
@@ -882,6 +891,17 @@ pub(crate) fn refuse_unshown_aur_entries(root: &std::path::Path, packages: &[Str
         refuse_unshown_aur(&store, p, &listed, &lock, &file, system)?;
     }
     Ok(())
+}
+
+/// One of Homebrew's own casks, by `cask:<token>` (it may run steps as it's installed).
+fn api_cask(p: &str) -> bool {
+    casks::is_cask(p) && !casks::is_tap_entry(p)
+}
+
+/// One of Homebrew's own casks that Homebrew's list says runs steps (or its file) as it's
+/// installed, by `cask:<token>`.
+fn api_cask_asks(p: &str) -> bool {
+    api_cask(p) && casks::token(casks::split_approved(p).0).and_then(casks::find).is_some_and(|s| s.asks)
 }
 
 /// A tap's cask entry without a yes to a file (`#approved=<commit>-<digest>`).
@@ -1065,6 +1085,31 @@ fn confirm_tap(given: &str, listed: &[String], system: bool, terminal: bool) -> 
     Ok(approved)
 }
 
+/// One of Homebrew's casks that runs steps (or its file) as it's installed, asked about first:
+/// what it is and does and the steps themselves, No by default. Returns the entry carrying the
+/// yes to those steps.
+fn confirm_api_cask(given: &str, system: bool, terminal: bool) -> Result<String> {
+    use std::io::Write;
+    let (p, _) = casks::split_approved(given);
+    let Some(shown) = casks::show_api(p, system)? else { return Ok(given.to_string()) };
+    eprint!("{}", shown.text);
+    if !terminal {
+        return Err(errors::coded_hint(
+            errors::Code::NeedsInput,
+            format!("{p} runs steps as it's installed; nothing was changed"),
+            format!("Read them above, then: nami install --yes {}", shown.approved),
+        ));
+    }
+    eprint!("Run {} and install it? [y/N] ", if shown.file.trim_start().starts_with("cask ") { "its file" } else { "its steps" });
+    std::io::stderr().flush()?;
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer)?;
+    if !matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
+        anyhow::bail!("not installed; nothing was changed");
+    }
+    Ok(shown.approved)
+}
+
 /// A tap's formula, asked about before it's installed, as a tap's cask is: what it is and pours,
 /// read at the tap's newest commit (or the one carried), No by default. A tap the file already has
 /// a formula or cask from is trusted.
@@ -1111,6 +1156,14 @@ pub(crate) fn confirm_packages(root: &std::path::Path, packages: &[String], syst
                 out.push(given.clone());
             } else {
                 out.push(confirm_tap(given, &listed, system, terminal)?);
+            }
+            continue;
+        }
+        if index::MAC && api_cask_asks(given) {
+            if listed.iter().any(|l| l == casks::split_approved(given).0) {
+                out.push(given.clone());
+            } else {
+                out.push(confirm_api_cask(given, system, terminal)?);
             }
             continue;
         }

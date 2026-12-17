@@ -81,7 +81,30 @@ nami downloads each app from its developer and checks it against the checksum in
 - Casks have only the newest version of an app, so `nami install cask:rectangle@0.80` doesn't work.
 - `nami upgrade` and the daily update move casks to the newest version. They skip apps that update themselves, like Chrome or Rectangle.
 - Command-line programs inside an app come with it: `code` for Visual Studio Code.
-- A cask that needs its own installer, steps run as it's installed, other casks, or a newer macOS says why when you try. It names the part nami doesn't install, like `postflight_steps` or `qlplugin`. `nami info cask:<token>` says it too.
+- A cask that needs its own installer, other casks, or a newer macOS says why when you try. It names the part nami doesn't install, like `installer` or `qlplugin`. `nami info cask:<token>` says it too.
+
+#### Casks that run steps
+
+Some casks run steps as they're installed (`preflight_steps`, `postflight_steps`). Zoom's installer opens Zoom, and its cask quits it again. nami shows the steps and what they do, then asks. The answer is No unless you type yes:
+
+```text
+cask:zoom: Zoom 7.2.5.90525, from Homebrew's casks
+  It runs steps as it's installed, shown here. A yes is to these steps: changed ones ask again.
+  runs Apple's installer as root with zoomusInstallerFull.pkg (asks first, showing what it runs and puts in place)
+  quits /Applications/zoom.us.app if it's open (your own), after its installer runs
+  Its steps:
+    │ …
+Run its steps and install it? [y/N]
+```
+
+Without a terminal, nami installs nothing and prints the command that says yes to those steps: `nami install --yes cask:<token>#approved=<commit>-<digest>`. `--yes` alone shows the same and installs nothing.
+
+- **nami quits the app itself.** It quits only the app at the path the cask names, and only your own copy of it. It says so before you answer.
+- **Other steps run as you, in a sandbox**, with Homebrew's own code, on the cask's download and apps before nami puts them in place. See [Casks that run their file](#casks-that-run-their-file) for what the sandbox allows.
+- **Some steps aren't run, and the cask isn't installed.** nami names the step before it asks anything. These are steps run as root (`sudo`, changing who owns files), steps that change your home folder or Homebrew's own folders, and steps that stop processes by their name.
+- **The same steps go on.** nami.lock keeps their sha256, so another Mac with that nami.lock installs the cask without asking. A newer version with the same steps installs without asking. Changed steps ask again.
+- A cask whose steps run in the sandbox can't be installed for everyone (`--system`). Zoom's can.
+- If one of Homebrew's casks runs Ruby (`preflight`, `postflight`), nami uses its file from Homebrew/homebrew-cask. The file must match the sha256 in Homebrew's JSON. Then it runs the file as it runs a tap's.
 
 #### Programs, fonts and installers
 

@@ -16,6 +16,7 @@
 
 pub mod pkg;
 pub mod ruby;
+pub mod steps;
 pub mod tap;
 
 use std::collections::BTreeMap;
@@ -416,9 +417,14 @@ pub struct Plan {
     pub pkgs: Vec<String>,
     pub auto_updates: bool,
     pub notes: Vec<String>,
-    /// A cask whose file runs (`runs_code`): its `preflight`, `preflight_steps`, `postflight`
-    /// and `postflight_steps`, as it has them.
+    /// A cask that runs code as it's installed (`runs_code`): its `preflight`,
+    /// `preflight_steps`, `postflight` and `postflight_steps` that run in nami's sandbox (ruby.rs),
+    /// as it has them.
     pub flights: Vec<String>,
+    /// Those steps (of each `*_steps`), for a cask without a file to run them from (Homebrew's).
+    pub steps: Vec<(String, Vec<Value>)>,
+    /// The steps nami does itself (steps.rs): before it's installed (false), or after (true).
+    pub own: Vec<(bool, steps::Own)>,
 }
 
 /// In a cask's kept folder, beside its apps: the rest of its download, where its programs,
@@ -476,7 +482,61 @@ pub fn effects(plan: &Plan, system: bool) -> Vec<String> {
             _ => "runs its postflight steps on its download and apps, as you, before they're put in place".to_string(),
         });
     }
+    for (after, o) in &plan.own {
+        out.push(o.said(match (after, plan.pkgs.is_empty()) {
+            (false, _) => "before it's installed",
+            (true, false) => "after its installer runs",
+            (true, true) => "once it's installed",
+        }));
+    }
     out
+}
+
+/// What a cask from Homebrew's API runs as it's installed: its steps (data in the JSON, a yes
+/// to their sha256), or its file (Ruby blocks: the file at the commit the JSON was made from).
+#[derive(Debug, Clone, PartialEq)]
+pub enum ApiRuns {
+    Steps { sha: String, text: String },
+    File { path: String, sha: String },
+}
+
+/// The kinds of artifact that run as it's installed.
+const FLIGHTS: &[&str] = &["preflight", "postflight", "preflight_steps", "postflight_steps"];
+
+/// What `v` (Homebrew's JSON of a cask) runs on this Mac as it's installed, if anything.
+pub fn api_runs(v: &Value, here: &Platform) -> Option<ApiRuns> {
+    let c = Cask::read(v, here).ok()?;
+    let flights: Vec<&Value> = c.artifacts.iter().filter(|a| a.as_object().is_some_and(|o| o.keys().any(|k| FLIGHTS.contains(&k.as_str())))).collect();
+    if flights.is_empty() {
+        return None;
+    }
+    if flights.iter().any(|a| a.get("preflight").is_some() || a.get("postflight").is_some()) {
+        let path = v.get("ruby_source_path").and_then(Value::as_str).unwrap_or_default().to_string();
+        let sha = v.get("ruby_source_checksum").and_then(|s| s.get("sha256")).and_then(Value::as_str).unwrap_or_default().to_ascii_lowercase();
+        return Some(ApiRuns::File { path, sha });
+    }
+    // The steps as JSON with its keys sorted (serde_json's maps are): the same steps, the same text.
+    let only: Vec<Value> = flights.iter().map(|a| Value::Object(a.as_object().map(|o| o.iter().filter(|(k, _)| FLIGHTS.contains(&k.as_str())).map(|(k, x)| (k.clone(), x.clone())).collect()).unwrap_or_default())).collect();
+    let text = serde_json::to_string(&only).unwrap_or_default();
+    Some(ApiRuns::Steps { sha: crate::catalog::sha256_hex(text.as_bytes()), text })
+}
+
+/// The commit of Homebrew/homebrew-cask its JSON was made at (`tap_git_head`), for the yes.
+fn api_commit(v: &Value) -> String {
+    v.get("tap_git_head").and_then(Value::as_str).filter(|c| tap::is_commit(c)).map(str::to_ascii_lowercase).unwrap_or_else(|| "0".repeat(40))
+}
+
+/// Homebrew's own tap, where its casks' files are.
+fn homebrew_cask(token: &str) -> tap::Tap {
+    tap::Tap { owner: "Homebrew".into(), tap: "cask".into(), repo: "homebrew-cask".into(), token: token.into() }
+}
+
+/// A cask's file from Homebrew/homebrew-cask at `commit`, checked against its JSON's sha256.
+fn fetch_api_file(token: &str, commit: &str, path: &str, sha: &str) -> Result<String> {
+    ensure!(path.starts_with("Casks/") && inside(path) && path.ends_with(".rb"), "Homebrew's JSON of {token} doesn't say where its file is");
+    let text = tap::fetch_one_of(&homebrew_cask(token), commit, &[path.to_string()], "cask")?;
+    ensure!(ruby::digest(&text) == sha, "{token}'s file in Homebrew/homebrew-cask at {} isn't the one Homebrew's JSON was made from, so nami doesn't run it", &commit[..12]);
+    Ok(text)
 }
 
 fn file_name(p: &str) -> String {
@@ -622,6 +682,8 @@ pub fn plan(c: &Cask, here: &Platform) -> std::result::Result<Plan, String> {
     };
     let (mut apps, mut wants, mut programs, mut suites, mut fonts, mut pkgs) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut flights: Vec<String> = Vec::new();
+    let mut step_lists: Vec<(String, Vec<Value>)> = Vec::new();
+    let mut own: Vec<(bool, steps::Own)> = Vec::new();
     // Wrappers nami doesn't set up, each said: the rest of the cask is installed without them.
     let mut wrappers_left: Vec<String> = Vec::new();
     let named = |source: &str, target: Option<&str>| -> String {
@@ -714,12 +776,23 @@ pub fn plan(c: &Cask, here: &Platform) -> std::result::Result<Plan, String> {
                 }
                 // A cask whose file runs: its preflight and postflight run too (ruby.rs), never
                 // as root.
-                k @ ("preflight" | "postflight" | "preflight_steps" | "postflight_steps") if c.runs_code => {
-                    if mentions_sudo(v) {
-                        return Err(format!("nami can't install {name}: its {k} runs something as root (sudo), and nami runs a tap's cask file only as you"));
-                    }
+                k @ ("preflight" | "postflight") if c.runs_code => {
                     if !flights.iter().any(|f| f == k) {
                         flights.push(k.to_string());
+                    }
+                }
+                // Steps: nami's own, those run in the sandbox, or refused by name (steps.rs).
+                k @ ("preflight_steps" | "postflight_steps") if c.runs_code => {
+                    let (sandboxed, mine) = steps::sort(k, v).map_err(|why| format!("nami can't install {name}: {why}"))?;
+                    own.extend(mine.into_iter().map(|o| (k.starts_with("post"), o)));
+                    if !sandboxed.is_empty() {
+                        if !flights.iter().any(|f| f == k) {
+                            flights.push(k.to_string());
+                        }
+                        match step_lists.iter_mut().find(|(f, _): &&mut (String, Vec<Value>)| f == k) {
+                            Some((_, l)) => l.extend(sandboxed),
+                            None => step_lists.push((k.to_string(), sandboxed)),
+                        }
                     }
                 }
                 k if IGNORED.contains(&k) => {}
@@ -840,16 +913,7 @@ pub fn plan(c: &Cask, here: &Platform) -> std::result::Result<Plan, String> {
     for w in &wrappers_left {
         notes.push(format!("{name} is installed without one of its commands: {w}"));
     }
-    Ok(Plan { token: c.token.clone(), name, version, url, sha256, headers, nested, apps, links, suites, programs: outside, fonts, pkgs, auto_updates: c.auto_updates == Some(true), notes, flights })
-}
-
-/// Whether a cask's steps run anything as root (`sudo: true` anywhere in them).
-fn mentions_sudo(v: &Value) -> bool {
-    match v {
-        Value::Object(o) => o.iter().any(|(k, x)| (k == "sudo" && x == &Value::Bool(true)) || mentions_sudo(x)),
-        Value::Array(a) => a.iter().any(mentions_sudo),
-        _ => false,
-    }
+    Ok(Plan { token: c.token.clone(), name, version, url, sha256, headers, nested, apps, links, suites, programs: outside, fonts, pkgs, auto_updates: c.auto_updates == Some(true), notes, flights, steps: step_lists, own })
 }
 
 fn macos_needed(v: &Value, here: &Platform) -> Option<String> {
@@ -913,12 +977,19 @@ pub struct Summary {
     /// What it puts in place besides apps (`effects`), said for a person's install.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<String>,
+    /// It runs steps (or its file) as it's installed: a yes to them comes first (`api_runs`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub asks: bool,
 }
 
 pub fn summarize(v: &Value, here: &Platform, installs: &BTreeMap<String, u64>) -> Option<Summary> {
-    let c = Cask::read(v, here).ok()?;
+    let mut c = Cask::read(v, here).ok()?;
+    // One that runs steps or its file as it's installed asks first, then runs them.
+    let asks = api_runs(v, here).is_some();
+    c.runs_code = asks;
     let plan = plan(&c, here);
     Some(Summary {
+        asks,
         name: c.shown(),
         desc: c.desc.clone().filter(|d| !d.trim().is_empty()),
         homepage: c.homepage.clone(),
@@ -927,7 +998,7 @@ pub fn summarize(v: &Value, here: &Platform, installs: &BTreeMap<String, u64>) -
         auto_updates: c.auto_updates == Some(true),
         apps: plan.as_ref().map(|p| p.apps.iter().chain(&p.suites).map(|a| a.target.clone()).collect()).unwrap_or_default(),
         no_check: c.sha256.as_deref() == Some("no_check"),
-        effects: plan.as_ref().map(|p| if p.suites.is_empty() && p.programs.is_empty() && p.fonts.is_empty() && p.pkgs.is_empty() { Vec::new() } else { effects(p, false) }).unwrap_or_default(),
+        effects: plan.as_ref().map(|p| if p.suites.is_empty() && p.programs.is_empty() && p.fonts.is_empty() && p.pkgs.is_empty() && !asks { Vec::new() } else { effects(p, false) }).unwrap_or_default(),
         refusal: plan.err(),
         token: c.token,
     })
@@ -1327,12 +1398,15 @@ pub fn tap_changes(old: &Plan, new: &Plan) -> Vec<String> {
 
 /// How an install carries what was shown and said yes to, from the question to the install:
 /// `cask:owner/tap/token#approved=<commit>`; for a cask whose file runs (ruby.rs),
-/// `#approved=<commit>-<the first 16 hex digits of its file's sha256>`.
+/// `#approved=<commit>-<the first 16 hex digits of its file's sha256>`; for one of Homebrew's that runs
+/// steps or its file (`api_runs`), `cask:<token>#approved=<tap_git_head>-<their sha256's first 16>`.
 const APPROVED: &str = "#approved=";
 
 /// nami.lock's record of the file said yes to, in a cask's `inputs`: `cask-file:<sha256>`. A
 /// file that's the same at a newer commit goes on; another file asks again.
 pub const CASK_FILE: &str = "cask-file:";
+/// The same for the steps of a cask from Homebrew's API (`api_runs`): `cask-steps:<sha256>`.
+pub const CASK_STEPS: &str = "cask-steps:";
 
 /// A yes, as carried: the commit, and for a cask whose file runs, its file's digest.
 #[derive(Debug, Clone, PartialEq)]
@@ -1372,7 +1446,7 @@ pub fn approved_file(p: &str, commit: &str, sha: &str) -> String {
 /// A tap's cask entry, and what was said yes to if it carries it (`<commit>[-<digest>]`).
 pub fn split_approved(p: &str) -> (&str, Option<&str>) {
     match p.rsplit_once(APPROVED) {
-        Some((a, c)) if Said::parse(c).is_some() && token(a).is_some_and(tap::is_tap) => (a, Some(c)),
+        Some((a, c)) if Said::parse(c).is_some_and(|s| token(a).is_some_and(|t| tap::is_tap(t) || (valid_token(t) && s.file.is_some()))) => (a, Some(c)),
         _ => (p, None),
     }
 }
@@ -1394,7 +1468,7 @@ fn approved_commit(token: &str) -> Option<String> {
 
 /// The sha256 of the cask file nami.lock says yes to, if it has one.
 pub fn locked_file(l: &crate::lock::Locked) -> Option<&str> {
-    l.inputs.iter().find_map(|i| i.strip_prefix(CASK_FILE))
+    l.inputs.iter().find_map(|i| i.strip_prefix(CASK_FILE).or_else(|| i.strip_prefix(CASK_STEPS)))
 }
 
 /// Whether the file whose sha256 is `sha`, at `commit`, was said yes to: by this run's yes, or
@@ -1442,6 +1516,8 @@ pub struct TapShown {
     /// nami installs it by running its file, `file`.
     pub runs_code: bool,
     pub file: String,
+    /// What it does, a line each (for a cask from Homebrew's API; a tap's says them in `text`).
+    pub effects: Vec<String>,
 }
 
 /// Before a tap's cask is first installed: what it is and does, read at `commit` (else the
@@ -1464,7 +1540,7 @@ fn shown_tap(p: &str, t: &tap::Tap, commit: &str, file: String, here: &Platform,
     } else {
         (tap_preview(p, t, commit, &file, here, system)?, approved(p, commit))
     };
-    Ok(TapShown { text, commit: commit.to_string(), approved, runs_code, file })
+    Ok(TapShown { text, commit: commit.to_string(), approved, runs_code, file, effects: Vec::new() })
 }
 
 /// The same, as `nami package show --json` says it (Settings' question): what it does, one by
@@ -1521,6 +1597,149 @@ fn file_preview(p: &str, t: &tap::Tap, commit: &str, file: &str, system: bool) -
         out += &format!("    │{}{l}\n", if l.is_empty() { "" } else { " " });
     }
     Ok(out)
+}
+
+/// What's shown of a cask from Homebrew's API that runs code as it's installed: what it is and
+/// does, said plainly, and its steps (or its file), whole. Nothing of it runs before the yes.
+fn api_preview(p: &str, v: &Value, runs: &ApiRuns, file: Option<&str>, plan: &Plan, system: bool) -> Result<String> {
+    let sandboxed = file.is_some() || !plan.flights.is_empty();
+    if system && sandboxed {
+        bail!("{}", for_everyone(p));
+    }
+    let mut out = format!("{p}: {} {}, {FROM}\n", plan.name, plan.version);
+    if let Some(d) = v.get("desc").and_then(Value::as_str).filter(|d| !d.trim().is_empty()) {
+        out += &format!("  {d}\n");
+    }
+    match runs {
+        ApiRuns::Steps { .. } => out += "  It runs steps as it's installed, shown here. A yes is to these steps: changed ones ask again.\n",
+        ApiRuns::File { .. } => out += &format!("  It runs its cask file as it's installed (Ruby), from github.com/Homebrew/homebrew-cask at {}. A yes is to this file.\n", &api_commit(v)[..12]),
+    }
+    if sandboxed {
+        out += "  What it runs runs as you, without network access. It can change only its own download and apps before nami puts them in place. It can't read your home folder.\n";
+    }
+    for e in effects(plan, system) {
+        out += &format!("  {e}\n");
+    }
+    for n in &plan.notes {
+        out += &format!("  {n}\n");
+    }
+    let (what, text) = match runs {
+        ApiRuns::Steps { text, .. } => ("Its steps".to_string(), serde_json::from_str::<Value>(text).and_then(|j| serde_json::to_string_pretty(&j)).unwrap_or_else(|_| text.clone())),
+        ApiRuns::File { sha, .. } => {
+            let f = file.unwrap_or_default();
+            (format!("Its file ({} lines, sha256 {})", f.lines().count(), &sha[..16.min(sha.len())]), f.to_string())
+        }
+    };
+    out += &format!("  {what}:\n");
+    for l in text.lines() {
+        out += &format!("    │{}{l}\n", if l.is_empty() { "" } else { " " });
+    }
+    Ok(out)
+}
+
+/// Before a cask from Homebrew's API runs its steps or file, if they weren't said yes to: shown,
+/// then a yes in a terminal (No by default), else refused with the command that says yes.
+fn ask_api(p: &str, v: &Value, runs: &ApiRuns, file: Option<&str>, plan: &Plan, system: bool) -> Result<()> {
+    use std::io::{IsTerminal, Write};
+    let sha = match runs {
+        ApiRuns::Steps { sha, .. } | ApiRuns::File { sha, .. } => sha,
+    };
+    let token = approved_file(p, &api_commit(v), sha);
+    eprint!("{}", api_preview(p, v, runs, file, plan, system)?);
+    let terminal = !crate::errors::json() && std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
+    if !terminal {
+        return Err(crate::errors::coded(crate::errors::Code::NeedsInput, format!("{p} runs {} as it's installed, and nobody said yes to {}; nothing was changed. Read {} above, then: nami install --yes {token}", runs_what(runs), them(runs), them(runs))));
+    }
+    eprint!("Run {} and install it? [y/N] ", if matches!(runs, ApiRuns::Steps { .. }) { "its steps" } else { "its file" });
+    std::io::stderr().flush()?;
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer)?;
+    if !matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
+        bail!("{p} not installed; nothing was changed");
+    }
+    approve(p, token.rsplit_once(APPROVED).map(|(_, s)| s).unwrap_or_default());
+    Ok(())
+}
+
+fn runs_what(runs: &ApiRuns) -> &'static str {
+    if matches!(runs, ApiRuns::Steps { .. }) { "steps" } else { "its cask file" }
+}
+
+fn them(runs: &ApiRuns) -> &'static str {
+    if matches!(runs, ApiRuns::Steps { .. }) { "them" } else { "it" }
+}
+
+/// A cask from Homebrew's API, before it's installed: what it is and does, and for one that
+/// runs code as it's installed, what a yes carries. None: it runs nothing, so nothing's asked.
+pub fn show_api(p: &str, system: bool) -> Result<Option<TapShown>> {
+    let t = token(p).filter(|t| valid_token(t)).with_context(|| format!("{p} isn't one of Homebrew's casks"))?;
+    let v = page(t)?;
+    shown_api(p, &v, &Platform::here(), system)
+}
+
+fn shown_api(p: &str, v: &Value, here: &Platform, system: bool) -> Result<Option<TapShown>> {
+    let t = token(p).unwrap_or(p);
+    let Some(runs) = api_runs(v, here) else { return Ok(None) };
+    let commit = api_commit(v);
+    let (file, sha) = match &runs {
+        ApiRuns::Steps { sha, .. } => (None, sha.clone()),
+        ApiRuns::File { path, sha } => (Some(fetch_api_file(t, &commit, path, sha)?), sha.clone()),
+    };
+    let mut c = Cask::read(v, here)?;
+    c.runs_code = true;
+    let planned = plan(&c, here).map_err(|e| anyhow::anyhow!("{e}; nothing was changed"))?;
+    let text = api_preview(p, v, &runs, file.as_deref(), &planned, system)?;
+    let shown = match &runs {
+        ApiRuns::Steps { text, .. } => serde_json::from_str::<Value>(text).and_then(|j| serde_json::to_string_pretty(&j)).unwrap_or_else(|_| text.clone()),
+        ApiRuns::File { .. } => file.clone().unwrap_or_default(),
+    };
+    Ok(Some(TapShown { text, commit: commit.clone(), approved: approved_file(p, &commit, &sha), runs_code: true, file: shown, effects: effects(&planned, system) }))
+}
+
+/// The same, as `nami package show --json` says it: its steps (`steps.json`) or file shown,
+/// and what a yes carries.
+pub fn api_shown_json(p: &str, s: &TapShown, system: bool) -> crate::community::Shown {
+    use crate::effects::Effect;
+    let t = token(p).unwrap_or(p);
+    let mut out = crate::community::Shown {
+        address: p.to_string(),
+        repo: "Homebrew/homebrew-cask".into(),
+        commit: s.commit.clone(),
+        name: t.to_string(),
+        file: if system { crate::config::SYSTEM_FILE.into() } else { crate::config::USER_FILE.into() },
+        as_root: system,
+        approved: Some(s.approved.clone()),
+        ..Default::default()
+    };
+    let is_file = s.file.trim_start().starts_with("cask ");
+    out.effects.push(Effect::Setting { key: "runs".into(), text: if is_file { "runs its cask file (Ruby) as it's installed".into() } else { "runs the steps shown as it's installed".into() } });
+    for e in &s.effects {
+        out.effects.push(Effect::Setting { key: "cask".into(), text: e.clone() });
+    }
+    out.package_files.insert(if is_file { format!("{t}.rb") } else { "steps.json".into() }, s.file.clone());
+    out
+}
+
+/// `nami install --yes cask:<token>` of one of Homebrew's casks that runs code as it's installed,
+/// without the yes to it: shown and refused, with the command that says yes. One whose list
+/// entry runs nothing (or with no list here) goes on: the install itself asks then. For
+/// everyone (`system`): refused if what it runs runs in the sandbox, which is never root's.
+pub fn refuse_unshown_api(given: &str, listed: bool, locked: Option<&str>, system: bool) -> Result<()> {
+    let (p, carried) = split_approved(given);
+    let yes = carried.and_then(Said::parse).is_some_and(|s| s.file.is_some()) || (listed && locked.is_some());
+    if (yes && !system) || !token(p).and_then(find).is_some_and(|s| s.asks) {
+        return Ok(());
+    }
+    let Some(s) = show_api(p, system)? else { return Ok(()) };
+    if yes {
+        return Ok(());
+    }
+    eprint!("{}", s.text);
+    Err(crate::errors::coded_hint(
+        crate::errors::Code::NeedsInput,
+        format!("{p} runs {} as it's installed: --yes needs the yes to what's shown above; nothing was changed", if s.file.trim_start().starts_with("cask ") { "its cask file" } else { "steps" }),
+        format!("Read it above, then: nami install --yes {}", s.approved),
+    ))
 }
 
 /// Why a cask whose file runs isn't installed for everyone (`--system`, as root).
@@ -1648,21 +1867,60 @@ fn work_dir() -> Result<PathBuf> {
     cache_dir().context("no home folder to download into")
 }
 
-/// The cask's JSON: Homebrew's, or read from a tap's file at a commit (the tap's newest when
-/// none is pinned), and that commit.
-/// A tap's cask file that runs, as said yes to: what runs it, and the file.
+/// A cask that runs code as it's installed, as said yes to: a file (a tap's, or Homebrew's for
+/// Ruby blocks) or Homebrew's steps, its sha256 (what nami.lock keeps), and what runs it (none
+/// when nami does all its steps itself).
 struct Code {
-    tools: ruby::Tools,
-    file: String,
+    tools: Option<ruby::Tools>,
+    file: Option<String>,
     sha: String,
 }
 
-/// `locked`: the sha256 of the cask file nami.lock says yes to (`locked_file`).
+impl Code {
+    fn lock_input(&self) -> String {
+        format!("{}{}", if self.file.is_some() { CASK_FILE } else { CASK_STEPS }, self.sha)
+    }
+}
+
+/// A cask from Homebrew's API, with what it runs as it's installed said yes to first (`api_runs`):
+/// its steps, or its file from Homebrew/homebrew-cask. `locked`: nami.lock's sha256 of them.
+fn install_api(store: &crate::store::Store, w: &Wanted, system: bool, locked: Option<&str>) -> Result<Installed> {
+    let v = page(&w.token)?;
+    let here = Platform::here();
+    let Some(runs) = api_runs(&v, &here) else { return install_from(store, w, system, v, None, None) };
+    let p = format!("{PREFIX}{}", w.token);
+    let commit = api_commit(&v);
+    let (file, sha) = match &runs {
+        ApiRuns::Steps { sha, .. } => (None, sha.clone()),
+        ApiRuns::File { path, sha } => (Some(fetch_api_file(&w.token, &commit, path, sha)?), sha.clone()),
+    };
+    // Refused before anything's asked, by name.
+    let mut c = Cask::read(&v, &here)?;
+    c.runs_code = true;
+    let planned = plan(&c, &here).map_err(|e| anyhow::anyhow!("{e}; nothing was changed"))?;
+    let sandboxed = file.is_some() || !planned.flights.is_empty();
+    let said = approved_said(&w.token).is_some_and(|s| s.file.as_deref().is_some_and(|d| sha.starts_with(d))) || locked.is_some_and(|l| l.eq_ignore_ascii_case(&sha));
+    if !said {
+        if sandboxed {
+            ruby::as_person().map_err(|e| anyhow::anyhow!("{e}; nothing was changed"))?;
+        }
+        ask_api(&p, &v, &runs, file.as_deref(), &planned, system)?;
+    }
+    let tools = if sandboxed {
+        ruby::as_person()?;
+        Some(ruby::tools(store)?)
+    } else {
+        None
+    };
+    install_from(store, w, system, v, None, Some(Code { tools, file, sha }))
+}
+
+/// `locked`: the sha256 of the cask file (or steps) nami.lock says yes to (`locked_file`).
 fn install_one(store: &crate::store::Store, w: &Wanted, system: bool, commit: Option<&str>, locked: Option<&str>) -> Result<Installed> {
     ensure!(crate::index::MAC, "Homebrew's casks are Mac apps");
     let Some(t) = tap::parse(&w.token) else {
         ensure!(valid_token(&w.token), "{:?} isn't a cask's name", w.token);
-        return install_from(store, w, system, page(&w.token)?, None, None);
+        return install_api(store, w, system, locked);
     };
     let commit = match commit {
         Some(c) => c.to_string(),
@@ -1687,7 +1945,7 @@ fn install_one(store: &crate::store::Store, w: &Wanted, system: bool, commit: Op
     std::fs::create_dir_all(&dir)?;
     let v = ruby::evaluate(&tools, &file, &t.token, &dir).with_context(at);
     let _ = crate::store::remove_tree(&dir);
-    install_from(store, w, system, v?, Some(commit), Some(Code { tools, file, sha }))
+    install_from(store, w, system, v?, Some(commit), Some(Code { tools: Some(tools), file: Some(file), sha }))
 }
 
 /// Installs the cask `v` defines (Homebrew's, a tap's at `rev`, or one kept); `code`: a tap's
@@ -1698,8 +1956,8 @@ fn install_from(store: &crate::store::Store, w: &Wanted, system: bool, v: Value,
     let mut cask = Cask::read(&v, &here)?;
     cask.runs_code = code.is_some();
     let mut plan = plan(&cask, &here).map_err(anyhow::Error::msg)?;
-    if code.is_some() {
-        crate::say!("{}: {} {}, from its file:", w.listed, plan.name, plan.version);
+    if let Some(c) = &code {
+        crate::say!("{}: {} {}, {}:", w.listed, plan.name, plan.version, if c.file.is_some() { "from its file" } else { "with its steps" });
         for e in effects(&plan, system) {
             crate::say!("  {e}");
         }
@@ -1741,7 +1999,7 @@ fn install_from(store: &crate::store::Store, w: &Wanted, system: bool, v: Value,
         };
         let root = inner_disk_image(&plan, root, &work)?;
         let stage = work.join("stage");
-        // A tap's cask file that runs: its preflight on the download, its postflight on the
+        // A cask that runs code (a file, or Homebrew's steps): its preflight on the download, its postflight on the
         // download and apps once they're staged, before anything is kept (ruby.rs). It can
         // change only those. What the postflight takes macOS's download mark off stays so.
         let flight = |phase: ruby::Phase, staged: &Path| -> Result<bool> {
@@ -1750,9 +2008,36 @@ fn install_from(store: &crate::store::Store, w: &Wanted, system: bool, v: Value,
                 return Ok(false);
             }
             std::fs::create_dir_all(stage.join("Applications"))?;
-            ruby::run_phase(&c.tools, &c.file, file_token(&plan.token), phase, staged, &stage.join("Applications"), &work).with_context(|| format!("{} wasn't installed", plan.name))?;
+            let tools = c.tools.as_ref().context("nothing to run its steps with")?;
+            let apps = stage.join("Applications");
+            let ran = match &c.file {
+                Some(file) => ruby::run_phase(tools, file, file_token(&plan.token), phase, staged, &apps, &work),
+                None => {
+                    let list: Vec<Value> = plan.steps.iter().filter(|(k, _)| k.starts_with(phase.word())).flat_map(|(_, l)| l.clone()).collect();
+                    ruby::run_steps(tools, &ruby::StepsContext { name: plan.name.clone(), token: file_token(&plan.token).to_string(), version: plan.version.clone() }, phase, &list, staged, &apps, &work)
+                }
+            };
+            ran.with_context(|| format!("{} wasn't installed", plan.name))?;
             Ok(true)
         };
+        // nami's own steps (steps.rs): before, then after it's installed (after its installer runs).
+        let own = |after: bool| -> Result<()> {
+            for (_, o) in plan.own.iter().filter(|(a, _)| *a == after) {
+                match o {
+                    steps::Own::Say(m) => crate::say!("{}: {m}", plan.name),
+                    steps::Own::Quit { app, attempts, must, failure } => {
+                        if let Err(why) = steps::quit_app(app, *attempts) {
+                            if *must {
+                                bail!("{} wasn't installed: {why}, and its cask needs it quit{}", plan.name, if plan.pkgs.is_empty() { "" } else { " (its installer ran already)" });
+                            }
+                            crate::say!("warning: {}", failure.clone().unwrap_or(why));
+                        }
+                    }
+                }
+            }
+            Ok(())
+        };
+        own(false)?;
         flight(ruby::Phase::Preflight, &root)?;
         stage_apps(&plan, &root, &stage, &folder)?;
         let posts = code.is_some() && plan.flights.iter().any(|f| f.starts_with("postflight"));
@@ -1778,6 +2063,7 @@ fn install_from(store: &crate::store::Store, w: &Wanted, system: bool, v: Value,
         for p in &plan.pkgs {
             records.push(run_pkg(&plan, &w.listed, &kept.join(FILES).join(p), &work, system)?);
         }
+        own(true)?;
         if !records.is_empty() {
             let dir = stage.join(pkg::RECORDS);
             std::fs::create_dir_all(&dir)?;
@@ -1822,7 +2108,7 @@ fn install_from(store: &crate::store::Store, w: &Wanted, system: bool, v: Value,
     let name = entry_name(&plan.token, &plan.version);
     let entry = Entry { attr: w.listed.clone(), name: name.clone(), paths: vec![path.clone()] };
     // The file said yes to, so an apply with this nami.lock (here or on another Mac) runs it again.
-    let inputs = code.map(|c| vec![format!("{CASK_FILE}{}", c.sha)]).unwrap_or_default();
+    let inputs = code.map(|c| vec![c.lock_input()]).unwrap_or_default();
     Ok(Installed { entry, lock: crate::lock::Locked { name, paths: vec![path], rev, inputs }, downloads })
 }
 
@@ -3496,6 +3782,67 @@ echo agy
         assert!(e.contains("only as you, never for everyone on this computer; nothing was changed"), "{e}");
     }
 
+    /// Homebrew's own casks: those that run steps (Zoom: quitting its app after its installer
+    /// opens it) or a file as they're installed, and those that run nothing.
+    #[test]
+    fn what_homebrews_casks_run_as_theyre_installed() {
+        let mut zoom = fixture("zoom");
+        let Some(ApiRuns::Steps { sha, text }) = api_runs(&zoom, &ARM_SEQUOIA) else { panic!("Zoom runs steps") };
+        assert_eq!(sha, crate::catalog::sha256_hex(text.as_bytes()));
+        assert!(text.starts_with("[{\"postflight_steps\":[{\"steps\":[{\"attempts\":3,"), "{text}");
+        assert_eq!(api_runs(&fixture("google-chrome"), &ARM_SEQUOIA), None);
+        // The same steps, the same yes; other steps, another.
+        let mut other = zoom.clone();
+        other["artifacts"][2]["postflight_steps"][0]["steps"][0]["attempts"] = serde_json::json!(4);
+        assert_ne!(api_runs(&other, &ARM_SEQUOIA), api_runs(&zoom, &ARM_SEQUOIA));
+        other["artifacts"][2]["postflight_steps"][0]["steps"][0]["attempts"] = serde_json::json!(3);
+        other["version"] = serde_json::json!("7.3");
+        assert_eq!(api_runs(&other, &ARM_SEQUOIA), api_runs(&zoom, &ARM_SEQUOIA), "a new version with the same steps asks nothing");
+        // Ruby blocks: its file, at the commit the JSON was made from.
+        let mut blocks = fixture("google-chrome");
+        blocks["artifacts"] = serde_json::json!([{ "app": ["Google Chrome.app"] }, { "postflight": null }]);
+        blocks["ruby_source_path"] = serde_json::json!("Casks/g/google-chrome.rb");
+        blocks["ruby_source_checksum"] = serde_json::json!({ "sha256": "AB".repeat(32) });
+        assert_eq!(api_runs(&blocks, &ARM_SEQUOIA), Some(ApiRuns::File { path: "Casks/g/google-chrome.rb".into(), sha: "ab".repeat(32) }));
+        assert!(fetch_api_file("google-chrome", &"a".repeat(40), "../x.rb", &"ab".repeat(32)).unwrap_err().to_string().contains("doesn't say where its file is"));
+        // Shown: what it does, the steps whole; the yes is to them, at the commit of Homebrew's.
+        zoom["tap_git_head"] = serde_json::json!("6160b347e611ca457a53ab1d68c5fa3e36de00a5");
+        let s = shown_api("cask:zoom", &zoom, &ARM_SEQUOIA, false).unwrap().unwrap();
+        assert_eq!(s.approved, format!("cask:zoom#approved=6160b347e611ca457a53ab1d68c5fa3e36de00a5-{}", &sha[..16]));
+        assert!(s.text.starts_with("cask:zoom: Zoom 7.2.5.90525, from Homebrew's casks\n"), "{}", s.text);
+        assert!(s.text.contains("  It runs steps as it's installed, shown here. A yes is to these steps: changed ones ask again.\n"));
+        assert!(s.text.contains("  quits /Applications/zoom.us.app if it's open (your own), after its installer runs\n"));
+        assert!(s.text.contains("    │             \"name\": \"/Applications/zoom.us.app\",\n"), "{}", s.text);
+        assert!(!s.text.contains("without network access"), "nami quits it itself: nothing runs in the sandbox");
+        // For everyone too: nothing of it runs in the sandbox.
+        assert!(shown_api("cask:zoom", &zoom, &ARM_SEQUOIA, true).is_ok());
+        let j = api_shown_json("cask:zoom", &s, false);
+        assert_eq!(j.approved.as_deref(), Some(s.approved.as_str()));
+        assert!(j.package_files.contains_key("steps.json"));
+        // Steps that run in the sandbox: never for everyone.
+        let mut sandboxed = zoom.clone();
+        sandboxed["artifacts"][2]["postflight_steps"][0]["steps"][0] = serde_json::json!({ "type": "run", "command": { "path": "/usr/bin/true" } });
+        let s = shown_api("cask:zoom", &sandboxed, &ARM_SEQUOIA, false).unwrap().unwrap();
+        assert!(s.text.contains("without network access") && s.text.contains("runs its postflight steps on its download and apps"));
+        assert!(shown_api("cask:zoom", &sandboxed, &ARM_SEQUOIA, true).unwrap_err().to_string().contains("only as you"));
+        // Steps nami doesn't run: refused before anything's asked, by name.
+        let mut refused = zoom.clone();
+        refused["artifacts"][2]["postflight_steps"][0]["steps"][0] = serde_json::json!({ "type": "set_ownership", "paths": [] });
+        let e = shown_api("cask:zoom", &refused, &ARM_SEQUOIA, false).unwrap_err().to_string();
+        assert_eq!(e, "nami can't install Zoom: its postflight_steps change who owns files, which needs root; nothing was changed");
+        // The yes, carried and kept.
+        let (entry, said) = split_approved(&s.approved);
+        assert_eq!(entry, "cask:zoom");
+        assert!(Said::parse(said.unwrap()).unwrap().file.is_some());
+        assert_eq!(split_approved(&format!("cask:zoom#approved={}", "a".repeat(40))).1, None, "Homebrew's own: only with a yes to steps or a file");
+        let c = Code { tools: None, file: None, sha: sha.clone() };
+        assert_eq!(c.lock_input(), format!("{CASK_STEPS}{sha}"));
+        let l = crate::lock::Locked { name: "cask:zoom-7.2".into(), paths: vec![], rev: None, inputs: vec![c.lock_input()] };
+        assert_eq!(locked_file(&l), Some(sha.as_str()));
+        // Not in Homebrew's list here as one that asks: `--yes` goes on, and the install asks.
+        refuse_unshown_api("cask:not-a-listed-cask", false, None, false).unwrap();
+    }
+
     /// What a postflight took macOS's download mark off, as its kept folder lists it: paths in
     /// that folder, nothing outside it.
     #[test]
@@ -3530,7 +3877,7 @@ echo agy
         v["artifacts"][2]["postflight_steps"][0]["steps"][0]["sudo"] = serde_json::json!(true);
         let mut c = Cask::read(&v, &ARM_SEQUOIA).unwrap();
         c.runs_code = true;
-        assert!(plan(&c, &ARM_SEQUOIA).unwrap_err().contains("runs something as root (sudo)"));
+        assert!(plan(&c, &ARM_SEQUOIA).unwrap_err().contains("step as root (sudo)"));
     }
 
     /// Every cask Homebrew has, planned for an Apple silicon Mac: how many nami installs, and why
@@ -3681,12 +4028,13 @@ echo agy
         let list = list();
         assert_eq!(list.len(), 9);
         let zoom = list.iter().find(|s| s.token == "zoom").unwrap();
-        assert!(zoom.refusal.as_deref().is_some_and(|r| r.contains(".pkg")) && zoom.apps.is_empty());
+        assert!(zoom.refusal.is_none() && zoom.asks && zoom.apps.is_empty(), "{zoom:?}");
+        assert_eq!(zoom.effects.last().map(String::as_str), Some("quits /Applications/zoom.us.app if it's open (your own), after its installer runs"));
         let chrome = list.iter().find(|s| s.token == "google-chrome").unwrap();
         assert!(chrome.no_check && chrome.refusal.is_none() && chrome.apps == ["Google Chrome.app"] && chrome.installs == 120_000);
-        // What nami can't install isn't found; the most used first among those as good.
+        // What nami can't install isn't found (Zoom runs steps, asked about first); the most used first among those as good.
         let names = |q: &str| search_list(&list, q, 10).iter().map(|s| s.token.clone()).collect::<Vec<_>>();
-        assert_eq!(names("zoom"), Vec::<String>::new());
+        assert_eq!(names("zoom"), ["zoom"]);
         assert_eq!(names("rect"), ["rectangle"]);
         assert_eq!(names("iterm"), ["iterm2"]);
         assert_eq!(names("chrome")[0], "google-chrome");
@@ -3697,7 +4045,7 @@ echo agy
         assert!(it.installed && it.app && it.source.as_deref() == Some("cask") && it.about.as_deref() == Some("Rectangle updates itself."));
         assert_eq!(it.title.as_deref(), Some("Rectangle"));
         let z = item(zoom, None);
-        assert!(z.unavailable.as_deref().is_some_and(|a| a.contains("steps run as it's installed")) && !z.installed);
+        assert!(z.unavailable.is_none() && !z.installed && z.effects.iter().any(|e| matches!(e, crate::effects::Effect::Setting { text, .. } if text.starts_with("quits /Applications/zoom.us.app"))));
     }
 
     #[test]
@@ -3998,7 +4346,7 @@ echo agy
         assert_eq!(kept("3.6", find("iterm2"), Upgrade::No, closed), Keep::As);
         assert_eq!(kept("4.0", find("slack"), Upgrade::Newest, closed), Keep::Newer);
         assert_eq!(kept("2.0.5", find("rectangle"), Upgrade::Newest, closed), Keep::As);
-        assert_eq!(kept("7.0", find("zoom"), Upgrade::Newest, closed), Keep::As);
+        assert_eq!(kept("7.0", find("zoom"), Upgrade::Newest, closed), Keep::UpdatesItself);
         assert_eq!(kept("1.0", None, Upgrade::Newest, closed), Keep::As);
         assert_eq!(installed_versions(&mine).get("iterm2").map(String::as_str), Some("3.6"));
     }

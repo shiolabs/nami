@@ -7,11 +7,17 @@
 #   ruby --disable=gems,rubyopt cask.rb preflight|postflight <Library> <token.rb> <scratch> <staged> <appdir>
 #     The cask's preflight (or postflight) blocks and steps, run on its staged download
 #     (`staged_path`) and its apps (`appdir`), as Homebrew runs them.
+#   ruby --disable=gems,rubyopt cask.rb steps <Library> <payload.json> <scratch> <staged> <appdir>
+#     Steps of a cask from Homebrew's API (no file: `{"context": {name, token, version},
+#     "steps": [...]}`), run by Homebrew's step code on the same places.
+#
+# Steps nami does itself (src/casks/steps.rs: quitting an app, a message) are left to nami.
 
 require "rbconfig"
 
 mode, library, file, scratch, *rest = ARGV
-abort "nami's cask.rb: #{mode.inspect} isn't json, preflight or postflight" unless %w[json preflight postflight].include?(mode)
+abort "nami's cask.rb: #{mode.inspect} isn't json, preflight, postflight, steps or loads" unless %w[json preflight postflight steps loads].include?(mode)
+NAMI_OWN = %w[terminate_process warn].freeze
 
 prefix = File.join(scratch, "prefix")
 temp = File.join(scratch, "tmp")
@@ -84,11 +90,30 @@ end
 
 begin
   $LOAD_PATH.unshift(File.join(library, "Homebrew"))
+  # Ruby's bundled gems (fiddle, which Homebrew loads on a Mac, and the rest), as Homebrew's
+  # portable Ruby has them (its portable_ruby_gems): after Homebrew's own vendored gems, which
+  # come first. (`--disable=gems` leaves them out otherwise.)
+  bundled = File.join(RbConfig::CONFIG["rubylibprefix"], "gems", RbConfig::CONFIG["ruby_version"])
+  Dir[File.join(bundled, "gems", "*", "lib")].sort.each { |d| $LOAD_PATH << d }
+  Dir[File.join(bundled, "extensions", "*", RbConfig::CONFIG["ruby_version"], "*")].sort.each { |d| $LOAD_PATH << d }
   require "global"
   require "cask/cask_loader"
   require "json"
 
-  if mode == "json"
+  if mode == "loads"
+    # (nami's tests, on Linux: every file Homebrew has for a Mac, loaded, to find a library it
+    # needs that isn't here. Other errors are a Mac's own and left aside.)
+    missing = []
+    (Dir[File.join(library, "Homebrew", "{os/mac,extend/os/mac,cask}", "**", "*.rb")].sort + [File.join(library, "Homebrew", "utils/disclaim.rb")]).each do |f|
+      require f
+    rescue LoadError => e
+      missing << "#{e.path || e.message} (#{f.delete_prefix("#{library}/Homebrew/")})" unless e.path.to_s.start_with?(library)
+    rescue Exception # rubocop:disable Lint/RescueException
+      nil
+    end
+    $stdout.puts missing
+    exit(missing.empty? ? 0 : 1)
+  elsif mode == "json"
     out = rest.fetch(0)
     # As Homebrew makes its API's JSON: its places as placeholders ($HOMEBREW_PREFIX, $APPDIR),
     # for the newest macOS on Apple silicon, with each other Mac's differences as `variations`.
@@ -98,6 +123,18 @@ begin
       Cask::CaskLoader::FromPathLoader.new(file).load(config: nil).to_hash_with_variations
     end
     File.write(out, JSON.generate(hash))
+  elsif mode == "steps"
+    require "install_steps"
+    staged, appdir = rest.fetch(0), rest.fetch(1)
+    payload = JSON.parse(File.read(file))
+    c = payload.fetch("context")
+    # What Homebrew's steps read of their cask (as its cask_artifact.rb's InstallStepsContext).
+    context = Struct.new(:name, :token, :arch, :version, :staged_path, :caskroom_path, :home, :temp, :config).new(
+      c.fetch("name"), c.fetch("token"), nil, c.fetch("version"), Pathname(staged), Pathname(File.join(prefix, "Caskroom", c.fetch("token"))),
+      Pathname(Dir.home), Pathname(temp), Cask::Config.new(explicit: { appdir: appdir }),
+    )
+    steps = payload.fetch("steps").reject { |s| NAMI_OWN.include?(s["type"]) }
+    Homebrew::InstallSteps::Runner.new(context:, command: SystemCommand).run(steps, phase: :install)
   else
     staged, appdir = rest.fetch(0), rest.fetch(1)
     cask = Cask::CaskLoader::FromPathLoader.new(file).load(config: Cask::Config.new(explicit: { appdir: appdir }))
@@ -114,7 +151,12 @@ begin
       [Cask::Artifact::PostflightBlock, Cask::Artifact::PostflightSteps]
     end
     cask.artifacts.select { |a| kinds.any? { |k| a.is_a?(k) } }.each do |a|
-      a.install_phase(command: SystemCommand, verbose: true, force: false)
+      if a.is_a?(Cask::Artifact::AbstractInstallSteps)
+        steps = a.steps.reject { |s| NAMI_OWN.include?(s["type"]) }
+        Homebrew::InstallSteps::Runner.new(context: cask, command: SystemCommand).run(steps, phase: :install)
+      else
+        a.install_phase(command: SystemCommand, verbose: true, force: false)
+      end
     end
   end
 rescue SystemExit

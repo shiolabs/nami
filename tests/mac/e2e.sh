@@ -20,8 +20,9 @@
 #                                           search and info, downloaded, checked, in nami Apps
 #                                           quarantined and signed, removed and undone offline;
 #                                           cask:google-chrome (no checksum: notarized only); one
-#                                           with steps run as it's installed (Zoom), a version and
-#                                           no such cask refused; a cask's program in PATH and its
+#                                           whose steps change the home folder (86Box), a version and
+#                                           no such cask refused; Zoom, its steps said yes to, its
+#                                           installer run, its app quit, removed; a cask's program in PATH and its
 #                                           font in ~/Library/Fonts (served here, and
 #                                           font-fira-code), removed again; a cask from a tap
 #                                           (served here), asked about, pinned in nami.lock;
@@ -452,10 +453,10 @@ nami remove cask:google-chrome
 
 step "what nami doesn't install yet is refused, and nothing changes"
 cp "$uf" "$work/user.before"
-! nami install cask:zoom > "$work/casks.log" 2>&1 || fail "nami installed Zoom (it runs steps as it's installed)"
+# (86Box's steps make a folder in the home folder, outside its download and apps.)
+! nami install --yes cask:86box > "$work/casks.log" 2>&1 || fail "nami installed 86Box (its steps change the home folder)"
 cat "$work/casks.log"
-grep -q "steps run as it's installed" "$work/casks.log" || fail "no plain message for Zoom's steps"
-grep -q "nami installs casks of apps, command-line programs, fonts and installer packages" "$work/casks.log" || fail "the message doesn't say what nami installs"
+grep -q "in your home folder" "$work/casks.log" || fail "no plain message for 86Box's steps"
 ! nami install cask:rectangle@0.80 > "$work/casks.log" 2>&1 || fail "nami installed a version of a cask"
 cat "$work/casks.log"
 grep -q "only the newest version" "$work/casks.log" || fail "no plain message for a cask's version"
@@ -463,6 +464,28 @@ grep -q "only the newest version" "$work/casks.log" || fail "no plain message fo
 cat "$work/casks.log"
 grep -q "isn't one of Homebrew's casks" "$work/casks.log" || fail "no plain message for a cask that isn't there"
 cmp "$uf" "$work/user.before" || fail "a refused cask changed user.nami"
+
+step "Homebrew's Zoom: its steps shown and said yes to, its installer run, its app quit, removed"
+# Zoom's installer package opens Zoom; its cask's postflight steps quit it again, which nami
+# does itself (only the app at the path its cask names, the person's own processes).
+! nami install --yes cask:zoom > "$work/casks.log" 2>&1 || fail "nami installed Zoom with --yes alone"
+cat "$work/casks.log"
+grep -q '"name": "/Applications/zoom.us.app"' "$work/casks.log" || fail "nami didn't show Zoom's steps"
+grep -q "quits /Applications/zoom.us.app if it's open (your own), after its installer runs" "$work/casks.log" || fail "nami didn't say it quits Zoom"
+zoom=$(sed -n 's/.*nami install --yes \(cask:zoom#approved=[0-9a-f]\{40\}-[0-9a-f]\{16\}\).*/\1/p' "$work/casks.log" | head -1)
+[ -n "$zoom" ] || fail "nami didn't say how to say yes to Zoom's steps"
+cmp "$uf" "$work/user.before" || fail "Zoom, refused, changed user.nami"
+/usr/bin/time -p nami install --yes "$zoom" 2>&1 | tee "$work/casks.log" || fail "nami didn't install Zoom"
+[ -d /Applications/zoom.us.app ] || fail "no zoom.us.app in /Applications"
+grep -q "cask:zoom" "$uf" || fail "$uf doesn't list Zoom"
+grep -q "#approved" "$uf" && fail "$uf has the approval in it"
+grep -q "cask-steps:" "$HOME/.config/nami/nami.lock" || fail "nami.lock doesn't keep Zoom's steps"
+# (Its installer may open Zoom after a while, past the quit: said, not checked.)
+sleep 3
+pgrep -u "$(id -u)" -fl "/Applications/zoom.us.app/" || echo "(Zoom isn't open)"
+nami remove cask:zoom 2>&1 | tee "$work/casks.log"
+[ ! -e /Applications/zoom.us.app/Contents/MacOS/zoom.us ] || fail "Zoom is still in /Applications"
+pkill -u "$(id -u)" -f "/Applications/zoom.us.app/" || true
 
 step "a downloaded app Gatekeeper doesn't accept, from a cask with a checksum: installed, and said"
 if [ -n "$app" ]; then

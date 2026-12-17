@@ -215,6 +215,20 @@ pub(crate) fn recipe_show(root: &std::path::Path, address: &str, system: bool, j
     }
     // A tap's cask: what it does, read at the tap's newest commit (or the one said yes to); one
     // nami installs by running its file, that file, whole.
+    // One of Homebrew's casks that runs steps (or its file) as it's installed: those, whole.
+    if crate::casks::is_cask(address) && !crate::casks::is_tap_entry(address) {
+        let entry = crate::casks::split_approved(address).0;
+        if crate::casks::token(entry).and_then(crate::casks::find).is_some_and(|s| s.asks)
+            && let Some(shown) = crate::casks::show_api(entry, system)?
+        {
+            if json {
+                println!("{}", serde_json::to_string(&crate::casks::api_shown_json(entry, &shown, system))?);
+            } else {
+                print!("{}", shown.text);
+            }
+            return Ok(());
+        }
+    }
     if crate::casks::is_tap_entry(address) {
         let (entry, said) = crate::casks::split_approved(address);
         let commit = said.and_then(crate::casks::Said::parse).map(|s| s.commit);

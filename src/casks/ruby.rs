@@ -143,6 +143,33 @@ pub fn run_phase(tools: &Tools, text: &str, token: &str, phase: Phase, staged: &
     Ok(())
 }
 
+/// What Homebrew's steps know of their cask, with no file to load it from.
+#[derive(Debug, Clone)]
+pub struct StepsContext {
+    pub name: String,
+    pub token: String,
+    pub version: String,
+}
+
+/// Steps of a cask from Homebrew's API (data, steps.rs sorted them), run by Homebrew's own
+/// step code on its download (`staged`) and its apps (`appdir`), as `run_phase` runs a file's.
+#[allow(clippy::too_many_arguments)]
+pub fn run_steps(tools: &Tools, cx: &StepsContext, phase: Phase, steps: &[Value], staged: &Path, appdir: &Path, work: &Path) -> Result<()> {
+    let dir = work.join(format!("ruby-{}-steps", phase.word()));
+    let _ = crate::store::remove_tree(&dir);
+    std::fs::create_dir_all(&dir)?;
+    let payload = serde_json::json!({
+        "context": { "name": cx.name, "token": cx.token, "version": cx.version },
+        "steps": steps,
+    });
+    let (code, said) = run(tools, &payload.to_string(), &cx.token, &dir, "steps", &[staged.as_os_str().into(), appdir.as_os_str().into()], &[&dir, staged, appdir], FLIGHT_FOR)?;
+    let _ = crate::store::remove_tree(&dir);
+    if code != Some(0) {
+        bail!("{}", failed(&format!("its {} steps", phase.word()), &said));
+    }
+    Ok(())
+}
+
 /// The plain sentence of a failed run: what failed, and the last thing it said.
 fn failed(what: &str, said: &str) -> String {
     let lines = || said.lines().rev().map(str::trim);
@@ -354,6 +381,43 @@ mod tests {
         assert_eq!(p.flights, ["postflight_steps"]);
         let old = super::super::Platform { arm: true, macos: (12, 6) };
         assert!(super::super::plan(&super::super::Cask::read(&v, &old).unwrap(), &old).unwrap_err().contains("needs macOS 13 or newer"));
+    }
+
+    /// What Homebrew loads on a Mac (its os/mac and extend/os/mac files, its cask code,
+    /// utils/disclaim.rb) finds every library it needs here: fiddle above all, a gem bundled
+    /// with Ruby 4.0, not one of its own.
+    #[test]
+    fn what_homebrew_loads_on_a_mac_is_here() {
+        let Some(tools) = tools_here() else { return };
+        let dir = scratch("loads");
+        let (code, said) = run(&tools, "cask \"x\" do\nend\n", "x", &dir, "loads", &[], &[&dir], EVAL_FOR).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(code, Some(0), "missing: {said}");
+    }
+
+    /// Steps of a cask from Homebrew's API, with no file: run by Homebrew's step code on the
+    /// download and apps; nami's own (quitting an app) left to nami; a failing step that must
+    /// succeed fails the run.
+    #[test]
+    fn homebrews_steps_run_without_a_file() {
+        let Some(tools) = tools_here() else { return };
+        let dir = scratch("steps");
+        let (staged, apps) = (dir.join("unpacked"), dir.join("stage/Applications"));
+        std::fs::create_dir_all(&staged).unwrap();
+        std::fs::create_dir_all(apps.join("X.app")).unwrap();
+        let cx = StepsContext { name: "X".into(), token: "x".into(), version: "1.0".into() };
+        let steps = vec![
+            serde_json::json!({ "type": "write", "path": { "base": "staged_path", "path": "made-{{version}}" }, "content": "hi" }),
+            serde_json::json!({ "type": "run", "command": { "path": "/bin/sh" }, "args": ["-c", "echo ok > '{{appdir}}/X.app/ran'"] }),
+            serde_json::json!({ "type": "terminate_process", "name": "/Applications/Nothing.app", "match": "full" }),
+        ];
+        run_steps(&tools, &cx, Phase::Postflight, &steps, &staged, &apps, &dir).unwrap();
+        assert_eq!(std::fs::read_to_string(staged.join("made-1.0")).unwrap(), "hi");
+        assert_eq!(std::fs::read_to_string(apps.join("X.app/ran")).unwrap(), "ok\n");
+        let fails = vec![serde_json::json!({ "type": "run", "command": { "path": "/nonexistent/program" } })];
+        let e = run_steps(&tools, &cx, Phase::Postflight, &fails, &staged, &apps, &dir).unwrap_err().to_string();
+        assert!(e.starts_with("its postflight steps failed"), "{e}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A preflight and a postflight in Ruby, and steps: run on the download and the apps, as
