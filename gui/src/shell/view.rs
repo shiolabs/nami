@@ -103,7 +103,7 @@ impl Shell {
             Page::Projects | Page::History | Page::Storage => return None,
             // (On namiOS it's Apps' System, titled in the page as User is.)
             Page::Apps if !pages::store_mode() => return None,
-            Page::Apps => "System Apps".into(),
+            Page::Apps => "Apps for Everyone".into(),
             Page::Report => "Report a Problem".into(),
             Page::Requests => "Requests".into(),
             Page::Updates => "Updates".into(),

@@ -1022,7 +1022,8 @@ pub fn install_namios(disk: &str, next_to_windows: Option<u64>, person: &serde_j
     let mut cmd = nami_as_root();
     cmd.args(["install-to", disk, "--yes", "--json", "--person-stdin"]);
     match next_to_windows {
-        Some(bytes) => cmd.args(["--next-to-windows", "--size", &format!("{}M", bytes / 1_000_000)]),
+        // Rounded up: install-to refuses a size below what it needs.
+        Some(bytes) => cmd.args(["--next-to-windows", "--size", &format!("{}M", bytes.div_ceil(1_000_000))]),
         None => cmd.arg("--whole-disk"),
     };
     if let Some(s) = seed {
@@ -1150,6 +1151,80 @@ pub fn edit(file: &Path, op: serde_json::Value) -> Result<(), String> {
     }
     noted(file, before, Some(op));
     Ok(())
+}
+
+/// `edit`, on one thread that writes them in the order given; the receiver gets how it went.
+pub fn edit_in_turn(file: PathBuf, op: serde_json::Value) -> std::sync::mpsc::Receiver<Result<(), String>> {
+    use std::sync::mpsc::{Sender, channel};
+    type Job = (PathBuf, serde_json::Value, Sender<Result<(), String>>);
+    static TURN: std::sync::OnceLock<std::sync::Mutex<Sender<Job>>> = std::sync::OnceLock::new();
+    let turn = TURN.get_or_init(|| {
+        let (send, jobs) = channel::<Job>();
+        std::thread::spawn(move || {
+            for (file, op, done) in jobs {
+                let _ = done.send(edit(&file, op));
+            }
+        });
+        std::sync::Mutex::new(send)
+    });
+    let (done, written) = channel();
+    if let Ok(t) = turn.lock() {
+        let _ = t.send((file, op, done));
+    }
+    written
+}
+
+/// What `nami config json` will make of `doc` for set, unset, add and remove (others show once
+/// the file's read again).
+pub fn apply_op(doc: &mut serde_json::Value, op: &serde_json::Value) {
+    use serde_json::Value;
+    let Some((kind, body)) = op.as_object().and_then(|o| o.iter().next()) else { return };
+    let Some(path) = body["path"].as_array().filter(|p| !p.is_empty() && p.iter().all(Value::is_string)) else { return };
+    let keys: Vec<&str> = path.iter().filter_map(Value::as_str).collect();
+    let (last, under) = keys.split_last().unwrap();
+    let taking = kind == "unset" || kind == "remove";
+    let mut at = doc;
+    for key in under {
+        if !at.is_object() {
+            if taking {
+                return;
+            }
+            *at = serde_json::json!({});
+        }
+        let map = at.as_object_mut().unwrap();
+        // Taking away never makes the keys on its way.
+        if taking && !map.contains_key(*key) {
+            return;
+        }
+        at = map.entry(key.to_string()).or_insert(Value::Null);
+    }
+    if !at.is_object() {
+        if taking {
+            return;
+        }
+        *at = serde_json::json!({});
+    }
+    let map = at.as_object_mut().unwrap();
+    let value = body.get("value").cloned().unwrap_or(Value::Null);
+    match kind.as_str() {
+        "set" => {
+            map.insert(last.to_string(), value);
+        }
+        "unset" => {
+            map.remove(*last);
+        }
+        "add" => match map.entry(last.to_string()).or_insert_with(|| Value::Array(Vec::new())) {
+            Value::Array(list) if !list.contains(&value) => list.push(value),
+            Value::Array(_) => {}
+            other => *other = Value::Array(vec![value]),
+        },
+        "remove" => {
+            if let Some(Value::Array(list)) = map.get_mut(*last) {
+                list.retain(|v| *v != value);
+            }
+        }
+        _ => {}
+    }
 }
 
 pub struct Written {
@@ -2230,6 +2305,21 @@ pub fn checks() -> UnboundedReceiver<Checked> {
 #[cfg(test)]
 mod tests {
     use super::Examples;
+
+    #[test]
+    fn an_edit_shows_before_it_is_written() {
+        let mut doc = serde_json::json!({ "packages": ["gimp"], "namios": { "dock": { "on": true } } });
+        super::apply_op(&mut doc, &serde_json::json!({ "add": { "path": ["packages"], "value": "vlc" } }));
+        super::apply_op(&mut doc, &serde_json::json!({ "add": { "path": ["packages"], "value": "vlc" } }));
+        super::apply_op(&mut doc, &serde_json::json!({ "remove": { "path": ["packages"], "value": "gimp" } }));
+        super::apply_op(&mut doc, &serde_json::json!({ "set": { "path": ["namios", "keyboard", "keys"], "value": "mac" } }));
+        super::apply_op(&mut doc, &serde_json::json!({ "unset": { "path": ["namios", "dock", "on"] } }));
+        super::apply_op(&mut doc, &serde_json::json!({ "unset": { "path": ["nothing", "here"] } }));
+        assert_eq!(doc, serde_json::json!({ "packages": ["vlc"], "namios": { "dock": {}, "keyboard": { "keys": "mac" } } }));
+        let mut empty = serde_json::Value::Null;
+        super::apply_op(&mut empty, &serde_json::json!({ "set": { "path": ["hostname"], "value": "ada" } }));
+        assert_eq!(empty, serde_json::json!({ "hostname": "ada" }));
+    }
 
     #[test]
     fn what_runs_as_root_is_the_systems_own() {

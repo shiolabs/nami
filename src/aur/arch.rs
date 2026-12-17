@@ -29,6 +29,21 @@ pub struct Found {
     pub depends: Vec<String>,
 }
 
+impl Found {
+    /// `[epoch:]pkgver-pkgrel`, from its file's name.
+    pub fn version(&self) -> Option<&str> {
+        version_in_filename(&self.name, &self.filename)
+    }
+}
+
+/// The version a package file's name says: `libxss-1.2.5-1-x86_64.pkg.tar.zst` is 1.2.5-1.
+pub fn version_in_filename<'a>(name: &str, filename: &'a str) -> Option<&'a str> {
+    let rest = filename.strip_prefix(name)?.strip_prefix('-')?;
+    let rest = rest.strip_suffix(".pkg.tar.zst").or_else(|| rest.strip_suffix(".pkg.tar.xz"))?;
+    let (version, _arch) = rest.rsplit_once('-')?;
+    (version.contains('-') && !version.starts_with('-')).then_some(version)
+}
+
 #[derive(Deserialize)]
 struct Answer {
     results: Vec<Row>,
@@ -53,7 +68,8 @@ pub fn lookup(store: &Store, name: &str) -> Result<Option<Found>> {
     if let Some(db) = sync_db(store) {
         return Ok(db.packages.get(name).cloned());
     }
-    let url = format!("{SEARCH}?name={name}");
+    // (Encoded: a + in libsigc++ is a space in a query.)
+    let url = format!("{SEARCH}?name={}", super::query_value(name));
     let text = with_retries(|| store.http().get(&url).call(), &format!("asking archlinux.org about {name}"))?.into_string()?;
     let answer: Answer = serde_json::from_str(&text).with_context(|| format!("reading archlinux.org's answer about {name}"))?;
     Ok(pick(answer.results, name))
@@ -161,20 +177,44 @@ pub fn sync_db(store: &Store) -> Option<&'static SyncDb> {
     .as_ref()
 }
 
+static CACHED_LISTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Take Arch's package lists as nami's cache has them, whatever their age: for a run whose
+/// nami.lock pins every Arch package (`--locked`, offline), where fresher lists change nothing.
+#[allow(dead_code)] // (for apply --locked, which calls it before any AUR package is made)
+pub fn use_cached_lists() {
+    CACHED_LISTS.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 fn load_sync_db(store: &Store) -> Result<SyncDb> {
     let dir = store.cache_dir().join("arch-db");
     fs::create_dir_all(&dir)?;
     let mut db = SyncDb::default();
+    let cached_only = CACHED_LISTS.load(std::sync::atomic::Ordering::Relaxed);
     for repo in REPOS {
         let file = dir.join(format!("{repo}.db"));
-        let fresh = fs::metadata(&file).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age < std::time::Duration::from_secs(24 * 3600));
+        let age = fs::metadata(&file).and_then(|m| m.modified()).ok().map(|t| t.elapsed().unwrap_or_default());
+        let fresh = age.is_some_and(|a| cached_only || a < std::time::Duration::from_secs(24 * 3600));
         if !fresh {
             let url = format!("https://archive.archlinux.org/repos/last/{repo}/os/x86_64/{repo}.db");
-            let mut data = Vec::new();
-            with_retries(|| store.http().get(&url).call(), &format!("fetching {url}"))?.into_reader().take(256 << 20).read_to_end(&mut data)?;
-            let tmp = dir.join(format!(".{repo}.db-{}", std::process::id()));
-            fs::write(&tmp, &data)?;
-            fs::rename(&tmp, &file)?;
+            // With a copy to fall back on, one try: offline, a run isn't held up by retries.
+            let fetched = (|| -> Result<()> {
+                let response = match age {
+                    Some(_) => store.http().get(&url).call().with_context(|| format!("fetching {url}"))?,
+                    None => with_retries(|| store.http().get(&url).call(), &format!("fetching {url}"))?,
+                };
+                let mut data = Vec::new();
+                response.into_reader().take(256 << 20).read_to_end(&mut data)?;
+                let tmp = dir.join(format!(".{repo}.db-{}", std::process::id()));
+                fs::write(&tmp, &data)?;
+                fs::rename(&tmp, &file)?;
+                Ok(())
+            })();
+            match (fetched, age) {
+                (Ok(()), _) => {}
+                (Err(e), Some(age)) => crate::say!("Arch's {repo} package list: {}; using the one from {} days ago", super::onarch::short_reason(&e), age.as_secs() / 86400),
+                (Err(e), None) => return Err(e),
+            }
         }
         db.add_repo(&fs::read(&file)?).with_context(|| format!("reading Arch's {repo} package list"))?;
     }
@@ -234,12 +274,31 @@ pub fn parse_pkginfo(text: &str) -> PkgInfo {
     out
 }
 
+/// That a package's .PKGINFO is the package its address names: its name and its version.
+pub fn check_pkginfo(address: &str, info: &PkgInfo) -> Result<()> {
+    let (name, file) = parse_url(address).with_context(|| format!("{address} isn't a package in archive.archlinux.org"))?;
+    ensure!(info.name == name, "{address} is {}, not {name}", info.name);
+    let want = version_in_filename(name, file).with_context(|| format!("{file} names no version"))?;
+    ensure!(info.version == want, "{address} is {name} {}, not {want}: it wasn't used", info.version);
+    Ok(())
+}
+
 /// A package file's reader of its tar, by its name.
 pub fn tar_reader<'a>(file: &str, data: &'a [u8]) -> Result<Box<dyn Read + 'a>> {
+    decompress(file, data)
+}
+
+/// The same, read from the package file at `path` a block at a time: a package of several
+/// GB isn't held in memory.
+pub fn tar_reader_at(file: &str, path: &std::path::Path) -> Result<Box<dyn Read>> {
+    decompress(file, std::io::BufReader::new(fs::File::open(path).with_context(|| format!("opening {}", path.display()))?))
+}
+
+fn decompress<'a>(file: &str, r: impl std::io::BufRead + 'a) -> Result<Box<dyn Read + 'a>> {
     Ok(if file.ends_with(".zst") {
-        Box::new(zstd::stream::read::Decoder::new(data)?)
+        Box::new(zstd::stream::read::Decoder::with_buffer(r)?)
     } else if file.ends_with(".xz") {
-        Box::new(liblzma::read::XzDecoder::new_multi_decoder(data))
+        Box::new(liblzma::bufread::XzDecoder::new_multi_decoder(r))
     } else {
         bail!("{file}: nami opens .pkg.tar.zst and .pkg.tar.xz")
     })
@@ -247,8 +306,17 @@ pub fn tar_reader<'a>(file: &str, data: &'a [u8]) -> Result<Box<dyn Read + 'a>> 
 
 /// One file of a package, by its path in it.
 pub fn file_in(file: &str, data: &[u8], path: &str) -> Result<Option<Vec<u8>>> {
+    file_from(tar_reader(file, data)?, path)
+}
+
+/// One file of the package file at `at`, by its path in it, read as it streams by.
+pub fn file_at(file: &str, at: &std::path::Path, path: &str) -> Result<Option<Vec<u8>>> {
+    file_from(tar_reader_at(file, at)?, path)
+}
+
+fn file_from(r: Box<dyn Read + '_>, path: &str) -> Result<Option<Vec<u8>>> {
     let mut out = None;
-    crate::deb::each_entry(tar_reader(file, data)?, |e, r| {
+    crate::deb::each_entry(r, |e, r| {
         if e.path == path && out.is_none() {
             let mut buf = Vec::new();
             r.take(64 << 20).read_to_end(&mut buf)?;
@@ -259,12 +327,49 @@ pub fn file_in(file: &str, data: &[u8], path: &str) -> Result<Option<Vec<u8>>> {
     Ok(out)
 }
 
-/// The Arch Linux keyring's keys that may sign packages: archlinux.gpg's, less those in
-/// archlinux-revoked.
-pub fn keyring_keys(gpg: &[u8], revoked: &str) -> Result<Vec<crate::openpgp::Key>> {
+/// How many of Arch's master keys must certify a packager's key, as pacman-key sets gpg up
+/// (archlinux-trusted gives them marginal trust; three marginals make a key valid).
+const MASTERS_NEEDED: usize = 3;
+
+/// The Arch Linux keyring's keys that may sign packages, as pacman trusts them: the master
+/// keys archlinux-trusted lists, and the packager keys three of them certify; none that
+/// archlinux-revoked lists. archlinux.gpg alone vouches for nothing: any key could be in it.
+pub fn keyring_keys(gpg: &[u8], revoked: &str, trusted: &str) -> Result<Vec<crate::openpgp::Key>> {
     let gone: Vec<String> = revoked.split_whitespace().map(|f| f.to_uppercase()).collect();
+    // `FINGERPRINT:4:` lines.
+    let masters: Vec<String> = trusted.lines().filter_map(|l| l.split(':').next()).map(|f| f.trim().to_uppercase()).filter(|f| f.len() == 40 && !gone.contains(f)).collect();
     let keys = crate::openpgp::keys(gpg).context("reading the Arch Linux keyring")?;
-    Ok(keys.into_iter().filter(|k| !gone.contains(&k.fingerprint.to_uppercase()) && k.primary.as_ref().is_none_or(|p| !gone.contains(&p.to_uppercase()))).collect())
+    let master_keys: Vec<crate::openpgp::Key> = keys.iter().filter(|k| k.primary.is_none() && masters.contains(&k.fingerprint) && k.revoked.is_none()).cloned().collect();
+    let certified = crate::openpgp::certifications(gpg, &master_keys).context("reading the Arch Linux keyring's certifications")?;
+    let valid = |fp: &str| !gone.iter().any(|g| g == fp) && (masters.iter().any(|m| m == fp) || certified.get(fp).is_some_and(|by| by.len() >= MASTERS_NEEDED));
+    // A subkey is its primary's: valid when that is, and not revoked itself.
+    Ok(keys
+        .into_iter()
+        .filter(|k| match &k.primary {
+            Some(p) => valid(&p.to_uppercase()) && !gone.contains(&k.fingerprint.to_uppercase()),
+            None => valid(&k.fingerprint.to_uppercase()),
+        })
+        .collect())
+}
+
+/// The keys of archlinux-keyring's package file at `at`, as keyring_keys takes them.
+pub fn keyring_at(file: &str, at: &std::path::Path) -> Result<Vec<crate::openpgp::Key>> {
+    let dir = "usr/share/pacman/keyrings";
+    let mut parts: BTreeMap<&str, Vec<u8>> = BTreeMap::new();
+    crate::deb::each_entry(tar_reader_at(file, at)?, |e, r| {
+        for name in ["archlinux.gpg", "archlinux-revoked", "archlinux-trusted"] {
+            if e.path == format!("{dir}/{name}") {
+                let mut buf = Vec::new();
+                r.take(64 << 20).read_to_end(&mut buf)?;
+                parts.insert(name, buf);
+            }
+        }
+        Ok(())
+    })?;
+    let gpg = parts.get("archlinux.gpg").context("archlinux-keyring has no archlinux.gpg")?;
+    let trusted = parts.get("archlinux-trusted").context("archlinux-keyring has no archlinux-trusted")?;
+    let revoked = parts.get("archlinux-revoked").cloned().unwrap_or_default();
+    keyring_keys(gpg, &String::from_utf8_lossy(&revoked), &String::from_utf8_lossy(trusted))
 }
 
 /// Fetched packages by address: where each is in the store, and its sha256.
@@ -292,9 +397,8 @@ pub fn fetch(store: &Store, address: &str, want: Option<&str>, keyring: &mut dyn
         let sig_url = format!("{address}.sig");
         let mut sig = Vec::new();
         with_retries(|| store.http().get(&sig_url).call(), &format!("fetching {sig_url}"))?.into_reader().take(1 << 16).read_to_end(&mut sig)?;
-        let data = fs::read(store.phys(&got.0))?;
         let keys = keyring()?;
-        let by = crate::openpgp::verify_detached(&keys, &data, &sig).map_err(|e| anyhow::anyhow!("{file}'s signature isn't good: {e:#}; it wasn't used"))?;
+        let by = crate::openpgp::verify_detached_file(&keys, &store.phys(&got.0), &sig).map_err(|e| anyhow::anyhow!("{file}'s signature isn't good: {e:#}; it wasn't used"))?;
         Some(by)
     };
     Ok(Fetched { store_path: got.0, signed_by })
@@ -322,6 +426,68 @@ pub fn pinned(downloads: &[crate::lock::Download]) -> BTreeMap<String, crate::lo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn versions_from_file_names_and_pkginfo() {
+        assert_eq!(version_in_filename("libxss", "libxss-1.2.5-1-x86_64.pkg.tar.zst"), Some("1.2.5-1"));
+        assert_eq!(version_in_filename("go", "go-2:1.26.0-1-x86_64.pkg.tar.zst"), Some("2:1.26.0-1"));
+        assert_eq!(version_in_filename("mailcap", "mailcap-2.1-1-any.pkg.tar.xz"), Some("2.1-1"));
+        assert_eq!(version_in_filename("lib", "libxss-1.2.5-1-x86_64.pkg.tar.zst"), None, "another package's");
+        assert_eq!(version_in_filename("libxss", "libxss-1-x86_64.pkg.tar.zst"), None, "no pkgrel");
+        let f = Found { name: "go".into(), filename: "go-2:1.26.0-1-x86_64.pkg.tar.zst".into(), provides: vec![], depends: vec![] };
+        assert_eq!(f.version(), Some("2:1.26.0-1"));
+        let u = url("libxss", "libxss-1.2.5-1-x86_64.pkg.tar.zst");
+        let info = |v: &str| PkgInfo { name: "libxss".into(), version: v.into(), ..Default::default() };
+        assert!(check_pkginfo(&u, &info("1.2.5-1")).is_ok());
+        let e = check_pkginfo(&u, &info("1.2.4-1")).unwrap_err();
+        assert!(e.to_string().contains("is libxss 1.2.4-1, not 1.2.5-1"), "{e}");
+        assert!(check_pkginfo(&u, &PkgInfo { name: "evil".into(), version: "1.2.5-1".into(), ..Default::default() }).is_err());
+    }
+
+    #[test]
+    fn a_package_file_is_read_as_it_streams() {
+        let tar = crate::deb::tests::tar(&[(".PKGINFO", b'0', b"pkgname = x\npkgver = 1-1\n", 0o644), ("usr/bin/x", b'0', b"#!/bin/sh\n", 0o755)]);
+        let dir = std::env::temp_dir().join(format!("nami-arch-stream-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let zst = dir.join("x-1-1-x86_64.pkg.tar.zst");
+        fs::write(&zst, zstd::encode_all(&tar[..], 3).unwrap()).unwrap();
+        let info = parse_pkginfo(&String::from_utf8(file_at("x-1-1-x86_64.pkg.tar.zst", &zst, ".PKGINFO").unwrap().unwrap()).unwrap());
+        assert_eq!((info.name.as_str(), info.version.as_str()), ("x", "1-1"));
+        assert_eq!(file_at("x-1-1-x86_64.pkg.tar.zst", &zst, "usr/bin/x").unwrap().unwrap(), b"#!/bin/sh\n");
+        assert_eq!(file_at("x-1-1-x86_64.pkg.tar.zst", &zst, "nothing").unwrap(), None);
+        let mut xz = Vec::new();
+        liblzma::read::XzEncoder::new(&tar[..], 6).read_to_end(&mut xz).unwrap();
+        let xzf = dir.join("x-1-1-x86_64.pkg.tar.xz");
+        fs::write(&xzf, &xz).unwrap();
+        assert!(file_at("x-1-1-x86_64.pkg.tar.xz", &xzf, ".PKGINFO").unwrap().is_some());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The real archlinux-keyring, when NAMI_TEST_ARCH_KEYRING names its package file: every
+    /// packager key that signs is one three master keys certify.
+    #[test]
+    fn the_real_arch_keyring() {
+        let Some(path) = std::env::var_os("NAMI_TEST_ARCH_KEYRING") else { return };
+        let path = std::path::PathBuf::from(path);
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let keys = keyring_at(&name, &path).unwrap();
+        let all = {
+            let gpg = file_at(&name, &path, "usr/share/pacman/keyrings/archlinux.gpg").unwrap().unwrap();
+            crate::openpgp::keys(&gpg).unwrap()
+        };
+        let primaries = |ks: &[crate::openpgp::Key]| ks.iter().filter(|k| k.primary.is_none()).count();
+        eprintln!("{} of {} primary keys trusted", primaries(&keys), primaries(&all));
+        assert!(primaries(&keys) > 20 && primaries(&keys) < primaries(&all));
+        // NAMI_TEST_ARCH_SIGNERS: the keys real packages' signatures name, each one trusted.
+        for fp in std::env::var("NAMI_TEST_ARCH_SIGNERS").unwrap_or_default().split_whitespace() {
+            assert!(keys.iter().any(|k| k.fingerprint.ends_with(fp)), "{fp} isn't trusted");
+        }
+        // NAMI_TEST_ARCH_PACKAGE: a package file with its .sig beside it, which verifies.
+        if let Some(pkg) = std::env::var_os("NAMI_TEST_ARCH_PACKAGE") {
+            let sig = fs::read(format!("{}.sig", pkg.to_string_lossy())).unwrap();
+            eprintln!("signed by {}", crate::openpgp::verify_detached_file(&keys, std::path::Path::new(&pkg), &sig).unwrap());
+        }
+    }
 
     #[test]
     fn addresses_and_package_info() {

@@ -323,6 +323,60 @@ pub(crate) fn rollback(profiles: &Profiles, generation: Option<u64>) -> Result<(
     Ok(())
 }
 
+/// Arch's packages pacman fetched for AUR builds (cache/arch-packages), unused for a week: each
+/// is fetched again, checked, if a build needs it. And what a nami that stopped part way left:
+/// `.aur-<pid>-…`, `.arch-layout-<pid>-…`, `.download-<pid>-…`, `.git-<pid>-…` of a process
+/// that isn't running. (Files, bytes) freed.
+pub(crate) fn prune_build_cache(cache: &std::path::Path) -> (usize, u64) {
+    let week = std::time::Duration::from_secs(7 * 86400);
+    let mut freed = (0usize, 0u64);
+    let mut gone = |p: &std::path::Path| {
+        let size = size_of(p);
+        let removed = if p.is_dir() && !p.is_symlink() { crate::store::remove_tree(p).is_ok() } else { std::fs::remove_file(p).is_ok() };
+        if removed {
+            freed = (freed.0 + 1, freed.1 + size);
+        }
+    };
+    for e in std::fs::read_dir(cache.join("arch-packages")).into_iter().flatten().flatten() {
+        let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > week);
+        if old && e.file_type().is_ok_and(|t| t.is_file()) {
+            gone(&e.path());
+        }
+    }
+    for dir in [cache.to_path_buf(), cache.join("sources")] {
+        for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            if let Some(pid) = e.file_name().to_str().and_then(left_by)
+                && !process_alive(pid)
+            {
+                gone(&e.path());
+            }
+        }
+    }
+    freed
+}
+
+/// The process a temporary file or directory of nami's is from, by its name.
+fn left_by(name: &str) -> Option<i32> {
+    const KINDS: [&str; 7] = [".aur-", ".aur-layout-", ".aur-arch-", ".aur-arch-dep-", ".arch-layout-", ".download-", ".git-"];
+    KINDS.iter().find_map(|k| {
+        let pid = name.strip_prefix(k)?.split('-').next()?;
+        (!pid.is_empty() && pid.len() <= 7 && pid.bytes().all(|b| b.is_ascii_digit())).then(|| pid.parse().ok()).flatten().filter(|p| *p > 0)
+    })
+}
+
+fn size_of(p: &std::path::Path) -> u64 {
+    match std::fs::symlink_metadata(p) {
+        Ok(m) if m.is_dir() => std::fs::read_dir(p).into_iter().flatten().flatten().map(|e| size_of(&e.path())).sum(),
+        Ok(m) => m.len(),
+        Err(_) => 0,
+    }
+}
+
+fn process_alive(pid: i32) -> bool {
+    // (EPERM: it's someone else's, and running.)
+    unsafe { libc::kill(pid, 0) == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) }
+}
+
 pub(crate) fn gc(store: &Store, profiles: &Profiles, old: bool, keep: Option<usize>, older_than: Option<String>, now: bool) -> Result<()> {
     let policy = profile::Prune {
         all: old,
@@ -339,9 +393,11 @@ pub(crate) fn gc(store: &Store, profiles: &Profiles, old: bool, keep: Option<usi
     let paint = style::out();
     let changes: Vec<String> = removed.iter().map(u64::to_string).collect();
     let went = (!removed.is_empty()).then(|| format!("{} {} removed", if removed.len() == 1 { "change" } else { "changes" }, tell::and_list(&changes)));
+    let (_, cache_bytes) = prune_build_cache(&store.cache_dir());
     if profiles.is_system() {
         let (paths, bytes) = store.gc(&profile::all_roots(&store)?)?;
-        let mut said = if paths == 0 { vec!["✓ Nothing to free · everything kept is in use".to_string()] } else { vec![format!("✓ Freed {}", tell::size(bytes)), format!("{} no longer used", tell::count(paths, "package", "packages"))] };
+        let bytes = bytes + cache_bytes;
+        let mut said = if paths == 0 && bytes == 0 { vec!["✓ Nothing to free · everything kept is in use".to_string()] } else { vec![format!("✓ Freed {}", tell::size(bytes)), format!("{} no longer used", tell::count(paths, "package", "packages"))] };
         said.extend(went);
         println!("{}", paint.line(&said.join(" · ")));
     } else {
@@ -350,5 +406,41 @@ pub(crate) fn gc(store: &Store, profiles: &Profiles, old: bool, keep: Option<usi
         println!("{}", paint.line(&said.join(" · ")));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gc_prunes_the_build_cache() {
+        let cache = std::env::temp_dir().join(format!("nami-gc-cache-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&cache);
+        std::fs::create_dir_all(cache.join("arch-packages")).unwrap();
+        std::fs::create_dir_all(cache.join("sources")).unwrap();
+        let old = cache.join("arch-packages/old-1-1-x86_64.pkg.tar.zst");
+        std::fs::write(&old, b"0123456789").unwrap();
+        let month_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(30 * 86400);
+        std::fs::File::options().write(true).open(&old).unwrap().set_modified(month_ago).unwrap();
+        std::fs::write(cache.join("arch-packages/new-1-1-x86_64.pkg.tar.zst"), b"x").unwrap();
+        // A process that's gone: one that ran and was waited for.
+        let dead = std::process::Command::new("true").spawn().and_then(|mut c| c.wait().map(|_| c.id())).unwrap();
+        let me = std::process::id();
+        for d in [format!(".aur-{dead}-0123456789ab"), format!(".arch-layout-{dead}-x"), format!(".aur-{me}-0123456789ab"), ".git-source-123456".into(), "arch-db".into()] {
+            std::fs::create_dir_all(cache.join(&d).join("inner")).unwrap();
+        }
+        std::fs::write(cache.join(format!("sources/.download-{dead}-abcdef12")), b"half").unwrap();
+        std::fs::write(cache.join("sources/abc-foo.tar.gz"), b"kept").unwrap();
+        let (n, bytes) = prune_build_cache(&cache);
+        assert_eq!((n, bytes), (4, 14));
+        let mut left: Vec<String> = std::fs::read_dir(&cache).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        left.sort();
+        assert_eq!(left, [format!(".aur-{me}-0123456789ab"), ".git-source-123456".to_string(), "arch-db".into(), "arch-packages".into(), "sources".into()]);
+        assert!(!old.exists() && cache.join("arch-packages/new-1-1-x86_64.pkg.tar.zst").exists());
+        assert!(cache.join("sources/abc-foo.tar.gz").exists());
+        assert_eq!(left_by(".aur-layout-123-foo"), Some(123));
+        assert_eq!(left_by(".git-0123456789abcdef"), None, "a hash, not a process");
+        std::fs::remove_dir_all(&cache).unwrap();
+    }
 }
 

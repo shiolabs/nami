@@ -22,7 +22,7 @@ If you've run a command once before, `,` uses the same package again without
 asking.
 
 **The launcher.** When you search for a command-line tool, Ctrl+Enter runs it
-once in a terminal ("Run once in Terminal") instead of installing it.
+once in a terminal ("Run Once in Terminal") instead of installing it.
 
 ## How it works
 
@@ -47,7 +47,7 @@ once in a terminal ("Run once in Terminal") instead of installing it.
   anyone's apps. The second time it starts at once, with no catalog read and
   no download.
 - **Cleanup.** A package you ran once stays in the store until the next
-  cleanup (`nami gc`, or Settings → Storage → Free up space), then it goes.
+  cleanup (`nami gc`, or Settings › General › Storage › Clean Up Now), then it goes.
   It is never kept forever. While it's running, it's held, so a cleanup in
   the meantime doesn't pull it out from under you.
 - **No admin needed.** Anyone can run things once, without sudo. nami's

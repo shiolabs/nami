@@ -455,7 +455,7 @@ pub fn start(root: &Path, file: &Path, args: &[OsString]) -> Result<i32> {
     }
     let mode = file.metadata()?.permissions().mode();
     if mode & 0o100 == 0 {
-        let text = format!("“{name}” isn't marked as a program yet, as with anything downloaded. Start only programs from people you trust.\n\nMark it as a program and start it?");
+        let text = format!("“{name}” isn't marked as a program yet. Downloaded files aren't marked as programs. Start only programs from people you trust.\n\nMark it as a program and start it?");
         if !ask(&format!("Start {name}?"), &text, "Start") {
             return Ok(1);
         }

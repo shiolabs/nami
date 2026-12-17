@@ -428,7 +428,7 @@ pub(crate) enum Command {
     ///
     /// namiOS backs up each person's home every hour (kept hourly for a day, daily
     /// for a month, weekly after), on this computer and onto a drive when one's
-    /// chosen: `namios: backups:` in your user.nami.yaml (Settings → Backups).
+    /// chosen: `namios: backups:` in your user.nami.yaml (Settings › Backups).
     Backup {
         #[command(subcommand)]
         command: backup::BackupCommand,
@@ -450,11 +450,11 @@ pub(crate) enum Command {
     /// Control the namiOS desktop from scripts
     ///
     /// The namiOS desktop from the command line, for scripts and agents: what Control Center does
-    /// (sound, brightness, Wi-Fi, Bluetooth, Do Not Disturb, dark or light, Night Shift), Settings'
+    /// (sound, brightness, Wi-Fi, Bluetooth, Do Not Disturb, dark or light, Night Light), Settings'
     /// pages, screenshots, windows, notifications and locking (--json for JSON)
     ///
     /// It asks the desktop running in this session (namiOS), which does it as its own switches
-    /// do; what's kept (look, Night Shift, Do Not Disturb, wallpaper) goes into your user.nami.yaml.
+    /// do; what's kept (look, Night Light, Do Not Disturb, wallpaper) goes into your user.nami.yaml.
     Desktop(desktop_ctl::DesktopArgs),
     /// Keep or undo what apps changed in their settings
     ///

@@ -1,7 +1,13 @@
 # NVIDIA's own driver, as Ubuntu's "Additional Drivers" puts it on: the
 # desktop (niri, on Wayland) draws with the card, and CUDA and nvidia-smi
-# work. `- nvidia` (next to namios) in system.nami.yaml. A computer without
-# an NVIDIA card starts as before: nothing here loads without one.
+# work. `- nvidia` (next to namios) in system.nami.yaml: namiOS writes it there
+# itself when it's installed on a computer with one of these cards, and offers
+# it once to one installed before. A computer without an NVIDIA card starts as
+# before: nothing here loads without one.
+#
+# A laptop with Intel or AMD graphics beside the card keeps its desktop on those
+# (the card sleeps meanwhile); apps that ask for the faster card (games,
+# Blender: PrefersNonDefaultGPU) get NVIDIA's when namiOS starts them.
 #
 # The driver is NVIDIA's 595, for cards from Turing on (GTX 16xx, RTX 20xx
 # and newer, Quadro T and RTX A), with NVIDIA's open kernel modules,
@@ -32,6 +38,8 @@ drivers:
     - egl-wayland2
     - egl-gbm
     - egl-x11
+    # Video decoding on the card for browsers and video players (VA-API, by NVDEC).
+    - nvidia-vaapi-driver
   # Their 32-bit builds, for 32-bit programs (most of Steam's games):
   # part of the same driver, so nothing more is built.
   graphics-32bit:

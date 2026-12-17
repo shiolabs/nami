@@ -460,7 +460,7 @@ pub fn makepkg(builder: &Builder, index: &Index, pkgname: &str, version: &str, a
 /// How many jobs a PKGBUILD's build runs at once: a core each, as long as each has 2 GiB of
 /// the memory nami may use (its cgroup's limit, else the computer's), as a C++ compiler or a
 /// linker can take. (A container of 8 GiB on 16 cores: 4.)
-fn build_jobs() -> usize {
+pub(crate) fn build_jobs() -> usize {
     let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
     jobs_for(cores, memory_limit())
 }

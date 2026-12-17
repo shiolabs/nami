@@ -61,7 +61,8 @@ pub fn resolve_remote(builder: &Builder, store: &Store, spec: &str, rev: Option<
 
 pub fn resolve(builder: &Builder, index: &Index, base: &Path, attr: &str) -> Result<Entry> {
     if crate::aur::is_aur(attr) {
-        return Ok(crate::aur::resolve(builder, index, attr, None, &[])?.0);
+        // (Nothing said yes to here: asked about in a terminal, else refused.)
+        return Ok(crate::aur::resolve_asking(builder, index, attr, None, &[], &crate::aur::Asking::here("", false, true))?.0);
     }
     if crate::langs::is_lang(attr) {
         return Ok(crate::langs::resolve(builder, index, attr, None, &[])?.0);

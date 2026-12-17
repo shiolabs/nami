@@ -498,7 +498,7 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
         (n, 0) => format!("Your {n} app{} and your settings come along. namiOS sets you up from the same user.nami.yaml.", if n == 1 { "" } else { "s" }),
         (n, t) => format!("Your {n} app{}, this computer's {t}, and your settings come along. namiOS sets you up from the same files.", if n == 1 { "" } else { "s" }),
     };
-    let mut page = div().flex().flex_col().gap(px(crate::look::shape::GAP)).child(crate::ui::intro("namiOS is the operating system built on nami, with a desktop of its own. It's set up from the same files nami uses here."));
+    let mut page = div().flex().flex_col().gap(px(crate::look::shape::GAP)).child(crate::ui::intro("namiOS is a declarative Linux distribution built on nami, with a desktop of its own. It's set up from the same files nami uses here."));
     if preview {
         page = page.child(
             div()
@@ -522,7 +522,7 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                 .flex()
                 .flex_col()
                 .gap(px(12.))
-                .child(point("setup", "Set Up From Files", "This computer, your account and your projects are each described in a file. Change a line and it's done, and you can always go back to an earlier version.".into()))
+                .child(point("setup", "Set Up From Files", "This computer, your account and your projects are each described in a file. Change a line and it's done. You can go back to any earlier version.".into()))
                 .child(point("apps", "Ready to Use", "A desktop, apps and settings that are chosen to work together, with updates you can undo.".into()))
                 .child(point("check", "Your Apps Come Along", apps)),
         ),
@@ -532,7 +532,7 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
 
     page = page.child(
         crate::look::module().flex().flex_col().gap(px(10.)).p(px(16.)).child(title("Your Files"))
-            .child(muted("Your documents, photos and other files aren't added to the USB drive. After namiOS is set up, open Settings > Transfer Your Files to copy them from your old disk or from a backup."))
+            .child(muted("Your documents, photos and other files aren't added to the USB drive. After namiOS is set up, open Settings › Transfer Your Files to copy them from your old disk or from a backup."))
             .child(muted("If namiOS will replace this system, back up your files to another disk first."))
             .children(crate::os::page_named("backups").map(|backups| div().flex().child(button("move-backups", "Back Up Now…", false, true).on_click(cx.listener(move |g, _, w, cx| g.go(backups, w, cx)))))),
     );
@@ -556,7 +556,7 @@ fn usb_part(g: &mut Shell, linux: &str, cx: &mut Context<Shell>) -> Div {
     if matches!(m.usb, Work::Done) {
         return part
             .child(div().flex().items_center().gap(px(8.)).child(glyph("check", 16., color::good())).child(div().text_size(px(text::BODY)).font_weight(FontWeight::MEDIUM).child("Your namiOS USB drive is ready.")))
-            .child(muted("Restart the computer and choose the USB drive as it starts (often with F12, F10 or Esc), then click Install namiOS. Your apps and settings are set up when namiOS first starts from the disk."))
+            .child(muted("Restart the computer and choose the USB drive as it starts (often with F12, F10, F9 or Esc), then click Install namiOS. Your apps and settings are set up when namiOS first starts from the disk."))
             .child(div().flex().child(button("move-usb-another", "Make Another", false, true).on_click(cx.listener(|g, _, _, cx| {
                 g.move_to.usb = Work::Idle;
                 cx.notify();

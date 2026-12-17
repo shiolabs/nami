@@ -1,7 +1,7 @@
 //! `nami desktop`: everything Control Center does, from the command line, for scripts and
 //! agents. It asks the running namiOS desktop over its socket ($XDG_RUNTIME_DIR/nami-desktop.sock,
 //! the person's alone), which does it the way its own switches do:
-//! what's kept (dark or light, Night Shift, Do Not Disturb, the wallpaper) is written to your
+//! what's kept (dark or light, Night Light, Do Not Disturb, the wallpaper) is written to your
 //! user.nami.yaml as Control Center and Settings write it.
 
 use std::io::{BufRead, BufReader, Write};
@@ -57,7 +57,7 @@ pub enum Night {
 
 #[derive(Subcommand)]
 pub enum DesktopCommand {
-    /// Everything at once: sound, screens, network, Bluetooth, Do Not Disturb, look, Night Shift, battery, windows
+    /// Everything at once: sound, screens, network, Bluetooth, Do Not Disturb, look, Night Light, battery, windows
     Status,
     /// The sound's volume: show it, or set it (40, +5, -5)
     #[command(allow_negative_numbers = true)]
@@ -99,7 +99,7 @@ pub enum DesktopCommand {
     },
     /// Light or dark (or auto: by the sun), as Control Center's Dark switch sets it; kept in your user.nami.yaml
     Look { look: Option<Look> },
-    /// Night Shift: off, on (always) or sunset (sunset to sunrise); kept in your user.nami.yaml
+    /// Night Light: off, on (always) or sunset (sunset to sunrise); kept in your user.nami.yaml
     Night {
         when: Option<Night>,
         /// How warm, in kelvin (2500 warmest, 5000 least)
@@ -405,7 +405,7 @@ pub fn words(command: &DesktopCommand, a: &Value) -> Vec<String> {
             rows.push(("Bluetooth".into(), bluetooth(&a["bluetooth"])));
             rows.push(("Do Not Disturb".into(), dnd(&a["do_not_disturb"])));
             rows.push(("Look".into(), look(&a["appearance"])));
-            rows.push(("Night Shift".into(), night(&a["night_shift"])));
+            rows.push(("Night Light".into(), night(&a["night_shift"])));
             if let Some(b) = a["battery"].as_object() {
                 rows.push(("Battery".into(), format!("{}% · {}", b.get("percent").cloned().unwrap_or_default(), b.get("status").and_then(Value::as_str).unwrap_or_default())));
             }
@@ -463,8 +463,8 @@ pub fn words(command: &DesktopCommand, a: &Value) -> Vec<String> {
         DesktopCommand::Dnd { .. } => vec![format!("✓ Do Not Disturb is {}", lower_first(&dnd(a)))],
         DesktopCommand::Look { look: Some(_) } => vec![format!("✓ {} · {kept}", look(a))],
         DesktopCommand::Look { look: None } => one("Look", look(a)),
-        DesktopCommand::Night { when: None, warmth: None } => one("Night Shift", night(a)),
-        DesktopCommand::Night { .. } => vec![format!("✓ Night Shift is {} · {kept}", lower_first(&night(a)))],
+        DesktopCommand::Night { when: None, warmth: None } => one("Night Light", night(a)),
+        DesktopCommand::Night { .. } => vec![format!("✓ Night Light is {} · {kept}", lower_first(&night(a)))],
         DesktopCommand::Wallpaper { picture: Some(_) } => vec![format!("✓ The wallpaper is {} · {kept}", s(&a["wallpaper"]))],
         DesktopCommand::Wallpaper { picture: None } => one("Wallpaper", s(&a["wallpaper"])),
         DesktopCommand::Settings { .. } => vec![format!("✓ Opened Settings{}", a["page"].as_str().filter(|p| !p.is_empty()).map(|p| format!(" · {p}")).unwrap_or_default())],
@@ -587,6 +587,6 @@ mod tests {
         let status = words(&DesktopCommand::Status, &json!({ "sound": { "volume": 40, "muted": false, "output": { "name": "Speakers" } }, "wifi": { "available": true, "on": false }, "bluetooth": { "available": false }, "do_not_disturb": { "on": false }, "appearance": { "look": "dark" }, "night_shift": { "when": "sunset", "warmth": 4000 }, "windows": [] }));
         assert_eq!(status[0], "This desktop");
         assert_eq!(status[1], "  Sound           40% · Speakers");
-        assert!(status.contains(&"  Night Shift     Sunset to Sunrise · 4000K".to_string()), "{status:?}");
+        assert!(status.contains(&"  Night Light     Sunset to Sunrise · 4000K".to_string()), "{status:?}");
     }
 }

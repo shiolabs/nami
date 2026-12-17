@@ -27,7 +27,7 @@ runtime-deps:
   - libxkbcommon
 install: |
   install -Dm755 nami-gui $out/bin/nami-gui
-  # namiOS's desktop (x86_64's alone: namiOS is made for x86_64).
+  # namiOS's desktop (where it was built with namiOS's part).
   if [ -e nami-desktop ]; then
     install -Dm755 nami-desktop $out/bin/nami-desktop
   fi
@@ -46,7 +46,7 @@ install: |
   cat > $out/share/applications/nami-gui-other-linux.desktop <<'EOF'
   [Desktop Entry]
   Type=Application
-  Name=nami (as on Other Distributions)
+  Name=nami on Other Distributions
   Comment=Preview nami's window as it looks on Ubuntu, Fedora and other Linux systems
   Exec=nami-gui --as-other-linux
   TryExec=/etc/namios/windows

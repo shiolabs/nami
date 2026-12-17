@@ -228,6 +228,12 @@ impl History {
         History { source, cache, shared, http: store.http().clone(), trusted: crate::catalog::CatalogKeys::of(store), unsigned_ok, picked: Default::default() }
     }
 
+    /// None to look in: another platform's catalog.
+    fn none(store: &Store) -> Self {
+        let nowhere = PathBuf::from("/nonexistent/nami-versions");
+        History { source: None, cache: nowhere.clone(), shared: nowhere, http: store.http().clone(), trusted: crate::catalog::CatalogKeys::of(store), unsigned_ok: false, picked: Default::default() }
+    }
+
     /// Without the network: None when not cached yet.
     fn list_here(&self, attr: &str) -> Option<Vec<Version>> {
         let shard = format!("{}.json", &crate::catalog::sha256_hex(attr.as_bytes())[..3]);
@@ -480,9 +486,12 @@ impl Index {
         Index { catalog, parsed, icons: crate::layout::cache(&store.var_dir()).join("icons"), history: History::new(store) }
     }
 
-    /// Another platform's catalog, already checked (`nami bundle --arch`).
+    /// Another platform's catalog, already checked (`nami bundle --arch`). Without version
+    /// histories: this computer's name its own platform's builds.
     pub fn from_json(store: &Store, data: &[u8]) -> Result<Self> {
-        Ok(Self::with(store, Catalog::from_vec(data.to_vec()).context("parsing package index")?))
+        let mut index = Self::with(store, Catalog::from_vec(data.to_vec()).context("parsing package index")?);
+        index.history = History::none(store);
+        Ok(index)
     }
 
     /// Fetch an index (URL or file), check `<from>.sig` against the trusted

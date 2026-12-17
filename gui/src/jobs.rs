@@ -270,7 +270,7 @@ impl Shell {
         let Some(file) = self.file(system) else { return };
         if role.child && !system {
             self.next_id += 1;
-            let why = "Only an admin can install this app".to_string();
+            let why = "Only an administrator can install this app".to_string();
             self.jobs.retain(|j| j.attr != attr);
             self.jobs.push(Job { id: self.next_id, attr: attr.to_string(), file, ops: Vec::new(), kind: Kind::Install, state: State::Failed(why), lines: Vec::new(), since: Instant::now(), settling: None, asked: installs::now_ms() });
             self.tell_desktop();

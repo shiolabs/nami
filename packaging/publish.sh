@@ -6,11 +6,14 @@
 #   uninstall                        the uninstaller: curl -fsSL $BASE_URL/uninstall | sh
 #   releases/latest                  the current version
 #   releases/latest-iso              the newest version with namiOS's ISO (the USB Writer's)
+#   releases/latest-iso-aarch64      the newest version with namiOS's ISO for ARM
 #   releases/<v>/nami-<v>-x86_64-linux.tar.gz, SHA256SUMS
 #   releases/<v>/notes.md            what's new (docs/releases/<v>.md), in SHA256SUMS
 #   releases/<v>/nami-<v>-x86_64-linux.run          offline installer, if dist/ has it
 #   releases/<v>/namios-<v>-x86_64.iso              namiOS's ISO, to try and install, if dist/ has it
 #                                                   (packaging/namios-image.sh)
+#   releases/<v>/namios-<v>-aarch64.iso             the same for ARM computers, if dist/ has it
+#                                                   (ARCH=aarch64 packaging/namios-image.sh)
 # (releases/latest-image, from before: the release whose namiOS image, namios-<v>-x86_64.img.xz,
 # older namiOS Installers write. Nothing writes it now; it stays in the bucket as it is, and
 # packaging/r2-prune.sh keeps its release, until those Installers are let go.)

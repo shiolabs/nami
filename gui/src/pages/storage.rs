@@ -422,7 +422,7 @@ fn largest_sheet(g: &Shell, s: &Seen, cx: &mut Context<Shell>) -> Option<Div> {
         let attr = a.attr.clone();
         let found = g.catalog.get(&attr).cloned();
         let name = g.app_name(&attr);
-        let whose = if a.whose == "system" { "System" } else { "Just you" };
+        let whose = if a.whose == "system" { "Everyone" } else { "Just Me" };
         sheet_row(n == 0)
             .id(ElementId::NamedInteger("storage-app".into(), n as u64))
             .cursor_pointer()

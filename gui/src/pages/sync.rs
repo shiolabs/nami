@@ -180,7 +180,7 @@ fn setup_part(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
             .child(muted("Your apps and settings stay the same on each computer you turn this on, on namiOS and other Linux distributions alike. They're kept in a private repository of your own, in your GitHub account or on any Git server, and nowhere else."));
         if g.sync.other_repo {
             card = card
-                .child(muted("Enter the repository's address. Git signs in to it as it does for you (an SSH key, or a saved password)."))
+                .child(muted("Enter the repository's address. Git signs in with your SSH key or saved password."))
                 .child(div().flex().items_center().gap(px(8.))
                     .child(div().flex_1().child(g.setup_repo.clone()))
                     .child(button("setup-other-on", "Turn On", true, true).on_click(cx.listener(|g, _, _, cx| {
@@ -433,7 +433,7 @@ fn adder(g: &mut Shell, what: &'static str, first: bool, cx: &mut Context<Shell>
     let open = g.sync.adding == Some(what);
     let id = ElementId::Name(format!("sync-add-{what}").into());
     if !open {
-        let label = if what == "folders" { "+  Add Folder…" } else { "+  Add Computer…" };
+        let label = if what == "folders" { "+ Add Folder…" } else { "+ Add Computer…" };
         return row(id, first).cursor_pointer().press_row().hover(|s| s.bg(color::hover_pill())).child(div().text_size(px(text::BODY)).text_color(rgb(color::muted())).child(label)).on_click(cx.listener(move |g, _, _, cx| {
             g.sync.adding = Some(what);
             cx.notify();

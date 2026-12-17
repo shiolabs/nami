@@ -6,6 +6,7 @@ mod why;
 mod cli;
 mod cmd;
 mod arch;
+mod cross;
 mod aur;
 mod archive;
 mod auto_update;

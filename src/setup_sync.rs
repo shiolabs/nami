@@ -1021,7 +1021,7 @@ fn once(place: &Place, git: &Git, system: &str, apply: &dyn Fn(&Path) -> Result<
     Ok((done, apply_error))
 }
 
-const README: &str = "# Your setup\n\nYour apps and settings (user.nami.yaml) and your settings files (home/), kept the same on each of\nyour computers by nami (Settings → Sync → Keep This Setup on All Your Computers, or `nami sync`).\nKeep this repository private. Secrets in it are sealed (`nami secret seal`; in home/, `nami-sealed:`).\n";
+const README: &str = "# Your setup\n\nYour apps and settings (user.nami.yaml) and your settings files (home/), kept the same on each of\nyour computers by nami (Settings › Sync › Keep This Setup on All Your Computers, or `nami sync`).\nKeep this repository private. Secrets in it are sealed (`nami secret seal`; in home/, `nami-sealed:`).\n";
 
 fn yaml_word(s: &str) -> String {
     serde_yaml::to_string(&Value::from(s)).unwrap_or_default().trim().to_string()

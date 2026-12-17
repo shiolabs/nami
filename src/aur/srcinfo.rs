@@ -31,8 +31,16 @@ pub struct SourceFile {
     pub sha256: Option<String>,
     pub sha512: Option<String>,
     pub b2: Option<String>,
-    /// md5 or sha1 alone: said, not trusted.
-    pub weak: bool,
+    /// md5, sha1, sha224, sha384 (algorithm, hex): checked too. md5 and sha1 catch a swapped
+    /// or broken download, not a maintainer who means harm.
+    pub other: Vec<(&'static str, String)>,
+}
+
+impl SourceFile {
+    /// Whether the PKGBUILD gives it a sum that can't be forged (not md5 or sha1).
+    pub fn strong_sum(&self) -> bool {
+        self.sha256.is_some() || self.sha512.is_some() || self.b2.is_some() || self.other.iter().any(|(a, _)| matches!(*a, "sha224" | "sha384"))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,7 +103,8 @@ pub fn parse(text: &str) -> Result<SrcInfo> {
     let mut info = SrcInfo::default();
     let mut current: Option<usize> = None; // None: the base; Some(i): packages[i]
     let mut seen_base = false;
-    for (n, raw) in text.lines().enumerate() {
+    // (A BOM from an editor isn't part of the first key; lines() takes CRLF too.)
+    for (n, raw) in text.strip_prefix('\u{feff}').unwrap_or(text).lines().enumerate() {
         let line = raw.trim();
         if line.is_empty() || line.starts_with('#') {
             continue;
@@ -121,11 +130,9 @@ pub fn parse(text: &str) -> Result<SrcInfo> {
                     None => &mut info.base,
                     Some(i) => &mut info.packages[i].1,
                 };
-                let values = section.entry(key.to_string()).or_default();
-                // `depends =` in a package: it has none of the base's.
-                if !value.is_empty() {
-                    values.push(value.to_string());
-                }
+                // Kept when empty: `depends =` in a package empties the base's, and an empty
+                // sum (`sha256sums =`) still holds its source's place. Readers leave them out.
+                section.entry(key.to_string()).or_default().push(value.to_string());
             }
         }
     }
@@ -155,6 +162,7 @@ impl SrcInfo {
             Some(v) => v.clone(),
             None => self.base.get(&arch_key).cloned().unwrap_or_default(),
         });
+        out.retain(|v| !v.is_empty());
         out
     }
 
@@ -172,6 +180,7 @@ impl SrcInfo {
         let get = |k: &str| -> Vec<String> {
             let mut v = base.get(k).cloned().unwrap_or_default();
             v.extend(base.get(&format!("{k}_{CARCH}")).cloned().unwrap_or_default());
+            v.retain(|v| !v.is_empty());
             v
         };
         let plain_sources = base.get("source").cloned().unwrap_or_default();
@@ -182,7 +191,7 @@ impl SrcInfo {
                 match list {
                     Some(l) => {
                         ensure!(l.len() == n, "{}'s {algo}sums has {} entries for {n} sources", self.pkgbase, l.len());
-                        out.extend(l.iter().map(|s| (!s.eq_ignore_ascii_case("SKIP")).then(|| s.to_lowercase())));
+                        out.extend(l.iter().map(|s| (!s.is_empty() && !s.eq_ignore_ascii_case("SKIP")).then(|| s.to_lowercase())));
                     }
                     None => out.extend(std::iter::repeat_n(None, n)),
                 }
@@ -192,9 +201,13 @@ impl SrcInfo {
         let (sha256, sha512, b2, md5, sha1, sha224, sha384) = (sums_for("sha256")?, sums_for("sha512")?, sums_for("b2")?, sums_for("md5")?, sums_for("sha1")?, sums_for("sha224")?, sums_for("sha384")?);
         let mut sources = Vec::new();
         for (i, s) in plain_sources.iter().chain(&arch_sources).enumerate() {
+            if s.is_empty() {
+                continue;
+            }
             let (name, location) = split_source(s);
             let kind = kind_of(location);
             let hex = |v: &[Option<String>]| v[i].clone();
+            let other = [("md5", &md5), ("sha1", &sha1), ("sha224", &sha224), ("sha384", &sha384)];
             sources.push(SourceFile {
                 name,
                 location: location.to_string(),
@@ -202,14 +215,14 @@ impl SrcInfo {
                 sha256: hex(&sha256),
                 sha512: hex(&sha512),
                 b2: hex(&b2),
-                weak: sha256[i].is_none() && sha512[i].is_none() && b2[i].is_none() && (md5[i].is_some() || sha1[i].is_some() || sha224[i].is_some() || sha384[i].is_some()),
+                other: other.into_iter().filter_map(|(a, v)| v[i].clone().map(|h| (a, h))).collect(),
             });
         }
         for s in &sources {
-            for (algo, v, len) in [("sha256", &s.sha256, 64), ("sha512", &s.sha512, 128), ("b2", &s.b2, 128)] {
-                if let Some(h) = v {
-                    ensure!(h.len() == len && h.bytes().all(|b| b.is_ascii_hexdigit()), "{}: {algo}sum {h:?} of {} isn't {len} hex digits", self.pkgbase, s.name);
-                }
+            let given = [("sha256", &s.sha256), ("sha512", &s.sha512), ("b2", &s.b2)].into_iter().filter_map(|(a, v)| v.as_ref().map(|h| (a, h)));
+            for (algo, h) in given.chain(s.other.iter().map(|(a, h)| (*a, h))) {
+                let len = super::sums::hex_len(algo);
+                ensure!(h.len() == len && h.bytes().all(|b| b.is_ascii_hexdigit()), "{}: {algo}sum {h:?} of {} isn't {len} hex digits", self.pkgbase, s.name);
             }
             ensure!(!s.name.is_empty() && !s.name.contains('/') && s.name != "." && s.name != "..", "{}: a source named {:?}", self.pkgbase, s.name);
         }
@@ -257,14 +270,20 @@ impl SrcInfo {
 }
 
 /// `name::url` -> (name, url); else the name makepkg gives it: the address's last part
-/// without a #fragment, or a repo's name without .git.
+/// without a #fragment, or a repo's name without ?query or .git.
 pub fn split_source(s: &str) -> (String, &str) {
     if let Some((name, location)) = s.split_once("::") {
         return (name.to_string(), location);
     }
-    let path = s.split('#').next().unwrap_or(s).trim_end_matches('/');
+    let mut path = s.split('#').next().unwrap_or(s);
+    let vcs = matches!(kind_of(s), SourceKind::Vcs(_));
+    if vcs {
+        // (`repo.git?signed`: makepkg's name is `repo`.)
+        path = path.split('?').next().unwrap_or(path);
+    }
+    let path = path.trim_end_matches('/');
     let mut name = path.rsplit('/').next().unwrap_or(path).to_string();
-    if matches!(kind_of(s), SourceKind::Vcs(_)) {
+    if vcs {
         name = name.trim_end_matches(".git").to_string();
     }
     (name, s)
@@ -448,5 +467,71 @@ pkgname = visual-studio-code-bin
         assert!(parse(evil).unwrap().package("foo").is_err());
         let up = "pkgbase = foo\n\tpkgver = 1\n\tpkgrel = 1\n\tsource = ../../etc/passwd::https://x/y\npkgname = foo\n";
         assert!(parse(up).unwrap().package("foo").is_err());
+        let short = "pkgbase = foo\n\tpkgver = 1\n\tpkgrel = 1\n\tsource = https://x/a.tgz\n\tmd5sums = abc\npkgname = foo\n";
+        assert!(parse(short).unwrap().package("foo").unwrap_err().to_string().contains("isn't 32 hex digits"));
+    }
+
+    // Real .SRCINFOs from the AUR, as fetched.
+    const BRAVE: &str = include_str!("testdata/brave-bin.SRCINFO");
+    const NVIDIA: &str = include_str!("testdata/nvidia-470xx-utils.SRCINFO");
+    const SPOTIFY: &str = include_str!("testdata/spotify.SRCINFO");
+
+    #[test]
+    fn real_srcinfos_read() {
+        // source_x86_64 with its own sums, an epoch, another computer's left out.
+        let brave = parse(BRAVE).unwrap().package("brave-bin").unwrap();
+        assert_eq!(brave.version(), "1:1.101.63-1");
+        assert_eq!(brave.sources.len(), 3);
+        assert_eq!(brave.sources[2].name, "brave-bin-1.101.63-x86_64.zip");
+        assert_eq!(brave.sources[2].sha256.as_deref(), Some("4c0803ed1ef38a8a15d5bf06e2cace6ef27d4eb0456968910e20266b0e6509f4"));
+        assert_eq!(brave.provides, ["brave=1.101.63", "brave-browser"]);
+        // A split PKGBUILD: three packages, sha512sums for every source.
+        let info = parse(NVIDIA).unwrap();
+        assert_eq!(info.names(), ["nvidia-470xx-utils", "opencl-nvidia-470xx", "nvidia-470xx-dkms"]);
+        let dkms = info.package("nvidia-470xx-dkms").unwrap();
+        assert_eq!(dkms.depends, ["dkms", "nvidia-470xx-utils=470.256.02", "libglvnd"]);
+        assert_eq!(dkms.version(), "470.256.02-8.05");
+        assert!(dkms.sources.iter().all(|s| s.sha512.is_some() && s.strong_sum()));
+        assert!(!dkms.build_depends.iter().any(|d| d.starts_with("nvidia-470xx-utils")), "its sibling isn't a build dependency");
+        assert_eq!(info.package("opencl-nvidia-470xx").unwrap().depends, ["zlib"]);
+        // Sources over plain http, three with SKIP.
+        let spotify = parse(SPOTIFY).unwrap().package("spotify").unwrap();
+        assert_eq!(spotify.version(), "1:1.3.12.2781-1");
+        assert!(spotify.sources[0].location.starts_with("http://") && spotify.sources[0].sha512.is_some());
+        assert_eq!(spotify.sources.iter().filter(|s| !s.strong_sum()).count(), 3);
+    }
+
+    #[test]
+    fn odd_but_valid_srcinfos() {
+        let b2 = "cd".repeat(64);
+        let sha512 = "ef".repeat(64);
+        let md5 = "0123456789abcdef0123456789abcdef";
+        // A BOM, CRLF ends, an empty sum element, several sum arrays together, source_x86_64
+        // with b2sums and sha512sums, a file:// source, a package overriding depends_x86_64.
+        let text = format!(
+            "\u{feff}pkgbase = foo\r\n\tpkgver = 1.0\r\n\tpkgrel = 2\r\n\tepoch = 3\r\n\tdepends = base-dep\r\n\tdepends_x86_64 = arch-dep\r\n\
+             \tsource = a.patch\r\n\tsource = file:///srv/b.patch\r\n\tsha256sums = SKIP\r\n\tsha256sums = \r\n\tmd5sums = {md5}\r\n\tmd5sums = SKIP\r\n\
+             \tsource_x86_64 = https://x.org/foo-x64.tar.gz\r\n\tb2sums_x86_64 = {b2}\r\n\tsha512sums_x86_64 = {sha512}\r\n\r\n\
+             pkgname = foo\r\n\r\npkgname = foo-extra\r\n\tdepends_x86_64 = own-dep\r\n"
+        );
+        let info = parse(&text).unwrap();
+        assert_eq!(info.pkgbase, "foo");
+        let foo = info.package("foo").unwrap();
+        assert_eq!(foo.version(), "3:1.0-2");
+        assert_eq!(foo.depends, ["base-dep", "arch-dep"]);
+        let names: Vec<&str> = foo.sources.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["a.patch", "b.patch", "foo-x64.tar.gz"]);
+        assert_eq!(foo.sources[0].other, [("md5", md5.to_string())]);
+        assert!(!foo.sources[0].strong_sum());
+        assert_eq!((foo.sources[1].sha256.as_ref(), foo.sources[1].kind.clone()), (None, SourceKind::Local), "an empty sum is none");
+        assert_eq!(foo.sources[2].b2.as_deref(), Some(&*b2));
+        assert_eq!(foo.sources[2].sha512.as_deref(), Some(&*sha512));
+        assert_eq!(foo.sources[2].sha256, None, "plain sums aren't the x86_64 sources'");
+        let extra = info.package("foo-extra").unwrap();
+        assert_eq!(extra.depends, ["base-dep", "own-dep"], "its own depends_x86_64 replaces the base's; the base's depends stay");
+        // A git source with a query and no fragment: makepkg's name has neither.
+        assert_eq!(split_source("git+https://x.org/r/repo.git?signed").0, "repo");
+        assert_eq!(split_source("git+https://x.org/r/repo.git#tag=v1?signed").0, "repo");
+        assert_eq!(split_source("https://x.org/dl/foo.tar.gz").0, "foo.tar.gz");
     }
 }

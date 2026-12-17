@@ -579,7 +579,7 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
             if open {
                 card = card.child(
                     div().flex().flex_col().gap(px(10.)).px(px(18.)).pb(px(14.)).pl(px(66.))
-                        .child(div().text_size(px(text::CALLOUT)).font_weight(FontWeight::MEDIUM).child(if asking { "Going back to here makes these changes. Continue?" } else { "Going back to here changes the following:" }))
+                        .child(div().text_size(px(text::CALLOUT)).font_weight(FontWeight::MEDIUM).child(if asking { "Going back makes these changes. Continue?" } else { "Going back makes these changes:" }))
                         .child(changes(g, n, cx))
                         .when(asking, |d| {
                             d.child(

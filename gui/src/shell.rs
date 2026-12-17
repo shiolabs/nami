@@ -215,6 +215,9 @@ pub struct Shell {
     pub(crate) then_apply: bool,
     /// Applied once the click's handler is done, so one click's changes go together.
     apply_queued: bool,
+    /// Edits still being written (off the UI thread, in order); an apply asked meanwhile waits.
+    editing: usize,
+    apply_after_edits: bool,
     next_title: Option<String>,
     pub undo: Option<Undo>,
     told_status: String,
@@ -453,6 +456,8 @@ impl Shell {
             edited_in_run: Vec::new(),
             then_apply: false,
             apply_queued: false,
+            editing: 0,
+            apply_after_edits: false,
             next_title: None,
             undo: None,
             told_status: String::new(),
@@ -1220,12 +1225,34 @@ impl Shell {
         if self.run.as_ref().is_some_and(|r| r.finished.is_none()) {
             self.edited_in_run.push(file.clone());
         }
-        self.problem = nami::edit(&file, op).err().map(Problem::under("Couldn't change the setting."));
-        self.reload(cx);
-        // Applied at once, as a Mac's Settings do (Developer mode waits for Apply).
-        if self.problem.is_none() {
-            self.apply_soon(cx);
+        // Shown at once; `nami config json` writes it in the background (a password can take long).
+        let role = self.role.as_ref().ok();
+        if role.is_some_and(|r| r.user == file) {
+            nami::apply_op(&mut self.user, &op);
+        } else if role.is_some_and(|r| r.system == file) {
+            nami::apply_op(&mut self.system, &op);
         }
+        self.problem = None;
+        self.editing += 1;
+        let written = nami::edit_in_turn(file, op);
+        Self::later(cx, move || written.recv().unwrap_or_else(|_| Err("nami didn't respond.".into())), |g, done, cx| {
+            g.editing -= 1;
+            if let Err(e) = done {
+                g.problem = Some(Problem::under("Couldn't change the setting.")(e));
+                g.apply_after_edits = false;
+            }
+            if g.editing == 0 {
+                g.reload_later(cx);
+                // Applied at once (Developer mode waits for Apply), or as asked meanwhile.
+                if g.problem.is_none() {
+                    if std::mem::take(&mut g.apply_after_edits) {
+                        g.apply_now(cx);
+                    } else {
+                        g.apply_soon(cx);
+                    }
+                }
+            }
+        });
         cx.notify();
     }
 
@@ -1378,6 +1405,11 @@ impl Shell {
     }
 
     pub fn apply_now(&mut self, cx: &mut Context<Self>) {
+        // After the edits it follows are written.
+        if self.editing > 0 {
+            self.apply_after_edits = true;
+            return;
+        }
         // After the change it follows, once its password's given.
         if self.unlock.asking {
             self.unlock.waiting.push(Box::new(|g, cx| g.apply_now(cx)));

@@ -39,6 +39,8 @@ pub struct Updates {
     pub new_apps: Vec<(String, String, String)>,
     /// Getting the newest catalog, before looking.
     pub checking: bool,
+    /// When Check Now last finished here (a catalog that came with the system has no time).
+    pub checked_at: Option<i64>,
     pub all_apps: bool,
     pub all_notes: bool,
 }
@@ -61,7 +63,10 @@ impl Updates {
 pub fn look(cx: &mut Context<Shell>) {
     cx.spawn(async move |this, cx| {
         let found = crate::bounded::apart(found).await.unwrap_or_default();
-        let _ = this.update(cx, |g, cx| keep(g, found, cx));
+        let _ = this.update(cx, |g, cx| {
+            keep(g, found, cx);
+            g.updates.checked_at = Some(now());
+        });
     })
     .detach();
 }
@@ -121,8 +126,22 @@ pub fn is_offered(attr: &str) -> bool {
 }
 
 /// What's said of one: "namiOS 0.27.0 adds Maps." (the notification says the same).
+/// A driver for this computer's hardware (`driver` for the version): "A driver is available for
+/// the NVIDIA GeForce RTX 3060."
 pub fn offer_words(version: &str, name: &str) -> String {
-    if version.is_empty() { format!("namiOS adds {name}.") } else { format!("namiOS {version} adds {name}.") }
+    match version {
+        DRIVER => format!("A driver is available for the {name}."),
+        "" => format!("namiOS adds {name}."),
+        _ => format!("namiOS {version} adds {name}."),
+    }
+}
+
+/// An offer's version for a driver (namiOS's drivers.rs).
+pub const DRIVER: &str = "driver";
+
+/// What's asked under it.
+pub fn offer_question(version: &str) -> &'static str {
+    if version == DRIVER { "Add it to this computer? It's used after you restart." } else { "Add it for everyone on this computer?" }
 }
 
 /// The person's Not Now, a package a line (the notification's too).
@@ -166,6 +185,7 @@ fn new_apps_card(g: &mut Shell, cx: &mut Context<Shell>) -> Option<Div> {
         return None;
     }
     let n = shown.len();
+    let heading = if shown.iter().all(|(_, _, v)| v == DRIVER) { "For This Computer" } else { "New in namiOS" };
     let rows: Vec<Div> = shown
         .into_iter()
         .enumerate()
@@ -181,7 +201,7 @@ fn new_apps_card(g: &mut Shell, cx: &mut Context<Shell>) -> Option<Div> {
                         .items_center()
                         .gap(px(10.))
                         .child(icon(catalog_icon(&attr).or_else(|| g.catalog.get(&attr).and_then(|f| f.icon.clone())).as_deref(), &attr, 28.))
-                        .child(div().min_w_0().flex().flex_col().child(div().truncate().text_size(px(text::BODY)).child(offer_words(&version, &name))).child(div().text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).child("Add it for everyone on this computer?"))),
+                        .child(div().min_w_0().flex().flex_col().child(div().truncate().text_size(px(text::BODY)).child(offer_words(&version, &name))).child(div().text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).child(offer_question(&version)))),
                 )
                 .child(
                     div()
@@ -200,14 +220,14 @@ fn new_apps_card(g: &mut Shell, cx: &mut Context<Shell>) -> Option<Div> {
                 )
         })
         .collect();
-    Some(div().flex().flex_col().gap(px(6.)).child(crate::look::group_heading("New in namiOS")).child(crate::look::group().children(rows)))
+    Some(div().flex().flex_col().gap(px(6.)).child(crate::look::group_heading(heading)).child(crate::look::group().children(rows)))
 }
 
 fn keep(g: &mut Shell, found: Updates, cx: &mut Context<Shell>) {
     let attrs = found.apps.as_ref().and_then(|a| a.as_ref().ok()).map(|a| a.iter().map(|u| u.attr.clone()).collect()).unwrap_or_default();
     // Keep Show All as it was.
-    let (all_apps, all_notes) = (g.updates.all_apps, g.updates.all_notes);
-    g.updates = Updates { all_apps, all_notes, ..found };
+    let (all_apps, all_notes, checked_at) = (g.updates.all_apps, g.updates.all_notes, g.updates.checked_at);
+    g.updates = Updates { all_apps, all_notes, checked_at, ..found };
     g.learn_names(attrs, cx);
     cx.notify();
 }
@@ -414,9 +434,22 @@ fn status(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
             let can = std::path::Path::new(&script_at(RESTART)).exists();
             row(false)
                 .child(words("Restart to finish updating.".into(), format!("{ready} Nothing closes until you restart.")))
-                .when(can, |d| d.child(crate::ui::main_button("updates-restart", "Restart Now", true).stop(cx).on_click(|_, _, _| {
-                    let _ = std::process::Command::new(script_at(RESTART)).spawn();
-                })))
+                .when(can, |d| d.child(crate::ui::main_button("updates-restart", "Restart Now", true).stop(cx).on_click(cx.listener(|_, _, _, cx| {
+                    // A restart that doesn't happen is said, not kept quiet.
+                    cx.spawn(async move |this, cx| {
+                        let ran = cx.background_executor().spawn(async { std::process::Command::new(script_at(RESTART)).output() }).await;
+                        let why = match ran {
+                            Ok(o) if o.status.success() => return,
+                            Ok(o) => String::from_utf8_lossy(&o.stderr).trim().to_string(),
+                            Err(e) => e.to_string(),
+                        };
+                        let _ = this.update(cx, |g, cx| {
+                            g.problem = Some(crate::Problem::of("The computer couldn't restart.", why));
+                            cx.notify();
+                        });
+                    })
+                    .detach();
+                }))))
         }
         State::Available => {
             let u = &g.updates;
@@ -676,7 +709,8 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
 
 /// When it last looked (the catalog's time; none for one that came with the system, 1970's).
 fn last_checked(g: &Shell) -> Option<String> {
-    g.updates.catalog.as_deref().and_then(utc_secs).filter(|t| *t > 365 * 86400).map(|t| super::app_updates::when(t as u64))
+    let catalog = g.updates.catalog.as_deref().and_then(utc_secs).filter(|t| *t > 365 * 86400);
+    catalog.into_iter().chain(g.updates.checked_at).max().map(|t| super::app_updates::when(t as u64))
 }
 
 fn flathub_apps(g: &Shell) -> bool {
@@ -716,6 +750,8 @@ mod tests {
         assert_eq!(offered(text, &["gnome-maps".into()]).len(), 1);
         assert_eq!(offer_words("0.27.0", "Maps"), "namiOS 0.27.0 adds Maps.");
         assert_eq!(offer_words("", "Maps"), "namiOS adds Maps.");
+        assert_eq!(offer_words(DRIVER, "NVIDIA GeForce RTX 3060"), "A driver is available for the NVIDIA GeForce RTX 3060.");
+        assert_eq!(offered("nvidia\tNVIDIA GeForce RTX 3060\tdriver\n", &[])[0].2, DRIVER);
     }
 
     #[test]

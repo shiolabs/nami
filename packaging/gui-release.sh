@@ -4,9 +4,9 @@
 # source for this kind pointed at it (packaging/gui-source.sh: the version, the address, the
 # checksum). Run before nami's own release build: nami carries its examples, so it carries
 # this checksum too; then packaging/publish.sh puts the tarball in the release.
-# x86_64's is made by nami's release itself (with namiOS's desktop, nami-desktop, beside it); ARM
-# Linux's on GitHub's ARM runner by nami's public repo (its arm-linux.yml), from nami's window
-# alone.
+# Both have namiOS's desktop, nami-desktop, when namiOS's repo is beside nami's (../namios):
+# x86_64's is made by nami's release itself, ARM Linux's on GitHub's ARM runner by nami's
+# public repo (its arm-linux.yml, with shiolabs/namios checked out beside it).
 # Needs gpui's libraries: a
 # distribution's (.github/workflows/ci.yml lists Ubuntu's).
 # usage: [BASE_URL=https://namios.dev] packaging/gui-release.sh
@@ -26,8 +26,14 @@ version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 cargo_home=$(cd "${CARGO_HOME:-$HOME/.cargo}" 2>/dev/null && pwd -P || echo "${CARGO_HOME:-$HOME/.cargo}")
 NIX_LDFLAGS=$(printf '%s' "${NIX_LDFLAGS:-}" | sed -E 's/(^| )-rpath +[^ ]+//g')
 export NIX_LDFLAGS NIX_DONT_SET_RPATH=1 "NIX_DONT_SET_RPATH_$(uname -m)_unknown_linux_gnu=1"
-NAMI_VERSION=$version RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$cargo_home=/cargo --remap-path-prefix=$(pwd -P)=/nami" \
-  cargo build --release --manifest-path gui/Cargo.toml
+# namiOS's part, when it's beside nami (its paths as /namios).
+features= remap_namios=
+if [ -d ../namios ]; then
+  features="--features namios" remap_namios="--remap-path-prefix=$(cd ../namios && pwd -P)=/namios"
+fi
+# shellcheck disable=SC2086
+NAMI_VERSION=$version RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$cargo_home=/cargo --remap-path-prefix=$(pwd -P)=/nami $remap_namios" \
+  cargo build --release --manifest-path gui/Cargo.toml $features
 for b in gui/target/release/nami-gui gui/target/release/nami-desktop; do
   [ -e "$b" ] || continue
   ! readelf -d "$b" | grep -q 'R\(UN\)\?PATH' || { echo "$b has a library search path ($(readelf -d "$b" | grep -o 'path: \[.*'))"; exit 1; }
@@ -36,8 +42,8 @@ done
 stage=$(mktemp -d); trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/nami-gui-$version" dist
 cp gui/target/release/nami-gui gui/nami-gui.desktop gui/nami.desktop gui/nami-gui.svg gui/nami.svg gui/nami-monitor.svg gui/nami-settings.svg "$stage/nami-gui-$version/"
-# namiOS's desktop, where this nami-gui is built with namiOS's part (x86_64's, here).
-[ ! -e gui/target/release/nami-desktop ] || cp gui/target/release/nami-desktop "$stage/nami-gui-$version/"
+# namiOS's desktop, where this nami-gui is built with namiOS's part.
+[ -z "$features" ] || cp gui/target/release/nami-desktop "$stage/nami-gui-$version/"
 tar=dist/nami-gui-$version-$system.tar.gz
 # The same bytes for the same build: no dates or owners in it.
 tar -C "$stage" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - "nami-gui-$version" | gzip -n > "$tar"

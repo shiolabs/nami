@@ -197,7 +197,7 @@ fn hero(f: &Found, cx: &mut Context<Shell>) -> gpui::Stateful<Div> {
         .flex_col()
         .justify_end()
         .gap(px(6.))
-        .child(div().text_size(px(text::META)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(0xaab4c8)).child("TODAY'S APP"))
+        .child(div().text_size(px(text::META)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(0xaab4c8)).child("Today's App"))
         // Its whole name, wrapping to two lines rather than cut short.
         .child(div().text_size(px(if stacked { 26. } else { 30. })).line_height(px(if stacked { 30. } else { 34. })).font_weight(FontWeight::BOLD).text_color(rgb(0xffffff)).line_clamp(2).text_ellipsis().child(f.name()))
         .child(div().text_size(px(15.)).line_height(px(21.)).text_color(rgb(0xc9d0dc)).line_clamp(if stacked { 3 } else { 2 }).text_ellipsis().child(f.line()));

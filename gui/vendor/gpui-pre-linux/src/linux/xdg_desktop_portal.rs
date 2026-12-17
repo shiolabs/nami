@@ -44,6 +44,11 @@ impl XDPEventSource {
 }
 
 async fn listen(sender: Sender<Event>) -> anyhow::Result<()> {
+    // namiOS's login screen has no portal (no graphical session there): never asked, so the
+    // bus doesn't try to start one for each question.
+    if std::env::var_os("GPUI_NO_DESKTOP_PORTAL").is_some() {
+        return Ok(());
+    }
     let settings = Settings::new().await?;
 
     if let Ok(initial_appearance) = settings.color_scheme().await {

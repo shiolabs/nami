@@ -129,8 +129,8 @@ if [ -n "${INSTALLER_ONLY:-}" ]; then
 fi
 if [ -n "${RELEASE_ONLY:-}" ]; then
   # Only the new release's folder is listed, not the whole bucket.
-  rclone copy "$site" "r2:$BUCKET" $copy --exclude 'releases/latest' --exclude 'releases/latest-iso' --exclude 'releases/latest-image'
-  rclone copy "$site" "r2:$BUCKET" $copy --include 'releases/latest' --include 'releases/latest-iso'
+  rclone copy "$site" "r2:$BUCKET" $copy --exclude 'releases/latest' --exclude 'releases/latest-iso' --exclude 'releases/latest-iso-aarch64' --exclude 'releases/latest-image'
+  rclone copy "$site" "r2:$BUCKET" $copy --include 'releases/latest' --include 'releases/latest-iso' --include 'releases/latest-iso-aarch64'
   echo "release up: $(cat "$site/releases/latest")"
   packaging/r2-prune.sh releases
   exit 0
@@ -139,7 +139,7 @@ if [ -s "$work/new-objects" ]; then
   echo "$(wc -l < "$work/new-objects") new objects (of $(ls "$site/menu/objects" | wc -l))"
   rclone copy "$site/menu/objects" "r2:$BUCKET/menu/objects" $copy --files-from "$work/new-objects" --no-traverse --ignore-existing
 fi
-rclone copy "$site" "r2:$BUCKET" $copy --fast-list --exclude-from "$work/rules" --exclude 'menu/*' --exclude 'install' --exclude 'releases/latest' --exclude 'releases/latest-iso' --exclude 'releases/latest-image' --exclude 'installer/**'
+rclone copy "$site" "r2:$BUCKET" $copy --fast-list --exclude-from "$work/rules" --exclude 'menu/*' --exclude 'install' --exclude 'releases/latest' --exclude 'releases/latest-iso' --exclude 'releases/latest-iso-aarch64' --exclude 'releases/latest-image' --exclude 'installer/**'
 rclone copy "$site" "r2:$BUCKET" $copy --fast-list --exclude-from "$work/rules" --exclude 'releases/latest-image' --exclude 'installer/**'
 packaging/r2-prune.sh catalogs
 packaging/r2-prune.sh objects

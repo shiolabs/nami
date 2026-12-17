@@ -379,6 +379,10 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
     }
     // keep: copies of what's from outside nixpkgs, taken before the websites and added to.
     crate::keep::set_current(config.keep.as_deref().map(|k| crate::keep::Keep::open(k, &base)).transpose().with_context(|| format!("{}: keep:", file.display()))?);
+    if locked {
+        // The lock pins Arch's packages, so the package lists on hand do.
+        crate::aur::arch::use_cached_lists();
+    }
     if locked && !dry_run {
         check_can_be_had(store, &old_lock, &config.packages, file, mine)?;
     }
@@ -506,20 +510,36 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
     for name in &names {
         crate::keep::take_fetched();
         if crate::aur::is_aur(name) {
-            // Pinned to its AUR commit; built again (from nami.lock's files) only where it isn't here.
-            let pinned = old_lock.packages.get(name).filter(|_| !upgrade);
-            let (entry, rev) = match pinned {
-                Some(l) if !l.paths.is_empty() && l.paths.iter().all(|p| store.is_valid(store::base_name(p))) => (Entry { attr: name.clone(), name: l.name.clone(), paths: l.paths.clone() }, l.rev.clone()),
+            // Pinned to its AUR commit and what was said yes to with it; built again (from
+            // nami.lock's files) only where it isn't here. Anything not said yes to is asked about.
+            let ask = crate::aur::Asking::here(&file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), profiles.is_system(), false);
+            let mut said = old_lock.packages.get(name).filter(|l| l.rev.is_some()).cloned();
+            let mut pins = old_lock.downloads.get(name).cloned().unwrap_or_default();
+            // An upgrade builds newer commits only once they're said yes to.
+            if upgrade && !locked && let Some(a) = crate::aur::upgrade_asked(&store, need_index()?, name, said.as_ref(), &pins, &ask)? {
+                said = Some(a.locked());
+                pins = Vec::new();
+            }
+            let (entry, rev, inputs) = match said.as_ref() {
+                Some(l) if !l.paths.is_empty() && l.paths.iter().all(|p| store.is_valid(store::base_name(p))) => (Entry { attr: name.clone(), name: l.name.clone(), paths: l.paths.clone() }, l.rev.clone(), l.inputs.clone()),
                 Some(l) => {
                     let index = need_index()?;
-                    let pins = old_lock.downloads.get(name).cloned().unwrap_or_default();
-                    let (e, commit) = crate::aur::resolve(&builder_for(index), index, name, l.rev.as_deref(), &pins)?;
+                    // (Nothing to build it from offline: said before anything is built.)
+                    anyhow::ensure!(!locked || !pins.is_empty(), "{name}: nami.lock has no files for it; apply without --locked to add them");
+                    let (e, commit, inputs) = if locked {
+                        let (e, c) = crate::aur::resolve(&builder_for(index), index, name, l.rev.as_deref(), &pins, &l.inputs)
+                            .map_err(|e| if crate::aur::is_unapproved(&e) { anyhow::anyhow!("{name}: nami.lock doesn't have all it needs ({e}); apply without --locked to say yes to it") } else { e })?;
+                        (e, c, l.inputs.clone())
+                    } else {
+                        crate::aur::resolve_asking(&builder_for(index), index, name, Some(l), &pins, &ask)?
+                    };
                     if locked && e.paths != l.paths {
                         // Built again from the very files nami.lock has: a PKGBUILD's build needn't
                         // be the same to the bit (a date in a man page), so its path can differ.
-                        // The lock stays as it is; anything else fetched is refused.
+                        // The lock stays as it is; anything else fetched is refused (a commit is
+                        // the same commit however git packed it).
                         let used = crate::keep::take_fetched();
-                        let other: Vec<&lock::Download> = used.iter().filter(|d| !pins.contains(d)).collect();
+                        let other: Vec<&lock::Download> = used.iter().filter(|d| !crate::aur::pinned_in(d, &pins)).collect();
                         anyhow::ensure!(other.is_empty(), "{name} needed {} that nami.lock doesn't have; apply without --locked to update the lock", other.iter().map(|d| d.url.as_str()).collect::<Vec<_>>().join(", "));
                         used.iter().for_each(|d| crate::keep::note_fetched(&d.url, &d.sha256));
                         locked_now.insert(name.clone(), l.clone());
@@ -527,16 +547,16 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
                         wanted.push(e);
                         continue;
                     }
-                    (e, Some(commit))
+                    (e, Some(commit), inputs)
                 }
                 None => {
                     anyhow::ensure!(!locked, "{name} isn't in nami.lock; apply without --locked to add it");
                     let index = need_index()?;
-                    let (e, commit) = crate::aur::resolve(&builder_for(index), index, name, None, &[])?;
-                    (e, Some(commit))
+                    let (e, commit, inputs) = crate::aur::resolve_asking(&builder_for(index), index, name, None, &pins, &ask)?;
+                    (e, Some(commit), inputs)
                 }
             };
-            locked_now.insert(name.clone(), lock::Locked { name: entry.name.clone(), paths: entry.paths.clone(), rev, inputs: Vec::new() });
+            locked_now.insert(name.clone(), lock::Locked { name: entry.name.clone(), paths: entry.paths.clone(), rev, inputs });
             record_downloads(&mut downloads_now, name, &entry.paths, &old_lock);
             wanted.push(entry);
             continue;

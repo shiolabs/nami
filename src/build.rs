@@ -42,6 +42,7 @@ pub fn old_output_spelling(dep: &str) -> Option<String> {
 }
 use crate::store::{base_name, remove_tree, store_path, valid_store_name, Store, STORE_DIR};
 
+#[cfg(test)]
 const SYSTEM: &str = crate::index::SYSTEM;
 const BUILDER_VERSION: u32 = 1;
 pub const RECIPE_FILE: &str = "package.nami.yaml";
@@ -220,7 +221,7 @@ pub const SYSTEMS: &[&str] = &["x86_64-linux", "aarch64-linux", "x86_64-darwin",
 
 impl Sources {
     pub fn list(&self) -> &[Source] {
-        self.list_for(SYSTEM)
+        self.list_for(crate::cross::system())
     }
 
     pub fn list_for(&self, system: &str) -> &[Source] {
@@ -238,8 +239,9 @@ impl Sources {
                 ensure!(!matches!(s, Sources::PerSystem(_)), "source: {system}: takes a source or a list of them, not more kinds of computer");
             }
             ensure!(
-                by.contains_key(SYSTEM),
-                "{name} has no source for this computer ({SYSTEM}): its package file has one for {}",
+                by.contains_key(crate::cross::system()),
+                "{name} has no source for this computer ({}): its package file has one for {}",
+                crate::cross::system(),
                 by.keys().map(String::as_str).collect::<Vec<_>>().join(" and ")
             );
         }
@@ -293,7 +295,7 @@ impl Job {
     pub fn output_paths(&self) -> Result<BTreeMap<String, String>> {
         ensure!(valid_name(&self.name), "bad job name {:?}", self.name);
         ensure!(!self.outputs.is_empty(), "a job needs an output");
-        let hash = hex(&Sha256::digest(format!("tray-job-v{BUILDER_VERSION}:{SYSTEM}:{}", serde_json::to_string(self)?).as_bytes()));
+        let hash = hex(&Sha256::digest(format!("tray-job-v{BUILDER_VERSION}:{}:{}", crate::cross::system(), serde_json::to_string(self)?).as_bytes()));
         self.outputs
             .iter()
             .map(|o| {
@@ -392,7 +394,7 @@ impl<'a> Builder<'a> {
     /// Everything that goes into a recipe's build, as a key, known without fetching anything.
     fn built_key(&self, recipe: &Recipe, dir: &Path) -> Result<String> {
         let mut h = Sha256::new();
-        h.update(format!("tray-built-v1:{BUILDER_VERSION}:{SYSTEM}\0").as_bytes());
+        h.update(format!("tray-built-v1:{BUILDER_VERSION}:{}\0", crate::cross::system()).as_bytes());
         h.update(serde_json::to_vec(recipe)?);
         fn walk(root: &Path, rel: &Path, out: &mut Vec<(PathBuf, PathBuf)>) -> Result<()> {
             for e in fs::read_dir(root.join(rel))? {
@@ -711,7 +713,11 @@ impl<'a> Builder<'a> {
     fn sandbox(&self, job: &Job, outputs: &BTreeMap<String, String>, fixed: Option<(&str, &str)>, nix_outputs: bool) -> Result<()> {
         // (Building in a sandbox is Linux's for now: a Mac takes what's built from the cache.)
         anyhow::ensure!(!crate::index::MAC, "{}: building packages from source isn't on Macs yet; nami installs what's already built for a Mac (nixpkgs' cache, Homebrew's casks)", job.name);
-        let bwrap = self.output(self.index.get("bubblewrap")?, "out")?;
+        // (Making another kind of computer's system: this one's bubblewrap.)
+        let bwrap = match crate::cross::bwrap() {
+            Some(b) => b.to_string(),
+            None => self.output(self.index.get("bubblewrap")?, "out")?,
+        };
         self.store.realise(std::slice::from_ref(&bwrap))?;
         let closure = self.store.closure(&job.inputs)?;
 
@@ -793,7 +799,8 @@ impl<'a> Builder<'a> {
 
         let log_path = crate::layout::cache(&self.store.var_dir()).join("logs").join(format!("{}.log", base_name(&first)));
         fs::create_dir_all(log_path.parent().unwrap())?;
-        let (status, tail) = run_logged(cmd, &log_path)?;
+        let limit = build_timeout()?;
+        let (status, tail, timed_out) = run_logged(cmd, &log_path, limit)?;
         let produced = if nix_outputs {
             tmp_outs.values().all(|t| t.symlink_metadata().is_ok())
         } else {
@@ -817,6 +824,14 @@ impl<'a> Builder<'a> {
                 let _ = remove_tree(t);
             }
             let _ = remove_tree(&stage);
+            if timed_out {
+                bail!(
+                    "{} took longer than {}, so nami stopped it (NAMI_BUILD_TIMEOUT gives a build longer, like 6h); full log: {}",
+                    job.name,
+                    limit_said(limit),
+                    log_path.display()
+                );
+            }
             if status.success() {
                 bail!("build succeeded but produced nothing (full log: {})", log_path.display());
             }
@@ -867,11 +882,11 @@ impl<'a> Builder<'a> {
             return Ok(());
         }
         if crate::index::MAC && pkg.cache.is_none() && pkg.uncached {
-            bail!("{attr} isn't ready-built for Mac: cache.nixos.org has no {} build of it. {}", crate::index::SYSTEM, crate::casks::not_built_on_a_mac(attr));
+            bail!("{attr} isn't ready-built for Mac: cache.nixos.org has no {} build of it. {}", crate::cross::system(), crate::casks::not_built_on_a_mac(attr));
         }
         // ARM Linux's catalog has no build definitions yet.
-        if crate::index::ARM_LINUX && pkg.cache.is_none() && pkg.uncached && pkg.closure.is_none() {
-            bail!("{attr} isn't ready-built for ARM Linux: cache.nixos.org has no {} build of it, and nami can't build it from the ARM catalog yet", crate::index::SYSTEM);
+        if crate::cross::system() == "aarch64-linux" && pkg.cache.is_none() && pkg.uncached && pkg.closure.is_none() {
+            bail!("{attr} isn't ready-built for ARM Linux: cache.nixos.org has no {} build of it, and nami can't build it from the ARM catalog yet", crate::cross::system());
         }
         if pkg.closure.is_none() {
             return Ok(());
@@ -1340,18 +1355,15 @@ pub(crate) fn fetch_url(store: &Store, url: &str, file_name: &str, want: Option<
     };
     let mut reader = response.into_reader();
     let mut f = File::create(&tmp)?;
-    let mut hasher = Sha256::new();
-    let mut buf = vec![0u8; 1 << 16];
-    loop {
-        let n = reader.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
-        f.write_all(&buf[..n])?;
-    }
+    let copied = copy_download(&mut reader, &mut f, download_cap()?, STALL_WINDOW, STALL_BYTES);
     drop(f);
-    let got: [u8; 32] = hasher.finalize().into();
+    let got = match copied {
+        Ok(g) => g,
+        Err(e) => {
+            let _ = fs::remove_file(&tmp);
+            return Err(e.context(format!("fetching {url}")));
+        }
+    };
     if want.is_some_and(|w| *w != got) {
         fs::remove_file(&tmp)?;
         return Ok(Fetched::Mismatch { got });
@@ -1362,6 +1374,62 @@ pub(crate) fn fetch_url(store: &Store, url: &str, file_name: &str, want: Option<
     fs::remove_file(&tmp)?;
     fs::write(cache.join(format!("{}-{name}", hex(&got))), &path)?;
     Ok(Fetched::Ok { path, sha256: got })
+}
+
+/// A download that brings less than STALL_BYTES in STALL_WINDOW has stalled: a server that
+/// trickles a byte now and then would otherwise hold nami for ever.
+const STALL_WINDOW: Duration = Duration::from_secs(120);
+const STALL_BYTES: u64 = 16 << 10;
+
+/// The largest file nami downloads: NAMI_MAX_DOWNLOAD (bytes, or with K, M or G), else 16 GB.
+fn download_cap() -> Result<u64> {
+    let Some(v) = std::env::var("NAMI_MAX_DOWNLOAD").ok().filter(|v| !v.trim().is_empty()) else { return Ok(16 << 30) };
+    let v = v.trim().to_ascii_uppercase();
+    let (num, mult) = match v.trim_end_matches('B').chars().last() {
+        Some('K') => (&v[..v.find('K').unwrap()], 1u64 << 10),
+        Some('M') => (&v[..v.find('M').unwrap()], 1 << 20),
+        Some('G') => (&v[..v.find('G').unwrap()], 1 << 30),
+        _ => (v.trim_end_matches('B'), 1),
+    };
+    num.trim().parse::<u64>().ok().and_then(|n| n.checked_mul(mult)).with_context(|| format!("NAMI_MAX_DOWNLOAD={v} isn't a size (like 16G)"))
+}
+
+/// `r` copied to `w`, and its sha256; no more than `cap` bytes, and not one that stalls.
+fn copy_download(r: &mut dyn Read, w: &mut dyn Write, cap: u64, window: Duration, min_bytes: u64) -> Result<[u8; 32]> {
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 1 << 16];
+    let (mut total, mut since) = (0u64, (std::time::Instant::now(), 0u64));
+    loop {
+        let n = r.read(&mut buf)?;
+        if n == 0 {
+            return Ok(hasher.finalize().into());
+        }
+        total += n as u64;
+        ensure!(total <= cap, "it's larger than {}, the most nami downloads (NAMI_MAX_DOWNLOAD sets another, like 32G)", crate::tell::size(cap));
+        hasher.update(&buf[..n]);
+        w.write_all(&buf[..n])?;
+        if since.0.elapsed() >= window {
+            ensure!(total - since.1 >= min_bytes, "it stalled: {} in the last {} s", crate::tell::size(total - since.1), window.as_secs());
+            since = (std::time::Instant::now(), total);
+        }
+    }
+}
+
+/// How long a build may run: NAMI_BUILD_TIMEOUT (like 6h), else 3 hours.
+fn build_timeout() -> Result<Duration> {
+    match std::env::var("NAMI_BUILD_TIMEOUT").ok().filter(|v| !v.trim().is_empty()) {
+        Some(v) => Ok(Duration::from_secs(crate::duration::seconds(&v).map_err(|e| anyhow!("NAMI_BUILD_TIMEOUT: {e}"))?.max(1))),
+        None => Ok(Duration::from_secs(3 * 3600)),
+    }
+}
+
+fn limit_said(d: Duration) -> String {
+    let s = d.as_secs();
+    match s {
+        _ if s % 3600 == 0 => format!("{} {}", s / 3600, if s == 3600 { "hour" } else { "hours" }),
+        _ if s % 60 == 0 => format!("{} min", s / 60),
+        _ => format!("{s} s"),
+    }
 }
 
 /// SourceForge's `<file>/download` is <file>; stdenv unpacks by this name.
@@ -1554,7 +1622,7 @@ pub(crate) fn build_env(
     env.insert("version".into(), recipe.version.clone());
     env.insert("out".into(), out.into());
     env.insert("outputs".into(), "out".into());
-    env.insert("system".into(), SYSTEM.into());
+    env.insert("system".into(), crate::cross::system().into());
     env.insert("stdenv".into(), stdenv.into());
     env.insert("enableParallelBuilding".into(), "1".into());
     env.insert("buildInputs".into(), deps.join(" "));
@@ -1695,7 +1763,7 @@ fn attrs_sh(attrs: &serde_json::Value) -> String {
     out
 }
 
-fn run_logged(mut cmd: Command, log_path: &Path) -> Result<(std::process::ExitStatus, Vec<String>)> {
+fn run_logged(mut cmd: Command, log_path: &Path, limit: Duration) -> Result<(std::process::ExitStatus, Vec<String>, bool)> {
     let log = Arc::new(Mutex::new(File::create(log_path)?));
     let tail = Arc::new(Mutex::new(std::collections::VecDeque::<String>::new()));
     let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()
@@ -1723,12 +1791,26 @@ fn run_logged(mut cmd: Command, log_path: &Path) -> Result<(std::process::ExitSt
             })
         })
         .collect();
-    let status = child.wait()?;
+    // Past `limit`, bwrap is killed: its pid namespace's first process dies with it
+    // (--die-with-parent), and with that every process of the build.
+    let (done, watch) = std::sync::mpsc::channel::<()>();
+    let pid = child.id() as libc::pid_t;
+    let watchdog = std::thread::spawn(move || {
+        let late = matches!(watch.recv_timeout(limit), Err(std::sync::mpsc::RecvTimeoutError::Timeout));
+        if late {
+            unsafe { libc::kill(pid, libc::SIGKILL) };
+        }
+        late
+    });
+    let status = child.wait();
+    drop(done);
+    let timed_out = watchdog.join().unwrap_or(false);
+    let status = status?;
     for t in threads {
         let _ = t.join();
     }
     let tail = tail.lock().unwrap().iter().cloned().collect();
-    Ok((status, tail))
+    Ok((status, tail, timed_out))
 }
 
 fn tail_of(path: &Path, max: u64) -> Option<String> {
@@ -2140,5 +2222,52 @@ declare t=1
         let fix = deb_fixup(&["/usr/share/foo".into(), "/opt/Foo".into(), "/usr/bin/foo-helper".into()]);
         assert!(fix.contains("redirects=\"/usr/share/foo=$out/share/foo:/opt/Foo=$out/opt/Foo:/usr/bin/foo-helper=$out/bin/foo-helper\"\n"), "{fix}");
         assert!(fix.contains("patchelf --add-needed libredirect.so"));
+    }
+
+    #[test]
+    fn a_build_past_its_time_is_stopped() {
+        let dir = std::env::temp_dir().join(format!("nami-build-timeout-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("log");
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "echo started; sleep 30"]);
+        let at = std::time::Instant::now();
+        let (status, tail, timed_out) = run_logged(cmd, &log, Duration::from_millis(300)).unwrap();
+        assert!(timed_out && !status.success());
+        assert!(at.elapsed() < Duration::from_secs(20), "stopped, not waited for");
+        assert_eq!(tail, ["started"]);
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "true"]);
+        let (status, _, timed_out) = run_logged(cmd, &log, Duration::from_secs(60)).unwrap();
+        assert!(status.success() && !timed_out);
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(limit_said(Duration::from_secs(3 * 3600)), "3 hours");
+        assert_eq!(limit_said(Duration::from_secs(90 * 60)), "90 min");
+    }
+
+    #[test]
+    fn downloads_have_a_size_and_a_pace() {
+        let data = vec![7u8; 100_000];
+        let mut out = Vec::new();
+        let got = copy_download(&mut &data[..], &mut out, 1 << 20, Duration::from_secs(60), 1).unwrap();
+        assert_eq!(got, <[u8; 32]>::from(Sha256::digest(&data)));
+        assert_eq!(out, data);
+        let e = copy_download(&mut &data[..], &mut Vec::new(), 50_000, Duration::from_secs(60), 1).unwrap_err();
+        assert!(e.to_string().contains("larger than"), "{e}");
+        // A server that trickles: a byte at a time, more slowly than the least it must bring.
+        struct Trickle(u32);
+        impl Read for Trickle {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                std::thread::sleep(Duration::from_millis(20));
+                self.0 += 1;
+                if self.0 > 200 {
+                    return Ok(0);
+                }
+                buf[0] = 1;
+                Ok(1)
+            }
+        }
+        let e = copy_download(&mut Trickle(0), &mut Vec::new(), 1 << 20, Duration::from_millis(100), 1000).unwrap_err();
+        assert!(e.to_string().contains("stalled"), "{e}");
     }
 }

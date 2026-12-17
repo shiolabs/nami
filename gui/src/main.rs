@@ -119,6 +119,23 @@ fn own_file() -> Value {
     text.and_then(|t| crate::nami::yaml(&t).ok()).and_then(|v| serde_json::to_value(v).ok()).unwrap_or(Value::Null)
 }
 
+/// The height a bottom Dock takes when it's always shown: its icons, padding and edge (dock.rs).
+fn dock_room(user: &Value) -> f32 {
+    let dock = &user["namios"]["dock"];
+    let bottom = dock["position"].as_str().is_none_or(|p| p == "bottom");
+    if dock["on"].as_bool() != Some(true) || dock["hide"].as_bool() == Some(true) || !bottom {
+        return 0.;
+    }
+    let icons = match &dock["size"] {
+        Value::String(w) if w.trim() == "medium" => 44.,
+        Value::String(w) if w.trim() == "large" => 56.,
+        Value::Number(n) => n.as_f64().unwrap_or(36.) as f32,
+        Value::String(w) => w.trim().trim_end_matches("px").trim().parse().unwrap_or(36.),
+        _ => 36.,
+    };
+    icons.clamp(24., 96.) + 2. * 6. + 8.
+}
+
 /// This window's Frosted glass: an app's, so solid unless Frosted glass in apps is on
 /// (`glass-in-apps`), as the desktop's settings.rs has it.
 fn glass_of(user: &Value) -> crate::look::Glass {
@@ -231,7 +248,9 @@ fn open_window(shell: Entity<Shell>, cx: &mut App) {
     // its final size from the first frame.
     let screen = cx.primary_display().map(|d| d.bounds().size.height.as_f32()).unwrap_or(800.);
     let room = if look::own_frame() { 2. * look::FRAME_INSET } else { 0. };
-    let bounds = Bounds::centered(None, size(px(980. + room), gpui::px((760. * crate::look::scale()).min(780.).min(screen - 56.).max(520.) + room)), cx);
+    // Centred on the screen, it stays clear of a Dock that's always shown at the bottom.
+    let dock = 2. * dock_room(&own_file());
+    let bounds = Bounds::centered(None, size(px(980. + room), gpui::px((760. * crate::look::scale()).min(780.).min(screen - 56. - dock).max(520.) + room)), cx);
     cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -239,7 +258,7 @@ fn open_window(shell: Entity<Shell>, cx: &mut App) {
             titlebar: Some(if look::MAC {
                 gpui::TitlebarOptions { title: Some("nami".into()), appears_transparent: true, traffic_light_position: Some(gpui::point(gpui::px(look::MAC_BUTTONS.0), gpui::px(look::MAC_BUTTONS.1))) }
             } else {
-                gpui::TitlebarOptions { title: Some(if look::as_other_linux() { "Settings (as on Other Distributions)" } else if look::own_frame() { "nami" } else { "Settings" }.into()), ..Default::default() }
+                gpui::TitlebarOptions { title: Some(if look::as_other_linux() { "Settings on Other Distributions" } else if look::own_frame() { "nami" } else { "Settings" }.into()), ..Default::default() }
             }),
             // Own frame: round on its shadow, so what's outside the corners shows through.
             window_decorations: look::decorations(),
@@ -519,4 +538,17 @@ fn the_portals_dark_is_one() {
     assert_eq!(gnome_scheme_dark("'prefer-dark'\n"), Some(true));
     assert_eq!(gnome_scheme_dark("'default'"), Some(false));
     assert_eq!(gnome_scheme_dark(""), None);
+}
+
+#[cfg(test)]
+mod dock_tests {
+    #[test]
+    fn the_window_keeps_clear_of_an_always_shown_dock() {
+        let file = |y: &str| serde_json::to_value(crate::nami::yaml(y).unwrap()).unwrap();
+        assert_eq!(super::dock_room(&file("namios:\n  dock:\n    on: true\n")), 56.);
+        assert_eq!(super::dock_room(&file("namios:\n  dock:\n    on: true\n    size: large\n")), 76.);
+        assert_eq!(super::dock_room(&file("namios:\n  dock:\n    on: true\n    hide: true\n")), 0.);
+        assert_eq!(super::dock_room(&file("namios:\n  dock:\n    on: true\n    position: left\n")), 0.);
+        assert_eq!(super::dock_room(&serde_json::Value::Null), 0.);
+    }
 }

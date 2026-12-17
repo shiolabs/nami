@@ -4,14 +4,15 @@
 # namios-look (nami's own desktop).
 #
 # It's niri with namiOS's changes (desktop/niri), so floating windows behave as
-# a Mac's. Compiled once per change of the patches
-# (packaging/desktop-release.sh writes the version and checksum here), so no
-# computer compiles it.
+# a Mac's. Compiled once per change of the patches, for x86_64 and for ARM
+# (packaging/desktop-release.sh writes each one's address and checksum here), so
+# no computer compiles it.
 name: niri
-version: 26.04-nami.1
+version: 26.04-nami.2
 source:
-  url: https://namios.dev/releases/0.31.0/niri-26.04-nami.1-x86_64-linux.tar.gz
-  sha256: 83f0c08f82d69dfca96ad6c746890c8fc0438f6c6212d96b67e0f4491fdf489e
+  x86_64-linux:
+    url: https://namios.dev/releases/0.31.0/niri-26.04-nami.1-x86_64-linux.tar.gz
+    sha256: 83f0c08f82d69dfca96ad6c746890c8fc0438f6c6212d96b67e0f4491fdf489e
 build-deps:
   - autoPatchelfHook
 deps:

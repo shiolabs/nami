@@ -9,6 +9,9 @@ use std::path::Path;
 
 use anyhow::{anyhow, bail, ensure, Context, Result};
 
+/// The largest GNU long-name or pax record a tar reader takes, in bytes.
+const META_MAX: u64 = 1 << 20;
+
 fn members(deb: &[u8]) -> Result<Vec<(String, &[u8])>> {
     ensure!(deb.starts_with(b"!<arch>\n"), "not a Debian package");
     let mut out = Vec::new();
@@ -77,6 +80,10 @@ pub fn each_entry(mut r: impl Read, mut f: impl FnMut(&Entry, &mut dyn Read) -> 
         let link = field(&h[157..257]);
         let mode = u32::from_str_radix(field(&h[100..108]).trim(), 8).unwrap_or(0o644);
         let kind = h[156];
+        // A long name or pax record is read whole: no archive needs one of more than a MB.
+        if matches!(kind, b'L' | b'K' | b'x') {
+            ensure!(size <= META_MAX, "a tar archive with a {} long-name record (more than {} bytes): not read", size, META_MAX);
+        }
         let mut data = (&mut r).take(size);
         match kind {
             // GNU's long name and link target: the next entry's.
@@ -675,6 +682,35 @@ pub(crate) mod tests {
             }
         }
         deb
+    }
+
+    #[test]
+    fn a_huge_long_name_record_isnt_read() {
+        for kind in [b'L', b'x'] {
+            let mut h = [0u8; 512];
+            h[..9].copy_from_slice(b"././@Long");
+            h[124..135].copy_from_slice(format!("{:011o}", 2u64 << 20).as_bytes());
+            h[156] = kind;
+            let e = each_entry(&h[..], |_, _| Ok(())).unwrap_err();
+            assert!(e.to_string().contains("long-name record"), "{e}");
+        }
+        // One of a normal size is read.
+        let mut t = Vec::new();
+        let name = "a/".repeat(80) + "file";
+        let mut h = [0u8; 512];
+        h[124..135].copy_from_slice(format!("{:011o}", name.len()).as_bytes());
+        h[156] = b'L';
+        t.extend_from_slice(&h);
+        t.extend_from_slice(name.as_bytes());
+        t.resize(t.len().div_ceil(512) * 512, 0);
+        t.extend(tar(&[("short", b'0', b"x", 0o644)]));
+        let mut seen = Vec::new();
+        each_entry(&t[..], |e, _| {
+            seen.push(e.path.clone());
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(seen, [name]);
     }
 
     #[test]

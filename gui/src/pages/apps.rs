@@ -46,7 +46,16 @@ pub fn search_changed(g: &mut Shell, cx: &mut Context<Shell>) {
             return;
         }
         let words = q.clone();
-        let found = cx.background_executor().spawn(async move { nami::search_all(&words) }).await;
+        // What's only for another system (other stores, GNOME Shell's tools) goes last.
+        let found = cx
+            .background_executor()
+            .spawn(async move {
+                nami::search_all(&words).map(|mut l| {
+                    l.sort_by_key(super::explore::for_another_system);
+                    l
+                })
+            })
+            .await;
         let still = this
             .update(cx, |g, cx| {
                 g.searching = None;
@@ -244,7 +253,7 @@ pub fn render(g: &mut Shell, system: bool, cx: &mut Context<Shell>) -> Div {
     // On namiOS, Apps' Installed, System: headed as User is, with the way back to it.
     let apps = system && !super::store_mode();
     let mut page = div().flex().flex_col().gap(px(16.)).when(apps, |p| p.pt(px(20.)).child(super::apps_header(true, cx)).child(super::whose_apps(true, cx).mt(px(4.))));
-    let heading = if apps { "Installed" } else { "System Apps" };
+    let heading = if apps { "Installed" } else { "Apps for Everyone" };
     // A non-admin can't read system.nami.yaml until it's unlocked; then it's theirs to change as an admin's.
     if system && !g.may_change() {
         return page
@@ -255,7 +264,7 @@ pub fn render(g: &mut Shell, system: bool, cx: &mut Context<Shell>) -> Div {
     page = page.child(if system {
         crate::ui::intro("Apps for everyone on this computer. Each person can also install their own.")
     } else if g.admin() {
-        crate::ui::intro("Apps you install are only for you. To install an app for everyone on this computer, open it and click Install on System.")
+        crate::ui::intro("Apps you install are only for you. To install an app for everyone on this computer, open it and choose For: Everyone.")
     } else {
         crate::ui::intro("Apps only you can use. Other people on this computer don't get them.")
     });
@@ -482,7 +491,7 @@ pub fn render(g: &mut Shell, system: bool, cx: &mut Context<Shell>) -> Div {
     }
     // A non-admin who unlocked: Lock, at the foot of what it unlocked.
     let lock = (system && !g.admin()).then(|| super::lock_row(g, "apps-unlock", cx)).flatten();
-    page.children(lock).when(!system && !g.admin(), |p| p.child(div().text_size(px(text::META)).text_color(rgb(color::muted())).mt(px(8.)).child("Apps for everyone on this computer are in System Apps. An administrator's name and password are needed to change them.")))
+    page.children(lock).when(!system && !g.admin(), |p| p.child(div().text_size(px(text::META)).text_color(rgb(color::muted())).mt(px(8.)).child("An administrator's name and password are needed to change apps for everyone on this computer.")))
 }
 
 /// What System covers on another distribution (apps and services; people and settings stay the

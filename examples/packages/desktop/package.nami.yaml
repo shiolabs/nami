@@ -101,6 +101,10 @@ drivers:
   # The graphics drivers for every GPU but NVIDIA's (nvidia adds those).
   graphics:
     - mesa
+    # Video decoding and encoding on Intel's graphics (VA-API: browsers, video
+    # players), Broadwell (2014) on, and the older ones'. mesa has AMD's.
+    - intel-media-driver
+    - intel-vaapi-driver
 # Where the desktop's programs find their plugins, and what's built below.
 env:
   NIX_GSETTINGS_OVERRIDES_DIR: /etc/nami-os/schemas

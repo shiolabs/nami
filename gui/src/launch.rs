@@ -299,21 +299,35 @@ pub fn open_app(entry: &Path) -> Result<(), String> {
         cmd.arg(entry);
         return detach(cmd);
     }
-    if let Some(gio) = which("gio") {
+    let text = std::fs::read_to_string(entry).map_err(|e| format!("{}: {e}", entry.display()))?;
+    // gio starts a DBusActivatable app over D-Bus, which fails silently when the session bus
+    // doesn't know its service (a nami profile's): its Exec line always works.
+    if let Some(gio) = which("gio").filter(|_| !dbus_activatable(&text)) {
         let mut cmd = Command::new(gio);
         cmd.arg("launch").arg(entry);
         return detach(cmd);
     }
-    let text = std::fs::read_to_string(entry).map_err(|e| format!("{}: {e}", entry.display()))?;
     let exec = text.lines().skip_while(|l| l.trim() != "[Desktop Entry]").find_map(|l| l.strip_prefix("Exec=")).ok_or_else(|| format!("{} has no Exec line", entry.display()))?;
     let mut cmd = Command::new("sh");
     cmd.args(["-c", &without_field_codes(exec)]);
     detach(cmd)
 }
 
+fn dbus_activatable(text: &str) -> bool {
+    text.lines().skip_while(|l| l.trim() != "[Desktop Entry]").skip(1).take_while(|l| !l.trim_start().starts_with('[')).any(|l| l.trim().replace(' ', "") == "DBusActivatable=true")
+}
+
 /// Field codes (%f, %U...) are for files we don't pass.
 fn without_field_codes(exec: &str) -> String {
     exec.split_whitespace().filter(|w| !(w.len() == 2 && w.starts_with('%'))).collect::<Vec<_>>().join(" ").replace("%%", "%")
+}
+
+#[cfg(test)]
+#[test]
+fn a_dbus_app_is_started_by_its_exec_line() {
+    assert!(dbus_activatable("[Desktop Entry]\nName=Mines\nDBusActivatable=true\nExec=gnome-mines\n"));
+    assert!(!dbus_activatable("[Desktop Entry]\nName=Mines\nExec=gnome-mines\n[Desktop Action x]\nDBusActivatable=true\n"));
+    assert!(!dbus_activatable("[Desktop Entry]\nDBusActivatable=false\n"));
 }
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 #!/bin/sh
 # What's kept in the R2 bucket, so frequent publishing can't outgrow its free
 # storage. releases: the latest, the newest with namiOS's ISO (gigabytes,
-# and not in every release), the one releases/latest-iso names, and the one
+# and not in every release), the ones releases/latest-iso and latest-iso-aarch64 name, and the one
 # releases/latest-image names (the image older namiOS Installers write:
 # kept until they're let go). catalogs: the newest two (a project's
 # nami.lock pinned to an older one still works where it's been used: nami keeps
@@ -32,11 +32,13 @@ case ${1:?releases or catalogs} in
     # The one the namiOS USB Writer and the pages offer (packaging/publish.sh
     # writes it): kept, whatever the listing says.
     named=$(rclone cat "r2:$BUCKET/releases/latest-iso" 2>/dev/null | tr -d '[:space:]') || named=
+    # (And ARM's, releases/latest-iso-aarch64, which the pages offer.)
+    arm=$(rclone cat "r2:$BUCKET/releases/latest-iso-aarch64" 2>/dev/null | tr -d '[:space:]') || arm=
     # And the image older Installers write, named by releases/latest-image (nothing
     # writes it now): kept as it is, until those Installers are let go.
     old=$(rclone cat "r2:$BUCKET/releases/latest-image" 2>/dev/null | tr -d '[:space:]') || old=
     rclone lsf "r2:$BUCKET/releases" --dirs-only | tr -d / | while read -r v; do
-      [ "$v" = "$latest" ] || [ "$v" = "$iso" ] || [ "$v" = "$named" ] || [ "$v" = "$old" ] || purge "releases/$v"
+      [ "$v" = "$latest" ] || [ "$v" = "$iso" ] || [ "$v" = "$named" ] || [ "$v" = "$arm" ] || [ "$v" = "$old" ] || purge "releases/$v"
     done ;;
   catalogs)
     current=$(rclone cat "r2:$BUCKET/menu/nixos-unstable")

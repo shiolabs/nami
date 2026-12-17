@@ -87,8 +87,8 @@ pub fn whose_apps(everyone: bool, cx: &mut gpui::Context<crate::Shell>) -> gpui:
     };
     gpui::div().flex().child(
         crate::ui::filters(true)
-            .child(crate::ui::filter("apps-user", "User", !everyone, true).role(gpui::Role::RadioButton).aria_toggled(if everyone { gpui::Toggled::False } else { gpui::Toggled::True }).on_click(cx.listener(to(crate::Page::Installed))))
-            .child(crate::ui::filter("apps-system", "System", everyone, true).role(gpui::Role::RadioButton).aria_toggled(if everyone { gpui::Toggled::True } else { gpui::Toggled::False }).on_click(cx.listener(to(crate::Page::Apps)))),
+            .child(crate::ui::filter("apps-user", "Just Me", !everyone, true).role(gpui::Role::RadioButton).aria_toggled(if everyone { gpui::Toggled::False } else { gpui::Toggled::True }).on_click(cx.listener(to(crate::Page::Installed))))
+            .child(crate::ui::filter("apps-system", "Everyone", everyone, true).role(gpui::Role::RadioButton).aria_toggled(if everyone { gpui::Toggled::True } else { gpui::Toggled::False }).on_click(cx.listener(to(crate::Page::Apps)))),
     )
 }
 

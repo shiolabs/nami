@@ -421,10 +421,10 @@ fn removing_overlay(g: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
         Some(Ok(s)) => {
             let lines = removed_lines(&s.effects);
             card = card.child(crate::ui::quiet(format!("It's taken out of {file}, with what it set up:")).pt(px(6.)));
-            card = card.child(if lines.is_empty() { effect_rows(vec![("package", "Only its program: it set nothing else up".into())]) } else { effect_rows(lines) });
+            card = card.child(if lines.is_empty() { effect_rows(vec![("package", "It set up only its program.".into())]) } else { effect_rows(lines) });
         }
         // Not known: it's removed as any package is.
-        Some(Err(_)) => card = card.child(crate::ui::quiet(format!("It goes from {file}."))),
+        Some(Err(_)) => card = card.child(crate::ui::quiet(format!("It's removed from {file}."))),
     }
     card = card.child(div().pt(px(4.)).child(crate::ui::quiet("You can install it again any time, or undo this in History.").text_size(px(text::META))));
     let buttons = div().flex().justify_end().gap(px(8.)).mt(px(10.))

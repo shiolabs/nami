@@ -92,15 +92,15 @@ impl Whose {
     /// On namiOS, as Apps' two sides are called.
     pub fn on_namios(self) -> &'static str {
         match self {
-            Whose::You => "User",
-            Whose::System => "System",
+            Whose::You => "Just Me",
+            Whose::System => "Everyone",
         }
     }
 
     pub fn said(self) -> &'static str {
         match self {
-            Whose::You => "Just you",
-            Whose::System => "System",
+            Whose::You => "Just Me",
+            Whose::System => "Everyone",
         }
     }
 }
@@ -274,7 +274,7 @@ fn updates_box(g: &Shell, cx: &mut Context<Shell>) -> Div {
             div().flex().items_center().gap(px(14.)).w_full()
                 .child(crate::icons::glyph("mark", 30., color::text()))
                 .child(div().flex_1().min_w_0().child(div().text_size(px(text::BODY)).font_weight(FontWeight::SEMIBOLD).child("nami")).child(version(&t.current, &t.latest)))
-                .child(tag("System"))
+                .child(tag("Everyone"))
                 .child(b),
         );
     }
@@ -294,7 +294,7 @@ fn updates_box(g: &Shell, cx: &mut Context<Shell>) -> Div {
             div().flex().items_center().gap(px(14.)).w_full()
                 .child(icon(a.icon.as_deref().map(Path::new), &a.name, 36.))
                 .child(div().flex_1().min_w_0().child(div().text_size(px(text::BODY)).font_weight(FontWeight::SEMIBOLD).truncate().child(a.name.clone())).child(version(&a.version, newest)))
-                .child(tag(if super::store_mode() { "Just you" } else { "User" }))
+                .child(tag("Just Me"))
                 .child(crate::pages::app_updates::button(g, ElementId::NamedInteger("dl-update".into(), n as u64), a, cx)),
         );
     }
@@ -458,7 +458,7 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                         .when(!a.version.is_empty(), |d| d.child(div().flex_none().text_size(px(text::META)).font_family("Geist Mono").text_color(rgb(color::muted())).child(a.version.clone())))
                         .child(div().flex_none().text_size(px(text::META)).text_color(rgb(color::muted())).child(source)),
                 )
-                .when(!apps, |d| d.child(tag("Just you")))
+                .when(!apps, |d| d.child(tag("Just Me")))
                 .child(action)
                 .into_any_element(),
         );

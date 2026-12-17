@@ -375,7 +375,7 @@ pub fn write_text(path: &Path, text: &str) -> std::io::Result<()> {
 pub fn undo_line(target: &Target, nami_file: &str) -> String {
     match target {
         Target::InFile { .. } => format!("Saving changes this file in your {nami_file} and applies it, as one change you can undo in History."),
-        Target::OnDisk { live: true, .. } => "Saving changes the file at once. History doesn't keep files in home/, so nami undo leaves it alone; Undo Save puts back the text from before.".into(),
+        Target::OnDisk { live: true, .. } => "Saving changes the file at once. Undo Save puts back the text from before.".into(),
         Target::OnDisk { live: false, .. } => "Saving changes this file and applies your setup. nami undo doesn't change the file itself; Undo Save puts back the text from before.".into(),
     }
 }
@@ -861,7 +861,7 @@ fn found_detail(g: &Shell, rel: &str, cx: &mut Context<Shell>) -> Div {
     sheet().flex_1().min_w_0().flex().flex_col().gap(px(14.)).px(px(20.)).py(px(18.))
         .child(div().flex().items_center().gap(px(10.)).child(div().flex_1().min_w_0().child(div().text_size(px(text::HEADLINE)).font_weight(FontWeight::SEMIBOLD).child(path.clone())).child(div().text_size(px(text::META)).text_color(rgb(color::muted())).child("Not kept by nami yet"))).child(grey("keep-found-detail", "Keep").when(!g.busy(), |b| b.on_click(cx.listener(move |g, _, _, cx| home_cmd(g, format!("Keeping {p}"), &["adopt", &p], cx))))))
         // A Mac has no Sync yet.
-        .child(quiet(if crate::look::MAC { "Keep it, and it moves into your setup, next to your user.nami.yaml, and is linked back. Every change can be undone." } else { "Keep it, and it moves into your setup, next to your user.nami.yaml, and is linked back. Every change can be undone, and Sync brings it to your other computers." }))
+        .child(quiet(if crate::look::MAC { "Keep moves it into your setup, next to your user.nami.yaml. A link to it stays in its place. Every change can be undone." } else { "Keep moves it into your setup, next to your user.nami.yaml. A link to it stays in its place. Every change can be undone. Sync brings it to your other computers." }))
         .when(!secrets.is_empty(), |d| d.child(quiet(format!("It has a secret in it ({}). The file in your home keeps it; it's sealed before it goes anywhere else.", secrets.join("; "))).text_size(px(text::META))))
         .child(div().p(px(14.)).rounded(px(11.)).bg(ink(0x0a)).font_family("Geist Mono").text_size(px(text::META)).line_height(px(19.)).child(text))
 }
@@ -871,7 +871,7 @@ fn intro(file: &str, mac: bool) -> String {
     if mac {
         format!("Your settings files, shell and apps, all in your user.nami.yaml ({file}). Every change can be undone.")
     } else {
-        format!("Your settings files, shell and apps, all in your user.nami.yaml ({file}). Every change can be undone, and Sync brings it to your other computers.")
+        format!("Your settings files, shell and apps, all in your user.nami.yaml ({file}). Every change can be undone. Sync brings it to your other computers.")
     }
 }
 
@@ -1268,7 +1268,7 @@ mod tests {
         assert!(home.join(".config/zed/settings.json").symlink_metadata().unwrap().file_type().is_symlink());
         assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&kept).unwrap().permissions()) & 0o777, 0o600);
         assert!(!kept.with_file_name("settings.json.nami-tmp").exists());
-        assert!(undo_line(&target, "user.nami.yaml").contains("nami undo leaves it alone; Undo Save puts back"));
+        assert!(undo_line(&target, "user.nami.yaml").contains("Undo Save puts back the text from before."));
         // Sealed secrets this computer can't open: shown, not changed.
         std::fs::write(&kept, "{ \"token\": \"nami-sealed:abc\" }\n").unwrap();
         assert!(matches!(editable(f, &user, &home), Editable::No { .. }));

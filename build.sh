@@ -21,8 +21,23 @@ if [ -d ../namios ]; then
     else command docker "$@"; fi
   }
 fi
-docker image inspect nami-builder >/dev/null 2>&1 || docker build -q -t nami-builder -f Dockerfile.build . >/dev/null
 docker volume create nami-cargo >/dev/null
+# ARCH=aarch64 (on x86_64): nami for ARM computers, namiOS's part and all, the release's way
+# (Rust's aarch64 musl target, Zig as the C compiler: Dockerfile.build-aarch64), into
+# target/aarch64-unknown-linux-musl/release/nami with its runtimes: the nami namiOS for ARM
+# carries (ARCH=aarch64 packaging/namios-image.sh).
+if [ "${ARCH:-}" = aarch64 ] && [ "$(uname -m)" != aarch64 ]; then
+  [ "$cmd" = build ] || { echo "ARCH=aarch64 ./build.sh builds; it doesn't $cmd"; exit 1; }
+  docker image inspect nami-builder-aarch64 >/dev/null 2>&1 || docker build -q -t nami-builder-aarch64 - < Dockerfile.build-aarch64 >/dev/null
+  docker run --rm -u "$(id -u):$(id -g)" -e CARGO_HOME=/cargo -e HOME=/tmp \
+    -v nami-cargo:/cargo -v "$PWD":/src -w /src nami-builder-aarch64 \
+    cargo build --release --target aarch64-unknown-linux-musl --bin nami --bin nami-bundle-runtime --bin nami-bundle-runtime-net "$@"
+  # Its bundle runtimes, ARM's, ride along (attached by this computer's nami, once it's built).
+  a=target/aarch64-unknown-linux-musl/release
+  [ ! -x target/release/nami ] || target/release/nami attach-bundle-runtime $a/nami $a/nami-bundle-runtime $a/nami-bundle-runtime-net
+  exit 0
+fi
+docker image inspect nami-builder >/dev/null 2>&1 || docker build -q -t nami-builder -f Dockerfile.build . >/dev/null
 # A new volume belongs to root; the build runs as you.
 docker run --rm -v nami-cargo:/cargo nami-builder chown "$(id -u):$(id -g)" /cargo
 docker run --rm -u "$(id -u):$(id -g)" -e CARGO_HOME=/cargo -e HOME=/tmp \

@@ -532,10 +532,21 @@ fn left_pad(v: &[u8], n: usize) -> Vec<u8> {
 fn check(sig: &Signature, data: &[u8], key: &Key, binding: bool) -> Result<()> {
     ensure!(sig.hash != 2 || binding, "signed with SHA-1, which isn't safe any more");
     let mut input = data.to_vec();
-    input.extend_from_slice(&sig.hashed);
-    input.extend_from_slice(&[0x04, 0xff]);
-    input.extend_from_slice(&(sig.hashed.len() as u32).to_be_bytes());
+    input.extend_from_slice(&trailer(sig));
     let (hashed, prefix) = digest(sig.hash, &input)?;
+    check_hashed(sig, &hashed, prefix, key)
+}
+
+/// What a v4 signature hashes after the data.
+fn trailer(sig: &Signature) -> Vec<u8> {
+    let mut t = sig.hashed.clone();
+    t.extend_from_slice(&[0x04, 0xff]);
+    t.extend_from_slice(&(sig.hashed.len() as u32).to_be_bytes());
+    t
+}
+
+/// `sig` over a digest already made (`hashed`, with its DigestInfo `prefix`), by `key`.
+fn check_hashed(sig: &Signature, hashed: &[u8], prefix: &[u8], key: &Key) -> Result<()> {
     ensure!(hashed[..2] == sig.left16, "not this key's");
     match (&key.material, sig.algo) {
         (Material::Rsa { n, e }, 1 | 3) => {
@@ -543,7 +554,7 @@ fn check(sig: &Signature, data: &[u8], key: &Key, binding: bool) -> Result<()> {
             let pk = rsa::PublicKey::new_with_size_limits(n_, e_, rsa::PublicKey::MIN_SIZE..=8192).map_err(|e| anyhow!("{e}"))?;
             let s = left_pad(sig.mpis.first().context("no signature")?, n.len());
             let scheme = rsa::Pkcs1v15Sign { hash_len: Some(hashed.len()), prefix: prefix.into() };
-            pk.verify(scheme, &hashed, &s).map_err(|_| anyhow!("not this key's"))
+            pk.verify(scheme, hashed, &s).map_err(|_| anyhow!("not this key's"))
         }
         (Material::Ed25519(p), 22 | 27) => {
             let raw = if sig.algo == 27 {
@@ -554,7 +565,7 @@ fn check(sig: &Signature, data: &[u8], key: &Key, binding: bool) -> Result<()> {
             };
             let vk = ed25519_dalek::VerifyingKey::from_bytes(p).map_err(|_| anyhow!("a broken key"))?;
             let s = ed25519_dalek::Signature::from_slice(&raw).map_err(|_| anyhow!("a broken signature"))?;
-            vk.verify_strict(&hashed, &s).map_err(|_| anyhow!("not this key's"))
+            vk.verify_strict(hashed, &s).map_err(|_| anyhow!("not this key's"))
         }
         _ => bail!("not this key's"),
     }
@@ -591,9 +602,13 @@ fn not_by(keyring: &[Key], sig: &Signature) -> anyhow::Error {
 /// Ok(Err) says why the key can't be trusted now; Err refuses whoever made it (SHA-1, an
 /// unknown hash).
 fn by<'a>(keyring: &'a [Key], sig: &Signature, hashed: &[u8]) -> Result<std::result::Result<&'a Key, anyhow::Error>> {
+    by_with(keyring, sig, &|key| check(sig, hashed, key, false))
+}
+
+fn by_with<'a>(keyring: &'a [Key], sig: &Signature, check: &dyn Fn(&Key) -> Result<()>) -> Result<std::result::Result<&'a Key, anyhow::Error>> {
     let mut unusable = None;
     for key in keyring {
-        match check(sig, hashed, key, false) {
+        match check(key) {
             Ok(()) => match usable(keyring, key, now()) {
                 Ok(()) => return Ok(Ok(key)),
                 Err(e) => unusable = Some(e),
@@ -629,6 +644,51 @@ pub fn verify_detached(keyring: &[Key], data: &[u8], sig_data: &[u8]) -> Result<
         }
     }
     Err(why)
+}
+
+/// verify_detached of a file read a block at a time: a package of several GB isn't held in
+/// memory. A binary signature (0x00), as pacman's are; SHA-1 refused.
+pub fn verify_detached_file(keyring: &[Key], path: &std::path::Path, sig_data: &[u8]) -> Result<String> {
+    let mut why = anyhow!("there's no signature in it");
+    for block in dearmor(sig_data)? {
+        for (tag, body) in packets(&block)? {
+            if tag != 2 {
+                continue;
+            }
+            let sig = signature_of(&body)?;
+            ensure!(sig.kind == 0x00, "a signature of a kind that doesn't sign a package ({:#x})", sig.kind);
+            ensure!(sig.hash != 2, "signed with SHA-1, which isn't safe any more");
+            let (_, prefix) = digest(sig.hash, b"")?;
+            let file = std::io::BufReader::new(std::fs::File::open(path)?);
+            let hashed = digest_reader(sig.hash, std::io::Read::chain(file, &trailer(&sig)[..]))?;
+            match by_with(keyring, &sig, &|key| check_hashed(&sig, &hashed, prefix, key))? {
+                Ok(key) => return Ok(key.primary.clone().unwrap_or_else(|| key.fingerprint.clone())),
+                Err(e) => why = e,
+            }
+        }
+    }
+    Err(why)
+}
+
+/// `digest` of what `r` reads, a block at a time.
+fn digest_reader(hash: u8, mut r: impl std::io::Read) -> Result<Vec<u8>> {
+    fn run<D: Digest + Default>(r: &mut dyn std::io::Read) -> Result<Vec<u8>> {
+        let mut h = D::default();
+        let mut buf = vec![0u8; 1 << 16];
+        loop {
+            match r.read(&mut buf)? {
+                0 => return Ok(h.finalize().to_vec()),
+                n => h.update(&buf[..n]),
+            }
+        }
+    }
+    match hash {
+        8 => run::<sha2::Sha256>(&mut r),
+        9 => run::<sha2::Sha384>(&mut r),
+        10 => run::<sha2::Sha512>(&mut r),
+        11 => run::<sha2::Sha224>(&mut r),
+        h => bail!("signed with a hash nami doesn't take ({h})"),
+    }
 }
 
 /// apt's InRelease: the signed text and the signer's fingerprint. Only the signed text is
@@ -667,9 +727,91 @@ pub fn verify_clearsigned(keyring: &[Key], data: &[u8]) -> Result<(String, Strin
     Err(why)
 }
 
+/// Which of `certifiers` vouch for each primary key in `data`: a good certification (0x10 to
+/// 0x13) of one of its user IDs, not revoked (0x30) by a newer one. Primary fingerprint ->
+/// the certifiers' fingerprints.
+pub fn certifications(data: &[u8], certifiers: &[Key]) -> Result<std::collections::BTreeMap<String, std::collections::BTreeSet<String>>> {
+    use std::collections::BTreeMap;
+    // (key, user ID, certifier) -> (when, still vouching): the newest word counts.
+    let mut latest: BTreeMap<(String, Vec<u8>, String), (u64, bool)> = BTreeMap::new();
+    for block in dearmor(data)? {
+        let mut primary: Option<Key> = None;
+        let mut uid: Option<Vec<u8>> = None;
+        for (tag, body) in packets(&block)? {
+            match tag {
+                6 => (primary, uid) = (key_of(&body, None).ok(), None),
+                13 => {
+                    let mut v = vec![0xb4];
+                    v.extend_from_slice(&(body.len() as u32).to_be_bytes());
+                    v.extend_from_slice(&body);
+                    uid = Some(v);
+                }
+                14 | 17 => uid = None,
+                2 => {
+                    let (Some(pk), Some(u)) = (&primary, &uid) else { continue };
+                    let Ok(sig) = signature_of(&body) else { continue };
+                    if !matches!(sig.kind, 0x10..=0x13 | 0x30) {
+                        continue;
+                    }
+                    let Some(issuer) = sig.issuer.as_deref().filter(|i| !pk.fingerprint.ends_with(*i)) else { continue };
+                    let Some(by) = certifiers.iter().find(|c| c.primary.is_none() && c.fingerprint.ends_with(issuer)) else { continue };
+                    let signed = [framed(&pk.body), u.clone()].concat();
+                    if check(&sig, &signed, by, true).is_err() {
+                        continue;
+                    }
+                    let entry = latest.entry((pk.fingerprint.clone(), u.clone(), by.fingerprint.clone())).or_insert((0, false));
+                    if sig.created >= entry.0 {
+                        *entry = (sig.created, sig.kind != 0x30);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut out: BTreeMap<String, std::collections::BTreeSet<String>> = BTreeMap::new();
+    for ((key, _, by), (_, vouching)) in latest {
+        if vouching {
+            out.entry(key).or_default().insert(by);
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn certifications_by_other_keys() {
+        let [p, m1, m2, x] = [11u8, 12, 13, 14].map(|n| ed25519_dalek::SigningKey::from_bytes(&[n; 32]));
+        let at = 1_600_000_000;
+        let (pk, m1k, m2k, xk) = (ed_key(&p, at), ed_key(&m1, at), ed_key(&m2, at), ed_key(&x, at));
+        let fp = |k: &[u8]| hex(&sha1(&framed(k)));
+        let uid = b"Packager <p@example.org>".to_vec();
+        let uid_framed = [vec![0xb4], (uid.len() as u32).to_be_bytes().to_vec(), uid.clone()].concat();
+        let signed = [framed(&pk), uid_framed].concat();
+        let cert = |by: &ed25519_dalek::SigningKey, bk: &[u8], kind: u8, when: u32| {
+            let issuer = [vec![4], sha1(&framed(bk)).to_vec()].concat();
+            ed_sig(by, kind, &signed, &[(2, when.to_be_bytes().to_vec()), (33, issuer)], &[])
+        };
+        let data = enpacket(&[
+            (6, pk.clone()),
+            (13, uid.clone()),
+            (2, cert(&m1, &m1k, 0x10, at + 10)),
+            (2, cert(&m2, &m2k, 0x13, at + 10)),
+            (2, cert(&m2, &m2k, 0x30, at + 20)),
+            (2, cert(&x, &xk, 0x10, at + 10)),
+        ]);
+        let masters = keys(&enpacket(&[(6, m1k.clone()), (6, m2k.clone())])).unwrap();
+        let got = certifications(&data, &masters).unwrap();
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[&fp(&pk)].iter().cloned().collect::<Vec<_>>(), [fp(&m1k)], "m2 took its back; x isn't a certifier");
+        // A certification that isn't the certifier's own: not taken.
+        let mut forged = cert(&m1, &m1k, 0x10, at + 10);
+        let last = forged.len() - 1;
+        forged[last] ^= 1;
+        assert!(certifications(&enpacket(&[(6, pk), (13, uid), (2, forged)]), &masters).unwrap().is_empty());
+    }
 
     #[test]
     fn sha1_is_sha1() {
@@ -719,6 +861,22 @@ mod tests {
         assert!(verify_clearsigned(&rsa, tampered.as_bytes()).is_err());
         assert!(verify_clearsigned(&rsa, tampered.as_bytes()).unwrap_err().to_string().contains("changed after"));
         assert!(verify_detached(&ed, RELEASE, include_bytes!("../tests/fixtures/openpgp/Release.gpg")).unwrap_err().downcast_ref::<UnknownKey>().is_some());
+        // The same, from a file read a block at a time.
+        let dir = std::env::temp_dir().join(format!("nami-openpgp-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (good, bad) = (dir.join("Release"), dir.join("Release-changed"));
+        std::fs::write(&good, RELEASE).unwrap();
+        std::fs::write(&bad, &changed).unwrap();
+        assert_eq!(verify_detached_file(&rsa, &good, include_bytes!("../tests/fixtures/openpgp/Release.gpg")).unwrap(), "9782AD08406E8500EDE25C10E5B13C40D29750B6");
+        assert!(verify_detached_file(&ed, &good, include_bytes!("../tests/fixtures/openpgp/Release.asc")).is_ok());
+        assert!(verify_detached_file(&rsa, &bad, include_bytes!("../tests/fixtures/openpgp/Release.gpg")).is_err());
+        // A SHA-1 signature isn't taken for a file.
+        let k = ed25519_dalek::SigningKey::from_bytes(&[9; 32]);
+        let mut sha1_sig = ed_sig(&k, 0x00, RELEASE, &[], &[]);
+        sha1_sig[3] = 2;
+        let e = verify_detached_file(&ed, &good, &enpacket(&[(2, sha1_sig)])).unwrap_err();
+        assert!(e.to_string().contains("SHA-1"), "{e}");
+        std::fs::remove_dir_all(&dir).unwrap();
         let script = format!("#!/bin/sh\necho \"{}\" | gpg --dearmor > /usr/share/keyrings/x.gpg\n", String::from_utf8_lossy(ED).trim());
         assert_eq!(fingerprints(script.as_bytes()).unwrap(), vec!["53901FC523D6FCE8A3F1C47E1B592B09FA2FDB68"]);
     }

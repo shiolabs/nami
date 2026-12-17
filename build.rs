@@ -32,8 +32,8 @@ fn main() {
     // namiOS's part of nami (../namios/, src/nami_os.rs): built in when it's beside nami/,
     // here and where shiolabs/namios is checked out beside shiolabs/nami. nami's public repo
     // alone hasn't it; NAMI_WITHOUT_NAMIOS=1 builds what that builds.
-    // A Mac's nami never has it, nor an ARM computer's: namiOS is an x86_64 Linux system
-    // (docs/macos.md, docs/arm.md).
+    // A Mac's nami never has it: namiOS is a Linux system, x86_64 or ARM (docs/macos.md,
+    // docs/arm.md).
     println!("cargo::rustc-check-cfg=cfg(namios)");
     println!("cargo:rerun-if-env-changed=NAMI_WITHOUT_NAMIOS");
     let namios = Path::new("../namios/src/mod.rs");
@@ -41,8 +41,8 @@ fn main() {
         // (Only when it's here: a path that isn't would run this again at every build.)
         println!("cargo:rerun-if-changed=../namios/src/mod.rs");
         let linux = std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "linux");
-        let x86_64 = std::env::var("CARGO_CFG_TARGET_ARCH").is_ok_and(|a| a == "x86_64");
-        if linux && x86_64 && std::env::var_os("NAMI_WITHOUT_NAMIOS").is_none_or(|v| v.is_empty() || v == "0") {
+        let arch = std::env::var("CARGO_CFG_TARGET_ARCH").is_ok_and(|a| a == "x86_64" || a == "aarch64");
+        if linux && arch && std::env::var_os("NAMI_WITHOUT_NAMIOS").is_none_or(|v| v.is_empty() || v == "0") {
             println!("cargo:rustc-cfg=namios");
         }
     }

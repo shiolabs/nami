@@ -3,6 +3,10 @@
 What's new in each release of nami, newest first. Each version links to its
 full notes, the ones the nami app shows in Updates.
 
+## [0.32.0](docs/releases/0.32.0.md) · 2026-12-17
+
+namiOS on more PCs and on ARM, safer AUR packages, and over a hundred fixes from a full pass on namiOS.
+
 ## [0.31.0](docs/releases/0.31.0.md) · 2026-12-16
 
 namiOS in parts with your apps listed, new default apps offered on update, Claude Desktop 19, and newer libraries throughout.

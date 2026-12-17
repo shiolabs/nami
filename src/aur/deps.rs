@@ -41,7 +41,8 @@ pub const BUILD_ROOT: &[&str] = &[
 /// libsForQt5.qtdeclarative), where `has` says the catalog has it.
 pub fn qt_module(soname: &str, has: &dyn Fn(&str) -> bool) -> Option<String> {
     let rest = soname.strip_prefix("libQt")?;
-    let (major, rest) = rest.split_at(1);
+    // (`libQt` alone, or a non-ASCII letter after it: no Qt module.)
+    let (major, rest) = (rest.get(..1)?, rest.get(1..)?);
     let module = rest.split(".so").next()?;
     let set = match major {
         "6" => "qt6",
@@ -167,9 +168,201 @@ fn candidates(name: &str) -> Vec<String> {
     out
 }
 
+/// pacman's comparison of two versions (`[epoch:]pkgver[-pkgrel]`, alpm_pkg_vercmp): epochs
+/// first, then versions, then releases when both have one.
+pub fn vercmp(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering::Equal;
+    if a == b {
+        return Equal;
+    }
+    let (e1, v1, r1) = evr(a);
+    let (e2, v2, r2) = evr(b);
+    let o = rpmvercmp(e1, e2).then_with(|| rpmvercmp(v1, v2));
+    match (o, r1, r2) {
+        (Equal, Some(r1), Some(r2)) => rpmvercmp(r1, r2),
+        _ => o,
+    }
+}
+
+/// (epoch, version, release), as libalpm's parseEVR splits them.
+fn evr(s: &str) -> (&str, &str, Option<&str>) {
+    let digits = s.len() - s.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    let (epoch, rest) = match s[digits..].strip_prefix(':') {
+        Some(rest) => (if digits == 0 { "0" } else { &s[..digits] }, rest),
+        None => ("0", s),
+    };
+    match rest.rsplit_once('-') {
+        Some((v, r)) => (epoch, v, Some(r)),
+        None => (epoch, rest, None),
+    }
+}
+
+/// rpmvercmp: alternating numeric and letter segments; a numeric one is newer than a letter
+/// one, a longer separator wins, and a trailing letter segment is older (1.0a < 1.0).
+fn rpmvercmp(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering::*;
+    if a == b {
+        return Equal;
+    }
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    let (mut i, mut j) = (0, 0);
+    while i < a.len() && j < b.len() {
+        let (si, sj) = (i, j);
+        while i < a.len() && !a[i].is_ascii_alphanumeric() {
+            i += 1;
+        }
+        while j < b.len() && !b[j].is_ascii_alphanumeric() {
+            j += 1;
+        }
+        if i >= a.len() || j >= b.len() {
+            break;
+        }
+        if i - si != j - sj {
+            return if i - si < j - sj { Less } else { Greater };
+        }
+        let isnum = a[i].is_ascii_digit();
+        let class = |c: u8| if isnum { c.is_ascii_digit() } else { c.is_ascii_alphabetic() };
+        let (mut ei, mut ej) = (i, j);
+        while ei < a.len() && class(a[ei]) {
+            ei += 1;
+        }
+        while ej < b.len() && class(b[ej]) {
+            ej += 1;
+        }
+        if ej == j {
+            return if isnum { Greater } else { Less };
+        }
+        let (mut x, mut y) = (&a[i..ei], &b[j..ej]);
+        if isnum {
+            while x.len() > 1 && x[0] == b'0' {
+                x = &x[1..];
+            }
+            while y.len() > 1 && y[0] == b'0' {
+                y = &y[1..];
+            }
+            if x.len() != y.len() {
+                return x.len().cmp(&y.len());
+            }
+        }
+        match x.cmp(y) {
+            Equal => {}
+            o => return o,
+        }
+        (i, j) = (ei, ej);
+    }
+    match (a.get(i), b.get(j)) {
+        (None, None) => Equal,
+        // A remaining letter segment never beats nothing.
+        (None, Some(c)) if !c.is_ascii_alphabetic() => Less,
+        (Some(c), _) if c.is_ascii_alphabetic() => Less,
+        _ => Greater,
+    }
+}
+
+/// A dependency's version constraint: `foo>=2.0` -> (">=", "2.0"). None for none, and for a
+/// library's (`libfoo.so=3-64` is its soname's version, not a package's).
+pub fn constraint(dep: &str) -> Option<(&str, &str)> {
+    let at = dep.find(['<', '>', '='])?;
+    if dep[..at].contains(".so") {
+        return None;
+    }
+    let rest = &dep[at..];
+    let op = ["<=", ">=", "<", ">", "="].into_iter().find(|o| rest.starts_with(o))?;
+    let v = rest[op.len()..].trim();
+    (!v.is_empty()).then_some((op, v))
+}
+
+/// Whether `version` (Arch's or the AUR's, `[epoch:]pkgver-pkgrel`) is one `dep` takes, as
+/// pacman decides: a constraint without a pkgrel holds for every release of that version.
+pub fn satisfies(dep: &str, version: &str) -> bool {
+    use std::cmp::Ordering::*;
+    let Some((op, want)) = constraint(dep) else { return true };
+    let o = vercmp(version, want);
+    match op {
+        "=" => o == Equal,
+        ">=" => o != Less,
+        "<=" => o != Greater,
+        ">" => o == Greater,
+        _ => o == Less,
+    }
+}
+
+/// The same for nixpkgs' version, which has no epoch or pkgrel: the constraint's are left out
+/// (`go>=2:1.26` is go 1.26 or newer), and a `-` in nixpkgs' is part of its version. An
+/// unknown version passes.
+pub fn nix_satisfies(dep: &str, nix_version: &str) -> bool {
+    let Some((op, want)) = constraint(dep) else { return true };
+    if nix_version.is_empty() {
+        return true;
+    }
+    let (_, v, _) = evr(want);
+    satisfies(&format!("x{op}{v}"), &nix_version.replace('-', "."))
+}
+
+/// What to say when no version nami found will do: the constraint and each version found.
+pub fn unsatisfied(dep: &str, found: &[(&str, &str)]) -> String {
+    let (op, want) = constraint(dep).unwrap_or(("", ""));
+    let had: Vec<String> = found.iter().map(|(by, v)| format!("{by} has {v}")).collect();
+    format!("{} {op} {want} is needed, but {}", dep_name(dep), if had.is_empty() { "no version of it was found".to_string() } else { had.join(", ") })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn versions_compare_as_pacman_does() {
+        use std::cmp::Ordering::*;
+        // pacman's own vercmp tests (test/util/vercmptest.sh).
+        let cases: &[(&str, &str, std::cmp::Ordering)] = &[
+            ("1.5.0", "1.5.0", Equal), ("1.5.1", "1.5.0", Greater), ("1.5.1", "1.5", Greater),
+            ("1.5.0-1", "1.5.0-1", Equal), ("1.5.0-1", "1.5.0-2", Less), ("1.5.0-1", "1.5.1-1", Less), ("1.5.0-2", "1.5.1-1", Less),
+            ("1.5-1", "1.5.1-1", Less), ("1.5-2", "1.5.1-1", Less), ("1.5-2", "1.5.1-2", Less),
+            ("1.5", "1.5-1", Equal), ("1.5-1", "1.5", Equal), ("1.1-1", "1.1", Equal), ("1.0-1", "1.1", Less), ("1.1-1", "1.0", Greater),
+            ("1.5b-1", "1.5-1", Less), ("1.5b", "1.5", Less), ("1.5b-1", "1.5", Less), ("1.5b", "1.5.1", Less),
+            ("1.0a", "1.0alpha", Less), ("1.0alpha", "1.0b", Less), ("1.0b", "1.0beta", Less), ("1.0beta", "1.0rc", Less), ("1.0rc", "1.0", Less),
+            ("1.5.a", "1.5", Greater), ("1.5.b", "1.5.a", Greater), ("1.5.1", "1.5.b", Greater),
+            ("1.5.b-1", "1.5.b", Equal), ("1.5-1", "1.5.b", Less),
+            ("2.0", "2_0", Equal), ("2.0_a", "2_0.a", Equal), ("2.0a", "2.0.a", Less), ("2___a", "2_a", Greater),
+            ("0:1.0", "0:1.0", Equal), ("0:1.0", "0:1.1", Less), ("1:1.0", "0:1.0", Greater), ("1:1.0", "0:1.1", Greater), ("1:1.0", "2:1.1", Less),
+            ("1:1.0", "0:1.0-1", Greater), ("1:1.0-1", "0:1.1-1", Greater),
+            ("0:1.0", "1.0", Equal), ("0:1.0", "1.1", Less), ("0:1.1", "1.0", Greater), ("1:1.0", "1.0", Greater), ("1:1.0", "1.1", Greater), ("1:1.1", "1.1", Greater),
+            ("1.010", "1.9", Greater), ("1.0010", "1.10", Equal),
+        ];
+        for (a, b, want) in cases {
+            assert_eq!(vercmp(a, b), *want, "{a} vs {b}");
+            assert_eq!(vercmp(b, a), want.reverse(), "{b} vs {a}");
+        }
+    }
+
+    #[test]
+    fn constraints_hold_or_not() {
+        assert_eq!(constraint("foo>=2.0"), Some((">=", "2.0")));
+        assert_eq!(constraint("foo=1:2.3"), Some(("=", "1:2.3")));
+        assert_eq!(constraint("foo<3"), Some(("<", "3")));
+        assert_eq!(constraint("foo"), None);
+        assert_eq!(constraint("libfoo.so=3-64"), None, "a soname's, not a version");
+        assert!(satisfies("foo>=2.0", "2.0-1") && satisfies("foo>=2.0", "2.1-1") && !satisfies("foo>=2.0", "1.9-3"));
+        assert!(satisfies("foo=1:2.3", "1:2.3-4"), "any release of it");
+        assert!(!satisfies("foo=1:2.3", "2.3-4"), "another epoch");
+        assert!(!satisfies("foo=2.3-1", "2.3-2"));
+        assert!(satisfies("foo<3", "2.9-1") && !satisfies("foo<3", "3.0-1"));
+        assert!(satisfies("foo>2", "2.1") && !satisfies("foo>2", "2-1"));
+        assert!(satisfies("foo<=2", "2-5") && satisfies("foo", "0.1"));
+        assert!(nix_satisfies("go>=2:1.26", "1.26.1"), "nixpkgs has no epochs");
+        assert!(!nix_satisfies("go>=2:1.26", "1.25.4"));
+        assert!(nix_satisfies("nss>=3.0", "3.112") && nix_satisfies("foo=1.2-3", "1.2"));
+        assert!(nix_satisfies("foo>=1", ""), "an unknown version passes");
+        assert!(unsatisfied("foo>=2", &[("nixpkgs", "1.5"), ("Arch", "1.6-1")]).contains("foo >= 2 is needed, but nixpkgs has 1.5, Arch has 1.6-1"));
+    }
+
+    #[test]
+    fn odd_qt_names_dont_panic() {
+        let has = |_: &str| true;
+        assert_eq!(qt_module("libQt", &has), None);
+        assert_eq!(qt_module("libQté.so", &has), None);
+        assert_eq!(qt_module("libQt6", &has), None);
+    }
 
     #[test]
     fn arch_names_as_nixpkgs_names() {

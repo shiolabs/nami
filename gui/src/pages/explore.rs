@@ -129,7 +129,8 @@ pub fn load<V: Explorer>(g: &mut V, cx: &mut Context<V>) {
     }
     e.loading = true;
     cx.spawn(async move |this, cx| {
-        let list = cx.background_executor().spawn(async move { nami::popular(kind) }).await;
+        // Not what's only for another system (an installer, another store, GNOME Shell's tools).
+        let list = cx.background_executor().spawn(async move { nami::popular(kind).map(|l| l.into_iter().filter(|f| !for_another_system(f)).collect()) }).await;
         let _ = this.update(cx, |g, cx| {
             let e = g.explore();
             e.loading = false;
@@ -462,7 +463,7 @@ impl Explorer for Shell {
     fn action(&self, f: &Found) -> Result<String, String> {
         // A child's apps are the computer's, an admin's to choose.
         if self.role.as_ref().is_ok_and(|r| r.child) && !self.computer_page() && !f.installed {
-            return Err("Only an admin can install this app".into());
+            return Err("Only an administrator can install this app".into());
         }
         // What sets up the computer is always everyone's: anyone may install it with an admin's password.
         let t = Target::for_app(self, &f.attr);
@@ -560,7 +561,7 @@ impl Explorer for Shell {
 
     fn back_to(&self) -> String {
         match self.page {
-            crate::Page::Apps => "System Apps",
+            crate::Page::Apps => "Apps for Everyone",
             crate::Page::Installed => "Installed",
             crate::Page::Storage => "Storage",
             _ => "Get Apps",
@@ -651,8 +652,9 @@ pub fn card<V: Explorer>(g: &V, n: usize, f: &Found, cx: &mut Context<V>) -> Sta
 /// installer or USB writer (Fedora Media Writer writes Fedora), or another distribution's (or
 /// Flathub's) own way to install apps, where nami installs them.
 pub fn for_another_system(f: &Found) -> bool {
-    const PROGRAMS: [&str; 14] = ["mediawriter", "fedora-media-writer", "rpi-imager", "usb-creator", "mintstick", "mintinstall", "pamac", "octopi", "synaptic", "gnome-software", "discover", "bazaar", "warehouse", "ventoy"];
-    const SYSTEMS: [&str; 10] = ["fedora", "ubuntu", "debian", "arch linux", "manjaro", "linux mint", "raspberry pi os", "opensuse", "pop!_os", "elementary os"];
+    // Installers for other systems, other app stores, and GNOME Shell's own extension and tweak tools.
+    const PROGRAMS: [&str; 21] = ["mediawriter", "fedora-media-writer", "rpi-imager", "usb-creator", "mintstick", "mintinstall", "pamac", "octopi", "synaptic", "gnome-software", "discover", "bazaar", "warehouse", "ventoy", "extensionmanager", "extension-manager", "gnome-extensions-app", "extensions", "gnome-tweaks", "tweaks", "refine"];
+    const SYSTEMS: [&str; 13] = ["fedora", "ubuntu", "debian", "arch linux", "manjaro", "linux mint", "raspberry pi os", "opensuse", "pop!_os", "elementary os", "gnome shell", "gnome extensions", "shell extension"];
     let last = |s: &str| s.rsplit(['.', ':', '/']).next().unwrap_or(s).to_lowercase();
     let (attr, name) = (last(&f.attr), f.name().to_lowercase());
     let ids: Vec<String> = f.desktop.iter().map(|d| last(d.trim_end_matches(".desktop"))).collect();
@@ -769,7 +771,7 @@ fn hero<V: Explorer>(g: &V, f: &Found, cx: &mut Context<V>) -> Stateful<Div> {
     let shot = f.screenshots.first().map(|s| img(std::path::PathBuf::from(s)).size_full().object_fit(ObjectFit::Cover));
     let stacked = crate::fit::narrower(600.);
     let words = div().when(!stacked, |d| d.w(px(300.)).flex_none()).p(px(22.)).flex().flex_col().gap(px(8.))
-        .child(div().text_size(px(text::CAPTION)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(color::muted())).child("Today's app"))
+        .child(div().text_size(px(text::CAPTION)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(color::muted())).child("Today's App"))
         .child(app_icon(f, 48.))
         .child(div().type_size(text::DIALOG).font_weight(FontWeight::BOLD).line_clamp(2).text_ellipsis().child(f.name()))
         .child(match g.doing(f) {
@@ -828,7 +830,7 @@ fn row_head<V: Explorer>(title: &str, kind: Option<&'static str>, n: usize, cx: 
     div().flex().items_center().justify_between().pt(px(6.))
         .child(div().text_size(px(text::SECTION)).font_weight(FontWeight::SEMIBOLD).child(title.to_string()))
         .child(
-            div().id(ElementId::NamedInteger("see-all".into(), n as u64)).text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).cursor_pointer().press().hover(|s| s.text_color(rgb(color::text()))).child("See All  ›").on_click(cx.listener(move |this, _, _, cx| {
+            div().id(ElementId::NamedInteger("see-all".into(), n as u64)).text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).cursor_pointer().press().hover(|s| s.text_color(rgb(color::text()))).child("See All ›").on_click(cx.listener(move |this, _, _, cx| {
                 this.explore().kind = kind;
                 this.explore().shown = PAGE;
                 load(this, cx);
@@ -927,10 +929,10 @@ fn install_line(g: &Shell, f: &Found) -> (bool, bool, &'static str) {
         return (false, false, "Only for you.");
     }
     if g.sets_up_system(&f.attr) {
-        return (true, false, "It sets up the computer, so it's for everyone. Needs an admin's password.");
+        return (true, false, "It sets up the computer, so it's for everyone. Needs an administrator's password.");
     }
     if g.explore.for_system {
-        (true, true, "For everyone on this computer. Needs an admin's password.")
+        (true, true, "For everyone on this computer. Needs an administrator's password.")
     } else {
         (false, true, "Only for you.")
     }
@@ -1464,7 +1466,7 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
         facts.push(fact("Website", crate::ui::link("app-site", shown).on_click(move |_, _, cx| cx.open_url(&url)).into_any_element()));
     }
     if f.builds_here {
-        facts.push(fact("Built", text_el("On your computer, as it's installed".into())));
+        facts.push(fact("Built", text_el("On this computer, during installation".into())));
     }
     // Exactly as a nami file has it, its version and its source, each to copy.
     let copyable = |g: &Shell, id: &'static str, what: &str, shown: String, mono: bool, cx: &mut Context<Shell>| {
@@ -1606,6 +1608,9 @@ mod tests {
         assert!(for_another_system(&app("flathub:org.fedoraproject.MediaWriter", "A tool to write images")));
         assert!(for_another_system(&app("flathub:io.github.kolunmi.Bazaar", "Discover and install apps")));
         assert!(for_another_system(&app("rpi-imager", "Raspberry Pi imaging utility")));
+        assert!(for_another_system(&app("flathub:com.mattjakeman.ExtensionManager", "Browse, install and manage GNOME Shell Extensions")));
+        assert!(for_another_system(&app("flathub:page.tesk.Refine", "Tweak various aspects of GNOME")));
+        assert!(for_another_system(&app("gnome-tweaks", "Tweak advanced GNOME settings")));
         assert!(!for_another_system(&app("firefox", "Fast, Private & Safe Web Browser")));
         assert!(!for_another_system(&app("flathub:org.kicad.KiCad", "An EDA suite for schematic and circuit board design")));
     }

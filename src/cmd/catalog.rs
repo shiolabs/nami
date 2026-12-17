@@ -207,7 +207,9 @@ pub(crate) fn recipe_show(root: &std::path::Path, address: &str, system: bool, j
         if json {
             println!("{}", serde_json::to_string(&crate::aur::shown(&store, entry, commit, system)?)?);
         } else {
-            print!("{}", crate::aur::question(&store, entry, commit, if system { crate::config::SYSTEM_FILE } else { crate::config::USER_FILE }, style::out())?.0);
+            let index = crate::index::Index::load(&store).ok();
+            let commit = commit.map(|c| c.split('-').next().unwrap_or(c));
+            print!("{}", crate::aur::question(&store, index.as_ref(), entry, commit, &crate::aur::Known::default(), if system { crate::config::SYSTEM_FILE } else { crate::config::USER_FILE }, style::out())?.0);
         }
         return Ok(());
     }

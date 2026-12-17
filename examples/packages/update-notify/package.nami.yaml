@@ -3,7 +3,7 @@
 # for its next start, everyone at a desktop is told ("Restart to Finish
 # Updating", with Restart and Later; a click opens Updates), and again at
 # each login until the computer has restarted into it. Nothing is said when
-# nothing changed. "Software Updates" in the app list is nami-gui's Updates
+# nothing changed. "Updates" in the app list is nami-gui's Updates
 # page: what's new, Update Now, Restart Now, and whether updates install
 # automatically. desktop lists this.
 #
@@ -103,7 +103,7 @@ files:
       case $failed in ''|*[!0-9]*) ;; *)
         if [ "$running" = "$cur" ] && [ "$(cat "$told" 2>/dev/null)" != "$failed" ] && shown; then
           echo "version $failed couldn't start: telling $(id -un)"
-          notify-send --app-name="Software Updates" --icon=system-software-update --hint=string:desktop-entry:nami-software-updates \
+          notify-send --app-name="Updates" --icon=system-software-update --hint=string:desktop-entry:nami-software-updates \
             "Update Couldn't Start" "namiOS couldn't start version $failed, so your computer is using version $cur."
           mkdir -p "${told%/*}" && echo "$failed" > "$told"
         fi ;;
@@ -116,7 +116,7 @@ files:
       v=$(cat /run/nami-update/version 2>/dev/null)
       if [ -n "$v" ]; then said="namiOS $v is ready."; else said="An update for namiOS is ready."; fi
       echo "version $new is ready: telling $(id -un)"
-      a=$(notify-send --app-name="Software Updates" --icon=system-software-update --hint=string:desktop-entry:nami-software-updates \
+      a=$(notify-send --app-name="Updates" --icon=system-software-update --hint=string:desktop-entry:nami-software-updates \
         --action=default=Open --action=restart=Restart --action=later=Later --wait \
         "Restart to Finish Updating" "$said Nothing closes until you restart.")
       case $a in
@@ -137,14 +137,14 @@ files:
     mode: "0755"
     content: |
       #!/bin/sh
-      # Software Updates: nami-gui's Updates page, which looks for updates
+      # Updates: nami-gui's Updates page, which looks for updates
       # as it opens, installs them with Update Now (an admin's password
       # for someone who isn't one), and restarts with Restart Now.
       exec nami-gui --page updates
   /etc/nami-os/share/applications/nami-software-updates.desktop: |
     [Desktop Entry]
     Type=Application
-    Name=Software Updates
+    Name=Updates
     Comment=Install updates for namiOS, nami and your apps
     Icon=system-software-update
     Exec=nami-gui --page updates

@@ -317,10 +317,10 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     let f = &g.install_file;
     // Back to Your Apps, where it is once installed, or to the page it was opened over.
     let back_label = match f.back {
-        Some(Page::Os(page)) => <crate::os::Active as crate::os::Os>::back_label(g, page).unwrap_or("Your Apps"),
+        Some(Page::Os(page)) => <crate::os::Active as crate::os::Os>::back_label(g, page).unwrap_or("Apps"),
         Some(Page::Projects) => "Projects",
         Some(Page::Updates) => "Updates",
-        _ => "Your Apps",
+        _ => "Apps",
     };
     let mut page = div().flex().flex_col().gap(px(18.)).child(div().flex().child(pill("file-back".into(), format!("‹  {back_label}"), false).h(px(28.)).text_size(px(text::META)).on_click(cx.listener(|this, _, _, cx| {
         go_back(this);
@@ -482,9 +482,9 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     }
     let mut what: Vec<String> = Vec::new();
     if info.app {
-        what.push("Installs for you only and appears in the launcher. No admin password needed.".into());
+        what.push("Installs for you only and appears in the launcher. No administrator password needed.".into());
     } else if !info.commands.is_empty() {
-        what.push(format!("Adds the terminal {} {} for you only. No admin password needed.", if info.commands.len() == 1 { "command" } else { "commands" }, info.commands.join(", ")));
+        what.push(format!("Adds the terminal {} {} for you only. No administrator password needed.", if info.commands.len() == 1 { "command" } else { "commands" }, info.commands.join(", ")));
     }
     if !info.schemes.is_empty() {
         let mine: Vec<String> = info.schemes.iter().filter(|s| !["http", "https", "ftp", "mailto"].contains(&s.as_str())).map(|s| format!("{s}://")).collect();

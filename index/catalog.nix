@@ -46,7 +46,12 @@ let
     # nixpkgs has them only as nvidia_x11_legacy535.mod). Kernel modules are
     # for the default kernel only (linuxPackages); nixpkgs walks the others.
     # (A Mac has no Linux kernel: nothing of them in its catalog.)
-    linuxPackages = if lib.hasSuffix "-darwin" system then { } else pkgs.linuxPackages // { nvidia_x11_legacy535_modules = pkgs.linuxPackages.nvidia_x11_legacy535.mod; };
+    # Broadcom's wl (packages/broadcom-sta), which nixpkgs marks insecure as Broadcom no
+    # longer updates it: listed anyway, as Ubuntu ships it, for the chips nothing else drives.
+    linuxPackages = if lib.hasSuffix "-darwin" system then { } else pkgs.linuxPackages // {
+      nvidia_x11_legacy535_modules = pkgs.linuxPackages.nvidia_x11_legacy535.mod;
+      broadcom_sta = pkgs.linuxPackages.broadcom_sta.overrideAttrs (o: { meta = o.meta // { knownVulnerabilities = [ ]; }; });
+    };
   };
   all = pkgs // extra;
 in

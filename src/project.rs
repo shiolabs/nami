@@ -376,6 +376,34 @@ pub fn prepare(store: &Store, profiles: &Profiles, file: &Path, locked: bool, up
     let mut locked_now = BTreeMap::new();
     let mut followed_now = BTreeMap::new();
     for name in &wanted {
+        if crate::aur::is_aur(name) {
+            // Built as said yes to (its commit, and what it needs, in this lock); anything else is
+            // asked about in a terminal, else refused: trusting the project isn't a yes to it.
+            let index = index.as_ref().ok_or_else(|| anyhow!("no package catalog here yet; run `sudo nami update --from ...`"))?;
+            let b = { let mut b = Builder::new(store, index); b.allow_unfree = project.unfree.unwrap_or(true); b };
+            let ask = crate::aur::Asking::here(&file_name, false, true);
+            let pins = old_lock.downloads.get(name).cloned().unwrap_or_default();
+            let mut said = old_lock.packages.get(name).filter(|l| l.rev.is_some()).cloned();
+            if upgrade && !locked && let Some(a) = crate::aur::upgrade_asked(store, index, name, said.as_ref(), &pins, &ask)? {
+                said = Some(a.locked());
+            }
+            let (entry, rev, inputs) = match said.as_ref() {
+                Some(l) if !l.paths.is_empty() && l.paths.iter().all(|p| store.is_valid(crate::store::base_name(p))) => (Entry { attr: name.clone(), name: l.name.clone(), paths: l.paths.clone() }, l.rev.clone(), l.inputs.clone()),
+                Some(l) if locked => {
+                    let (e, c) = crate::aur::resolve(&b, index, name, l.rev.as_deref(), &pins, &l.inputs)
+                        .map_err(|e| if crate::aur::is_unapproved(&e) { anyhow!("{name}: {lock_name} doesn't have all it needs ({e}); run without --locked to say yes to it") } else { e })?;
+                    (e, Some(c), l.inputs.clone())
+                }
+                _ => {
+                    ensure!(!locked, "{name} isn't in {lock_name}; run without --locked to add it");
+                    let (e, c, inputs) = crate::aur::resolve_asking(&b, index, name, said.as_ref(), &pins, &ask)?;
+                    (e, Some(c), inputs)
+                }
+            };
+            locked_now.insert(name.clone(), lock::Locked { name: entry.name.clone(), paths: entry.paths.clone(), rev, inputs });
+            entries.push(entry);
+            continue;
+        }
         if crate::ops::is_remote(name) {
             let index = index.as_ref().ok_or_else(|| anyhow!("no package catalog here yet; run `sudo nami update --from ...`"))?;
             let b = { let mut b = Builder::new(store, index); b.allow_unfree = project.unfree.unwrap_or(true); b.upgrade = upgrade; b };

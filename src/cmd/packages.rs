@@ -312,7 +312,7 @@ pub(crate) fn info(root: &std::path::Path, packages: Vec<String>, json: bool, sc
             let shown = if json {
                 crate::aur::info(&store, &[n]).map(|v| items.extend(v.iter().map(|i| crate::aur::item(i, installed.iter().any(|e| e.attr == *a)))))
             } else {
-                crate::aur::question(&store, a, None, "", style::out()).map(|(text, _)| print!("{text}"))
+                crate::aur::question(&store, Some(&index), a, None, &crate::aur::Known::default(), "", style::out()).map(|(text, _)| print!("{text}"))
             };
             if let Err(e) = shown {
                 eprintln!("{e:#}");
@@ -622,14 +622,41 @@ pub(crate) fn install(store: &Store, profiles: &Profiles, packages: Vec<String>)
         for (address, commit) in &approved {
             crate::layers::pin_approved(&lock, address, commit)?;
         }
+        // (What nami.lock had for them: put back if the install fails, so a yes to something
+        // that didn't install isn't left in it.)
+        let aur_entries: Vec<String> = packages.iter().filter(|p| crate::aur::is_aur(p)).cloned().collect();
+        let aur_before: Vec<(String, Option<crate::lock::Locked>)> = match aur_entries.is_empty() {
+            true => Vec::new(),
+            false => {
+                let l = crate::lock::load(&lock)?;
+                aur_entries.iter().map(|e| (e.clone(), l.packages.get(e).cloned())).collect()
+            }
+        };
         for (entry, commit) in &aur_approved {
-            crate::aur::pin_approved(&lock, entry, commit)?;
+            crate::aur::pin_approved(store, &lock, entry, commit)?;
+        }
+        // `--yes aur:x` without a commit: said yes to as it is now, all it needs with it.
+        for p in aur_entries.iter().filter(|p| !aur_approved.iter().any(|(e, _)| e == *p)) {
+            crate::aur::pin_newest(store, &lock, p)?;
         }
         for (entry, version) in &lang_approved {
             crate::langs::pin_approved(&lock, entry, version)?;
         }
         tell::set_intent(tell::Intent::Install { names: packages.clone(), file: said_file(&file, &profiles) });
-        return edit_and_apply(&store, &profiles, &file, &ops, false);
+        let applied = edit_and_apply(&store, &profiles, &file, &ops, false);
+        if applied.is_err()
+            && !aur_before.is_empty()
+            && let Ok(mut l) = crate::lock::load(&lock)
+        {
+            for (entry, had) in aur_before {
+                match had {
+                    Some(h) => l.packages.insert(entry, h),
+                    None => l.packages.remove(&entry),
+                };
+            }
+            let _ = crate::lock::save(&lock, &l);
+        }
+        return applied;
     }
     let before = profiles.current_generation();
     let index = Index::load(&store)?;
@@ -808,19 +835,27 @@ pub(crate) fn asks_first(p: &str) -> bool {
 }
 
 /// An AUR package, asked about before it's installed: what its PKGBUILD runs and fetches, what's
-/// left out, at the commit that will be built; No by default. Listed already, nothing's asked.
-/// Returns the entry to install, carrying the commit said yes to.
+/// left out, and each AUR package and git commit it needs, at the commits that will be built;
+/// No by default. Listed and in nami.lock already, nothing's asked (the apply asks about
+/// anything new). Returns the entry to install, carrying what was said yes to.
 fn confirm_aur(store: &Store, given: &str, listed: &[String], lock: &std::path::Path, file: &std::path::Path, system: bool, terminal: bool) -> Result<String> {
     use std::io::Write;
     let (p, carried) = crate::aur::split_approved(given);
-    if listed.iter().any(|l| l == p) {
+    let l = crate::lock::load(lock).ok();
+    let locked = l.as_ref().and_then(|l| l.packages.get(p));
+    if carried.is_none() && listed.iter().any(|l| l == p) && locked.is_some_and(|e| e.rev.is_some()) {
         return Ok(given.to_string());
     }
-    let pinned = carried.map(String::from).or_else(|| crate::lock::load(lock).ok().and_then(|l| l.packages.get(p).and_then(|e| e.rev.clone())));
+    let pinned = carried.map(|c| c.split('-').next().unwrap_or(c).to_string()).or_else(|| locked.and_then(|e| e.rev.clone()));
+    let known = match (l.as_ref(), locked) {
+        (Some(l), Some(e)) => crate::aur::Known::of(l.downloads.get(p).map(Vec::as_slice).unwrap_or_default(), &e.inputs),
+        _ => crate::aur::Known::default(),
+    };
     let shown_file = if system { config::SYSTEM_FILE.to_string() } else { file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| config::USER_FILE.into()) };
-    let (text, commit) = crate::aur::question(store, p, pinned.as_deref(), &shown_file, style::err())?;
+    let index = Index::load(store).ok();
+    let (text, approval) = crate::aur::question(store, index.as_ref(), p, pinned.as_deref(), &known, &shown_file, style::err())?;
     eprint!("{text}");
-    let approved = crate::aur::approved(p, &commit);
+    let approved = approval.token();
     if !terminal {
         return Err(errors::coded_hint(
             errors::Code::NeedsInput,
@@ -835,6 +870,7 @@ fn confirm_aur(store: &Store, given: &str, listed: &[String], lock: &std::path::
     if !matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
         anyhow::bail!("not installed; nothing was changed");
     }
+    crate::aur::remember(&approval);
     Ok(approved)
 }
 

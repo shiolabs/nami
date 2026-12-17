@@ -489,6 +489,11 @@ fn arch_plan(store: &Store, index: &Index, opts: &Options) -> Result<Plan> {
 /// Another architecture's catalog, beside this one's and checked against its signature as
 /// `nami update` does. NAMI_BUNDLE_INDEX_AARCH64 names your own, a file or a URL.
 fn arch_index(store: &Store, arch: &str) -> Result<Index> {
+    arch_catalog(store, arch).map(|(index, _, _)| index)
+}
+
+/// The same, with its JSON's file here and where it came from (`nami iso --arch`).
+pub(crate) fn arch_catalog(store: &Store, arch: &str) -> Result<(Index, PathBuf, String)> {
     let system = format!("{arch}-linux");
     let var = format!("NAMI_BUNDLE_INDEX_{}", arch.to_uppercase());
     let (from, own) = match std::env::var(&var).ok().filter(|v| !v.is_empty()) {
@@ -503,7 +508,7 @@ fn arch_index(store: &Store, arch: &str) -> Result<Index> {
     let cache = store.cache_dir().join(format!("bundle-index-{system}-{}.json", &format::sha256_hex(from.as_bytes())[..16]));
     if !own
         && let Ok(d) = fs::read(&cache) {
-            return Index::from_json(store, &d);
+            return Ok((Index::from_json(store, &d)?, cache, from));
         }
     let get = |what: &str| -> Result<Option<Vec<u8>>> {
         if what.starts_with("https://") || what.starts_with("http://") {
@@ -531,10 +536,8 @@ fn arch_index(store: &Store, arch: &str) -> Result<Index> {
         data = raw;
     }
     let index = Index::from_json(store, &data)?;
-    if !own {
-        let _ = crate::store::write_atomic(&cache, &data);
-    }
-    Ok(index)
+    crate::store::write_atomic(&cache, &data)?;
+    Ok((index, cache, from))
 }
 
 /// A program built outside the store: one linked against the store's libraries goes in with

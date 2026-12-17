@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::CString;
 use std::io::Write;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -329,6 +329,8 @@ fn hostname() -> String {
 #[derive(Clone)]
 struct Place {
     dir: PathBuf,
+    /// The key that opens it: never on a drive, where whoever has the drive would have it too.
+    key: PathBuf,
 }
 
 impl Place {
@@ -336,12 +338,90 @@ impl Place {
         self.dir.join("repo")
     }
     fn key(&self) -> PathBuf {
-        self.dir.join("key")
+        self.key.clone()
     }
 }
 
 fn local(me: &Me) -> Place {
-    Place { dir: root_dir().join(&me.login) }
+    let dir = root_dir().join(&me.login);
+    Place { key: dir.join("key"), dir }
+}
+
+/// The key to a person's backups on drives, kept on this computer; shown in Settings ›
+/// Backups as the recovery key, which opens them on another computer.
+fn drive_key(me: &Me) -> PathBuf {
+    root_dir().join(&me.login).join("drive-key")
+}
+
+/// Backups on a drive or in a folder. A key there is from before keys stayed on the computer.
+fn on_drive(me: &Me, dir: PathBuf) -> Place {
+    let left = dir.join("key");
+    Place { key: if left.exists() { left } else { drive_key(me) }, dir }
+}
+
+/// A drive's backups from before: its key goes on this computer (added to the repository when
+/// this computer has one already), then off the drive. Kept as it was if any step fails.
+fn take_key_off(me: &Me, place: Place) -> Place {
+    let left = place.dir.join("key");
+    if place.key != left {
+        return place;
+    }
+    let mine = drive_key(me);
+    let moved = (|| -> Result<()> {
+        let theirs = std::fs::read(&left)?;
+        match std::fs::read(&mine) {
+            Err(_) => write_key(&mine, &theirs)?,
+            Ok(m) if m == theirs => {}
+            Ok(_) if place.repo().join("config").exists() => {
+                let mut c = restic(&place, &me.home);
+                c.args(["key", "add", "--quiet", "--new-password-file"]).arg(&mine);
+                output(c)?;
+            }
+            Ok(_) => {}
+        }
+        let kept = Place { dir: place.dir.clone(), key: mine.clone() };
+        if kept.repo().join("config").exists() {
+            let mut c = restic(&kept, &me.home);
+            c.args(["cat", "config"]);
+            output(c).context("the key kept on this computer doesn't open them")?;
+        }
+        std::fs::remove_file(&left)?;
+        Ok(())
+    })();
+    match moved {
+        Ok(()) => Place { dir: place.dir, key: mine },
+        Err(_) => place,
+    }
+}
+
+/// A new key file (`data`, or 32 random bytes as hex), the person's alone.
+fn write_key(path: &Path, data: &[u8]) -> Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("new");
+    let _ = std::fs::remove_file(&tmp);
+    std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp).and_then(|mut f| f.write_all(data))?;
+    std::fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+fn new_key() -> Result<Vec<u8>> {
+    let mut bytes = [0u8; 32];
+    std::fs::File::open("/dev/urandom").and_then(|mut f| std::io::Read::read_exact(&mut f, &mut bytes))?;
+    Ok(format!("{}\n", bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()).into_bytes())
+}
+
+/// A key as people read and type it: its 64 hex digits in groups of four.
+pub fn recovery_key(key: &str) -> String {
+    let hex: Vec<char> = key.trim().chars().collect();
+    hex.chunks(4).map(|c| c.iter().collect::<String>()).collect::<Vec<_>>().join("-")
+}
+
+/// A recovery key as typed (any case, spaces or dashes) as the key file it stands for.
+pub fn key_from_recovery(typed: &str) -> Option<String> {
+    let hex: String = typed.chars().filter(|c| !c.is_whitespace() && *c != '-').collect::<String>().to_ascii_lowercase();
+    (hex.len() == 64 && hex.chars().all(|c| c.is_ascii_hexdigit())).then(|| format!("{hex}\n"))
 }
 
 /// The place `to` names, if it's there now: a mounted drive by its label, or a folder.
@@ -355,7 +435,7 @@ fn other_place(me: &Me, to: &str) -> Result<Place, String> {
         }
         p
     };
-    Ok(Place { dir: drive_folder(&base).join(format!("{}-{}", hostname(), me.login)) })
+    Ok(on_drive(me, drive_folder(&base).join(format!("{}-{}", hostname(), me.login))))
 }
 
 fn mount_of_label(label: &str) -> Option<PathBuf> {
@@ -542,13 +622,9 @@ fn output(mut c: Command) -> Result<Vec<u8>> {
 fn ready(place: &Place, home: &Path) -> Result<()> {
     std::fs::create_dir_all(&place.dir).with_context(|| format!("can't make {}", place.dir.display()))?;
     if !place.key().exists() {
-        let mut bytes = [0u8; 32];
-        std::fs::File::open("/dev/urandom").and_then(|mut f| std::io::Read::read_exact(&mut f, &mut bytes))?;
-        let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-        let tmp = place.dir.join(".key.new");
-        std::fs::write(&tmp, format!("{hex}\n"))?;
-        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
-        std::fs::rename(&tmp, place.key())?;
+        // Backups there already, made on another computer: only their recovery key opens them.
+        anyhow::ensure!(!place.repo().join("config").exists(), "these backups need their recovery key: nami backup recovery-key --set");
+        write_key(&place.key(), &new_key()?)?;
     }
     if !place.repo().join("config").exists() {
         let mut c = restic(place, home);
@@ -784,7 +860,7 @@ fn back_up_into(me: &Me, place: &Place, set: &Settings, mut state: State, loud: 
         state.bytes = Some(size_of(&place.repo()));
         let said = format!("The backup stopped: the disk got nearly full ({} free). The backups from before are all there.", bytes(fr));
         let mut state = say(state, Some("disk-full"), said.clone());
-        tell(&mut state, "disk-full", "A backup stopped: the disk is nearly full", "Free up some space (Settings → General → Storage), or back up to a drive instead (Settings → Backups).");
+        tell(&mut state, "disk-full", "A backup stopped: the disk is nearly full", "Free up some space (Settings › General › Storage), or back up to a drive instead (Settings › Backups).");
         return state;
     }
     // 3: some files couldn't be read; the rest is backed up.
@@ -894,7 +970,7 @@ fn on_here(me: &Me, place: &Place, set: &Settings, state: &mut State) -> bool {
                 state.told_too_big = true;
                 let said = state.said.clone();
                 state.told.clear();
-                tell(state, "too-big", "Your files aren't backed up yet", &format!("{said} Back up to a drive instead, or turn it on anyway: Settings → Backups."));
+                tell(state, "too-big", "Your files aren't backed up yet", &format!("{said} Back up to a drive instead, or turn it on anyway: Settings › Backups."));
             }
             false
         }
@@ -947,6 +1023,7 @@ fn run_mine(asked: bool) -> Result<()> {
         let other = state.other.take().map(|b| *b).unwrap_or_default();
         let other = match other_place(&me, to) {
             Ok(p) => {
+                let p = take_key_off(&me, p);
                 let s = back_up_into(&me, &p, &set, other, asked);
                 // A copy next to those backups, for a computer made again.
                 write_state(&p, &s);
@@ -1012,8 +1089,8 @@ fn drive_folder(base: &Path) -> PathBuf {
 
 fn place_for(me: &Me, place: &Option<PathBuf>) -> Place {
     match place {
-        Some(p) if p.join("repo").exists() => Place { dir: p.clone() },
-        Some(p) => Place { dir: drive_folder(p).join(format!("{}-{}", hostname(), me.login)) },
+        Some(p) if p.join("repo").exists() => on_drive(me, p.clone()),
+        Some(p) => on_drive(me, drive_folder(p).join(format!("{}-{}", hostname(), me.login))),
         None => local(me),
     }
 }
@@ -1224,6 +1301,14 @@ pub enum BackupCommand {
         #[arg(long)]
         json: bool,
     },
+    /// The recovery key to your backups on drives: it opens them on another computer
+    ///
+    /// The key stays on this computer, never on the drive. --set: type the key of backups
+    /// made on another computer, to restore from them here.
+    RecoveryKey {
+        #[arg(long)]
+        set: bool,
+    },
     /// How your backups are doing: the last, where to, the space they use, what's left out
     Status {
         #[arg(long)]
@@ -1335,6 +1420,25 @@ pub fn cli(command: BackupCommand) -> Result<()> {
             }
             Ok(())
         }
+        BackupCommand::RecoveryKey { set } => {
+            let me = me()?;
+            let path = drive_key(&me);
+            if !set {
+                let key = std::fs::read_to_string(&path).context("no recovery key yet: it's made with the first backup to a drive")?;
+                println!("{}", recovery_key(&key));
+                return Ok(());
+            }
+            let mut line = String::new();
+            std::io::stdin().read_line(&mut line)?;
+            let key = key_from_recovery(&line).context("a recovery key is 64 letters and digits, in groups of four")?;
+            match std::fs::read_to_string(&path) {
+                Ok(k) if k == key => {}
+                Ok(_) => bail!("this computer has another recovery key already ({}); nothing was changed", path.display()),
+                Err(_) => write_key(&path, key.as_bytes())?,
+            }
+            println!("Recovery key saved: backups on drives it opens can be restored here.");
+            Ok(())
+        }
         BackupCommand::Status { json } => {
             let me = me()?;
             let place = local(&me);
@@ -1356,6 +1460,8 @@ pub fn cli(command: BackupCommand) -> Result<()> {
                 "free": disk.map(|d| d.0),
                 "free_bytes": disk.map(|d| d.1),
                 "state": state,
+                // For Settings › Backups, which shows it while backups go to a drive.
+                "recovery_key": set.to.as_ref().and_then(|_| std::fs::read_to_string(drive_key(&me)).ok()).map(|k| recovery_key(&k)),
             });
             if json {
                 println!("{v}");
@@ -1366,7 +1472,7 @@ pub fn cli(command: BackupCommand) -> Result<()> {
             let say = |l: &str| println!("{}", paint.line(&format!("  {l}")));
             let on = set.on.unwrap_or(state.problem.as_deref() != Some("too-big"));
             println!("{}", paint.bold("Backups"));
-            say(&if on { "✓ On · every hour".to_string() } else { "⚠ Off · Settings → Backups turns them on".to_string() });
+            say(&if on { "✓ On · every hour".to_string() } else { "⚠ Off · Settings › Backups turns them on".to_string() });
             match state.done {
                 Some(d) => say(&format!("✓ Last backup {}", ago(d, t))),
                 None => say("⚠ No backup yet · nami backup now"),
@@ -1597,6 +1703,38 @@ mod tests {
         assert_eq!(both_name(".bashrc", "Nov 9, 10:00", false), ".bashrc (Nov 9, 10.00)");
         assert!(stamp(NOW, utc).starts_with("Nov 9") && stamp(NOW, utc).ends_with(", 12.00"));
         assert_eq!(both_name("photos.2026", "Nov 9, 10:00", true), "photos.2026 (Nov 9, 10.00)");
+    }
+
+    // Whoever has the drive doesn't have the key: it moves to the computer, and the person
+    // has it as a recovery key for another computer.
+    #[test]
+    fn a_drives_key_stays_on_the_computer() {
+        let tmp = std::env::temp_dir().join(format!("nami-drive-key-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        unsafe { std::env::set_var("NAMI_BACKUPS_DIR", tmp.join("here")) };
+        let me = Me { login: "ada".into(), home: tmp.join("home") };
+        let drive = tmp.join("drive/namios-backups/t-ada");
+        std::fs::create_dir_all(&drive).unwrap();
+        // A new drive: the key kept here opens it.
+        assert_eq!(on_drive(&me, drive.clone()).key(), tmp.join("here/ada/drive-key"));
+        // From before: the drive's key comes to the computer and goes from the drive.
+        let key = "ab".repeat(32) + "\n";
+        std::fs::write(drive.join("key"), &key).unwrap();
+        let place = on_drive(&me, drive.clone());
+        assert_eq!(place.key(), drive.join("key"));
+        let place = take_key_off(&me, place);
+        assert_eq!(place.key(), drive_key(&me));
+        assert!(!drive.join("key").exists());
+        assert_eq!(std::fs::read_to_string(drive_key(&me)).unwrap(), key);
+        assert_eq!(std::fs::metadata(drive_key(&me)).unwrap().permissions().mode() & 0o777, 0o600);
+        // As people read and type it.
+        let shown = recovery_key(&key);
+        assert_eq!(shown.len(), 64 + 15);
+        assert!(shown.starts_with("abab-abab-"));
+        assert_eq!(key_from_recovery(&format!(" {} \n", shown.to_uppercase())).as_deref(), Some(key.as_str()));
+        assert_eq!(key_from_recovery("abab-abab"), None);
+        unsafe { std::env::remove_var("NAMI_BACKUPS_DIR") };
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]

@@ -555,6 +555,10 @@ fn answers(url: &str) -> bool {
     if url.starts_with("file://") || url.starts_with('/') {
         return Path::new(url.trim_start_matches("file://")).is_file();
     }
+    // A git commit (`git+<repo>#commit=`): fetched again with git, so the repo answering will do.
+    if let Some((repo, _)) = crate::aur::vcs::parse_pinned(url) {
+        return repo.starts_with("http") && answers(&format!("{}/info/refs?service=git-upload-pack", repo.trim_end_matches('/')));
+    }
     // A bottle on ghcr.io answers only with a token.
     if url.starts_with("https://ghcr.io/v2/") {
         return crate::formulae::answers(url);

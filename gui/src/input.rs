@@ -98,7 +98,8 @@ impl TextInput {
             placeholder: placeholder.to_string().into(),
             masked,
             revealed: false,
-            eye: cx.focus_handle().tab_stop(true),
+            // Tab goes field to field; the eye is for the pointer.
+            eye: cx.focus_handle().tab_stop(false),
             hide_on_leave: None,
             plain: false,
             bare: false,

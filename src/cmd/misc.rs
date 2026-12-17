@@ -258,6 +258,16 @@ pub(crate) fn doctor(store: &Store, profiles: &Profiles, json: bool) -> Result<(
                 println!("    {}{}{}", paint.accent(&format!("nami new {folder} --from {}", s.package)), paint.dim(", then list "), paint.dim(&format!("- {} in its system.nami.yaml", s.package)));
             }
         }
+        // Devices no driver took, each with what to do.
+        let kernel = std::fs::read_to_string("/proc/sys/kernel/osrelease").ok().map(|k| k.trim().to_string());
+        for u in hardware::undriven(&hardware::sys_root(), kernel.as_deref()) {
+            if json {
+                println!("{}", serde_json::json!({ "undriven": u.device, "id": u.id, "what_to_do": u.what_to_do }));
+            } else {
+                say(&format!("⚠ No driver for the {} ({})", u.device, u.id));
+                println!("    {}", paint.dim(&u.what_to_do));
+            }
+        }
     }
     // system.nami.yaml is the admins' alone, so its packages' checks are too.
     if crate::nami_os::here() && std::fs::File::open(system_config()).is_err() {

@@ -3,6 +3,7 @@
 //! this computer's devices are for: `nami doctor` suggests them, `nami check`
 //! notes a listed one with nothing to drive.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Result};
@@ -376,6 +377,101 @@ pub fn unmatched(sys: &Path, file: &Path) -> Vec<String> {
         .collect()
 }
 
+/// Drivers Linux doesn't have, which namiOS adds by itself for the hardware they're for:
+/// install-to writes them into the new computer's file, an update offers them once.
+pub const AUTOMATIC: &[&str] = &["nvidia", "nvidia-legacy", "broadcom-sta"];
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Driver {
+    pub package: String,
+    /// What it's for, in a person's words: "NVIDIA GeForce RTX 3060".
+    pub device: String,
+    /// An NVIDIA card beside another GPU (most laptops'): the desktop stays on the other one,
+    /// and apps that ask for the faster card get NVIDIA's (PRIME offload).
+    pub hybrid: bool,
+}
+
+fn is_display(d: &Device) -> bool {
+    d.bus == "pci" && d.class >> 16 == 0x03
+}
+
+/// The AUTOMATIC packages this computer's devices are for, one per package. NVIDIA's cards
+/// count only as graphics cards; with cards for both NVIDIA drivers, the newer one's wins (the
+/// two can't be on together). NVIDIA cards too old for either keep Linux's own (nouveau).
+pub fn drivers(sys: &Path) -> Vec<Driver> {
+    let devs = devices(sys);
+    let mut out: Vec<Driver> = Vec::new();
+    for name in AUTOMATIC {
+        let Some(wants) = crate::new::package_text(name).and_then(|t| serde_yaml::from_str::<Value>(t).ok()).and_then(|v| parse(v.get("hardware")?, name).ok()) else { continue };
+        let nvidia = name.starts_with("nvidia");
+        let Some(d) = devs.iter().find(|d| wants.matches(d) && (!nvidia || is_display(d))) else { continue };
+        if *name == "nvidia-legacy" && out.iter().any(|o| o.package == "nvidia") {
+            continue;
+        }
+        let hybrid = nvidia && devs.iter().any(|o| is_display(o) && o.id.vendor != 0x10de);
+        out.push(Driver { package: name.to_string(), device: model_or_describe(sys, d), hybrid });
+    }
+    out
+}
+
+/// A device nothing drives (no kernel driver bound), with what to do, in plain words.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Undriven {
+    pub device: String,
+    pub id: String,
+    pub what_to_do: String,
+}
+
+/// PCI devices with no driver (but bridges and the chipset's own parts, which often have
+/// none), and USB devices of a kind Linux drives (sound, input, storage, cameras, network,
+/// Bluetooth) none of whose parts has one. `kernel`: its version, for what's said.
+pub fn undriven(sys: &Path, kernel: Option<&str>) -> Vec<Undriven> {
+    let read = |p: PathBuf| std::fs::read_to_string(p).ok().map(|s| s.trim().trim_start_matches("0x").to_string()).filter(|s| !s.is_empty());
+    let hex16 = |p: PathBuf| read(p).and_then(|s| u16::from_str_radix(&s, 16).ok());
+    let bound = |p: &Path| p.join("driver").exists();
+    let automatic: Vec<(String, Wants)> = AUTOMATIC.iter().filter_map(|n| Some((n.to_string(), parse(serde_yaml::from_str::<Value>(crate::new::package_text(n)?).ok()?.get("hardware")?, n).ok()?))).collect();
+    let linux = kernel.map_or("Linux".to_string(), |k| format!("Linux {k}"));
+    let mut out = Vec::new();
+    let mut pci: Vec<PathBuf> = std::fs::read_dir(sys.join("bus/pci/devices")).into_iter().flatten().flatten().map(|e| e.path()).collect();
+    pci.sort();
+    for p in pci {
+        let (Some(vendor), Some(device)) = (hex16(p.join("vendor")), hex16(p.join("device"))) else { continue };
+        let class = read(p.join("class")).and_then(|s| u32::from_str_radix(&s, 16).ok()).unwrap_or(0);
+        // Memory controllers, bridges, system peripherals, signal processing: the chipset's.
+        if bound(&p) || matches!(class >> 16, 0x05 | 0x06 | 0x08 | 0x11 | 0xff) {
+            continue;
+        }
+        let d = Device { bus: "pci", id: Id { vendor, device }, class };
+        let what_to_do = match automatic.iter().find(|(n, w)| w.matches(&d) && (!n.starts_with("nvidia") || is_display(&d))) {
+            Some((n, _)) => format!("The {n} package drives it: Settings › Updates offers it, or add `- {n}` to system.nami.yaml."),
+            None if vendor == 0x10de && is_display(&d) => format!("It's too old for NVIDIA's drivers, and {linux}'s own (nouveau) doesn't drive it here."),
+            None => format!("{linux} has no driver for it. A newer kernel may have one (the kernel-zen package)."),
+        };
+        let name = model(sys, &d).unwrap_or_else(|| model_or_describe(sys, &d).rsplit_once(" (").map_or(String::new(), |(n, _)| n.to_string()));
+        out.push(Undriven { device: name, id: format!("{vendor:04x}:{device:04x}"), what_to_do });
+    }
+    // USB: an interface each (1-2:1.0), under its device (1-2).
+    let mut usb: BTreeMap<String, (bool, bool)> = BTreeMap::new();
+    for e in std::fs::read_dir(sys.join("bus/usb/devices")).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let Some((dev, _)) = name.split_once(':') else { continue };
+        let class = read(e.path().join("bInterfaceClass")).and_then(|s| u8::from_str_radix(&s, 16).ok()).unwrap_or(0xff);
+        let entry = usb.entry(dev.to_string()).or_default();
+        entry.0 |= matches!(class, 0x01 | 0x02 | 0x03 | 0x08 | 0x0a | 0x0e | 0xe0);
+        entry.1 |= bound(&e.path());
+    }
+    for (dev, (kernel_kind, any_bound)) in usb {
+        if !kernel_kind || any_bound {
+            continue;
+        }
+        let p = sys.join("bus/usb/devices").join(&dev);
+        let (Some(vendor), Some(device)) = (hex16(p.join("idVendor")), hex16(p.join("idProduct"))) else { continue };
+        let name = read(p.join("product")).map(|s| s.to_string()).unwrap_or_else(|| describe(&Device { bus: "usb", id: Id { vendor, device }, class: 0 }).split_once(' ').and_then(|(_, r)| r.rsplit_once(" (")).map_or(String::new(), |(n, _)| n.to_string()));
+        out.push(Undriven { device: name, id: format!("{vendor:04x}:{device:04x}"), what_to_do: format!("{linux} has no driver for it. A newer kernel may have one (the kernel-zen package).") });
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
 
@@ -462,6 +558,93 @@ mod tests {
         assert_eq!(model(&sys, &pci(0x10de, 0x9999)), None, "not in the list");
         assert_eq!(model(&root.join("elsewhere/sys"), &pci(0x10de, 0x1b81)), None, "no list");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A /sys of PCI devices (address, vendor, device, class, driver) and USB interfaces
+    /// (device, vendor, product, interface class, driver).
+    fn sys_with(name: &str, pci: &[(&str, &str, &str, &str, Option<&str>)], usb: &[(&str, &str, &str, &str, Option<&str>)]) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("nami-sys-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let w = |p: PathBuf, v: &str| {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, format!("{v}\n")).unwrap();
+        };
+        let driver = |p: &Path, d: Option<&str>| {
+            if let Some(d) = d {
+                let to = dir.join("bus/drivers").join(d);
+                std::fs::create_dir_all(&to).unwrap();
+                std::os::unix::fs::symlink(&to, p.join("driver")).unwrap();
+            }
+        };
+        for (addr, v, d, c, drv) in pci {
+            let p = dir.join("bus/pci/devices").join(addr);
+            w(p.join("vendor"), &format!("0x{v}"));
+            w(p.join("device"), &format!("0x{d}"));
+            w(p.join("class"), &format!("0x{c}"));
+            driver(&p, *drv);
+        }
+        for (dev, v, d, c, drv) in usb {
+            let p = dir.join("bus/usb/devices").join(dev);
+            w(p.join("idVendor"), v);
+            w(p.join("idProduct"), d);
+            let i = dir.join("bus/usb/devices").join(format!("{dev}:1.0"));
+            w(i.join("bInterfaceClass"), c);
+            driver(&i, *drv);
+        }
+        dir
+    }
+
+    #[test]
+    fn nvidia_cards_get_their_driver() {
+        let pick = |pci: &[(&str, &str, &str, &str, Option<&str>)]| {
+            let sys = sys_with("nvidia", pci, &[]);
+            let d = drivers(&sys);
+            std::fs::remove_dir_all(&sys).unwrap();
+            d.into_iter().map(|d| (d.package, d.hybrid)).collect::<Vec<_>>()
+        };
+        // A laptop: Intel's graphics drive the screen, an RTX 3060 beside them.
+        let laptop = [("0000:00:02.0", "8086", "a7a0", "030000", Some("i915")), ("0000:01:00.0", "10de", "2520", "030200", None), ("0000:01:00.1", "10de", "228e", "040300", None)];
+        assert_eq!(pick(&laptop), [("nvidia".to_string(), true)]);
+        // A desktop's GTX 1070: the older driver.
+        assert_eq!(pick(&[("0000:01:00.0", "10de", "1b81", "030000", Some("nouveau"))]), [("nvidia-legacy".to_string(), false)]);
+        // Both kinds of card: the newer driver (the two can't be on together).
+        assert_eq!(pick(&[("0000:01:00.0", "10de", "1b81", "030000", None), ("0000:02:00.0", "10de", "2684", "030000", None)]), [("nvidia".to_string(), false)]);
+        // A GTX 680 (Kepler): too old for both; nouveau stays.
+        assert!(pick(&[("0000:01:00.0", "10de", "1180", "030000", Some("nouveau"))]).is_empty());
+        // No NVIDIA card; or only its sound part counted: nothing.
+        assert!(pick(&[("0000:00:02.0", "8086", "a7a0", "030000", Some("i915"))]).is_empty());
+        assert!(pick(&[("0000:01:00.1", "10de", "2520", "040300", None)]).is_empty());
+        // Broadcom's BCM4352, which only wl drives; its BCM4313 has Linux's own (brcmsmac).
+        if crate::new::is_package("broadcom-sta") {
+            assert_eq!(pick(&[("0000:02:00.0", "14e4", "43b1", "028000", None)]), [("broadcom-sta".to_string(), false)]);
+            assert!(pick(&[("0000:02:00.0", "14e4", "4727", "028000", Some("bcma-pci-bridge"))]).is_empty());
+        }
+    }
+
+    #[test]
+    fn devices_nothing_drives() {
+        let sys = sys_with(
+            "undriven",
+            &[
+                ("0000:00:00.0", "8086", "a700", "060000", None),
+                ("0000:00:02.0", "8086", "a7a0", "030000", Some("i915")),
+                ("0000:00:05.0", "8086", "a75d", "048000", None),
+                ("0000:00:12.0", "8086", "7a78", "118000", None),
+                ("0000:01:00.0", "10de", "2520", "030200", None),
+                ("0000:02:00.0", "10de", "1180", "030000", None),
+            ],
+            &[("1-1", "046d", "c52b", "03", Some("usbhid")), ("1-2", "04f2", "b6dd", "0e", None), ("1-3", "06cb", "00fc", "ff", None)],
+        );
+        let found = undriven(&sys, Some("6.18.2"));
+        std::fs::remove_dir_all(&sys).unwrap();
+        let ids: Vec<&str> = found.iter().map(|u| u.id.as_str()).collect();
+        // Not the host bridge or the thermal part, not what has a driver, not the fingerprint
+        // reader (its driver is a program, not the kernel's).
+        assert_eq!(ids, ["8086:a75d", "10de:2520", "10de:1180", "04f2:b6dd"], "{found:?}");
+        assert!(found[1].what_to_do.contains("The nvidia package drives it"), "{}", found[1].what_to_do);
+        assert!(found[2].what_to_do.contains("too old for NVIDIA's drivers"), "{}", found[2].what_to_do);
+        assert!(found[0].what_to_do.starts_with("Linux 6.18.2 has no driver for it."), "{}", found[0].what_to_do);
+        assert_eq!((found[0].device.as_str(), found[3].device.as_str()), ("Intel sound or video device", "USB device"));
     }
 
     #[test]
