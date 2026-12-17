@@ -263,11 +263,19 @@ fn known_or_bare(g: &Shell, attr: &str) -> Found {
 // ---- The question before it's installed ----
 
 /// Whether installing `attr` asks first: a community package, an AUR package (built here from
-/// someone's PKGBUILD, as `nami install` asks), or one that does more than install its
-/// program. A plain package installs at once.
+/// someone's PKGBUILD, as `nami install` asks), a cask from someone's tap, or one that does
+/// more than install its program. A plain package installs at once.
 pub fn asks(g: &Shell, attr: &str) -> bool {
-    attr.starts_with("github:") || nami::is_aur(attr) || known(g, attr).is_some_and(|f| f.community() || f.has_effects())
+    attr.starts_with("github:") || nami::is_aur(attr) || nami::is_tap_cask(attr) || known(g, attr).is_some_and(|f| f.community() || f.has_effects())
 }
+
+/// Nobody at nami or Homebrew reviewed it: its question's default is Cancel.
+fn unreviewed(a: &Asking) -> bool {
+    a.community || nami::is_aur(&a.attr) || nami::is_tap_cask(&a.attr)
+}
+
+/// Said in the question of a tap's cask that nami installs by running its file.
+pub const FILE_ASKED: &str = "nami installs it by running its cask file, Ruby from the tap. It runs as you, without network access, and can change only its own download.";
 
 /// Install pressed on a package that asks: ask, with what nami says it does.
 pub fn ask(g: &mut Shell, target: Target, attr: &str, cx: &mut Context<Shell>) {
@@ -325,7 +333,7 @@ pub fn enter(g: &mut Shell, cx: &mut Context<Shell>) -> bool {
         return true;
     }
     let Some(a) = g.explore.asking.as_ref() else { return false };
-    if default_is_cancel(a.community || nami::is_aur(&a.attr)) {
+    if default_is_cancel(unreviewed(a)) {
         g.explore.asking = None;
         cx.notify();
     } else if matches!(a.shown, Some(Ok(_))) {
@@ -334,7 +342,7 @@ pub fn enter(g: &mut Shell, cx: &mut Context<Shell>) -> bool {
     true
 }
 
-/// A community or AUR package's question defaults to Cancel (No, as `nami install` asks);
+/// A community or AUR package's question, or a tap's cask's, defaults to Cancel (No, as `nami install` asks);
 /// others' to Install.
 pub fn default_is_cancel(unreviewed: bool) -> bool {
     unreviewed
@@ -346,7 +354,7 @@ pub const AUR_ASKED: &str = "It's built on this computer from its PKGBUILD, whic
 fn install(g: &mut Shell, cx: &mut Context<Shell>) {
     let Some(a) = g.explore.asking.take() else { return };
     match approved_of(&a) {
-        // An AUR package: installed at exactly what was shown.
+        // An AUR package, or a tap's cask file: installed at exactly what was shown.
         Some(token) => explore::put_approved(g, a.target, &a.attr, token, cx),
         None if a.update => g.problem = Some(crate::Problem::of(format!("Couldn't update {}.", a.name), "nami didn't say which commit to build. Update nami, then try again.")),
         None => explore::put(g, a.target, &a.attr, json!(a.attr), cx),
@@ -354,11 +362,13 @@ fn install(g: &mut Shell, cx: &mut Context<Shell>) {
     cx.notify();
 }
 
-/// An AUR package's yes, as its question showed it (`nami package show`'s `approved`), when
-/// it goes into your file or the computer's (a package folder's is applied, and asks there).
+/// An AUR package's yes, or one to a tap's cask file, as its question showed it (`nami package
+/// show`'s `approved`), when it goes into your file or the computer's (a package folder's is
+/// applied, and asks there).
 pub fn approved_of(a: &Asking) -> Option<String> {
     let s = a.shown.as_ref()?.as_ref().ok()?;
-    let token = s.approved.clone().filter(|t| nami::is_aur(&a.attr) && t.split_once("#approved=").is_some_and(|(entry, _)| entry == a.attr))?;
+    let ours = |t: &str| nami::is_aur(&a.attr) || nami::is_file_yes(t);
+    let token = s.approved.clone().filter(|t| ours(t) && t.split_once("#approved=").is_some_and(|(entry, _)| entry == a.attr))?;
     (a.target.pick.is_none() && a.target.folder.is_none()).then_some(token)
 }
 
@@ -398,6 +408,14 @@ fn asking_overlay(g: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
     if nami::is_aur(&a.attr) {
         card = card.child(div().pt(px(4.)).child(note(AUR_ASKED)));
     }
+    // A tap's cask whose file runs: what running it may do, and the file, whole.
+    if let Some(Ok(s)) = &a.shown
+        && s.approved.as_deref().is_some_and(nami::is_file_yes)
+        && let Some((name, text)) = s.package_files.iter().next()
+    {
+        card = card.child(div().pt(px(4.)).child(note(FILE_ASKED)));
+        card = card.child(div().id("cask-file").mt(px(6.)).max_h(px(280.)).overflow_y_scroll().child(code(name, text, true).0));
+    }
     let lines = effects_of(&a.shown, &a.known);
     match &a.shown {
         Some(Err(why)) => card = card.child(crate::pages::trouble("package-failed", "Couldn't read what it does.", why.clone(), cx)),
@@ -413,7 +431,7 @@ fn asking_overlay(g: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
         }
     }
     // The default is the filled one, and Return's.
-    let cancel_first = default_is_cancel(a.community || nami::is_aur(&a.attr));
+    let cancel_first = default_is_cancel(unreviewed(a));
     let buttons = div().flex().justify_end().gap(px(8.)).mt(px(10.))
         .child(button("package-cancel", "Cancel", cancel_first, true).on_click(cx.listener(|g, _, _, cx| {
             g.explore.asking = None;

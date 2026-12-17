@@ -862,15 +862,31 @@ fn refuse_unshown_aur(store: &Store, given: &str, listed: &[String], lock: &std:
 /// refused before anything else happens (the daemon, the store's lock).
 pub(crate) fn refuse_unshown_aur_entries(root: &std::path::Path, packages: &[String], system: bool) -> Result<()> {
     let bare: Vec<&String> = packages.iter().filter(|p| crate::aur::is_aur(p) && crate::aur::split_approved(p).1.is_none()).collect();
+    // A tap's cask without a yes to its file: refused if nami installs it by running that file.
+    let casks: Vec<&String> = packages.iter().filter(|p| index::MAC && (unshown_tap_cask(p) || (system && casks::is_tap_entry(p)))).collect();
+    if bare.is_empty() && casks.is_empty() {
+        return Ok(());
+    }
+    let (file, listed, lock) = asked_file(root, system);
+    for p in casks {
+        let entry = casks::split_approved(p).0;
+        let l = crate::lock::load(&lock).ok();
+        let locked = l.as_ref().and_then(|l| l.packages.get(entry)).and_then(casks::locked_file);
+        casks::refuse_unshown(p, listed.iter().any(|x| x == entry), locked, system)?;
+    }
     if bare.is_empty() {
         return Ok(());
     }
     let store = Store::open_to_look(root)?;
-    let (file, listed, lock) = asked_file(root, system);
     for p in bare {
         refuse_unshown_aur(&store, p, &listed, &lock, &file, system)?;
     }
     Ok(())
+}
+
+/// A tap's cask entry without a yes to a file (`#approved=<commit>-<digest>`).
+fn unshown_tap_cask(p: &str) -> bool {
+    casks::is_tap_entry(p) && casks::split_approved(p).1.and_then(casks::Said::parse).is_none_or(|s| s.file.is_none())
 }
 
 /// The file an install goes into, what it lists, and its nami.lock.
@@ -959,6 +975,16 @@ mod aur_refusal_tests {
         // A malformed one is no approval: refused as bare.
         assert!(bare("aur:yay#approved=main"));
     }
+
+    #[test]
+    fn a_taps_cask_without_a_yes_to_its_file_is_looked_at() {
+        let (commit, digest) = ("b".repeat(40), "c".repeat(16));
+        assert!(super::unshown_tap_cask("cask:nikitabobko/tap/aerospace"));
+        assert!(super::unshown_tap_cask(&format!("cask:nikitabobko/tap/aerospace#approved={commit}")), "a commit alone: its file may run");
+        assert!(!super::unshown_tap_cask(&format!("cask:nikitabobko/tap/aerospace#approved={commit}-{digest}")));
+        assert!(!super::unshown_tap_cask("cask:rectangle"), "Homebrew's own casks are data");
+        assert!(!super::unshown_tap_cask(&format!("aur:yay#approved={commit}-{digest}")));
+    }
 }
 
 /// A language's package whose build runs the registry's code (a crate's build scripts, a gem's
@@ -1001,25 +1027,35 @@ fn confirm_lang(root: &std::path::Path, given: &str, listed: &[String], lock: &s
 
 /// A tap's cask, asked about before it's installed: what it is and does, read at the tap's
 /// newest commit (or the one carried), and a yes, No by default. A tap the file already has a
-/// cask from is trusted, so nothing's asked. Returns the entry to install, carrying the commit.
+/// cask from is trusted, so nothing's asked, unless nami installs this one by running its file:
+/// that's shown whole and asked about every time, and the yes is to that file. Returns the
+/// entry to install, carrying the commit (and the file's digest).
 fn confirm_tap(given: &str, listed: &[String], system: bool, terminal: bool) -> Result<String> {
     use std::io::Write;
     let (p, carried) = casks::split_approved(given);
     let tap = casks::tap_of(p).unwrap_or_default();
-    if listed.iter().any(|l| casks::tap_of(l).as_deref() == Some(tap.as_str())) {
+    let trusted = listed.iter().any(|l| casks::tap_of(l).as_deref() == Some(tap.as_str()));
+    let shown = casks::show_tap(p, carried.and_then(casks::Said::parse).map(|s| s.commit).as_deref(), system)?;
+    if trusted && !shown.runs_code {
         return Ok(given.to_string());
     }
-    let (text, commit) = casks::show_tap(p, carried, system)?;
-    eprint!("{text}");
-    let approved = casks::approved(p, &commit);
+    eprint!("{}", shown.text);
+    let approved = shown.approved;
     if !terminal {
+        if shown.runs_code {
+            return Err(casks::file_refusal(p, &approved, false));
+        }
         return Err(errors::coded_hint(
             errors::Code::NeedsInput,
             format!("{p} is a cask from someone's tap ({tap}); nothing was changed"),
             format!("Read what it does above, then: nami install --yes {approved}"),
         ));
     }
-    eprint!("Install it, and trust the tap {tap} from now on? [y/N] ");
+    if shown.runs_code {
+        eprint!("Run its file and install it? [y/N] ");
+    } else {
+        eprint!("Install it, and trust the tap {tap} from now on? [y/N] ");
+    }
     std::io::stderr().flush()?;
     let mut answer = String::new();
     std::io::stdin().read_line(&mut answer)?;

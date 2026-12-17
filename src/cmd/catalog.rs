@@ -213,6 +213,19 @@ pub(crate) fn recipe_show(root: &std::path::Path, address: &str, system: bool, j
         }
         return Ok(());
     }
+    // A tap's cask: what it does, read at the tap's newest commit (or the one said yes to); one
+    // nami installs by running its file, that file, whole.
+    if crate::casks::is_tap_entry(address) {
+        let (entry, said) = crate::casks::split_approved(address);
+        let commit = said.and_then(crate::casks::Said::parse).map(|s| s.commit);
+        let shown = crate::casks::show_tap(entry, commit.as_deref(), system)?;
+        if json {
+            println!("{}", serde_json::to_string(&crate::casks::tap_shown_json(entry, &shown, system)?)?);
+        } else {
+            print!("{}", shown.text);
+        }
+        return Ok(());
+    }
     let shown = if crate::community::is_recipe_address(address) { crate::community::show(&store, address, system)? } else { crate::community::show_catalog(&store, address, system)? };
     if json {
         println!("{}", serde_json::to_string(&shown)?);

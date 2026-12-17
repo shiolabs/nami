@@ -705,6 +705,28 @@ pub fn is_aur(attr: &str) -> bool {
     attr.starts_with("aur:")
 }
 
+/// `cask:owner/tap/token`: a cask from someone's tap.
+pub fn is_tap_cask(attr: &str) -> bool {
+    attr.strip_prefix("cask:").is_some_and(|t| t.split('#').next().unwrap_or(t).split('/').count() == 3)
+}
+
+/// A yes to a tap's cask file, `cask:owner/tap/token#approved=<commit>-<digest>`: nami installs
+/// that cask by running its file, so it's installed at exactly this yes, as an AUR package is.
+pub fn is_file_yes(token: &str) -> bool {
+    is_tap_cask(token) && token.split_once("#approved=").is_some_and(|(_, s)| s.contains('-'))
+}
+
+#[cfg(test)]
+#[test]
+fn a_taps_cask_and_a_yes_to_its_file() {
+    let (c, d) = ("a".repeat(40), "b".repeat(16));
+    assert!(is_tap_cask("cask:nikitabobko/tap/aerospace") && !is_tap_cask("cask:rectangle") && !is_tap_cask("aur:yay") && !is_tap_cask("cask:ada/x"));
+    assert!(is_tap_cask(&format!("cask:nikitabobko/tap/aerospace#approved={c}")));
+    assert!(is_file_yes(&format!("cask:nikitabobko/tap/aerospace#approved={c}-{d}")));
+    assert!(!is_file_yes(&format!("cask:nikitabobko/tap/aerospace#approved={c}")), "a yes to a commit alone: applied as before");
+    assert!(!is_file_yes(&format!("aur:yay#approved={c}-{d}")) && !is_file_yes("cask:nikitabobko/tap/aerospace"));
+}
+
 /// Said when an AUR package wasn't built for want of a yes here (`AUR_NEEDS_OK`), or the yes
 /// was to commits that moved on since (`AUR_MOVED`): Try Again asks again.
 pub const AUR_NEEDS_OK: &str = "needs your OK before it's built";

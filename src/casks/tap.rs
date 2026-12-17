@@ -1,7 +1,7 @@
 //! Casks from a Homebrew tap: `cask:owner/tap/token` is `Casks/token.rb` in GitHub's
 //! `owner/homebrew-tap`, at a commit nami pins in nami.lock.
 //!
-//! A tap's cask is Ruby, and nami never runs it. It reads a plain subset, as data: `version`,
+//! A tap's cask is Ruby. nami reads a plain subset as data, running nothing: `version`,
 //! `arch`, `sha256` (one, or `arm:` and `intel:`), `url`, `name`, `desc`, `homepage`, `app`,
 //! `suite`, `binary`, `command_wrapper` (`executable:` and `args:`), `font` and `depends_on
 //! macos:` and `arch:`. Strings may have `#{version}` and `#{arch}` in them; a program's source
@@ -10,8 +10,9 @@
 //! its processor's. A `livecheck` block is skipped unread. `zap`, `uninstall` (without a
 //! script), `caveats`, `auto_updates`, `conflicts_with`, `manpage` and the shells' completions
 //! are read and left aside. Anything else, logic above all (`on_sonoma`, `if`, `preflight`,
-//! `postflight_steps`, backticks, `system`, `Dir`, any other interpolation), is refused, naming
-//! what nami can't read. What's read becomes the same JSON Homebrew's API has (an Intel Mac's
+//! `postflight_steps`, backticks, `system`, `Dir`, any other interpolation), isn't read, naming
+//! what nami can't read (`Unread`): such a cask is installed by running its file once that's
+//! said yes to (ruby.rs). What's read becomes the same JSON Homebrew's API has (an Intel Mac's
 //! differences as its `variations`), so it's planned and checked as any cask is.
 
 use anyhow::{bail, ensure, Context, Result};
@@ -196,7 +197,26 @@ enum Tok {
 
 /// What nami can't read, said plainly: the error of every refusal.
 fn cant(what: impl std::fmt::Display) -> anyhow::Error {
-    anyhow::anyhow!("nami reads only a plain cask, and this one has {what}")
+    anyhow::Error::new(Unread(format!("nami reads only a plain cask, and this one has {what}")))
+}
+
+/// A refusal to read a cask as data: Ruby (or a stanza) beyond the plain subset. Such a cask is
+/// installed by running its file (ruby.rs), once someone says yes to that file.
+#[derive(Debug)]
+pub struct Unread(String);
+
+impl std::fmt::Display for Unread {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Unread {}
+
+/// Whether `read` refused the file for what nami doesn't read as data (not for being some other
+/// cask, or no cask at all).
+pub fn is_unread(e: &anyhow::Error) -> bool {
+    e.chain().any(|c| c.downcast_ref::<Unread>().is_some())
 }
 
 /// A `livecheck do … end` block (how Homebrew finds a newer version) and a `caveats do … end` one
@@ -1018,11 +1038,17 @@ end
         assert_eq!(planned(&v, &INTEL).unwrap().url, "https://releases.hashicorp.com/vagrant/2.4.9/vagrant_2.4.9_darwin_amd64.dmg");
     }
 
-    /// nikitabobko/tap's AeroSpace: Ruby that lists files (`Dir[…].each { … }`), refused by name.
+    /// nikitabobko/tap's AeroSpace: Ruby that lists files (`Dir[…].each { … }`), not read as data,
+    /// by name: it's installed by running its file (ruby.rs), once that's said yes to.
     #[test]
     fn aerospace_refused_by_name() {
-        let e = format!("{:#}", read(&tap_file("nikitabobko-aerospace.rb"), "aerospace").unwrap_err());
+        let refused = read(&tap_file("nikitabobko-aerospace.rb"), "aerospace").unwrap_err();
+        assert!(is_unread(&refused), "a file that runs, not another kind of error");
+        let e = format!("{refused:#}");
         assert!(e.contains("Ruby's `Dir`"), "{e}");
+        // Another cask, or no cask: not a file to run.
+        assert!(!is_unread(&read("cask \"x\" do\n  version \"1\"\nend\n", "aerospace").unwrap_err()));
+        assert!(!is_unread(&read("system \"id\"\n", "aerospace").unwrap_err()));
         // Without it, the steps it runs after it's installed are refused, by their name.
         let text = tap_file("nikitabobko-aerospace.rb").replace("  Dir[\"#{staged_path}/AeroSpace-v#{version}/manpage/*\"].each { |man| manpage man }\n", "");
         let e = format!("{:#}", read(&text, "aerospace").unwrap_err());

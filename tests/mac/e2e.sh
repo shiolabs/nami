@@ -24,7 +24,10 @@
 #                                           no such cask refused; a cask's program in PATH and its
 #                                           font in ~/Library/Fonts (served here, and
 #                                           font-fira-code), removed again; a cask from a tap
-#                                           (served here), asked about, pinned in nami.lock; one
+#                                           (served here), asked about, pinned in nami.lock;
+#                                           nikitabobko/tap's AeroSpace (live), whose file runs:
+#                                           refused without a yes to it, and as root; then
+#                                           installed, its program run, removed; one
 #                                           Gatekeeper doesn't accept said; --system; user.nami
 #                                           with cask:maccy and a plain `rectangle`; with keep:,
 #                                           a cask kept as it's installed, then gone (store,
@@ -566,9 +569,10 @@ grep -q "from the tap ada/tools" "$work/casks.log" || fail "nami didn't say the 
 grep -q "links the program nami-tap into your PATH" "$work/casks.log" || fail "nami didn't say what the tap's cask does"
 grep -q "nami install --yes cask:ada/tools/nami-tap-test#approved=$tap_commit" "$work/casks.log" || fail "nami didn't say how to install it at the commit shown"
 cmp "$uf" "$work/user.before" || fail "a tap's cask nobody said yes to changed user.nami"
-! tap install --yes cask:ada/tools/nami-tap-evil > "$work/casks.log" 2>&1 || fail "nami installed a tap's cask with a command in it"
+! tap install --yes cask:ada/tools/nami-tap-evil > "$work/casks.log" 2>&1 || fail "nami installed a tap's cask with a command in it, without a yes to its file"
 cat "$work/casks.log"
 grep -q "a command in backticks" "$work/casks.log" || fail "nami didn't say what it couldn't read in the tap's cask"
+grep -q "nami install --yes cask:ada/tools/nami-tap-evil#approved=$tap_commit-[0-9a-f]\{16\}" "$work/casks.log" || fail "nami didn't say how to say yes to the tap's cask file"
 cmp "$uf" "$work/user.before" || fail "a refused tap's cask changed user.nami"
 tap install --yes "cask:ada/tools/nami-tap-test#approved=$tap_commit" 2>&1 | tee "$work/casks.log" || fail "nami didn't install the tap's cask"
 ours nami-tap
@@ -577,6 +581,43 @@ grep -q "#approved" "$uf" && fail "$uf has the approval in it"
 grep -q "$tap_commit" "$HOME/.config/nami/nami.lock" || fail "nami.lock doesn't pin the tap's commit"
 tap remove cask:ada/tools/nami-tap-test
 gone nami-tap "after nami remove"
+
+step "a tap's cask that runs its file: nikitabobko/tap's AeroSpace, its file said yes to, run, removed"
+# The live tap. Its file has Ruby nami doesn't read as data (Dir[...], postflight_steps), so
+# nami runs it: Homebrew's cask code with nixpkgs' Ruby, as the person, in sandbox-exec.
+cp "$uf" "$work/user.before"
+! nami install --yes cask:nikitabobko/tap/aerospace > "$work/casks.log" 2>&1 || fail "nami installed AeroSpace with --yes alone"
+cat "$work/casks.log"
+grep -qF '│ cask "aerospace" do' "$work/casks.log" || fail "nami didn't show AeroSpace's cask file"
+grep -q "so it runs this file to install it" "$work/casks.log" || fail "nami didn't say it runs AeroSpace's cask file"
+aero=$(sed -n 's/.*nami install --yes \(cask:nikitabobko\/tap\/aerospace#approved=[0-9a-f]\{40\}-[0-9a-f]\{16\}\).*/\1/p' "$work/casks.log" | head -1)
+[ -n "$aero" ] || fail "nami didn't say how to say yes to AeroSpace's cask file"
+cmp "$uf" "$work/user.before" || fail "AeroSpace, refused, changed user.nami"
+nami install --yes --json cask:nikitabobko/tap/aerospace > "$work/aero.json" 2>&1 && fail "nami installed AeroSpace with --yes --json alone"
+grep -q '"needs_approval"' "$work/aero.json" || { cat "$work/aero.json"; fail "nami's JSON doesn't say AeroSpace needs a yes"; }
+# Never as root.
+! sudo /nix/var/nami/bin/nami install --system --yes "$aero" > "$work/casks.log" 2>&1 || fail "nami installed AeroSpace for everyone"
+cat "$work/casks.log"
+grep -q "only as you" "$work/casks.log" || fail "nami didn't say it runs a cask's file only as the person"
+[ ! -e "/Applications/nami Apps/AeroSpace.app" ] || fail "AeroSpace.app is in /Applications/nami Apps"
+/usr/bin/time -p nami install --yes "$aero" 2>&1 | tee "$work/casks.log" || fail "nami didn't install AeroSpace"
+grep -q "runs its postflight steps" "$work/casks.log" || fail "nami didn't say AeroSpace's postflight steps run"
+grep -q "cask:nikitabobko/tap/aerospace" "$uf" || fail "$uf doesn't list AeroSpace"
+grep -q "#approved" "$uf" && fail "$uf has the approval in it"
+grep -q "cask-file:" "$HOME/.config/nami/nami.lock" || fail "nami.lock doesn't keep AeroSpace's cask file"
+[ -f "$apps/AeroSpace.app/Contents/Info.plist" ] || fail "no AeroSpace.app in $apps"
+awk -F'\t' '$1 == "AeroSpace.app" && $3 == "cask:nikitabobko/tap/aerospace" { found = 1 } END { exit !found }' "$apps/.nami-apps" || fail "$apps/.nami-apps doesn't say AeroSpace.app is cask:nikitabobko/tap/aerospace"
+# Its postflight took the download mark off its app and program (they aren't notarized), and
+# nami left it off.
+echo "AeroSpace.app's extended attributes: $(xattr "$apps/AeroSpace.app" | tr '\n' ' ')"
+! xattr -p com.apple.quarantine "$apps/AeroSpace.app" > /dev/null 2>&1 || fail "AeroSpace.app is marked as downloaded, though its postflight took the mark off"
+ours aerospace
+out=$(aerospace --version 2>&1) || true
+echo "aerospace --version: $out"
+echo "$out" | grep -q "aerospace CLI client version: " || fail "aerospace --version didn't run"
+nami remove cask:nikitabobko/tap/aerospace 2>&1 | tee "$work/casks.log"
+[ ! -e "$apps/AeroSpace.app" ] || fail "AeroSpace.app is still in $apps"
+gone aerospace "after nami remove"
 
 step "everyone's cask: sudo nami install --system cask:maccy, in /Applications/nami Apps"
 sudo /nix/var/nami/bin/nami install --system cask:maccy 2>&1 | tee "$work/casks.log"

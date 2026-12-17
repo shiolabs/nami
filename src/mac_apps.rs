@@ -205,7 +205,12 @@ fn put(root: &Path, app: &App, folder: &Path, dest: &Path, user: bool) -> Result
         }
     }
     match &app.cask {
-        Some(_) => bundles(&new).iter().for_each(|b| quarantine(b)),
+        // (But for an app its cask's postflight took the mark off, as its kept folder lists.)
+        Some(_) => {
+            let off = real.parent().map(crate::casks::not_quarantined).unwrap_or_default();
+            let kept_as = |b: &Path| real.join(b.strip_prefix(&new).unwrap_or(Path::new("")));
+            bundles(&new).iter().filter(|b| !off.contains(&kept_as(b.as_path()))).for_each(|b| quarantine(b));
+        }
         None => unquarantine(&new),
     }
     if dest.symlink_metadata().is_ok() && swap(&new, dest).is_ok() {

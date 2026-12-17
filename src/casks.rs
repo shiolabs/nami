@@ -10,9 +10,12 @@
 //! One that needs another installer, steps run as it's installed, other casks or formulae is
 //! refused, saying why (`plan`). A cask without a sha256 (`no_check`) is installed only if
 //! Gatekeeper accepts its apps as notarized by Apple. `cask:owner/tap/token` is a cask from
-//! someone's tap (tap.rs). On Linux, cask entries are left out so one user.nami.yaml does for both.
+//! someone's tap (tap.rs); one nami can't read as data is installed by running its file, as
+//! Homebrew does, once someone said yes to that file (ruby.rs). On Linux, cask entries are left
+//! out so one user.nami.yaml does for both.
 
 pub mod pkg;
+pub mod ruby;
 pub mod tap;
 
 use std::collections::BTreeMap;
@@ -269,6 +272,10 @@ pub struct Cask {
     pub disabled: Option<bool>,
     #[serde(default)]
     pub disable_reason: Option<String>,
+    /// Made by running a tap's cask file (ruby.rs), not read from Homebrew's JSON: its
+    /// preflight and postflight run too, as the file was said yes to.
+    #[serde(skip)]
+    pub runs_code: bool,
 }
 
 impl Cask {
@@ -409,6 +416,9 @@ pub struct Plan {
     pub pkgs: Vec<String>,
     pub auto_updates: bool,
     pub notes: Vec<String>,
+    /// A cask whose file runs (`runs_code`): its `preflight`, `preflight_steps`, `postflight`
+    /// and `postflight_steps`, as it has them.
+    pub flights: Vec<String>,
 }
 
 /// In a cask's kept folder, beside its apps: the rest of its download, where its programs,
@@ -457,6 +467,14 @@ pub fn effects(plan: &Plan, system: bool) -> Vec<String> {
     }
     for k in &plan.pkgs {
         out.push(format!("runs Apple's installer as root with {} (asks first, showing what it runs and puts in place)", file_name(k)));
+    }
+    for f in &plan.flights {
+        out.push(match f.as_str() {
+            "preflight" => "runs its preflight (Ruby from its file) on its download, as you, before its apps are put in place".to_string(),
+            "preflight_steps" => "runs its preflight steps on its download, as you, before its apps are put in place".to_string(),
+            "postflight" => "runs its postflight (Ruby from its file) on its download and apps, as you, before they're put in place".to_string(),
+            _ => "runs its postflight steps on its download and apps, as you, before they're put in place".to_string(),
+        });
     }
     out
 }
@@ -603,6 +621,7 @@ pub fn plan(c: &Cask, here: &Platform) -> std::result::Result<Plan, String> {
         Some(_) => None,
     };
     let (mut apps, mut wants, mut programs, mut suites, mut fonts, mut pkgs) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut flights: Vec<String> = Vec::new();
     // Wrappers nami doesn't set up, each said: the rest of the cask is installed without them.
     let mut wrappers_left: Vec<String> = Vec::new();
     let named = |source: &str, target: Option<&str>| -> String {
@@ -692,6 +711,16 @@ pub fn plan(c: &Cask, here: &Platform) -> std::result::Result<Plan, String> {
                         return Err(format!("nami can't install {name} yet: its installer package is run with choices of what to install, which nami doesn't make"));
                     }
                     pkgs.push(source.to_string());
+                }
+                // A cask whose file runs: its preflight and postflight run too (ruby.rs), never
+                // as root.
+                k @ ("preflight" | "postflight" | "preflight_steps" | "postflight_steps") if c.runs_code => {
+                    if mentions_sudo(v) {
+                        return Err(format!("nami can't install {name}: its {k} runs something as root (sudo), and nami runs a tap's cask file only as you"));
+                    }
+                    if !flights.iter().any(|f| f == k) {
+                        flights.push(k.to_string());
+                    }
                 }
                 k if IGNORED.contains(&k) => {}
                 k => wants.push(match needs(k) { Some(n) => format!("{n} ({k})"), None => format!("what Homebrew calls {k}") }),
@@ -811,7 +840,16 @@ pub fn plan(c: &Cask, here: &Platform) -> std::result::Result<Plan, String> {
     for w in &wrappers_left {
         notes.push(format!("{name} is installed without one of its commands: {w}"));
     }
-    Ok(Plan { token: c.token.clone(), name, version, url, sha256, headers, nested, apps, links, suites, programs: outside, fonts, pkgs, auto_updates: c.auto_updates == Some(true), notes })
+    Ok(Plan { token: c.token.clone(), name, version, url, sha256, headers, nested, apps, links, suites, programs: outside, fonts, pkgs, auto_updates: c.auto_updates == Some(true), notes, flights })
+}
+
+/// Whether a cask's steps run anything as root (`sudo: true` anywhere in them).
+fn mentions_sudo(v: &Value) -> bool {
+    match v {
+        Value::Object(o) => o.iter().any(|(k, x)| (k == "sudo" && x == &Value::Bool(true)) || mentions_sudo(x)),
+        Value::Array(a) => a.iter().any(mentions_sudo),
+        _ => false,
+    }
 }
 
 fn macos_needed(v: &Value, here: &Platform) -> Option<String> {
@@ -1138,11 +1176,15 @@ pub fn install(store: &crate::store::Store, wanted: &[Wanted], old: &crate::lock
         let from_tap = tap::parse(&w.token);
         // A tap's cask: at the commit said yes to, else at nami.lock's.
         let pinned = approved_commit(&w.token).or_else(|| [&w.listed, &other].into_iter().filter_map(|n| old.packages.get(n)).find_map(|l| l.rev.clone()));
+        // The cask file nami.lock says yes to, for a tap's cask whose file runs.
+        let locked_sha = [&w.listed, &other].into_iter().filter_map(|n| old.packages.get(n)).find_map(|l| locked_file(l).map(String::from));
         if let (Some(l), Some(t)) = (had, &from_tap) {
+            // A yes to another commit (an upgrade's file, said yes to) moves it there; else
             // `nami upgrade` alone moves it to the tap's newest; the daily update leaves it.
-            let newer = if upgrade == Upgrade::Newest { tap_moved(t, l.rev.as_deref()) } else { None };
+            let said = approved_commit(&w.token).filter(|c| l.rev.as_deref().is_none_or(|r| !r.eq_ignore_ascii_case(c)));
+            let newer = if said.is_some() { said } else if upgrade == Upgrade::Newest { tap_moved(t, l.rev.as_deref()) } else { None };
             match newer {
-                Some(commit) => match install_one(store, w, system, Some(&commit)) {
+                Some(commit) => match install_one(store, w, system, Some(&commit), locked_sha.as_deref()) {
                     Ok(i) => done.push(i),
                     Err(e) => {
                         crate::say!("warning: {} stays unchanged: {e:#}", w.listed);
@@ -1172,7 +1214,7 @@ pub fn install(store: &crate::store::Store, wanted: &[Wanted], old: &crate::lock
                 continue;
             }
             // The newer one can't be had: the one there stays, rather than going.
-            match install_one(store, w, system, None) {
+            match install_one(store, w, system, None, None) {
                 Ok(i) => done.push(i),
                 Err(e) => {
                     crate::say!("warning: {} stays at {version}: {e:#}", w.listed);
@@ -1182,10 +1224,12 @@ pub fn install(store: &crate::store::Store, wanted: &[Wanted], old: &crate::lock
             continue;
         }
         // nami.lock's version, from your keep: before Homebrew's newest, as nixpkgs' are kept.
+        // (A cask whose file runs runs it again, at nami.lock's commit.)
         if upgrade == Upgrade::No
+            && locked_sha.is_none()
             && let Some(v) = kept_cask(old, w) {
                 let rev = [&w.listed, &other].into_iter().filter_map(|n| old.packages.get(n)).find_map(|l| l.rev.clone());
-                match install_from(store, w, system, v, rev) {
+                match install_from(store, w, system, v, rev, None) {
                     Ok(i) => {
                         done.push(i);
                         continue;
@@ -1198,7 +1242,7 @@ pub fn install(store: &crate::store::Store, wanted: &[Wanted], old: &crate::lock
             left.push((w.listed.clone(), format!("nami.lock's {} isn't here, and {}", w.token, newest_only(&w.token))));
             continue;
         }
-        match install_one(store, w, system, pinned.as_deref()) {
+        match install_one(store, w, system, pinned.as_deref(), locked_sha.as_deref()) {
             Ok(i) => done.push(i),
             Err(e) => left.push((w.listed.clone(), format!("{e:#}"))),
         }
@@ -1219,16 +1263,27 @@ fn tap_moved(t: &tap::Tap, at: Option<&str>) -> Option<String> {
         return None;
     }
     let here = Platform::here();
-    let read = |commit: &str| -> Option<Plan> {
-        let v = tap::read(&tap::fetch(t, commit).ok()?, &t.token).ok()?;
+    let files = (at.and_then(|c| tap::fetch(t, c).ok()), tap::fetch(t, &newest).ok());
+    let from = at.map(|c| format!(" since {}", &c[..c.len().min(12)])).unwrap_or_default();
+    // A cask whose file runs: the same file is the same cask; another file is asked about
+    // as it's installed (install_one).
+    if let Some(new_file) = files.1.as_deref().filter(|f| read_tap(f, &t.token).is_ok_and(|v| v.is_none())) {
+        if files.0.as_deref() == Some(new_file) {
+            crate::say!("The tap {} changed{from} (now at {}); cask:{} didn't change", t.name(), &newest[..12], t.address());
+            return None;
+        }
+        crate::say!("The tap {} changed cask:{}'s file{from} (now at {})", t.name(), t.address(), &newest[..12]);
+        return Some(newest);
+    }
+    let read = |file: Option<&str>| -> Option<Plan> {
+        let v = tap::read(file?, &t.token).ok()?;
         plan(&Cask::read(&v, &here).ok()?, &here).ok()
     };
-    let (old, new) = (at.and_then(read), read(&newest));
+    let (old, new) = (read(files.0.as_deref()), read(files.1.as_deref()));
     let changed = match (&old, &new) {
         (Some(o), Some(n)) => tap_changes(o, n),
         _ => Vec::new(),
     };
-    let from = at.map(|c| format!(" since {}", &c[..c.len().min(12)])).unwrap_or_default();
     if changed.is_empty() {
         crate::say!("The tap {} changed{from} (now at {}); cask:{} didn't change", t.name(), &newest[..12], t.address());
         // The same cask: nothing to download again, the lock keeps its commit.
@@ -1270,33 +1325,100 @@ pub fn tap_changes(old: &Plan, new: &Plan) -> Vec<String> {
 
 // ---------- Taps said yes to ----------
 
-/// How an install carries the tap's commit whose cask was shown and said yes to, from the
-/// question to the install: `cask:owner/tap/token#approved=<commit>`.
+/// How an install carries what was shown and said yes to, from the question to the install:
+/// `cask:owner/tap/token#approved=<commit>`; for a cask whose file runs (ruby.rs),
+/// `#approved=<commit>-<the first 16 hex digits of its file's sha256>`.
 const APPROVED: &str = "#approved=";
 
-static APPROVALS: std::sync::Mutex<BTreeMap<String, String>> = std::sync::Mutex::new(BTreeMap::new());
+/// nami.lock's record of the file said yes to, in a cask's `inputs`: `cask-file:<sha256>`. A
+/// file that's the same at a newer commit goes on; another file asks again.
+pub const CASK_FILE: &str = "cask-file:";
+
+/// A yes, as carried: the commit, and for a cask whose file runs, its file's digest.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Said {
+    pub commit: String,
+    pub file: Option<String>,
+}
+
+impl Said {
+    /// `<commit>` or `<commit>-<16 hex>`.
+    pub fn parse(s: &str) -> Option<Said> {
+        let (c, d) = match s.split_once('-') {
+            Some((c, d)) => (c, Some(d)),
+            None => (s, None),
+        };
+        let digest_ok = d.is_none_or(|d| d.len() == 16 && d.bytes().all(|b| b.is_ascii_hexdigit()));
+        (tap::is_commit(c) && digest_ok).then(|| Said { commit: c.to_ascii_lowercase(), file: d.map(str::to_ascii_lowercase) })
+    }
+
+    /// Whether this yes is to the file whose sha256 is `sha` at `commit`.
+    pub fn covers(&self, commit: &str, sha: &str) -> bool {
+        self.commit.eq_ignore_ascii_case(commit) && self.file.as_deref().is_some_and(|d| sha.get(..16).is_some_and(|s| s.eq_ignore_ascii_case(d)))
+    }
+}
+
+static APPROVALS: std::sync::Mutex<BTreeMap<String, Said>> = std::sync::Mutex::new(BTreeMap::new());
 
 pub fn approved(p: &str, commit: &str) -> String {
     format!("{p}{APPROVED}{commit}")
 }
 
-/// A tap's cask entry, and the commit said yes to if it carries one.
+/// A yes to the file whose sha256 is `sha`, at `commit`.
+pub fn approved_file(p: &str, commit: &str, sha: &str) -> String {
+    format!("{p}{APPROVED}{commit}-{}", &sha[..16.min(sha.len())])
+}
+
+/// A tap's cask entry, and what was said yes to if it carries it (`<commit>[-<digest>]`).
 pub fn split_approved(p: &str) -> (&str, Option<&str>) {
     match p.rsplit_once(APPROVED) {
-        Some((a, c)) if tap::is_commit(c) && token(a).is_some_and(tap::is_tap) => (a, Some(c)),
+        Some((a, c)) if Said::parse(c).is_some() && token(a).is_some_and(tap::is_tap) => (a, Some(c)),
         _ => (p, None),
     }
 }
 
-/// The install that follows sets the tap's cask up at this commit.
-pub fn approve(p: &str, commit: &str) {
-    if let Some(t) = token(p) {
-        APPROVALS.lock().unwrap().insert(t.to_string(), commit.to_string());
+/// The install that follows sets the tap's cask up at this commit (and runs this file).
+pub fn approve(p: &str, said: &str) {
+    if let (Some(t), Some(s)) = (token(p), Said::parse(said)) {
+        APPROVALS.lock().unwrap().insert(t.to_string(), s);
     }
 }
 
-fn approved_commit(token: &str) -> Option<String> {
+fn approved_said(token: &str) -> Option<Said> {
     APPROVALS.lock().unwrap().get(token).cloned()
+}
+
+fn approved_commit(token: &str) -> Option<String> {
+    approved_said(token).map(|s| s.commit)
+}
+
+/// The sha256 of the cask file nami.lock says yes to, if it has one.
+pub fn locked_file(l: &crate::lock::Locked) -> Option<&str> {
+    l.inputs.iter().find_map(|i| i.strip_prefix(CASK_FILE))
+}
+
+/// Whether the file whose sha256 is `sha`, at `commit`, was said yes to: by this run's yes, or
+/// by nami.lock's (the same file at any commit).
+fn file_said_yes(token: &str, commit: &str, sha: &str, locked: Option<&str>) -> bool {
+    approved_said(token).is_some_and(|s| s.covers(commit, sha)) || locked.is_some_and(|l| l.eq_ignore_ascii_case(sha))
+}
+
+/// A tap's cask file, read: as data (the JSON Homebrew's API would have), or None when nami
+/// can't read it so and installs it by running it (ruby.rs). Anything else is an error.
+pub fn read_tap(text: &str, token: &str) -> Result<Option<Value>> {
+    match tap::read(text, token) {
+        Ok(v) => Ok(Some(v)),
+        Err(e) if tap::is_unread(&e) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Why nami can't read a cask file as data, said short (`it has Ruby's `Dir``).
+fn unread_why(text: &str, token: &str) -> String {
+    match tap::read(text, token) {
+        Err(e) => e.to_string().replace("nami reads only a plain cask, and this one has ", "it has "),
+        Ok(_) => String::new(),
+    }
 }
 
 /// Whether `p` is a cask from someone's tap: `cask:owner/tap/token`.
@@ -1309,16 +1431,161 @@ pub fn tap_of(p: &str) -> Option<String> {
     token(split_approved(p).0).and_then(tap::parse).map(|t| t.name())
 }
 
+/// A tap's cask, as shown before it's installed.
+#[derive(Debug, Clone)]
+pub struct TapShown {
+    /// What's said before the question.
+    pub text: String,
+    pub commit: String,
+    /// What a yes carries (`approved`, `approved_file`).
+    pub approved: String,
+    /// nami installs it by running its file, `file`.
+    pub runs_code: bool,
+    pub file: String,
+}
+
 /// Before a tap's cask is first installed: what it is and does, read at `commit` (else the
-/// tap's newest), and the commit shown. Nobody reviewed it: its tap's owner is trusted from here.
-pub fn show_tap(p: &str, commit: Option<&str>, system: bool) -> Result<(String, String)> {
+/// tap's newest). Nobody reviewed it: its tap's owner is trusted from here, for casks nami reads
+/// as data. One whose file runs is shown whole, and a yes is to that file.
+pub fn show_tap(p: &str, commit: Option<&str>, system: bool) -> Result<TapShown> {
     let t = token(p).and_then(tap::parse).with_context(|| format!("{p} isn't a cask from a tap (cask:owner/tap/token)"))?;
     let commit = match commit {
         Some(c) => c.to_string(),
         None => tap::newest_commit(&t)?,
     };
-    let text = tap::fetch(&t, &commit)?;
-    Ok((tap_preview(p, &t, &commit, &text, &Platform::here(), system)?, commit))
+    let file = tap::fetch(&t, &commit)?;
+    shown_tap(p, &t, &commit, file, &Platform::here(), system)
+}
+
+fn shown_tap(p: &str, t: &tap::Tap, commit: &str, file: String, here: &Platform, system: bool) -> Result<TapShown> {
+    let runs_code = read_tap(&file, &t.token).with_context(|| format!("nami can't install {p}: reading {}'s cask {} (at {}), nothing was changed", t.name(), t.token, &commit[..12]))?.is_none();
+    let (text, approved) = if runs_code {
+        (file_preview(p, t, commit, &file, system)?, approved_file(p, commit, &ruby::digest(&file)))
+    } else {
+        (tap_preview(p, t, commit, &file, here, system)?, approved(p, commit))
+    };
+    Ok(TapShown { text, commit: commit.to_string(), approved, runs_code, file })
+}
+
+/// The same, as `nami package show --json` says it (Settings' question): what it does, one by
+/// one; for a cask whose file runs, its file and what a yes to it carries (`approved`), which
+/// Settings installs at.
+pub fn tap_shown_json(p: &str, s: &TapShown, system: bool) -> Result<crate::community::Shown> {
+    use crate::effects::Effect;
+    let t = token(p).and_then(tap::parse).with_context(|| format!("{p} isn't a cask from a tap (cask:owner/tap/token)"))?;
+    let mut out = crate::community::Shown {
+        address: p.to_string(),
+        repo: format!("{}/{}", t.owner, t.repo),
+        commit: s.commit.clone(),
+        name: t.token.clone(),
+        file: if system { crate::config::SYSTEM_FILE.into() } else { crate::config::USER_FILE.into() },
+        as_root: system,
+        ..Default::default()
+    };
+    out.effects.push(Effect::Source { address: format!("github.com/{}/{}", t.owner, t.repo), commit: s.commit.clone(), reviewed: false });
+    if s.runs_code {
+        out.effects.push(Effect::Setting { key: "runs".into(), text: "runs its cask file (Ruby from the tap) as you, without network access, to install it".into() });
+        out.package_files.insert(format!("{}.rb", t.token), s.file.clone());
+        out.approved = Some(s.approved.clone());
+        return Ok(out);
+    }
+    let here = Platform::here();
+    if let Some(v) = read_tap(&s.file, &t.token)?
+        && let Ok(c) = Cask::read(&v, &here)
+        && let Ok(plan) = plan(&c, &here)
+    {
+        out.name = plan.name.clone();
+        out.version = plan.version.clone();
+        out.downloads.push(plan.url.clone());
+        for e in effects(&plan, system) {
+            out.effects.push(Effect::Setting { key: "cask".into(), text: e });
+        }
+    }
+    Ok(out)
+}
+
+/// What's shown of a cask whose file runs: where it's from, what running it may do, and the
+/// file itself, whole. Nothing of it runs before the yes, so what it installs is said as it's
+/// installed.
+fn file_preview(p: &str, t: &tap::Tap, commit: &str, file: &str, system: bool) -> Result<String> {
+    if system {
+        bail!("{}", for_everyone(p));
+    }
+    let mut out = format!("{p}: a cask from the tap {}\n", t.name());
+    out += &format!("  from github.com/{}/{} at {}, not reviewed by nami or Homebrew\n", t.owner, t.repo, &commit[..12]);
+    out += &format!("  nami can't read it as data ({}), so it runs this file to install it: Ruby from the tap, with Homebrew's cask code.\n", unread_why(file, &t.token));
+    out += "  It runs as you, without network access. It can change only its own download and apps before nami puts them in place. It can't read your home folder.\n";
+    out += "  If it takes macOS's download mark off its apps or programs, macOS won't check them before they first run.\n";
+    out += &format!("  Its file ({} lines, sha256 {}):\n", file.lines().count(), &ruby::digest(file)[..16]);
+    for l in file.lines() {
+        out += &format!("    │{}{l}\n", if l.is_empty() { "" } else { " " });
+    }
+    Ok(out)
+}
+
+/// Why a cask whose file runs isn't installed for everyone (`--system`, as root).
+fn for_everyone(p: &str) -> String {
+    format!("nami installs {p} by running its file, which it does only as you, never for everyone on this computer; nothing was changed. Install it as yours: nami install {p}")
+}
+
+/// Before a cask whose file wasn't said yes to runs: its file shown, then a yes in a terminal
+/// (No by default), else refused with the command that says yes to exactly this file.
+fn ask_file(p: &str, t: &tap::Tap, commit: &str, file: &str) -> Result<()> {
+    use std::io::{IsTerminal, Write};
+    let sha = ruby::digest(file);
+    let token = approved_file(p, commit, &sha);
+    eprint!("{}", file_preview(p, t, commit, file, false)?);
+    let terminal = !crate::errors::json() && std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
+    if !terminal {
+        // (An apply's or upgrade's: its reason is all that's said, so the command is in it.)
+        return Err(crate::errors::coded(crate::errors::Code::NeedsInput, format!("{p} is installed by running its file, and nobody said yes to this one; nothing was changed. Read it above, then: nami install --yes {token}")));
+    }
+    eprint!("Run its file and install it? [y/N] ");
+    std::io::stderr().flush()?;
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer)?;
+    if !matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
+        bail!("{p} not installed; nothing was changed");
+    }
+    approve(p, token.rsplit_once(APPROVED).map(|(_, s)| s).unwrap_or_default());
+    Ok(())
+}
+
+/// A cask whose file runs, not installed for want of a yes to that file (`yes`: `--yes`
+/// without it), with the command that says yes to the file shown (`approved`).
+pub fn file_refusal(p: &str, approved: &str, yes: bool) -> anyhow::Error {
+    let why = if yes { ": --yes needs the commit and file shown above" } else { "" };
+    crate::errors::coded_hint(
+        crate::errors::Code::NeedsInput,
+        format!("{p} is a cask from someone's tap that nami installs by running its file{why}; nothing was changed"),
+        format!("Read its file above, then: nami install --yes {approved}"),
+    )
+}
+
+/// `nami install --yes cask:owner/tap/token` without the file said yes to: a cask whose file
+/// runs is shown and refused, with the command that says yes to it. One read as data goes on,
+/// as does one listed already whose file nami.lock says yes to.
+pub fn refuse_unshown(given: &str, listed: bool, locked: Option<&str>, system: bool) -> Result<()> {
+    let (p, carried) = split_approved(given);
+    let said = carried.and_then(Said::parse);
+    // For everyone (as root): never, refused before anything changes.
+    if system && (said.as_ref().is_some_and(|s| s.file.is_some()) || locked.is_some()) {
+        bail!("{}", for_everyone(p));
+    }
+    if said.as_ref().is_some_and(|s| s.file.is_some()) || (listed && locked.is_some()) {
+        return Ok(());
+    }
+    let t = token(p).and_then(tap::parse).with_context(|| format!("{p} isn't a cask from a tap (cask:owner/tap/token)"))?;
+    let commit = match said {
+        Some(s) => s.commit,
+        None => tap::newest_commit(&t)?,
+    };
+    let file = tap::fetch(&t, &commit)?;
+    if read_tap(&file, &t.token)?.is_some() {
+        return Ok(());
+    }
+    eprint!("{}", file_preview(p, &t, &commit, &file, system)?);
+    Err(file_refusal(p, &approved_file(p, &commit, &ruby::digest(&file)), true))
 }
 
 /// What's shown of a tap's cask, read from its file at `commit`, before the question. A cask
@@ -1383,32 +1650,60 @@ fn work_dir() -> Result<PathBuf> {
 
 /// The cask's JSON: Homebrew's, or read from a tap's file at a commit (the tap's newest when
 /// none is pinned), and that commit.
-fn cask_json(token: &str, commit: Option<&str>) -> Result<(Value, Option<String>)> {
-    let Some(t) = tap::parse(token) else {
-        ensure!(valid_token(token), "{token:?} isn't a cask's name");
-        return Ok((page(token)?, None));
+/// A tap's cask file that runs, as said yes to: what runs it, and the file.
+struct Code {
+    tools: ruby::Tools,
+    file: String,
+    sha: String,
+}
+
+/// `locked`: the sha256 of the cask file nami.lock says yes to (`locked_file`).
+fn install_one(store: &crate::store::Store, w: &Wanted, system: bool, commit: Option<&str>, locked: Option<&str>) -> Result<Installed> {
+    ensure!(crate::index::MAC, "Homebrew's casks are Mac apps");
+    let Some(t) = tap::parse(&w.token) else {
+        ensure!(valid_token(&w.token), "{:?} isn't a cask's name", w.token);
+        return install_from(store, w, system, page(&w.token)?, None, None);
     };
     let commit = match commit {
         Some(c) => c.to_string(),
         None => tap::newest_commit(&t)?,
     };
-    let text = tap::fetch(&t, &commit)?;
-    let v = tap::read(&text, &t.token).with_context(|| format!("reading {}'s cask {} (at {})", t.name(), t.token, &commit[..12]))?;
-    Ok((v, Some(commit)))
+    let file = tap::fetch(&t, &commit)?;
+    let at = || format!("reading {}'s cask {} (at {})", t.name(), t.token, &commit[..12]);
+    if let Some(v) = read_tap(&file, &t.token).with_context(at)? {
+        return install_from(store, w, system, v, Some(commit), None);
+    }
+    // nami can't read it as data: its file runs, once it's said yes to, as you.
+    let p = format!("{PREFIX}{}", w.token);
+    let sha = ruby::digest(&file);
+    if !file_said_yes(&w.token, &commit, &sha, locked) {
+        ruby::as_person().map_err(|e| anyhow::anyhow!("{e}; nothing was changed"))?;
+        ask_file(&p, &t, &commit, &file)?;
+    }
+    ruby::as_person()?;
+    let tools = ruby::tools(store)?;
+    let dir = work_dir()?.join(format!("{}-{}", store_name(&w.token, "file"), std::process::id()));
+    let _ = crate::store::remove_tree(&dir);
+    std::fs::create_dir_all(&dir)?;
+    let v = ruby::evaluate(&tools, &file, &t.token, &dir).with_context(at);
+    let _ = crate::store::remove_tree(&dir);
+    install_from(store, w, system, v?, Some(commit), Some(Code { tools, file, sha }))
 }
 
-fn install_one(store: &crate::store::Store, w: &Wanted, system: bool, commit: Option<&str>) -> Result<Installed> {
-    ensure!(crate::index::MAC, "Homebrew's casks are Mac apps");
-    let (v, rev) = cask_json(&w.token, commit)?;
-    install_from(store, w, system, v, rev)
-}
-
-/// Installs the cask `v` defines (Homebrew's, a tap's at `rev`, or one kept).
-fn install_from(store: &crate::store::Store, w: &Wanted, system: bool, v: Value, rev: Option<String>) -> Result<Installed> {
+/// Installs the cask `v` defines (Homebrew's, a tap's at `rev`, or one kept); `code`: a tap's
+/// cask file that runs, whose preflight and postflight run here too.
+fn install_from(store: &crate::store::Store, w: &Wanted, system: bool, v: Value, rev: Option<String>, code: Option<Code>) -> Result<Installed> {
     ensure!(crate::index::MAC, "Homebrew's casks are Mac apps");
     let here = Platform::here();
-    let cask = Cask::read(&v, &here)?;
+    let mut cask = Cask::read(&v, &here)?;
+    cask.runs_code = code.is_some();
     let mut plan = plan(&cask, &here).map_err(anyhow::Error::msg)?;
+    if code.is_some() {
+        crate::say!("{}: {} {}, from its file:", w.listed, plan.name, plan.version);
+        for e in effects(&plan, system) {
+            crate::say!("  {e}");
+        }
+    }
     // A tap's cask is named by its whole address, so it's never taken for Homebrew's own.
     plan.token = w.token.clone();
     if let Some(why) = &w.why {
@@ -1446,7 +1741,27 @@ fn install_from(store: &crate::store::Store, w: &Wanted, system: bool, v: Value,
         };
         let root = inner_disk_image(&plan, root, &work)?;
         let stage = work.join("stage");
+        // A tap's cask file that runs: its preflight on the download, its postflight on the
+        // download and apps once they're staged, before anything is kept (ruby.rs). It can
+        // change only those. What the postflight takes macOS's download mark off stays so.
+        let flight = |phase: ruby::Phase, staged: &Path| -> Result<bool> {
+            let Some(c) = &code else { return Ok(false) };
+            if !plan.flights.iter().any(|f| f.starts_with(phase.word())) {
+                return Ok(false);
+            }
+            std::fs::create_dir_all(stage.join("Applications"))?;
+            ruby::run_phase(&c.tools, &c.file, file_token(&plan.token), phase, staged, &stage.join("Applications"), &work).with_context(|| format!("{} wasn't installed", plan.name))?;
+            Ok(true)
+        };
+        flight(ruby::Phase::Preflight, &root)?;
         stage_apps(&plan, &root, &stage, &folder)?;
+        let posts = code.is_some() && plan.flights.iter().any(|f| f.starts_with("postflight"));
+        let marked = if posts { mark_for_postflight(&stage.join("Applications"), &plan) } else { Vec::new() };
+        if flight(ruby::Phase::Postflight, &if plan.keeps_files() { stage.join("Applications").join(FILES) } else { root.clone() })? {
+            unmarked_by_postflight(&stage.join("Applications"), &marked, &plan.name)?;
+        } else if code.is_some() {
+            let _ = crate::store::remove_tree(&stage.join("Applications").join(NOT_QUARANTINED));
+        }
         let bundles = bundles_of(&plan, &stage.join("Applications"));
         for b in &bundles {
             check(&plan, b)?;
@@ -1506,7 +1821,14 @@ fn install_from(store: &crate::store::Store, w: &Wanted, system: bool, v: Value,
     let path = made?;
     let name = entry_name(&plan.token, &plan.version);
     let entry = Entry { attr: w.listed.clone(), name: name.clone(), paths: vec![path.clone()] };
-    Ok(Installed { entry, lock: crate::lock::Locked { name, paths: vec![path], rev, inputs: Vec::new() }, downloads })
+    // The file said yes to, so an apply with this nami.lock (here or on another Mac) runs it again.
+    let inputs = code.map(|c| vec![format!("{CASK_FILE}{}", c.sha)]).unwrap_or_default();
+    Ok(Installed { entry, lock: crate::lock::Locked { name, paths: vec![path], rev, inputs }, downloads })
+}
+
+/// The cask's own token, in a tap's `owner/tap/token`: its file's name.
+fn file_token(t: &str) -> &str {
+    t.rsplit('/').next().unwrap_or(t)
 }
 
 /// The apps a staged cask has: each app, and each app at a suite's top.
@@ -1842,6 +2164,8 @@ pub fn dir(root: &Path) -> PathBuf {
 /// Puts the apps into nami's casks folder: directly as root, else through the daemon (the folder
 /// is root's). The folder name has the archive's hash, so other contents get another folder.
 fn keep_apps(store: &crate::store::Store, apps: &Path, name: &str, work: &Path) -> Result<PathBuf> {
+    // (nami's own file: whatever a cask's file left under its name isn't kept.)
+    let _ = crate::store::remove_tree(&apps.join(SIGNATURES));
     let signatures = take_signatures(apps)?;
     if !signatures.is_empty() {
         std::fs::write(apps.join(SIGNATURES), serde_json::to_vec(&signatures)?)?;
@@ -1992,8 +2316,9 @@ fn xattr_set(p: &Path, name: &str, value: &[u8]) -> Result<()> {
 }
 
 /// Every file in `dir`, marked as downloaded (`com.apple.quarantine`), as Homebrew marks what it
-/// unpacks. Links aren't followed.
-fn quarantine_files(dir: &Path) {
+/// unpacks, but those in `except` (their paths in the kept folder, `not_quarantined`). Links
+/// aren't followed.
+fn quarantine_files(dir: &Path, except: &[PathBuf]) {
     #[cfg(target_os = "macos")]
     {
         let value = format!("{QUARANTINE_FLAGS};{:08x};nami;", now());
@@ -2003,7 +2328,7 @@ fn quarantine_files(dir: &Path) {
             let Ok(meta) = p.symlink_metadata() else { continue };
             if meta.is_dir() {
                 todo.extend(std::fs::read_dir(&p).into_iter().flatten().flatten().map(|e| e.path()));
-            } else if meta.is_file() && xattr_set(&p, "com.apple.quarantine", value.as_bytes()).is_err() {
+            } else if meta.is_file() && !except.contains(&p) && xattr_set(&p, "com.apple.quarantine", value.as_bytes()).is_err() {
                 failed += 1;
             }
         }
@@ -2011,7 +2336,68 @@ fn quarantine_files(dir: &Path) {
             crate::say!("warning: couldn't mark {failed} of a cask's files as downloaded");
         }
     }
-    let _ = dir;
+    let _ = (dir, except);
+}
+
+/// What a cask's postflight took `com.apple.quarantine` off, as Homebrew's casks do for an app
+/// or program its developer didn't notarize: listed in its kept folder, a path a line, so nami
+/// doesn't mark them as downloaded again (in nami Apps, or among its programs).
+pub const NOT_QUARANTINED: &str = ".nami-not-quarantined";
+
+/// Before a postflight: its apps and the rest of its download in `apps` (the staged
+/// Applications), marked as downloaded, as nami marks its copies. What was marked.
+fn mark_for_postflight(apps: &Path, plan: &Plan) -> Vec<PathBuf> {
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+    let mut marked = Vec::new();
+    #[cfg(target_os = "macos")]
+    {
+        let value = format!("{QUARANTINE_FLAGS};{:08x};nami;", now());
+        let mut todo: Vec<PathBuf> = vec![apps.join(FILES)];
+        for b in bundles_of(plan, apps) {
+            if xattr_set(&b, "com.apple.quarantine", value.as_bytes()).is_ok() {
+                marked.push(b);
+            }
+        }
+        while let Some(p) = todo.pop() {
+            let Ok(meta) = p.symlink_metadata() else { continue };
+            if meta.is_dir() {
+                todo.extend(std::fs::read_dir(&p).into_iter().flatten().flatten().map(|e| e.path()));
+            } else if meta.is_file() && xattr_set(&p, "com.apple.quarantine", value.as_bytes()).is_ok() {
+                marked.push(p);
+            }
+        }
+    }
+    let _ = (apps, plan);
+    marked
+}
+
+/// After it: what it took the mark off, written to NOT_QUARANTINED in `apps` (by its path
+/// there), and said. Nothing else of the postflight's choosing goes in that file.
+fn unmarked_by_postflight(apps: &Path, marked: &[PathBuf], name: &str) -> Result<()> {
+    let list = apps.join(NOT_QUARANTINED);
+    let _ = crate::store::remove_tree(&list);
+    #[cfg(target_os = "macos")]
+    {
+        let off: Vec<String> = marked
+            .iter()
+            .filter(|p| p.symlink_metadata().is_ok() && xattr_get(p.as_path(), "com.apple.quarantine").is_err())
+            .filter_map(|p| p.strip_prefix(apps).ok().map(|r| r.to_string_lossy().into_owned()))
+            .filter(|r| !r.contains('\n'))
+            .collect();
+        if !off.is_empty() {
+            let (them, they) = if off.len() == 1 { ("it", "it runs") } else { ("them", "they run") };
+            crate::say!("{name}'s postflight took macOS's download mark off {}: macOS won't check {them} before {they} the first time", crate::tell::and_list(&off));
+            std::fs::write(&list, off.join("\n") + "\n")?;
+        }
+    }
+    let _ = (marked, name);
+    Ok(())
+}
+
+/// What a kept folder lists in NOT_QUARANTINED, as paths in it.
+pub fn not_quarantined(kept: &Path) -> Vec<PathBuf> {
+    let Ok(text) = std::fs::read_to_string(kept.join(NOT_QUARANTINED)) else { return Vec::new() };
+    text.lines().filter(|l| inside(l)).map(|l| kept.join(l)).collect()
 }
 
 /// Unpacks an archive of a cask's apps into nami's casks folder, unless it's there. Read-only,
@@ -2045,7 +2431,7 @@ pub fn add_folder(root: &Path, nar: &Path, nar_hash: &str, name: &str) -> Result
     let _ = std::fs::set_permissions(&new, mode(0o755));
     // A cask's programs and the rest of its download are marked as downloaded, as its apps are in
     // nami Apps: Gatekeeper checks a program the first time it runs.
-    quarantine_files(&new.join(FILES));
+    quarantine_files(&new.join(FILES), &not_quarantined(&new));
     if let Err(e) = std::fs::rename(&new, &folder) {
         let _ = crate::store::remove_tree(&new);
         if !folder.is_dir() {
@@ -3009,10 +3395,142 @@ echo agy
         let old = Platform { arm: true, macos: (13, 6) };
         let e = tap_preview("cask:steipete/tap/codexbar", &t, commit, &text, &old, false).unwrap_err();
         assert_eq!(format!("{e:#}"), "CodexBar 0.87.0 needs macOS 14 or newer; this Mac has macOS 13.6 (the tap steipete/tap's cask, at dc1e29347c9c); nothing was changed");
+        // Read as data: what a yes carries is the commit alone.
+        let s = shown_tap("cask:steipete/tap/codexbar", &t, commit, text.clone(), &ARM_SEQUOIA, false).unwrap();
+        assert!(!s.runs_code && s.text == shown);
+        assert_eq!(s.approved, format!("cask:steipete/tap/codexbar#approved={commit}"));
+        // A file that isn't the cask it's said to be: refused, nothing asked.
+        let e = shown_tap("cask:steipete/tap/other", &tap::parse("steipete/tap/other").unwrap(), commit, text, &ARM_SEQUOIA, false).unwrap_err();
+        assert!(format!("{e:#}").contains("the file is the cask \"codexbar\", not \"other\""), "{e:#}");
+    }
+
+    fn aerospace_file() -> String {
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/taps/nikitabobko-aerospace.rb")).unwrap()
+    }
+
+    /// A tap's cask nami can't read as data runs its file: shown whole, with what running it may
+    /// do, and a yes to that file (its commit and digest). Never for everyone (--system).
+    #[test]
+    fn a_cask_whose_file_runs_is_shown_whole() {
         let t = tap::parse("nikitabobko/tap/aerospace").unwrap();
-        let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/taps/nikitabobko-aerospace.rb")).unwrap();
-        let e = tap_preview("cask:nikitabobko/tap/aerospace", &t, commit, &text, &ARM_SEQUOIA, false).unwrap_err();
-        assert_eq!(format!("{e:#}"), "nami can't install cask:nikitabobko/tap/aerospace: reading nikitabobko/tap's cask aerospace (at dc1e29347c9c), nothing was changed: nami reads only a plain cask, and this one has Ruby's `Dir`");
+        let commit = "dc1e29347c9c9a155f6a8dbc59dc86bcd862be7e";
+        let file = aerospace_file();
+        // Data, or a file that runs: AeroSpace's `Dir[…]` and `postflight_steps` aren't data.
+        assert!(read_tap(&file, "aerospace").unwrap().is_none());
+        assert!(read_tap(&std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/taps/steipete-codexbar.rb")).unwrap(), "codexbar").unwrap().is_some());
+        assert!(read_tap("cask \"x\" do\n  version \"1\"\nend\n", "y").is_err(), "another cask isn't code to run");
+        assert!(read_tap("", "x").is_err(), "nor is an empty file");
+        let s = shown_tap("cask:nikitabobko/tap/aerospace", &t, commit, file.clone(), &ARM_SEQUOIA, false).unwrap();
+        assert!(s.runs_code);
+        let sha = ruby::digest(&file);
+        assert_eq!(s.approved, format!("cask:nikitabobko/tap/aerospace#approved={commit}-{}", &sha[..16]));
+        assert!(s.text.starts_with("cask:nikitabobko/tap/aerospace: a cask from the tap nikitabobko/tap\n  from github.com/nikitabobko/homebrew-tap at dc1e29347c9c, not reviewed by nami or Homebrew\n  nami can't read it as data (it has Ruby's `Dir`), so it runs this file to install it: Ruby from the tap, with Homebrew's cask code.\n  It runs as you, without network access."), "{}", s.text);
+        // The whole file, every line.
+        for l in file.lines() {
+            assert!(s.text.contains(&format!("    │{}{l}\n", if l.is_empty() { "" } else { " " })), "{l}");
+        }
+        let e = shown_tap("cask:nikitabobko/tap/aerospace", &t, commit, file.clone(), &ARM_SEQUOIA, true).unwrap_err();
+        assert_eq!(e.to_string(), "nami installs cask:nikitabobko/tap/aerospace by running its file, which it does only as you, never for everyone on this computer; nothing was changed. Install it as yours: nami install cask:nikitabobko/tap/aerospace");
+        // As `nami package show --json` has it, for Settings' question.
+        let j = tap_shown_json("cask:nikitabobko/tap/aerospace", &s, false).unwrap();
+        assert_eq!(j.approved.as_deref(), Some(s.approved.as_str()));
+        assert_eq!(j.package_files.get("aerospace.rb"), Some(&file));
+        assert!(j.effects.iter().any(|e| matches!(e, crate::effects::Effect::Setting { text, .. } if text.starts_with("runs its cask file"))));
+    }
+
+    /// What a yes to a cask's file carries, from the question to the install, and what
+    /// nami.lock keeps of it.
+    #[test]
+    fn a_yes_to_a_casks_file() {
+        let c = "0123456789abcdef0123456789abcdef01234567";
+        let sha = ruby::digest("cask \"x\" do\nend\n");
+        let a = approved_file("cask:ada/files/x", c, &sha);
+        assert_eq!(a, format!("cask:ada/files/x#approved={c}-{}", &sha[..16]));
+        let (entry, said) = split_approved(&a);
+        assert_eq!(entry, "cask:ada/files/x");
+        let said = Said::parse(said.unwrap()).unwrap();
+        assert!(said.covers(c, &sha));
+        assert!(!said.covers(c, &ruby::digest("another file")));
+        assert!(!said.covers(&"f".repeat(40), &sha), "the same file at another commit isn't this yes");
+        assert!(Said::parse(c).is_some_and(|s| s.file.is_none() && !s.covers(c, &sha)), "a commit alone is no yes to a file");
+        for bad in ["nope", &format!("{c}-short"), &format!("{c}-{}", "g".repeat(16)), &c[..39]] {
+            assert_eq!(Said::parse(bad), None, "{bad}");
+            assert_eq!(split_approved(&format!("cask:ada/files/x#approved={bad}")).1, None);
+        }
+        // Only the AUR's own `#approved=` is the AUR's (packages.rs guards with is_aur).
+        assert!(!crate::aur::is_aur(&a) && crate::aur::split_approved(&a).1.is_some());
+        assert_eq!(crate::community::split_approved(&a).1, None);
+        assert_eq!(crate::langs::split_approved(&a).1, None);
+        assert_eq!(crate::formulae::split_approved(&a).1, None);
+        // Said yes to in this run, or in nami.lock (the same file, at any commit).
+        assert!(!file_said_yes("ada/files/x", c, &sha, None));
+        approve("cask:ada/files/x", &format!("{c}-{}", &sha[..16]));
+        assert!(file_said_yes("ada/files/x", c, &sha, None));
+        assert!(!file_said_yes("ada/files/x", c, &ruby::digest("changed"), None));
+        let l = crate::lock::Locked { name: "cask:ada/files/x-1.0".into(), paths: vec![], rev: Some("e".repeat(40)), inputs: vec![format!("{CASK_FILE}{sha}")] };
+        assert_eq!(locked_file(&l), Some(sha.as_str()));
+        assert!(file_said_yes("ada/files/y", &"e".repeat(40), &sha, locked_file(&l)));
+        assert!(file_said_yes("ada/files/y", &"d".repeat(40), &sha, locked_file(&l)), "the same file at a newer commit goes on");
+        assert!(!file_said_yes("ada/files/y", &"d".repeat(40), &ruby::digest("changed"), locked_file(&l)), "another file asks again");
+        assert_eq!(locked_file(&crate::lock::Locked { inputs: vec![], ..l }), None);
+    }
+
+    /// Without a yes to its file, an install is refused with the command that says yes to it,
+    /// as data an agent reads.
+    #[test]
+    fn a_casks_file_without_a_yes_is_refused() {
+        let token = format!("cask:nikitabobko/tap/aerospace#approved={}-{}", "a".repeat(40), "b".repeat(16));
+        let e = file_refusal("cask:nikitabobko/tap/aerospace", &token, true);
+        assert_eq!(e.to_string(), "cask:nikitabobko/tap/aerospace is a cask from someone's tap that nami installs by running its file: --yes needs the commit and file shown above; nothing was changed");
+        let args: Vec<String> = ["install", "--yes", "--json", "cask:nikitabobko/tap/aerospace"].map(String::from).to_vec();
+        let v = crate::errors::json_with_args(&e, &args);
+        assert_eq!(v["error"]["reason"], "needs_approval");
+        let fix = v["error"]["fix"]["command"].as_str().unwrap_or_default();
+        assert!(fix.starts_with("nami install --yes --json ") && fix.contains(&token), "{fix}");
+        // Carrying a yes to a file: nothing's fetched, nothing refused.
+        refuse_unshown(&token, false, None, false).unwrap();
+        // Listed, with nami.lock's yes to its file: it goes on as it is.
+        refuse_unshown("cask:nikitabobko/tap/aerospace", true, Some(&"c".repeat(64)), false).unwrap();
+        // For everyone (as root): never, whatever was said yes to.
+        let e = refuse_unshown(&token, false, None, true).unwrap_err().to_string();
+        assert!(e.contains("only as you, never for everyone on this computer; nothing was changed"), "{e}");
+    }
+
+    /// What a postflight took macOS's download mark off, as its kept folder lists it: paths in
+    /// that folder, nothing outside it.
+    #[test]
+    fn what_a_postflight_left_unmarked() {
+        let kept = std::env::temp_dir().join(format!("nami-casks-unmarked-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&kept);
+        std::fs::create_dir_all(&kept).unwrap();
+        assert!(not_quarantined(&kept).is_empty());
+        std::fs::write(kept.join(NOT_QUARANTINED), "AeroSpace.app\nnami-files/AeroSpace-v0.22.1-Beta/bin/aerospace\n../elsewhere\n/etc/passwd\n\n").unwrap();
+        assert_eq!(not_quarantined(&kept), [kept.join("AeroSpace.app"), kept.join("nami-files/AeroSpace-v0.22.1-Beta/bin/aerospace")]);
+        // Before a postflight runs, whatever a cask's file wrote under that name goes.
+        unmarked_by_postflight(&kept, &[], "AeroSpace").unwrap();
+        assert!(!kept.join(NOT_QUARANTINED).exists());
+        std::fs::remove_dir_all(&kept).unwrap();
+    }
+
+    /// A cask whose file runs: its preflight and postflight are planned and said; Homebrew's
+    /// JSON of one (no file run) is refused as before; steps run as root are refused.
+    #[test]
+    fn flights_only_for_a_file_that_runs() {
+        let mut v = fixture("google-chrome");
+        v["artifacts"] = serde_json::json!([{ "app": ["Google Chrome.app"] }, { "preflight": null }, { "postflight_steps": [{ "steps": [{ "type": "run", "command": { "path": "/usr/bin/xattr" }, "allow_failure": true }] }] }]);
+        let mut c = Cask::read(&v, &ARM_SEQUOIA).unwrap();
+        assert!(plan(&c, &ARM_SEQUOIA).unwrap_err().contains("steps run as it's installed"));
+        c.runs_code = true;
+        let p = plan(&c, &ARM_SEQUOIA).unwrap();
+        assert_eq!(p.flights, ["preflight", "postflight_steps"]);
+        assert_eq!(&effects(&p, false)[1..], [
+            "runs its preflight (Ruby from its file) on its download, as you, before its apps are put in place",
+            "runs its postflight steps on its download and apps, as you, before they're put in place",
+        ]);
+        v["artifacts"][2]["postflight_steps"][0]["steps"][0]["sudo"] = serde_json::json!(true);
+        let mut c = Cask::read(&v, &ARM_SEQUOIA).unwrap();
+        c.runs_code = true;
+        assert!(plan(&c, &ARM_SEQUOIA).unwrap_err().contains("runs something as root (sudo)"));
     }
 
     /// Every cask Homebrew has, planned for an Apple silicon Mac: how many nami installs, and why

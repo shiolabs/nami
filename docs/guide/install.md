@@ -123,7 +123,7 @@ Without a terminal, nami shows the same and changes nothing. It ends with the co
 nami install --yes cask:ada/tools/agy#approved=<commit>
 ```
 
-A cask file is Ruby, and nami never runs it. It reads these lines as data:
+A cask file is Ruby. nami reads most of them as data, without running anything:
 
 - `version`, `sha256`, `url`, `name`, `desc` and `homepage`
 - `arch arm: …, intel: …`, and `sha256 arm: …, intel: …`
@@ -132,7 +132,30 @@ A cask file is Ruby, and nami never runs it. It reads these lines as data:
 - `on_macos`, `on_arm` and `on_intel` blocks. A Mac reads `on_macos` and its own processor's block. It skips `on_linux`.
 - `#{version}` and `#{arch}` in a string. A program's path and name may also have `#{appdir}`, `#{staged_path}` and `#{HOMEBREW_PREFIX}`.
 
-It skips `livecheck`, `caveats`, `zap`, `conflicts_with`, `manpage` and the shells' completions. A cask with anything else, like `on_sonoma`, `if`, `preflight`, `postflight_steps`, `Dir[...]`, an uninstall script, or anything else in `#{...}`, isn't installed. nami says what it couldn't read before it asks anything.
+It skips `livecheck`, `caveats`, `zap`, `conflicts_with`, `manpage` and the shells' completions.
+
+#### Casks that run their file
+
+A cask with anything else, like `if`, `on_sonoma`, `Dir[...]`, `preflight` or `postflight_steps`, is installed by running its file. nami shows the whole file and says why it can't read it as data. The answer is No unless you type yes, and the yes is to that file at that commit, even from a tap you trust:
+
+```text
+cask:nikitabobko/tap/aerospace: a cask from the tap nikitabobko/tap
+  from github.com/nikitabobko/homebrew-tap at 3c1f0d2a9b7e, not reviewed by nami or Homebrew
+  nami can't read it as data (it has Ruby's `Dir`), so it runs this file to install it: Ruby from the tap, with Homebrew's cask code.
+  It runs as you, without network access. It can change only its own download and apps before nami puts them in place. It can't read your home folder.
+  If it takes macOS's download mark off its apps or programs, macOS won't check them before they first run.
+  Its file (29 lines, sha256 ab0d811dd41eb98f):
+    │ cask "aerospace" do
+    …
+Run its file and install it? [y/N]
+```
+
+Without a terminal, nami installs nothing and prints the command that says yes to that file: `nami install --yes cask:<owner>/<tap>/<token>#approved=<commit>-<digest>`. `--yes` alone shows the same and installs nothing.
+
+- **Homebrew's own code reads it.** Homebrew's cask code, at a version nami pins, loads the file with Ruby from nixpkgs, both fetched the first time they're needed. Homebrew itself isn't used, or needed. What it reads is installed like any cask. nami says what it puts in place as it installs it.
+- **Its preflight and postflight run too**, Ruby blocks and steps alike, on its download and its apps before nami puts them in Applications. A step its cask says may fail (`must_succeed: false`) doesn't stop the install. Any other failure does, and nothing is installed. A step that runs something as root (`sudo: true`) isn't run, and the cask isn't installed. nami marks a cask's apps and programs as downloaded (`com.apple.quarantine`), so macOS checks them before they first run. When a postflight takes that mark off, as AeroSpace's does for an app Apple hasn't notarized, nami leaves it off and says which.
+- **As you, in a sandbox.** It never runs as root, so `nami install --system` refuses these casks. It has no network access. It can't write anywhere but its own download and apps, or read anything in your home folder but those. It can't open other apps, start launchd jobs or run `sudo`. A step that needs more fails.
+- **The same file goes on.** nami.lock keeps the commit and the file's sha256, so `nami apply` with that nami.lock installs it on another Mac without asking. `nami upgrade` moves it to the tap's newest commit if the file there is the same. A changed file is shown and asked about again. Without a terminal, it stays as it is, and nami prints the command that says yes to the new file.
 
 ### Mac App Store apps
 
