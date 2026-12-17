@@ -333,6 +333,15 @@ pub fn put(g: &mut Shell, t: Target, attr: &str, value: Value, cx: &mut Context<
     g.apply_now(cx);
 }
 
+/// An AUR package at the yes its question showed (`aur:x#approved=...`, community::approved_of):
+/// listed in `t`'s file (kept as it is when it's there: an update), then installed at that.
+pub fn put_approved(g: &mut Shell, t: Target, attr: &str, approved: String, cx: &mut Context<Shell>) {
+    let Some(file) = t.file.clone() else { return };
+    let old = t.entry(attr);
+    let value = g.written(&json!(attr));
+    g.install_approved(file, attr, value, old, approved, cx);
+}
+
 /// Copy nami's package that sets `attr` up (docker's service, steam's drivers) next to the
 /// computer's folder before it's listed. Whether it's there.
 pub fn copy_setup(g: &mut Shell, attr: &str, cx: &mut Context<Shell>) -> bool {

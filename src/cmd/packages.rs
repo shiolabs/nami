@@ -619,6 +619,12 @@ pub(crate) fn install(store: &Store, profiles: &Profiles, packages: Vec<String>)
             }
         }
         let lock = crate::lock::path_for(&file);
+        // `--yes aur:x` without the commit it was shown at (one the daemon was handed too):
+        // refused before anything changes, unless the file has it at a commit already.
+        let names: Vec<String> = listed.iter().map(|(n, _)| n.clone()).collect();
+        for p in packages.iter().filter(|p| crate::aur::is_aur(p) && !aur_approved.iter().any(|(e, _)| e == *p)) {
+            refuse_unshown_aur(store, p, &names, &lock, &file, profiles.is_system())?;
+        }
         for (address, commit) in &approved {
             crate::layers::pin_approved(&lock, address, commit)?;
         }
@@ -634,10 +640,6 @@ pub(crate) fn install(store: &Store, profiles: &Profiles, packages: Vec<String>)
         };
         for (entry, commit) in &aur_approved {
             crate::aur::pin_approved(store, &lock, entry, commit)?;
-        }
-        // `--yes aur:x` without a commit: said yes to as it is now, all it needs with it.
-        for p in aur_entries.iter().filter(|p| !aur_approved.iter().any(|(e, _)| e == *p)) {
-            crate::aur::pin_newest(store, &lock, p)?;
         }
         for (entry, version) in &lang_approved {
             crate::langs::pin_approved(&lock, entry, version)?;
@@ -735,6 +737,10 @@ pub(crate) fn upgrade(store: &Store, profiles: &Profiles, dry_run: bool, json: b
     if dry_run && !profiles.is_system() {
         let mine = profiles.current()?.map(|m| m.packages).unwrap_or_default();
         ups.extend(flathub::updates(&mine).into_iter().map(|(attr, from, to)| query::Update { attr, from, to }));
+    }
+    // AUR packages with another version there: their upgrade shows it and asks.
+    if dry_run && !only_flathub {
+        ups.extend(crate::aur::updates(store, &profiles.current_packages()?).into_iter().map(|(attr, from, to)| query::Update { attr, from, to }));
     }
     if json && dry_run {
         println!("{}", serde_json::to_string(&ups)?);
@@ -839,6 +845,44 @@ pub(crate) fn asks_first(p: &str) -> bool {
 /// No by default. Listed and in nami.lock already, nothing's asked (the apply asks about
 /// anything new). Returns the entry to install, carrying what was said yes to.
 fn confirm_aur(store: &Store, given: &str, listed: &[String], lock: &std::path::Path, file: &std::path::Path, system: bool, terminal: bool) -> Result<String> {
+    confirm_aur_said(store, given, listed, lock, file, system, terminal, false)
+}
+
+/// `nami install --yes aur:x` with no `#approved=`: what it does, and the command that says yes
+/// to exactly that, as without a terminal; nothing installs a PKGBUILD nobody was shown. One
+/// already in the file at a commit in nami.lock goes on as it is.
+fn refuse_unshown_aur(store: &Store, given: &str, listed: &[String], lock: &std::path::Path, file: &std::path::Path, system: bool) -> Result<()> {
+    if !crate::aur::is_aur(given) || crate::aur::split_approved(given).1.is_some() {
+        return Ok(());
+    }
+    confirm_aur_said(store, given, listed, lock, file, system, false, true).map(drop)
+}
+
+/// The same, `nami install --yes` as typed: AUR entries without the commit they were shown at
+/// refused before anything else happens (the daemon, the store's lock).
+pub(crate) fn refuse_unshown_aur_entries(root: &std::path::Path, packages: &[String], system: bool) -> Result<()> {
+    let bare: Vec<&String> = packages.iter().filter(|p| crate::aur::is_aur(p) && crate::aur::split_approved(p).1.is_none()).collect();
+    if bare.is_empty() {
+        return Ok(());
+    }
+    let store = Store::open_to_look(root)?;
+    let (file, listed, lock) = asked_file(root, system);
+    for p in bare {
+        refuse_unshown_aur(&store, p, &listed, &lock, &file, system)?;
+    }
+    Ok(())
+}
+
+/// The file an install goes into, what it lists, and its nami.lock.
+fn asked_file(root: &std::path::Path, system: bool) -> (PathBuf, Vec<String>, PathBuf) {
+    let file = if system { system_config() } else { Store::open_direct_readonly(root).ok().and_then(|s| Profiles::personal(&s).ok()?.managed_config().ok().flatten()).unwrap_or_else(personal_config) };
+    let listed: Vec<String> = config::listed_packages(&std::fs::read_to_string(&file).unwrap_or_default()).into_iter().map(|(n, _)| n).collect();
+    let lock = crate::lock::path_for(&file);
+    (file, listed, lock)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn confirm_aur_said(store: &Store, given: &str, listed: &[String], lock: &std::path::Path, file: &std::path::Path, system: bool, terminal: bool, yes: bool) -> Result<String> {
     use std::io::Write;
     let (p, carried) = crate::aur::split_approved(given);
     let l = crate::lock::load(lock).ok();
@@ -857,11 +901,7 @@ fn confirm_aur(store: &Store, given: &str, listed: &[String], lock: &std::path::
     eprint!("{text}");
     let approved = approval.token();
     if !terminal {
-        return Err(errors::coded_hint(
-            errors::Code::NeedsInput,
-            format!("{p} is from the AUR, built here from someone's PKGBUILD; nothing was changed"),
-            format!("Read what it does above, then: nami install --yes {approved}"),
-        ));
+        return Err(aur_refusal(p, &approved, yes));
     }
     eprint!("Build and install {} from the AUR? [y/N] ", crate::aur::name_of(p).unwrap_or(p));
     std::io::stderr().flush()?;
@@ -872,6 +912,53 @@ fn confirm_aur(store: &Store, given: &str, listed: &[String], lock: &std::path::
     }
     crate::aur::remember(&approval);
     Ok(approved)
+}
+
+/// An AUR package not installed without a terminal (`yes`: `--yes` without the commit), with
+/// the command that says yes to what was shown (`approved`, `aur:x#approved=...`).
+fn aur_refusal(p: &str, approved: &str, yes: bool) -> anyhow::Error {
+    let why = if yes { ": --yes needs the commit shown above" } else { "" };
+    errors::coded_hint(
+        errors::Code::NeedsInput,
+        format!("{p} is from the AUR, built here from someone's PKGBUILD{why}; nothing was changed"),
+        format!("Read what it does above, then: nami install --yes {approved}"),
+    )
+}
+
+#[cfg(test)]
+mod aur_refusal_tests {
+    #[test]
+    fn bare_yes_is_refused_with_the_command_that_says_yes() {
+        let approved = format!("aur:tmatrix#approved={}", "a".repeat(40));
+        let e = super::aur_refusal("aur:tmatrix", &approved, true);
+        assert!(e.to_string().contains("--yes needs the commit shown above; nothing was changed"), "{e}");
+        // As data: the fix is the command typed, with the commit.
+        let args: Vec<String> = ["install", "--yes", "--json", "aur:tmatrix"].map(String::from).to_vec();
+        let v = crate::errors::json_with_args(&e, &args);
+        assert_eq!(v["error"]["reason"], "needs_approval");
+        let fix = v["error"]["fix"]["command"].as_str().unwrap_or_default();
+        assert!(fix.starts_with("nami install --yes --json ") && fix.contains(&approved) && !fix.contains("aur:tmatrix "), "{fix}");
+        assert_eq!(v["error"]["fix"]["approved"], approved.as_str());
+        // Without --yes (no terminal): the same command, its own words.
+        let e = super::aur_refusal("aur:tmatrix", &approved, false);
+        assert!(!e.to_string().contains("--yes needs"));
+        let fix = crate::errors::json_with_args(&e, &["install".into(), "aur:tmatrix".into()])["error"]["fix"]["command"].as_str().unwrap_or_default().to_string();
+        assert!(fix.starts_with("nami install --yes ") && fix.contains(&approved), "{fix}");
+    }
+
+    #[test]
+    fn only_aur_entries_without_a_commit_are_refused() {
+        // A tap's or a community package's #approved= isn't the AUR's: left to their own question.
+        let bare = |p: &str| crate::aur::is_aur(p) && crate::aur::split_approved(p).1.is_none();
+        let commit = "b".repeat(40);
+        assert!(bare("aur:yay"));
+        assert!(!bare(&format!("aur:yay#approved={commit}")));
+        assert!(!bare(&format!("aur:yay#approved={commit}-{}", "c".repeat(16))));
+        assert!(!bare(&format!("github:ada/p/packages/x#approved={commit}")));
+        assert!(!bare("ripgrep"));
+        // A malformed one is no approval: refused as bare.
+        assert!(bare("aur:yay#approved=main"));
+    }
 }
 
 /// A language's package whose build runs the registry's code (a crate's build scripts, a gem's
@@ -979,9 +1066,7 @@ fn confirm_formula_tap(given: &str, listed: &[String], system: bool, terminal: b
 pub(crate) fn confirm_packages(root: &std::path::Path, packages: &[String], system: bool, json: bool) -> Result<Vec<String>> {
     use std::io::{IsTerminal, Write};
     let store = Store::open_to_look(root)?;
-    let file = if system { system_config() } else { Store::open_direct_readonly(root).ok().and_then(|s| Profiles::personal(&s).ok()?.managed_config().ok().flatten()).unwrap_or_else(personal_config) };
-    let listed: Vec<String> = config::listed_packages(&std::fs::read_to_string(&file).unwrap_or_default()).into_iter().map(|(n, _)| n).collect();
-    let lock = crate::lock::path_for(&file);
+    let (file, listed, lock) = asked_file(root, system);
     let terminal = !json && std::io::stdin().is_terminal();
     let mut out = Vec::new();
     for given in packages {

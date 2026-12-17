@@ -403,7 +403,8 @@ fn pinned_in(args: &[String], cwd: &Path, system: &Path) -> Result<Vec<String>> 
 /// admin wanted it. Decided on `pinned`'s args.
 pub fn asks_password(args: &[String]) -> Option<String> {
     let first = args.first()?.as_str();
-    let named: Vec<&str> = args[1..].iter().map(String::as_str).filter(|a| !a.starts_with('-')).collect();
+    // (What was said yes to, `aur:x#approved=<commit>`, said by its name.)
+    let named: Vec<&str> = args[1..].iter().map(String::as_str).filter(|a| !a.starts_with('-')).map(|a| a.split_once("#approved=").map_or(a, |(n, _)| n)).collect();
     let list = |v: &[&str]| match v {
         [one] => one.to_string(),
         [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
@@ -984,6 +985,9 @@ mod tests {
             assert!(asks && !about.is_empty(), "{cmd}");
         }
         assert!(!unlocked(&args("config get --json --file /etc/nami/system.nami.yaml")).1);
+        // An AUR package said yes to (Settings' Install): by its name, not the commit.
+        let c = "a".repeat(40);
+        assert_eq!(unlocked(&args(&format!("install --system --yes aur:yay#approved={c}"))).0, "aur:yay is being installed on the system, for everyone on this computer.");
     }
 
     #[test]

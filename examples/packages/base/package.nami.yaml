@@ -133,6 +133,11 @@ files:
   /etc/systemd/resolved.conf.d/llmnr.conf: |
     [Resolve]
     LLMNR=no
+  # A saved network is tried again until it's back (a router restarting, a
+  # drop), not given up on for 5 minutes after 4 tries.
+  /etc/NetworkManager/conf.d/10-nami-reconnect.conf: |
+    [main]
+    autoconnect-retries-default=0
   # Where the kernel's own code is in memory isn't shown to everyone (it
   # helps an attack get round the kernel's defences), as on Ubuntu.
   /etc/sysctl.d/10-nami-hardening.conf: |

@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 # aur-batch: how many of the AUR's most used packages nami builds. Takes the top N by
 # popularity (then votes) from the AUR's metadata dump, builds each in a container with
-# `nami install --yes aur:<name>` under a time limit, and writes a row per package:
+# `nami install --yes aur:<name>#approved=...` under a time limit, and writes a row per package:
 # ok, or failed with a class and the one-line reason (tests/lib/aur-classify.py).
 #
 # usage: tests/aur-batch.sh <index.json[.xz] | live> <out dir> [N | --names <file>]

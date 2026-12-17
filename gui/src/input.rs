@@ -823,7 +823,7 @@ impl Render for TextInput {
 }
 
 impl TextInput {
-    /// Clicked, focus stays in the field; reached with Tab, Space presses it.
+    /// Clicked, focus stays in the field. Not a Tab stop: Tab goes field to field.
     fn eye_button(&self, window: &mut Window, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         use crate::ui::color;
         let large = self.plain;

@@ -39,8 +39,10 @@ pub(crate) fn for_whom(cli: Cli, root: &std::path::Path) -> Result<Cli> {
     let mut confirmed = false;
     let (everyone, mine, verb, json) = match cli.command {
         // A non-admin installing for everyone: the daemon asks for an admin's name and password.
-        Command::Install { packages, system: true, .. } if !admin && !packages.is_empty() => {
+        Command::Install { packages, system: true, yes, .. } if !admin && !packages.is_empty() => {
             let (everyone, mine) = install_split(packages, true);
+            // (`--yes` with what was said yes to, as Settings asks: an AUR package's commit.)
+            confirmed = yes;
             (everyone, mine, "install", false)
         }
         Command::Install { packages, system, json, yes, .. } if !packages.is_empty() => {

@@ -323,7 +323,8 @@ fn steps(g: &Shell) -> Vec<(String, Vec<String>)> {
         };
         steps.push((said, vec!["os-update".into()]));
     }
-    if !u.app_list().is_empty() {
+    // (An AUR package's update is its own: asked on its row.)
+    if u.app_list().iter().any(|a| !nami::is_aur(&a.attr)) {
         steps.push(("Updating your apps".to_string(), vec!["upgrade".into(), "--user".into()]));
     }
     steps
@@ -625,6 +626,7 @@ fn whats_new(g: &mut Shell, cx: &mut Context<Shell>) -> Vec<Div> {
                             .when(u.attr.starts_with("flathub:"), |d| d.child(crate::ui::flathub_label())),
                     )
                     .child(div().flex_none().text_size(px(text::CALLOUT)).font_family("Geist Mono").text_color(rgb(color::muted())).child(format!("{} → {}", u.from, u.to)))
+                    .when(nami::is_aur(&u.attr), |r| r.child(super::community::update_button(g, ElementId::NamedInteger("updates-aur".into(), i as u64), &u.attr, cx)))
             })
             .collect();
         let mut card = crate::look::group().children(rows);

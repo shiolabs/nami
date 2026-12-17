@@ -3,6 +3,10 @@
 What's new in each release of nami, newest first. Each version links to its
 full notes, the ones the nami app shows in Updates.
 
+## [0.32.1](docs/releases/0.32.1.md) · 2026-12-17
+
+Fixes for namiOS and AUR packages, and a wallpaper for Light.
+
 ## [0.32.0](docs/releases/0.32.0.md) · 2026-12-17
 
 namiOS on more PCs and on ARM, safer AUR packages, and over a hundred fixes from a full pass on namiOS.

@@ -705,6 +705,30 @@ pub fn is_aur(attr: &str) -> bool {
     attr.starts_with("aur:")
 }
 
+/// Said when an AUR package wasn't built for want of a yes here (`AUR_NEEDS_OK`), or the yes
+/// was to commits that moved on since (`AUR_MOVED`): Try Again asks again.
+pub const AUR_NEEDS_OK: &str = "needs your OK before it's built";
+pub const AUR_MOVED: &str = "changed after you were asked";
+
+/// nami's refusal to build an AUR package without a yes (its file lists it, nobody was asked
+/// here), or at a yes to commits that moved on: said plainly, with what to do in Settings, in
+/// place of the terminal's question and command.
+pub fn aur_unsaid(said: &[String]) -> Option<String> {
+    let entry = |l: &str, words: &str| -> Option<String> {
+        let (before, _) = l.split_once(words)?;
+        before.rsplit(' ').next().filter(|e| is_aur(e)).map(String::from)
+    };
+    for l in said.iter().rev() {
+        if let Some(e) = entry(l, " needs a yes to what's above before it's built") {
+            return Some(format!("{e} {AUR_NEEDS_OK}. Find it in Get Apps and click Install to read what it does first. Nothing was changed."));
+        }
+        if let Some(e) = entry(l, " at commit ").filter(|_| l.contains("than those said yes to")) {
+            return Some(format!("{e} {AUR_MOVED}. Click Try Again to read what it does now. Nothing was changed."));
+        }
+    }
+    None
+}
+
 /// What a package does, before it's installed or removed (`nami package show`): a catalog
 /// name's (nami's own setup for it, if any) or a community package's, from its repo's newest
 /// commit.
@@ -737,6 +761,9 @@ pub struct Shown {
     pub files_left_out: Vec<String>,
     pub effects: Vec<Effect>,
     pub effect_tags: Vec<String>,
+    /// An AUR package's yes to what's shown (`aur:x#approved=<commit>[-<digest>]`): Install
+    /// installs at it, so what's built is what was shown.
+    pub approved: Option<String>,
 }
 
 impl Shown {
@@ -1412,8 +1439,9 @@ pub fn run(args: Vec<String>, input: Option<String>) -> UnboundedReceiver<Said> 
         let ok = child.wait().map(|s| s.success()).unwrap_or(false);
         // Without nami's notes (a file to rename), which aren't what went wrong.
         let said: Vec<String> = last.iter().filter(|l| !l.starts_with("note: ")).cloned().collect();
+        let plain = aur_unsaid(&last);
         let said = if said.is_empty() { last } else { said };
-        let end = if ok { Ok(()) } else { Err(said[said.len().saturating_sub(6)..].join("\n")) };
+        let end = if ok { Ok(()) } else { Err(plain.unwrap_or_else(|| said[said.len().saturating_sub(6)..].join("\n"))) };
         let _ = tx.unbounded_send(Said::Finished(end));
     });
     rx

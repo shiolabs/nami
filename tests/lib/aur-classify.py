@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One row of tests/aur-batch.sh's report: what `nami install --yes aur:<name>` came to.
+"""One row of tests/aur-batch.sh's report: what `nami install --yes aur:<name>#approved=...` came to.
 
 usage: aur-classify.py <name> <exit code> <seconds> <nami version> <log>
 Prints a JSON object: name, result (ok/failed), class, reason (one line), seconds, version, date.

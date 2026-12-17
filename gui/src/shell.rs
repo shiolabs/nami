@@ -1116,6 +1116,12 @@ impl Shell {
                 self.edit_saying(system, op, &about, cx);
                 self.next_title = Some(doing);
             }
+            // An AUR package is built from what it is now: asked first, as installing it is.
+            Undoing::Reinstall { file, attr, .. } if nami::is_aur(&attr) => {
+                let listed = pages::packages(&self.value_of(&file));
+                let t = pages::explore::Target { file: Some(file), pick: None, listed, for_system: false, folder: None };
+                pages::community::ask(self, t, &attr, cx);
+            }
             Undoing::Reinstall { file, attr, entry } => self.install(file, &attr, entry, None, cx),
         }
         cx.notify();

@@ -715,7 +715,7 @@ pub(crate) enum Command {
         /// Print JSON: {"ok": true} once it's done; an error as {"error": {"code", "message", "hint"}}
         #[arg(long)]
         json: bool,
-        /// Install without asking first, a package that sets things up or a community one (for scripts)
+        /// Install without asking first, a package that sets things up or a community one (for scripts). An AUR package needs the #approved= its question prints
         #[arg(long, short)]
         yes: bool,
         /// Why, in a sentence: kept with the change in `nami history` (NAMI_WHY too)

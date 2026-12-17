@@ -26,6 +26,8 @@ pub struct Asking {
     /// What the search said it does, until nami answers.
     pub known: Vec<Effect>,
     pub shown: Option<Result<Shown, String>>,
+    /// Installed already: an AUR package's newer commit, asked about as an install is.
+    pub update: bool,
 }
 
 /// Removing a package, asked: exactly what goes with it.
@@ -269,10 +271,22 @@ pub fn asks(g: &Shell, attr: &str) -> bool {
 
 /// Install pressed on a package that asks: ask, with what nami says it does.
 pub fn ask(g: &mut Shell, target: Target, attr: &str, cx: &mut Context<Shell>) {
+    asking(g, target, attr, false, cx)
+}
+
+/// An installed AUR package's Update: what its newest commit does, asked, as its install was.
+/// (Also a failed install's Try Again: what it is now, asked again.)
+pub fn ask_again(g: &mut Shell, attr: &str, cx: &mut Context<Shell>) {
+    let t = Target::for_app(g, attr);
+    let update = t.entry(attr).is_some();
+    asking(g, t, attr, update, cx)
+}
+
+fn asking(g: &mut Shell, target: Target, attr: &str, update: bool, cx: &mut Context<Shell>) {
     let system = for_system(g, &target);
     let f = known_or_bare(g, attr);
     let name = if f.title.is_some() { f.name() } else { g.app_name(attr) };
-    g.explore.asking = Some(Asking { attr: attr.to_string(), name, target, community: f.community(), known: f.effects.clone(), shown: None });
+    g.explore.asking = Some(Asking { attr: attr.to_string(), name, target, community: f.community(), known: f.effects.clone(), shown: None, update });
     let (a, asked) = (attr.to_string(), attr.to_string());
     Shell::later(cx, move || nami::package_show(&a, system), move |g, shown, _| {
         if let Some(asking) = g.explore.asking.as_mut().filter(|x| x.attr == asked) {
@@ -280,6 +294,22 @@ pub fn ask(g: &mut Shell, target: Target, attr: &str, cx: &mut Context<Shell>) {
         }
     });
     cx.notify();
+}
+
+/// An AUR package's Update, on its row in Updates: what its newest commit does, asked first
+/// (Update All doesn't build it: `nami upgrade` asks in a terminal only).
+pub fn update_button(g: &Shell, id: ElementId, attr: &str, cx: &mut Context<Shell>) -> AnyElement {
+    let busy = g.busy() || g.job(attr).is_some_and(|j| matches!(j.state, crate::jobs::State::Waiting | crate::jobs::State::Going));
+    let a = attr.to_string();
+    explore::small_action(id, "Update".into())
+        .when(busy, |b| b.opacity(0.5).cursor_default())
+        .when(!busy, |b| {
+            b.on_click(cx.listener(move |g, _, _, cx| {
+                cx.stop_propagation();
+                ask_again(g, &a, cx);
+            }))
+        })
+        .into_any_element()
 }
 
 /// Esc: puts the question away.
@@ -315,8 +345,21 @@ pub const AUR_ASKED: &str = "It's built on this computer from its PKGBUILD, whic
 
 fn install(g: &mut Shell, cx: &mut Context<Shell>) {
     let Some(a) = g.explore.asking.take() else { return };
-    explore::put(g, a.target, &a.attr, json!(a.attr), cx);
+    match approved_of(&a) {
+        // An AUR package: installed at exactly what was shown.
+        Some(token) => explore::put_approved(g, a.target, &a.attr, token, cx),
+        None if a.update => g.problem = Some(crate::Problem::of(format!("Couldn't update {}.", a.name), "nami didn't say which commit to build. Update nami, then try again.")),
+        None => explore::put(g, a.target, &a.attr, json!(a.attr), cx),
+    }
     cx.notify();
+}
+
+/// An AUR package's yes, as its question showed it (`nami package show`'s `approved`), when
+/// it goes into your file or the computer's (a package folder's is applied, and asks there).
+pub fn approved_of(a: &Asking) -> Option<String> {
+    let s = a.shown.as_ref()?.as_ref().ok()?;
+    let token = s.approved.clone().filter(|t| nami::is_aur(&a.attr) && t.split_once("#approved=").is_some_and(|(entry, _)| entry == a.attr))?;
+    (a.target.pick.is_none() && a.target.folder.is_none()).then_some(token)
 }
 
 /// The question's title.
@@ -342,7 +385,7 @@ fn asking_overlay(g: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
     let it = known_or_bare(g, &a.attr);
     let mut card = div()
         .child(div().pb(px(4.)).child(app_icon(&it, 56.)))
-        .child(div().text_size(px(text::HEADLINE)).line_height(px(22.)).font_weight(FontWeight::SEMIBOLD).child(title(&a.name)))
+        .child(div().text_size(px(text::HEADLINE)).line_height(px(22.)).font_weight(FontWeight::SEMIBOLD).child(if a.update { format!("Update {}?", a.name) } else { title(&a.name) }))
         .child(from_line("ask", &it));
     let ready = matches!(a.shown, Some(Ok(_)));
     let listed = match &a.shown {
@@ -376,7 +419,7 @@ fn asking_overlay(g: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
             g.explore.asking = None;
             cx.notify();
         })))
-        .child(button("package-install", "Install", !cancel_first, ready).when(ready, |b| b.on_click(cx.listener(|g, _, _, cx| install(g, cx)))));
+        .child(button("package-install", if a.update { "Update" } else { "Install" }, !cancel_first, ready).when(ready, |b| b.on_click(cx.listener(|g, _, _, cx| install(g, cx)))));
     Some(super::uninstall_nami::dialog("package-ask", "Install a package", card.child(buttons), cx))
 }
 

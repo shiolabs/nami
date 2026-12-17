@@ -1,7 +1,7 @@
 #!/bin/bash
 # One worker of tests/aur-batch.sh, in a privileged Ubuntu container. It takes packages off the
 # shared list (/out/list) one at a time, claiming each with mkdir, builds it as a person would
-# (`nami install --yes aur:<name>`) within a time limit, writes /out/rows/<name>.json and
+# (`nami install --yes aur:<name>#approved=...`, as its question says) within a time limit, writes /out/rows/<name>.json and
 # /out/logs/<name>.log, then puts the person's setup back and frees the store when it's grown.
 # $1: the per-package time limit in seconds; $2: free the store past this many MB.
 set -u
@@ -33,7 +33,8 @@ while read -r pkg; do
   [ -e /out/stop ] && break
   log=/out/logs/$pkg.log
   start=$(date +%s)
-  timeout -k 30 "$limit" su - alice -c "${NO_ARCH:+NAMI_AUR_NO_ARCH=1 }nami install --yes aur:$pkg </dev/null" >"$log" 2>&1
+  # (Its yes is to the commit the question shows: read from it first.)
+  timeout -k 30 "$limit" su - alice -c "${NO_ARCH:+export NAMI_AUR_NO_ARCH=1; }t=\$(nami install aur:$pkg </dev/null 2>&1 | grep -o 'aur:$pkg#approved=[0-9a-f-]*' | head -1); nami install --yes \"\${t:-aur:$pkg}\" </dev/null" >"$log" 2>&1
   code=$?
   secs=$(($(date +%s) - start))
   # The failing build's own log, for what it ran into (network, a compiler error...).

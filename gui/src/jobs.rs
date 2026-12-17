@@ -66,23 +66,37 @@ pub struct Job {
     settling: Option<String>,
     /// When it was asked for (ms since 1970), so the desktop can tell jobs apart.
     pub asked: u64,
+    /// An AUR package said yes to (`aur:x#approved=...`): installed at exactly that.
+    pub approved: Option<String>,
 }
 
 impl Job {
     #[cfg(test)]
     pub fn new_for_test() -> Job {
-        Job { id: 1, attr: "geogebra6".into(), file: PathBuf::new(), ops: Vec::new(), kind: Kind::Install, state: State::Going, lines: Vec::new(), since: Instant::now(), settling: None, asked: 0 }
+        Job { id: 1, attr: "geogebra6".into(), file: PathBuf::new(), ops: Vec::new(), kind: Kind::Install, state: State::Going, lines: Vec::new(), since: Instant::now(), settling: None, asked: 0, approved: None }
     }
 
     /// Why it didn't work, when that's plain: "no internet connection".
     pub fn reason(&self) -> Option<&'static str> {
         let State::Failed(log) = &self.state else { return None };
+        // An AUR package: a yes first (Try Again asks).
+        if log.contains(nami::AUR_NEEDS_OK) {
+            return Some("it needs your OK first");
+        }
+        if log.contains(nami::AUR_MOVED) {
+            return Some("it changed after you were asked");
+        }
         // Checked first: the daemon's socket refusing isn't the internet.
         if log.contains("nami daemon") && (log.contains("isn't running") || log.contains("Connection refused") || log.contains("No such file")) {
             return Some("nami's background service isn't running");
         }
         // The last two are Flatpak's.
         ["no internet connection", "Dns Failed", "Network is unreachable", "failed to lookup address", "Connection refused", "timed out", "Could not resolve host", "Couldn't resolve host"].iter().any(|w| log.contains(w)).then_some("no internet connection")
+    }
+
+    /// Failed for want of a yes to what it builds now: Try Again shows it and asks.
+    pub fn asks_again(&self) -> bool {
+        nami::is_aur(&self.attr) && matches!(self.reason(), Some("it needs your OK first" | "it changed after you were asked"))
     }
 
     pub fn note(&self) -> Option<String> {
@@ -97,6 +111,21 @@ impl Job {
             mb => format!("Downloading {} MB…", mb.round()),
         })
     }
+}
+
+/// What nami runs for a job: an apply of its side's files (`yours`, else the computer's), or for
+/// an AUR package said yes to, `nami install --yes` of exactly that yes. Its file lists the
+/// package already (set aside, as for an apply), so the install adds nothing to it: it puts the
+/// commit said yes to into nami.lock, then applies. A failure puts nami.lock back.
+pub fn job_args(yours: bool, approved: Option<&str>) -> Vec<String> {
+    let mut args: Vec<String> = match approved.filter(|t| crate::nami::is_aur(t)) {
+        Some(t) => vec!["install".into(), "--yes".into(), t.into()],
+        None => vec!["apply".into()],
+    };
+    if !yours {
+        args.push("--system".into());
+    }
+    args
 }
 
 /// What a job says that wasn't started for want of the internet (`Job::reason` reads it).
@@ -134,6 +163,15 @@ impl Shell {
         self.queue(file, attr, kind, ops, cx);
     }
 
+    /// Install an AUR package at the yes its question showed (`aur:x#approved=...`): `file`
+    /// lists it as `value` (as it is, when it's there already: an update to that commit),
+    /// and nami installs exactly that, its commit in nami.lock before it's built.
+    pub fn install_approved(&mut self, file: PathBuf, attr: &str, value: Value, old: Option<Value>, approved: String, cx: &mut Context<Self>) {
+        let kind = if old.is_some() { Kind::Change } else { Kind::Install };
+        let ops = if old.is_some() { Vec::new() } else { vec![json!({ "add": { "path": ["packages"], "value": value } })] };
+        self.queue_with(file, attr, kind, ops, Some(approved), cx);
+    }
+
     /// Remove an app `file` lists as `entry` (asked first, on its row).
     pub fn uninstall(&mut self, file: PathBuf, attr: &str, entry: Value, cx: &mut Context<Self>) {
         let op = crate::pages::remove_op(&self.value_of(&file), &entry);
@@ -146,6 +184,10 @@ impl Shell {
     }
 
     fn queue(&mut self, file: PathBuf, attr: &str, kind: Kind, ops: Vec<Value>, cx: &mut Context<Self>) {
+        self.queue_with(file, attr, kind, ops, None, cx);
+    }
+
+    fn queue_with(&mut self, file: PathBuf, attr: &str, kind: Kind, ops: Vec<Value>, approved: Option<String>, cx: &mut Context<Self>) {
         if self.jobs.iter().any(|j| j.attr == attr && matches!(j.state, State::Waiting | State::Going)) {
             return;
         }
@@ -156,7 +198,7 @@ impl Shell {
         // (Its button is greyed then; this is for the launcher's, asked as the network went.)
         if needs_download(kind) && crate::online::offline() {
             self.next_id += 1;
-            self.jobs.push(Job { id: self.next_id, attr: attr.to_string(), file, ops, kind, state: State::Failed(OFFLINE.into()), lines: Vec::new(), since: Instant::now(), settling: None, asked: crate::installs::now_ms() });
+            self.jobs.push(Job { id: self.next_id, attr: attr.to_string(), file, ops, kind, state: State::Failed(OFFLINE.into()), lines: Vec::new(), since: Instant::now(), settling: None, asked: crate::installs::now_ms(), approved: None });
             self.tell_desktop();
             cx.notify();
             return;
@@ -171,7 +213,7 @@ impl Shell {
             }
         }
         self.next_id += 1;
-        self.jobs.push(Job { id: self.next_id, attr: attr.to_string(), file, ops, kind, state: State::Waiting, lines: Vec::new(), since: Instant::now(), settling: None, asked: crate::installs::now_ms() });
+        self.jobs.push(Job { id: self.next_id, attr: attr.to_string(), file, ops, kind, state: State::Waiting, lines: Vec::new(), since: Instant::now(), settling: None, asked: crate::installs::now_ms(), approved });
         self.asking_remove = None;
         self.next_job(cx);
         cx.notify();
@@ -186,6 +228,15 @@ impl Shell {
     }
 
     pub fn retry(&mut self, attr: &str, cx: &mut Context<Self>) {
+        // An AUR package that needs a yes (again): its question, not the same refusal.
+        if self.jobs.iter().any(|j| j.attr == attr && j.asks_again()) {
+            self.jobs.retain(|j| j.attr != attr);
+            if self.details.as_deref() == Some(attr) {
+                self.details = None;
+            }
+            self.tell_desktop();
+            return crate::pages::community::ask_again(self, attr, cx);
+        }
         if let Some(j) = self.jobs.iter_mut().find(|j| j.attr == attr && matches!(j.state, State::Failed(_))) {
             if needs_download(j.kind) && crate::online::offline() {
                 j.state = State::Failed(OFFLINE.into());
@@ -252,7 +303,7 @@ impl Shell {
                 continue;
             }
             self.next_id += 1;
-            self.jobs.push(Job { id: self.next_id, attr: t.attr, file: t.file, ops: t.ops, kind, state: State::Failed(t.said), lines: Vec::new(), since: Instant::now(), settling: None, asked: t.asked });
+            self.jobs.push(Job { id: self.next_id, attr: t.attr, file: t.file, ops: t.ops, kind, state: State::Failed(t.said), lines: Vec::new(), since: Instant::now(), settling: None, asked: t.asked, approved: None });
         }
     }
 
@@ -272,7 +323,7 @@ impl Shell {
             self.next_id += 1;
             let why = "Only an administrator can install this app".to_string();
             self.jobs.retain(|j| j.attr != attr);
-            self.jobs.push(Job { id: self.next_id, attr: attr.to_string(), file, ops: Vec::new(), kind: Kind::Install, state: State::Failed(why), lines: Vec::new(), since: Instant::now(), settling: None, asked: installs::now_ms() });
+            self.jobs.push(Job { id: self.next_id, attr: attr.to_string(), file, ops: Vec::new(), kind: Kind::Install, state: State::Failed(why), lines: Vec::new(), since: Instant::now(), settling: None, asked: installs::now_ms(), approved: None });
             self.tell_desktop();
             return;
         }
@@ -342,9 +393,9 @@ impl Shell {
 
     /// nami applying a job's file: yours alone, or the computer's (through nami's daemon).
     fn run_job(&mut self, id: u64, cx: &mut Context<Self>) {
-        let Some(file) = self.jobs.iter().find(|j| j.id == id).map(|j| j.file.clone()) else { return };
+        let Some((file, approved)) = self.jobs.iter().find(|j| j.id == id).map(|j| (j.file.clone(), j.approved.clone())) else { return };
         // Your file, or a package folder it lists: applied with your file.
-        let args = if self.yours(&file) { vec!["apply".to_string()] } else { vec!["apply".to_string(), "--system".to_string()] };
+        let args = job_args(self.yours(&file), approved.as_deref());
         cx.spawn(async move |this, cx| {
             let mut rx = nami::run(args, None);
             let mut end = Err("nami stopped".to_string());
@@ -560,6 +611,33 @@ mod tests {
 
     fn failed(log: &str) -> Job {
         Job { state: State::Failed(log.into()), ..Job::new_for_test() }
+    }
+
+    #[test]
+    fn an_aur_package_said_yes_to_installs_at_that_yes() {
+        let token = format!("aur:yay#approved={}-{}", "a".repeat(40), "b".repeat(16));
+        assert_eq!(job_args(true, None), ["apply"]);
+        assert_eq!(job_args(false, None), ["apply", "--system"]);
+        assert_eq!(job_args(true, Some(&token)), ["install", "--yes", token.as_str()]);
+        assert_eq!(job_args(false, Some(&token)), ["install", "--yes", token.as_str(), "--system"]);
+        // Only the AUR's: a tap's or a community package's #approved= is applied as before.
+        let tap = format!("cask:ada/tools/agy#approved={}", "a".repeat(40));
+        assert_eq!(job_args(true, Some(&tap)), ["apply"]);
+    }
+
+    #[test]
+    fn an_aur_package_without_a_yes_says_so_and_asks_again() {
+        let said = |lines: &[&str]| crate::nami::aur_unsaid(&lines.iter().map(|l| l.to_string()).collect::<Vec<_>>());
+        let refused = said(&["yay 12.4.0-1 · AUR package, maintained by jguer · 2000 votes", "error: aur:yay needs a yes to what's above before it's built; nothing was changed", "hint: Read what it does above, then: nami install --yes aur:yay#approved=abc"]).unwrap();
+        assert_eq!(refused, "aur:yay needs your OK before it's built. Find it in Get Apps and click Install to read what it does first. Nothing was changed.");
+        let moved = said(&["error: aur:yay at commit a856562dc26b needs other AUR packages or git commits than those said yes to (one moved on since); nothing was changed. `nami install aur:yay` shows it again"]).unwrap();
+        assert!(moved.starts_with("aur:yay changed after you were asked."), "{moved}");
+        assert_eq!(said(&["error: gimp isn't in the catalog"]), None);
+        let job = |log: &str, attr: &str| Job { attr: attr.into(), ..failed(log) };
+        assert_eq!(job(&refused, "aur:yay").reason(), Some("it needs your OK first"));
+        assert!(job(&refused, "aur:yay").asks_again() && job(&moved, "aur:yay").asks_again());
+        assert!(!job("no internet connection", "aur:yay").asks_again());
+        assert!(!job(&refused, "gimp").asks_again(), "only an AUR package's");
     }
 
     #[test]

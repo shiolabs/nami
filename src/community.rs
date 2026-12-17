@@ -509,6 +509,10 @@ pub struct Shown {
     /// installing it sets them up too.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub includes: Vec<Included>,
+    /// An AUR package's: what a yes to exactly this says (`aur:x#approved=<commit>[-<digest>]`),
+    /// for `nami install --yes`. Settings installs at it, so what's built is what was shown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub approved: Option<String>,
 }
 
 /// A package another lists, and what it does here.

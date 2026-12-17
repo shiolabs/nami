@@ -212,6 +212,8 @@ fn updates_box(g: &Shell, cx: &mut Context<Shell>) -> Div {
     let nami_new = g.updates.nami.as_ref().and_then(|t| t.as_ref().ok()).filter(|t| t.newer).cloned();
     let downloads = downloads_waiting(g);
     let n = apps.len() + nami_new.is_some() as usize + downloads.len();
+    // What Update All does: an AUR package's update is its own, asked on its row.
+    let together = apps.iter().filter(|u| !crate::nami::is_aur(&u.attr)).count() + nami_new.is_some() as usize + downloads.len();
     let looking = g.updates.apps.is_none();
     let failed = g.updates.apps.as_ref().and_then(|a| a.as_ref().err()).cloned();
     let (title, line) = match (n, looking, &failed) {
@@ -232,12 +234,12 @@ fn updates_box(g: &Shell, cx: &mut Context<Shell>) -> Div {
         main_button("update-nami-all", if updating { "Updating…" } else { "Update" }, can && !updating)
             .when(can && !updating, |b| b.on_click(cx.listener(|g, _, _, cx| update_mac_nami(g, cx))))
             .into_any_element()
-    } else if n > 0 {
+    } else if together > 0 {
         main_button("update-all", "Update All", can)
             .when(can, |b| {
                 b.on_click(cx.listener(move |g, _, _, cx| {
                     let mut cmds = Vec::new();
-                    if g.updates.apps.as_ref().and_then(|a| a.as_ref().ok()).is_some_and(|a| !a.is_empty()) {
+                    if g.updates.apps.as_ref().and_then(|a| a.as_ref().ok()).is_some_and(|a| a.iter().any(|u| !crate::nami::is_aur(&u.attr))) {
                         cmds.push((vec!["upgrade".into()], None));
                     }
                     if !crate::look::MAC && g.updates.nami.as_ref().and_then(|t| t.as_ref().ok()).is_some_and(|t| t.newer) {
@@ -278,15 +280,17 @@ fn updates_box(g: &Shell, cx: &mut Context<Shell>) -> Div {
                 .child(b),
         );
     }
-    for u in &apps {
+    for (i, u) in apps.iter().enumerate() {
         let whose = whose_of(g, &u.attr);
         let name = g.app_name(&u.attr);
         let tool = g.catalog.get(&u.attr).is_some_and(|f| !f.app);
+        let aur = crate::nami::is_aur(&u.attr).then(|| super::community::update_button(g, ElementId::NamedInteger("aur-update".into(), i as u64), &u.attr, cx));
         rows.push(
             div().flex().items_center().gap(px(14.)).w_full()
                 .child(mark(g, &u.attr, 36.))
                 .child(div().flex_1().min_w_0().child(div().text_size(px(text::BODY)).font_weight(FontWeight::SEMIBOLD).when(tool, |d| d.font_family("Geist Mono")).truncate().child(name)).child(version(&u.from, &u.to)))
-                .child(tag(if super::store_mode() { whose.said() } else { whose.on_namios() })),
+                .child(tag(if super::store_mode() { whose.said() } else { whose.on_namios() }))
+                .children(aur),
         );
     }
     for (n, (a, newest)) in downloads.iter().enumerate() {

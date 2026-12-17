@@ -61,7 +61,7 @@ Names are what `nami search` gives (`ripgrep`), a version (`nodejs@22`), or a Fl
 
 - `needs_admin`: it sets up the computer for everyone (a service, files in /etc, a driver: docker, steam, tailscale), or it's one of the system's apps. Propose it instead (below); the error's hint has the edit.
 - `needs_person`: the person's rules for agents don't allow it (a source, a size, software that isn't free). Ask the person.
-- `needs_input`: the package does more than install its program, or it's a community package. Show the person what `nami package show <name>` says it does, and only if they agree, run the install again with `--yes`.
+- `needs_input`: the package does more than install its program, or it's from someone's repo (a community package, the AUR). Show the person what it does (on stderr, or `nami package show <name>`), and only if they agree, run the error's `fix.command`. For the AUR that's `nami install --yes aur:<name>#approved=<commit>`: `--yes` alone is refused.
 
 ## Change the person's setup
 

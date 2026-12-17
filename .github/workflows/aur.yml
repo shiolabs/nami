@@ -1,7 +1,7 @@
 name: AUR packages
 
 # Which of the AUR's most used packages nami builds, weekly: the top 500 by popularity, each
-# built with `nami install --yes aur:<name>` in a container of its own on GitHub's runners
+# built with `nami install --yes aur:<name>#approved=...` (as its question says) in a container of its own on GitHub's runners
 # (tests/aur-batch.sh), a row each: built with nixpkgs' libraries, built on Arch Linux with
 # Arch's libraries (after nixpkgs' didn't: the reason is kept), or the reason it doesn't build.
 # The two numbers apart say how much of the AUR nixpkgs' libraries build. The report (JSON,

@@ -355,6 +355,10 @@ fn run(cli: Parsed) -> Result<()> {
     if matches!(cli.command, Command::Install { yes: true, .. }) {
         casks::pkg::assume_yes();
     }
+    // An AUR package's yes is to the commit it was shown at: `--yes aur:x` alone is refused.
+    if let Command::Install { packages, system, yes: true, .. } = &cli.command {
+        cmd::packages::refuse_unshown_aur_entries(&root, packages, *system || profile::is_root())?;
+    }
     let cli = match cli.command {
         // Arms that return here run without the daemon or the store's lock.
         // Migrating already ran above; the installers also need nami's folder made.

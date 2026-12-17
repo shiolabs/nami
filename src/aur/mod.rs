@@ -270,20 +270,6 @@ fn pin_approved_with(lock: &Path, entry: &str, approved: &str, mut read: impl Fn
     crate::lock::save(lock, &l)
 }
 
-/// `entry` said yes to at its newest commit (`nami install --yes aur:x`): what it needs now,
-/// in nami.lock. One nami.lock has at a commit already stays.
-pub fn pin_newest(store: &Store, lock: &Path, entry: &str) -> Result<()> {
-    let mut l = crate::lock::load(lock)?;
-    if l.packages.get(entry).is_some_and(|p| p.rev.is_some()) {
-        return Ok(());
-    }
-    let index = Index::load(store).ok();
-    let w = walk(store, index.as_ref(), entry, None, &Known::default())?;
-    crate::say!("{entry}: said yes to (--yes) at commit {}", &w.approval.top[..12]);
-    pin(&mut l, &w.approval);
-    crate::lock::save(lock, &l)
-}
-
 fn pin(l: &mut crate::lock::Lock, a: &Approval) {
     // (Built already, with all of it: as it is.)
     if let Some(p) = l.packages.get(&a.entry)
@@ -1687,6 +1673,29 @@ fn yes(prompt: &str) -> Result<bool> {
     Ok(matches!(answer.trim().to_lowercase().as_str(), "y" | "yes"))
 }
 
+/// Installed AUR packages the AUR has another version of, for `nami upgrade --dry-run`:
+/// (entry, its version here, the AUR's). Their upgrade asks first. None when the AUR can't be
+/// reached.
+pub fn updates(store: &Store, installed: &[Entry]) -> Vec<(String, String, String)> {
+    let mine: Vec<(&Entry, &str)> = installed.iter().filter_map(|e| Some((e, name_of(&e.attr)?))).collect();
+    if mine.is_empty() || here().is_err() {
+        return Vec::new();
+    }
+    let names: Vec<&str> = mine.iter().map(|(_, n)| *n).collect();
+    info(store, &names).map(|found| newer(&mine, &found)).unwrap_or_default()
+}
+
+/// Of `mine` (each with its AUR name), those whose built version isn't the AUR's.
+fn newer(mine: &[(&Entry, &str)], found: &[Info]) -> Vec<(String, String, String)> {
+    mine.iter()
+        .filter_map(|(e, n)| {
+            let i = found.iter().find(|i| i.name == *n)?;
+            let have = e.name.strip_prefix(&format!("{}-", store_name(n)))?;
+            (have != store_name(&i.version.replace(':', "_"))).then(|| (e.attr.clone(), have.to_string(), i.version.clone()))
+        })
+        .collect()
+}
+
 /// `nami upgrade` of an AUR package: its newest commits (its own, each AUR package it needs,
 /// each git source's), shown with what changed and asked about before they're built. None: it
 /// stays at nami.lock's (unchanged, a No, or no terminal: then said, with the command).
@@ -1766,6 +1775,8 @@ pub fn shown(store: &Store, entry: &str, commit: Option<&str>, system: bool) -> 
     for d in &w.deps {
         s.effects.push(crate::effects::Effect::Source { address: format!("{}/packages/{}", site(), d.name), commit: d.commit.clone(), reviewed: false });
     }
+    // What Install says yes to: this commit and the rest shown, no other.
+    s.approved = Some(w.approval.token());
     Ok(s)
 }
 
@@ -2169,6 +2180,17 @@ mod tests {
     }
 
     #[test]
+    fn an_update_is_another_version_in_the_aur() {
+        let e = |attr: &str, name: &str| Entry { attr: attr.into(), name: name.into(), paths: Vec::new() };
+        let (yay, zed, gone) = (e("aur:yay", "yay-12.3.5-1"), e("aur:zed-bin", "zed-bin-1_0.2-1"), e("aur:gone", "gone-1-1"));
+        let mine = vec![(&yay, "yay"), (&zed, "zed-bin"), (&gone, "gone")];
+        let info = |name: &str, version: &str| Info { name: name.into(), version: version.into(), ..Default::default() };
+        // The same version (an epoch as the store writes it): nothing; another: from, to.
+        assert_eq!(newer(&mine, &[info("yay", "12.3.5-1"), info("zed-bin", "1:0.2-1")]), Vec::<(String, String, String)>::new());
+        assert_eq!(newer(&mine, &[info("yay", "12.4.0-1"), info("zed-bin", "1:0.2-1")]), [("aur:yay".to_string(), "12.3.5-1".to_string(), "12.4.0-1".to_string())]);
+    }
+
+    #[test]
     fn names_and_approvals() {
         assert_eq!(name_of("aur:yay"), Some("yay"));
         assert_eq!(name_of("aur:visual-studio-code-bin"), Some("visual-studio-code-bin"));
@@ -2209,6 +2231,26 @@ mod tests {
         assert_eq!(maintained.token(), t);
         assert_eq!(split_approved("aur:yay#approved=zz"), ("aur:yay#approved=zz", None));
         assert_eq!(split_approved(&format!("aur:yay#approved={c}-xyz")).1, None);
+    }
+
+    #[test]
+    fn package_show_carries_the_yes_that_installs_it() {
+        let c = "a856562dc26bb1ea060e167983cd22ca6bcac9ec";
+        let a = Approval::new("aur:yay", c, vec![pinned_repo_url("yay", c), pinned_repo_url("libfoo", &"d".repeat(40))]);
+        let shown = crate::community::Shown { address: "aur:yay".into(), approved: Some(a.token()), ..Default::default() };
+        let v = serde_json::to_value(&shown).unwrap();
+        // As Settings reads it, then hands it to `nami install --yes`: the very commit and set.
+        let token = v["approved"].as_str().unwrap();
+        assert!(is_aur(token));
+        let (entry, said) = split_approved(token);
+        assert_eq!(entry, "aur:yay");
+        assert_eq!(parse_approval(said.unwrap()).map(|(c, d)| (c, d.is_some())), Some((c, true)));
+        let tmp = Private::new("aur-show-test").unwrap();
+        let lock = tmp.path().join("nami.lock");
+        pin_approved_with(&lock, entry, said.unwrap(), |_, _, _| Ok(a.clone())).unwrap();
+        assert_eq!(crate::lock::load(&lock).unwrap().packages["aur:yay"].rev.as_deref(), Some(c));
+        // Anything else's question says no yes of the AUR's.
+        assert!(serde_json::to_value(crate::community::Shown::default()).unwrap().get("approved").is_none());
     }
 
     #[test]
