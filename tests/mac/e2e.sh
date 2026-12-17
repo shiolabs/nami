@@ -607,7 +607,7 @@ gone nami-tap "after nami remove"
 
 step "a tap's cask that runs its file: nikitabobko/tap's AeroSpace, its file said yes to, run, removed"
 # The live tap. Its file has Ruby nami doesn't read as data (Dir[...], postflight_steps), so
-# nami runs it: Homebrew's cask code with nixpkgs' Ruby, as the person, in sandbox-exec.
+# nami runs it: Homebrew's cask code with Homebrew's portable Ruby, as the person, in sandbox-exec.
 cp "$uf" "$work/user.before"
 ! nami install --yes cask:nikitabobko/tap/aerospace > "$work/casks.log" 2>&1 || fail "nami installed AeroSpace with --yes alone"
 cat "$work/casks.log"

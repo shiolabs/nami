@@ -1,5 +1,5 @@
 # nami's own: loads a tap's cask file with Homebrew's cask code (Homebrew/brew's Library, at the
-# commit nami pins) and nothing else of Homebrew's. nami runs it with nixpkgs' Ruby, as the
+# commit nami pins) and nothing else of Homebrew's. nami runs it with Homebrew's portable Ruby (Linux's tests: any Ruby 4.0), as the
 # person, in a sandbox (src/casks/ruby.rs); there's no Homebrew installed for it to use.
 #
 #   ruby --disable=gems,rubyopt cask.rb json <Library> <token.rb> <scratch> <out.json>
@@ -95,7 +95,7 @@ begin
   # come first. (`--disable=gems` leaves them out otherwise.)
   bundled = File.join(RbConfig::CONFIG["rubylibprefix"], "gems", RbConfig::CONFIG["ruby_version"])
   Dir[File.join(bundled, "gems", "*", "lib")].sort.each { |d| $LOAD_PATH << d }
-  Dir[File.join(bundled, "extensions", "*", RbConfig::CONFIG["ruby_version"], "*")].sort.each { |d| $LOAD_PATH << d }
+  Dir[File.join(bundled, "extensions", "*", "#{RbConfig::CONFIG["ruby_version"]}*", "*")].sort.each { |d| $LOAD_PATH << d }
   require "global"
   require "cask/cask_loader"
   require "json"

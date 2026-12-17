@@ -1908,7 +1908,7 @@ fn install_api(store: &crate::store::Store, w: &Wanted, system: bool, locked: Op
     }
     let tools = if sandboxed {
         ruby::as_person()?;
-        Some(ruby::tools(store)?)
+        Some(ruby::tools()?)
     } else {
         None
     };
@@ -1939,7 +1939,7 @@ fn install_one(store: &crate::store::Store, w: &Wanted, system: bool, commit: Op
         ask_file(&p, &t, &commit, &file)?;
     }
     ruby::as_person()?;
-    let tools = ruby::tools(store)?;
+    let tools = ruby::tools()?;
     let dir = work_dir()?.join(format!("{}-{}", store_name(&w.token, "file"), std::process::id()));
     let _ = crate::store::remove_tree(&dir);
     std::fs::create_dir_all(&dir)?;

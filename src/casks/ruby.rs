@@ -1,6 +1,6 @@
 //! A tap's cask nami can't read as data (tap.rs) is run, as Homebrew runs it, once someone said
 //! yes to its file: Homebrew's own cask code (Homebrew/brew's Library, at the commit nami pins
-//! here) loads the file with nixpkgs' Ruby and makes the JSON Homebrew's API has of it, which is
+//! here) loads the file with Homebrew's portable Ruby and makes the JSON Homebrew's API has of it, which is
 //! planned as any cask is; its preflight and postflight (blocks and steps) run the same way as
 //! it's installed, on its download and its apps before nami puts them in place.
 //!
@@ -22,8 +22,11 @@ pub const BREW_COMMIT: &str = "013bf00d550d9645bbbb3bc62071157d5069ec9f";
 /// The sha256 of GitHub's tar.gz of that commit.
 const BREW_SHA256: &str = "e50f89d06cfdbf562029b0e90c49061127badbaf331897911c04913d7aa29955";
 const BREW_MAX: u64 = 64 << 20;
-/// nixpkgs' Ruby for it: Homebrew 7.0's own Ruby is 4.0.
-pub const RUBY: &str = "ruby_4_0";
+/// Where Homebrew downloads its portable Ruby from (cmd/vendor-install.sh): GitHub Packages, by
+/// the sha256 the Library names, with its anonymous token.
+const PORTABLE_RUBY: &str = "https://ghcr.io/v2/homebrew/core/portable-ruby/blobs/sha256:";
+const PORTABLE_RUBY_AUTH: &str = "Bearer QQ==";
+const RUBY_MAX: u64 = 128 << 20;
 /// nami's own Ruby, between nami and Homebrew's code: what it loads and runs (cask.rb).
 const DRIVER: &str = include_str!("cask.rb");
 const OUT_MAX: u64 = 16 << 20;
@@ -44,15 +47,65 @@ pub struct Tools {
     pub library: PathBuf,
 }
 
-/// Ruby from nixpkgs, fetched into the store the first time it's needed, and Homebrew's Library
-/// at BREW_COMMIT, fetched into nami's casks cache.
-pub fn tools(store: &crate::store::Store) -> Result<Tools> {
-    let index = crate::index::Index::load(store)?;
-    let builder = crate::build::Builder::new(store, &index);
-    let cx = crate::langs::Cx::new(&builder, &index);
-    let ruby = cx.tool(RUBY).with_context(|| format!("getting Ruby ({RUBY}) from nixpkgs, to run the cask's file"))?.join("bin/ruby");
+/// Homebrew's Library at BREW_COMMIT and Homebrew's portable Ruby for this Mac's processor, at
+/// the version and sha256 that Library names, both fetched into nami's casks cache the first
+/// time they're needed (the Ruby where Homebrew keeps it: the Library's vendor/portable-ruby).
+pub fn tools() -> Result<Tools> {
     let cache = super::cache_dir().context("no home folder for Homebrew's cask code")?;
-    Ok(Tools { ruby, library: library_in(&cache)? })
+    let library = library_in(&cache)?;
+    let arm = cfg!(target_arch = "aarch64");
+    Ok(Tools { ruby: portable_ruby(&library, arm)?, library })
+}
+
+/// What the Library names of its portable Ruby for a Mac (`vendor/portable-ruby-version`,
+/// `vendor/portable-ruby-<arm64|x86_64>-darwin`): its version, and its bottle's sha256.
+pub fn portable_ruby_pin(library: &Path, arm: bool) -> Result<(String, String)> {
+    let vendor = library.join("Homebrew/vendor");
+    let version = std::fs::read_to_string(vendor.join("portable-ruby-version")).context("Homebrew's Library names no portable Ruby")?.trim().to_string();
+    ensure!(!version.is_empty() && version.chars().all(|c| c.is_ascii_digit() || c == '.' || c == '_'), "Homebrew's portable Ruby version {version:?} isn't one");
+    let file = vendor.join(format!("portable-ruby-{}-darwin", if arm { "arm64" } else { "x86_64" }));
+    let info = std::fs::read_to_string(&file).with_context(|| format!("Homebrew's Library has no {}", file.display()))?;
+    let sha = info.lines().find_map(|l| l.trim().strip_prefix("ruby_SHA=")).map(|s| s.trim().to_ascii_lowercase()).unwrap_or_default();
+    ensure!(sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_hexdigit()), "Homebrew's Library names no sha256 for its portable Ruby");
+    Ok((version, sha))
+}
+
+/// Homebrew's portable Ruby, in the Library's vendor/portable-ruby/<version> (where Homebrew
+/// keeps it, so its code knows it as its own): downloaded and checked once. Its `bin/ruby`.
+pub fn portable_ruby(library: &Path, arm: bool) -> Result<PathBuf> {
+    let (version, sha) = portable_ruby_pin(library, arm)?;
+    let vendor = library.join("Homebrew/vendor");
+    let dir = vendor.join("portable-ruby").join(&version);
+    let whole = dir.join(".nami-whole");
+    if std::fs::read_to_string(&whole).is_ok_and(|s| s.trim() == sha) && dir.join("bin/ruby").is_file() {
+        return Ok(dir.join("bin/ruby"));
+    }
+    let _ = crate::store::remove_tree(&dir);
+    let url = format!("{PORTABLE_RUBY}{sha}");
+    crate::say!("Downloading Homebrew's portable Ruby {version}, to run the cask's code");
+    let answer = super::http().get(&url).set("Authorization", PORTABLE_RUBY_AUTH).call().map_err(|e| match e {
+        crate::net::Error::Status(code, _) => anyhow::anyhow!("GitHub Packages answered {code} for Homebrew's portable Ruby ({url})"),
+        crate::net::Error::Transport(t) => anyhow::anyhow!("couldn't reach GitHub Packages for Homebrew's portable Ruby ({t})"),
+    })?;
+    let mut data = Vec::new();
+    answer.into_reader().take(RUBY_MAX + 1).read_to_end(&mut data)?;
+    ensure!(data.len() as u64 <= RUBY_MAX, "Homebrew's portable Ruby is bigger than it is");
+    let got = crate::catalog::sha256_hex(&data);
+    ensure!(got == sha, "Homebrew's portable Ruby {version} isn't the one its Library names (its sha256 is {got}), so nami doesn't run it");
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let tmp = vendor.join(format!(".portable-ruby.part-{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)));
+    let _ = crate::store::remove_tree(&tmp);
+    crate::archive::unpack_bytes(&data, &tmp, false).context("unpacking Homebrew's portable Ruby")?;
+    let unpacked = tmp.join("portable-ruby").join(&version);
+    ensure!(unpacked.join("bin/ruby").is_file(), "Homebrew's portable Ruby has no bin/ruby");
+    std::fs::write(unpacked.join(".nami-whole"), &sha)?;
+    std::fs::create_dir_all(vendor.join("portable-ruby"))?;
+    if std::fs::rename(&unpacked, &dir).is_err() && !dir.join("bin/ruby").is_file() {
+        let _ = crate::store::remove_tree(&tmp);
+        bail!("can't put Homebrew's portable Ruby in {}", dir.display());
+    }
+    let _ = crate::store::remove_tree(&tmp);
+    Ok(dir.join("bin/ruby"))
 }
 
 /// Homebrew's Library at BREW_COMMIT, under `cache` (downloaded and checked once).
@@ -315,6 +368,50 @@ mod tests {
         assert!(profile(&[Path::new("/tmp/a\"b\\c")], &[], None).contains("(subpath \"/tmp/a\\\"b\\\\c\")"));
     }
 
+    /// A Library's vendor files, as Homebrew 7.0.21's are.
+    fn fake_library(name: &str) -> PathBuf {
+        let lib = scratch(name).join("Library");
+        let vendor = lib.join("Homebrew/vendor");
+        std::fs::create_dir_all(&vendor).unwrap();
+        std::fs::write(vendor.join("portable-ruby-version"), "4.0.10\n").unwrap();
+        std::fs::write(vendor.join("portable-ruby-arm64-darwin"), "ruby_TAG=arm64_big_sur\nruby_SHA=832729e175b3c0864c8417ebc2bdcf1509e3856a08bd866c8bb0de806da6964e\n").unwrap();
+        std::fs::write(vendor.join("portable-ruby-x86_64-darwin"), "ruby_TAG=big_sur\nruby_SHA=c4f59d993944de5b080720477b9608eab8cf0ecace745d2058de5c1924c3037e\n").unwrap();
+        lib
+    }
+
+    #[test]
+    fn the_portable_ruby_the_library_names() {
+        let lib = fake_library("pin");
+        assert_eq!(portable_ruby_pin(&lib, true).unwrap(), ("4.0.10".to_string(), "832729e175b3c0864c8417ebc2bdcf1509e3856a08bd866c8bb0de806da6964e".to_string()));
+        assert_eq!(portable_ruby_pin(&lib, false).unwrap().1, "c4f59d993944de5b080720477b9608eab8cf0ecace745d2058de5c1924c3037e");
+        std::fs::write(lib.join("Homebrew/vendor/portable-ruby-arm64-darwin"), "ruby_TAG=arm64_big_sur\n").unwrap();
+        assert!(portable_ruby_pin(&lib, true).is_err());
+        std::fs::write(lib.join("Homebrew/vendor/portable-ruby-version"), "../x\n").unwrap();
+        assert!(portable_ruby_pin(&lib, false).is_err());
+        let _ = std::fs::remove_dir_all(lib.parent().unwrap());
+    }
+
+    /// Homebrew's portable Ruby for an Apple silicon Mac, from where Homebrew downloads it:
+    /// its sha256 checked, unpacked where Homebrew keeps it, then not downloaded again.
+    /// (Network: skipped without it.)
+    #[test]
+    fn the_portable_ruby_downloaded_and_kept() {
+        let lib = fake_library("portable");
+        let ruby = match portable_ruby(&lib, true) {
+            Ok(r) => r,
+            Err(e) if format!("{e:#}").contains("couldn't reach") => {
+                eprintln!("skipped: {e:#}");
+                return;
+            }
+            Err(e) => panic!("{e:#}"),
+        };
+        assert_eq!(ruby, lib.join("Homebrew/vendor/portable-ruby/4.0.10/bin/ruby"));
+        assert!(lib.join("Homebrew/vendor/portable-ruby/4.0.10/lib/ruby/gems/4.0.0/gems/fiddle-1.1.8/lib/fiddle.rb").is_file());
+        // Kept: the same, with nothing fetched.
+        assert_eq!(portable_ruby(&lib, true).unwrap(), ruby);
+        let _ = std::fs::remove_dir_all(lib.parent().unwrap());
+    }
+
     #[test]
     fn a_failure_said_plainly() {
         let said = "==> Running /bin/false\nnami-error: Failure while executing `/bin/false` exited with 1. (ErrorDuringExecution)\n";
@@ -323,7 +420,7 @@ mod tests {
         assert_eq!(failed("its postflight", ""), "its postflight failed");
     }
 
-    /// Ruby 4.0 on this computer (`nami run` has nixpkgs' ruby_4_0, project.nami.yaml), and
+    /// Ruby 4.0 on this computer (Linux has no portable Ruby for a Mac: one in PATH, such as nixpkgs' ruby_4_0), and
     /// Homebrew's cask code at BREW_COMMIT (downloaded once, into ~/.cache/nami/casks). Without
     /// either, the tests that run a cask's file are skipped.
     pub(crate) fn tools_here() -> Option<Tools> {
