@@ -530,7 +530,7 @@ pub(crate) fn install(store: &Store, profiles: &Profiles, packages: Vec<String>)
                 a.to_string()
             }
             // An AUR package said yes to at a commit: nami.lock gets that commit before the apply.
-            _ if crate::aur::split_approved(&p).1.is_some() => {
+            _ if crate::aur::is_aur(&p) && crate::aur::split_approved(&p).1.is_some() => {
                 let (a, c) = crate::aur::split_approved(&p);
                 aur_approved.push((a.to_string(), c.unwrap_or_default().to_string()));
                 a.to_string()
