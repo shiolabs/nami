@@ -3,6 +3,10 @@
 What's new in each release of nami, newest first. Each version links to its
 full notes, the ones the nami app shows in Updates.
 
+## [0.33.0](docs/releases/0.33.0.md) · 2026-12-17
+
+More Homebrew casks install on macOS: casks from taps that run code, and Homebrew's casks with install steps.
+
 ## [0.32.1](docs/releases/0.32.1.md) · 2026-12-17
 
 Fixes for namiOS and AUR packages, and a wallpaper for Light.
