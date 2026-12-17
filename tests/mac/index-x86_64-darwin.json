@@ -138,5 +138,16 @@
     "description": "Tiny menu bar calendar",
     "homepage": "https://www.mowglii.com/itsycal/",
     "license": "MIT"
+  },
+  "ruby_4_0": {
+    "name": "ruby-4.0.10",
+    "outputs": {
+      "devdoc": "/nix/store/m6r6wcs75vj30gpkjqkcvqmagyja2dq4-ruby-4.0.10-devdoc",
+      "out": "/nix/store/q2f6vc25gpji7d36h69arz1g03iwf3sx-ruby-4.0.10"
+    },
+    "description": "Object-oriented language for quick and easy programming",
+    "homepage": "https://www.ruby-lang.org/",
+    "mainProgram": "ruby",
+    "license": "Ruby"
   }
 }
