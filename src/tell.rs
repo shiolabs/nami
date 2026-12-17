@@ -412,10 +412,13 @@ pub fn timeline(t: &crate::show::Term, steps: &[crate::query::Step], now: u64, u
 }
 
 pub fn same(name: &str, asked: &str) -> bool {
+    // (`#approved=…`, a yes to an AUR package or a cask's file at a commit, isn't part of its name.)
+    let asked = asked.split_once("#approved=").map_or(asked, |(a, _)| a);
     let asked = crate::index::split_version(asked).0;
-    let asked = asked.rsplit('/').next().unwrap_or(asked);
+    let last = |s: &str| s.rsplit('/').next().unwrap_or(s).to_string();
     let (n, _) = name_version(name);
-    n == asked || n.eq_ignore_ascii_case(asked)
+    let (n, asked) = (last(&n), last(asked));
+    n == asked || n.eq_ignore_ascii_case(&asked)
 }
 
 #[cfg(test)]
@@ -482,6 +485,10 @@ mod tests {
         set_intent(Intent::Install { names: vec!["/etc/nami/packages/nami-gui".into()], file: "system.nami.yaml".into() });
         set_outcome(Outcome { generation: Some(3), changed: 1, updated: vec![("nami-gui-0.18.6".into(), "nami-gui-0.18.10".into())], ..Default::default() });
         assert_eq!(finish("system.nami.yaml", true), vec!["✓ Updated nami-gui 0.18.6 → 0.18.10 · in system.nami.yaml".to_string(), "  Undo with sudo nami undo".into()]);
+        set_intent(Intent::Install { names: vec!["cask:o/tap/aero#approved=5fa4e4b787bdfaa9728e9d2c17cc844d4aa07532-a36e7722fe506966".into()], file: "user.nami.yaml".into() });
+        set_outcome(Outcome { added: vec!["cask:o/tap/aero-0.22.2-Beta".into()], ..Default::default() });
+        let said = finish("user.nami.yaml", false);
+        assert_eq!(said[0], "✓ Installed cask:o/tap/aero 0.22.2-Beta · in user.nami.yaml");
         set_intent(Intent::Install { names: vec!["firefox@150".into()], file: "user.nami.yaml".into() });
         set_outcome(Outcome { generation: Some(3), added: vec!["firefox-150.0.1".into()], removed: vec!["firefox-160.0".into()], opens: vec![("firefox".into(), Opens::Launcher)], ..Default::default() });
         assert_eq!(finish("~/user.nami.yaml", false), vec!["✓ Updated firefox 160.0 → 150.0.1 · in user.nami.yaml".to_string(), "  Undo with nami undo".into()]);

@@ -625,6 +625,7 @@ grep -q "only as you" "$work/casks.log" || fail "nami didn't say it runs a cask'
 [ ! -e "/Applications/nami Apps/AeroSpace.app" ] || fail "AeroSpace.app is in /Applications/nami Apps"
 /usr/bin/time -p nami install --yes "$aero" 2>&1 | tee "$work/casks.log" || fail "nami didn't install AeroSpace"
 grep -q "runs its postflight steps" "$work/casks.log" || fail "nami didn't say AeroSpace's postflight steps run"
+grep -q "✓ Installed cask:nikitabobko/tap/aerospace 0" "$work/casks.log" || fail "nami's last line doesn't say AeroSpace was installed"
 grep -q "cask:nikitabobko/tap/aerospace" "$uf" || fail "$uf doesn't list AeroSpace"
 grep -q "#approved" "$uf" && fail "$uf has the approval in it"
 grep -q "cask-file:" "$HOME/.config/nami/nami.lock" || fail "nami.lock doesn't keep AeroSpace's cask file"
