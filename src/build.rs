@@ -1806,8 +1806,12 @@ fn run_logged(mut cmd: Command, log_path: &Path, limit: Duration) -> Result<(std
     drop(done);
     let timed_out = watchdog.join().unwrap_or(false);
     let status = status?;
-    for t in threads {
-        let _ = t.join();
+    // Stopped: a process outside the sandbox's namespace may still hold the pipes, so the
+    // readers aren't waited for.
+    if !timed_out {
+        for t in threads {
+            let _ = t.join();
+        }
     }
     let tail = tail.lock().unwrap().iter().cloned().collect();
     Ok((status, tail, timed_out))
@@ -2230,7 +2234,7 @@ declare t=1
         fs::create_dir_all(&dir).unwrap();
         let log = dir.join("log");
         let mut cmd = Command::new("sh");
-        cmd.args(["-c", "echo started; sleep 30"]);
+        cmd.args(["-c", "echo started; sleep 30; echo late"]);
         let at = std::time::Instant::now();
         let (status, tail, timed_out) = run_logged(cmd, &log, Duration::from_millis(300)).unwrap();
         assert!(timed_out && !status.success());

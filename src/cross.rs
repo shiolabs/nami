@@ -144,6 +144,8 @@ fn register(emulator: &Path) -> Result<()> {
     if dir.join("nami-aarch64").exists() {
         return Ok(());
     }
+    // (Linux's alone: enable() asks for an x86_64 Linux computer.)
+    #[cfg(target_os = "linux")]
     {
         let fs = std::ffi::CString::new("binfmt_misc")?;
         let at = std::ffi::CString::new(dir.as_os_str().as_encoded_bytes())?;

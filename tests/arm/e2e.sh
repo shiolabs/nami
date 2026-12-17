@@ -257,7 +257,7 @@ if [ -n "$gui" ]; then
   readelf -l "$prog" | grep -q 'interpreter: /nix/store/.*-glibc-.*/lib/ld-linux-aarch64.so.1' || fail "nami-gui doesn't start with nixpkgs' glibc"
   [ "$(nami-gui --version)" = "nami-gui $version" ] || fail "nami-gui --version says $(nami-gui --version)"
   [ -e "${prog%/bin/nami-gui}/share/applications/nami-gui.desktop" ] || fail "nami-gui has no .desktop file"
-  [ ! -e "${prog%/bin/nami-gui}/bin/nami-desktop" ] || fail "ARM's nami-gui has namiOS's desktop in it"
+  [ -e "${prog%/bin/nami-gui}/bin/nami-desktop" ] || fail "ARM's nami-gui has no nami-desktop (namiOS's desktop)"
   nami doctor 2>&1 | grep -iE 'graphics|vulkan|apps with windows' || true
   ls /run/opengl-driver/share/vulkan/icd.d/
 
