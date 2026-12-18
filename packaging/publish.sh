@@ -242,6 +242,13 @@ if [ "$SYSTEM" != x86_64-linux ]; then
       echo "no CASK_ICONS: the catalog has no icons of Homebrew's casks"
     fi ;;
   esac
+  # A Mac's unfree packages' build definitions (index/in-container.sh), in folders of the
+  # platform's own (index.rs's beside): Linux's may share this release folder.
+  if [ -d "$out/defs" ]; then
+    rm -rf "$menu/drvs-$SYSTEM" "$menu/defs-$SYSTEM"
+    python3 -I index/defs.py "$out" "$menu/drvs-$SYSTEM"
+    cp -r "$out/defs" "$menu/defs-$SYSTEM"
+  fi
   # (Where the folder isn't Linux's too, this lets r2-prune.sh tell its age.)
   [ -e "$menu/git-revision" ] || cp "$out/git-revision" "$menu/git-revision"
   if [ -d "$out/versions-$SYSTEM" ]; then

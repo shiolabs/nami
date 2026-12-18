@@ -467,7 +467,7 @@ impl Store {
     fn fetch_narinfo(&self, base: &str) -> Result<NarInfo> {
         self.find_narinfo(base)?.ok_or_else(|| {
             if crate::index::MAC {
-                anyhow::anyhow!("{base} isn't ready-built for Mac (no binary cache has it for {}), and nami doesn't build packages on a Mac yet", crate::index::SYSTEM)
+                anyhow::anyhow!("{base} isn't ready-built for Mac (no binary cache has it for {}), and nami builds only the catalog's unfree packages on a Mac", crate::index::SYSTEM)
             } else {
                 anyhow::anyhow!("{base} is not in any binary cache (unfree, or not built by Hydra?)")
             }

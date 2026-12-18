@@ -21,6 +21,10 @@ use sha2::{Digest, Sha256};
 
 use crate::index::Index;
 
+// A Mac's builds: the catalog's unfree packages, in a sandbox of their own.
+#[path = "mac_build.rs"]
+mod mac_build;
+
 /// `libgcc.lib` is libgcc's lib output. A catalog name with a dot in it
 /// (`nerd-fonts.jetbrains-mono`) is that package. The old `libgcc^lib` still reads.
 pub fn split_output<'a>(index: &Index, dep: &'a str) -> (&'a str, Option<&'a str>) {
@@ -711,8 +715,12 @@ impl<'a> Builder<'a> {
     /// sandbox's /nix/store is a writable staging directory with the inputs
     /// mounted read-only inside it.
     fn sandbox(&self, job: &Job, outputs: &BTreeMap<String, String>, fixed: Option<(&str, &str)>, nix_outputs: bool) -> Result<()> {
-        // (Building in a sandbox is Linux's for now: a Mac takes what's built from the cache.)
-        anyhow::ensure!(!crate::index::MAC, "{}: building packages from source isn't on Macs yet; nami installs what's already built for a Mac (nixpkgs' cache, Homebrew's casks)", job.name);
+        // A Mac builds its catalog's unfree packages in a sandbox of its own (mac_build.rs);
+        // a package of your own isn't built on a Mac yet.
+        if crate::index::MAC {
+            anyhow::ensure!(nix_outputs, "{}: nami doesn't build your own packages on a Mac yet; it installs what's ready-built for a Mac, and its catalog's unfree packages", job.name);
+            return self.sandbox_mac(job, outputs, fixed);
+        }
         // (Making another kind of computer's system: this one's bubblewrap.)
         let bwrap = match crate::cross::bwrap() {
             Some(b) => b.to_string(),
@@ -844,9 +852,20 @@ impl<'a> Builder<'a> {
             remove_tree(&work)?;
         }
 
+        self.finish_outputs(job, outputs, &closure, &tmp_outs, fixed)?;
+        if nix_outputs {
+            remove_tree(&stage)?;
+        }
+        crate::say!("built {}", outputs.values().cloned().collect::<Vec<_>>().join(" "));
+        Ok(())
+    }
+
+    /// What a build made, into the store: each output made canonical (modes, times), a
+    /// download checked against its hash, the store paths it refers to found.
+    fn finish_outputs(&self, job: &Job, outputs: &BTreeMap<String, String>, closure: &std::collections::BTreeSet<String>, tmp_outs: &BTreeMap<String, PathBuf>, fixed: Option<(&str, &str)>) -> Result<()> {
         let mut candidates: Vec<String> = closure.iter().cloned().collect();
         candidates.extend(outputs.values().map(|p| base_name(p).to_string()));
-        for (o, tmp) in &tmp_outs {
+        for (o, tmp) in tmp_outs {
             canonicalize(tmp)?;
             if let Some((method, want)) = fixed {
                 let (algo, expected) = parse_hash(want)?;
@@ -859,10 +878,6 @@ impl<'a> Builder<'a> {
             let refs = if fixed.is_some() { Vec::new() } else { scan_references(tmp, &candidates)? };
             self.store.commit_path(tmp, &outputs[o], refs)?;
         }
-        if nix_outputs {
-            remove_tree(&stage)?;
-        }
-        crate::say!("built {}", outputs.values().cloned().collect::<Vec<_>>().join(" "));
         Ok(())
     }
 
@@ -881,7 +896,9 @@ impl<'a> Builder<'a> {
         if paths.iter().all(|p| self.store.is_valid(base_name(p))) {
             return Ok(());
         }
-        if crate::index::MAC && pkg.cache.is_none() && pkg.uncached {
+        // (A Mac builds only what its catalog gives build definitions for: its unfree
+        // packages, most of them the maker's own download, unpacked: mac_build.rs.)
+        if crate::index::MAC && pkg.cache.is_none() && pkg.uncached && pkg.closure.is_none() {
             bail!("{attr} isn't ready-built for Mac: cache.nixos.org has no {} build of it. {}", crate::cross::system(), crate::casks::not_built_on_a_mac(attr));
         }
         // ARM Linux's catalog has no build definitions yet.
@@ -890,9 +907,6 @@ impl<'a> Builder<'a> {
         }
         if pkg.closure.is_none() {
             return Ok(());
-        }
-        if crate::index::MAC {
-            bail!("{attr} isn't ready-built for Mac. {}", crate::casks::not_built_on_a_mac(attr));
         }
         if let Some(socket) = self.store.daemon() {
             return crate::daemon::client::build_catalog(socket, attr);
@@ -1142,14 +1156,17 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// defs/<first 3 hex of its sha256>.json.xz, `{sha256: text}`. None for an
+    /// defs/<first 3 hex of its sha256>.json.xz (defs-<system>/ for another platform's),
+    /// `{sha256: text}`. None for an
     /// older catalog without shards.
     fn pooled(&self, source: &str, sha: &str, shards: &mut HashMap<String, BTreeMap<String, String>>) -> Result<Option<String>> {
-        let Some(dir) = source.strip_suffix("/drvs") else { return Ok(None) };
+        // (Another platform's are in folders of its own, drvs-<system> and defs-<system>: a
+        // Mac's catalog may share Linux's release folder.)
+        let Some(dir) = source.strip_suffix(&format!("/{}", crate::index::beside("drvs"))) else { return Ok(None) };
         ensure!(sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_hexdigit()), "bad sha256 {sha:?} in the catalog");
         let key = &sha[..3];
         if !shards.contains_key(key) {
-            let held = match self.catalog_file(&format!("{dir}/defs"), &format!("{key}.json.xz"))? {
+            let held = match self.catalog_file(&format!("{dir}/{}", crate::index::beside("defs")), &format!("{key}.json.xz"))? {
                 Some(xz) => {
                     let mut data = Vec::new();
                     liblzma::read::XzDecoder::new(&xz[..]).read_to_end(&mut data).context("reading the catalog's build definitions")?;
@@ -1799,6 +1816,11 @@ fn run_logged(mut cmd: Command, log_path: &Path, limit: Duration) -> Result<(std
         let late = matches!(watch.recv_timeout(limit), Err(std::sync::mpsc::RecvTimeoutError::Timeout));
         if late {
             unsafe { libc::kill(pid, libc::SIGKILL) };
+            // A Mac's build has no bwrap to take its processes with it: its process group
+            // (mac_build.rs starts it as one).
+            if crate::index::MAC {
+                unsafe { libc::kill(-pid, libc::SIGKILL) };
+            }
         }
         late
     });

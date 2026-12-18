@@ -58,6 +58,8 @@ else
 fi
 # Another platform's index is only that (its apps, icons and histories are x86_64's).
 if [ "${SYSTEM:-x86_64-linux}" != x86_64-linux ]; then
+  # A Mac's unfree packages' build definitions, in shards as x86_64's (in-container.sh).
+  [ ! -d "$out/drvs" ] || python3 -I "$here/defs.py" "$out"
   xz -T0 -kf "$out/index-$SYSTEM.json"
   ls -la "$out/index-$SYSTEM.json"*
   exit 0

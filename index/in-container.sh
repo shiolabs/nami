@@ -45,13 +45,27 @@ fi
 # A Mac's (aarch64-darwin, x86_64-darwin) and ARM Linux's (aarch64-linux): a catalog of
 # its own for nami there. What search and info show (description, homepage, license, main
 # program), and which packages cache.nixos.org has no build of (`uncached`: nami says they
-# aren't ready-built for Mac, or for ARM Linux). No build definitions or closures yet:
-# nothing of the catalog's is built on a Mac, nor on ARM Linux for now (docs/arm.md).
+# aren't ready-built for Mac, or for ARM Linux). A Mac's unfree packages that aren't
+# ready-built (Hydra builds none) get a closure of build definitions, as x86_64's do, and a
+# Mac builds them in its own sandbox (src/mac_build.rs): most are the maker's own download,
+# unpacked. Nothing else of the catalog's is built on a Mac, nor on ARM Linux for now
+# (docs/arm.md).
 case ${SYSTEM:-x86_64-linux} in *-darwin|aarch64-linux)
   PY=$(command -v python3 || echo "$(nix build --no-link --print-out-paths nixpkgs#python3 2>/dev/null)/bin/python3")
   "$PY" "$UNCACHED" find-all $T/jobs.jsonl $OUT
-  jq -n --rawfile uncached $OUT/uncached.txt '
+  : > $T/drv-hashes.txt
+  case $SYSTEM in *-darwin)
+    jq -r --rawfile uncached $OUT/uncached.txt '($uncached | split("\n") | map(select(length > 0) | {key: ., value: true}) | from_entries) as $nocache
+      | select(.drvPath and .meta.unfree == true and $nocache[.attr]) | [.attr, .drvPath] | @tsv' $T/jobs.jsonl > $T/unfree.tsv
+    echo "$(wc -l < $T/unfree.tsv) unfree packages to build on a Mac"
+    mkdir -p $OUT/drvs
+    "$PY" "$CLOSURES" $T/unfree.tsv $OUT > $OUT/closures.log 2>&1 || true
+    (cd $OUT/drvs && find . -name '*.closure.json' -printf '%P\0' | xargs -0 -r -n 2000 sha256sum) > $T/drv-hashes.txt
+    echo "$(grep -c . $T/drv-hashes.txt || true) build closures" ;;
+  esac
+  jq -n --rawfile uncached $OUT/uncached.txt --rawfile drvs $T/drv-hashes.txt '
     ($uncached | split("\n") | map(select(length > 0) | {key: ., value: true}) | from_entries) as $nocache
+    | ($drvs | split("\n") | map(select(length > 0) | split("  ") | {key: (.[1] | rtrimstr(".json")), value: .[0]}) | from_entries) as $drv
     | reduce (inputs | select(.outputs)) as $j ({};
         .[$j.attr] = ({name: $j.name, outputs: $j.outputs}
           + (if $j.meta.description then {description: $j.meta.description} else {} end)
@@ -60,7 +74,8 @@ case ${SYSTEM:-x86_64-linux} in *-darwin|aarch64-linux)
           + (($j.meta.license | if type == "array" then .[0] else . end) as $l
              | if ($l | type) == "object" and $l.spdxId then {license: $l.spdxId} else {} end)
           + (if $j.meta.unfree == true then {unfree: true} else {} end)
-          + (if $nocache[$j.attr] then {uncached: true} else {} end)))' \
+          + (if $nocache[$j.attr] then {uncached: true} else {} end)
+          + (if $drv[$j.attr + ".closure"] then {closure: $drv[$j.attr + ".closure"]} else {} end)))' \
     $T/jobs.jsonl > $OUT/index-$SYSTEM.json
   echo "index-$SYSTEM.json: $(jq length $OUT/index-$SYSTEM.json) packages, $(grep -c . $OUT/uncached.txt || true) not ready-built"
   exit 0

@@ -132,6 +132,8 @@ xz -k "$site/menu/test/index-$system.json"
 sign "$site/menu/test/index-$system.json.xz"
 sign "$site/menu/test/index-$system.json"
 rm "$site/menu/test/index-$system.json"
+# A Mac's unfree packages' build definitions, beside its catalog (index/in-container.sh).
+[ ! -d "$here/drvs-$system" ] || cp -R "$here/drvs-$system" "$site/menu/test/drvs-$system"
 # Linux's channel names a release with no Mac catalog in it; the Mac's own channel file names the one
 # that has it, as packaging/publish.sh makes them (SYSTEM=...): a Mac reads its own first.
 echo linuxonly > "$site/menu/nixos-unstable"
@@ -174,6 +176,24 @@ nami search ripgrep | head -5
 nami info jq
 nami versions jq || echo "(no histories in the test catalog)"
 nami list
+
+# An unfree package (no binary cache has it): built on this Mac from its maker's download, in
+# the Mac's build sandbox (src/mac_build.rs), its program signed and run, no build folder left.
+if [ -d "$here/drvs-$system" ]; then
+  step "nami install antigravity-cli (unfree: built here)"
+  nami install antigravity-cli 2>&1 | tee "$work/unfree.log"
+  grep -q "building antigravity-cli" "$work/unfree.log" || fail "antigravity-cli wasn't built here"
+  hash -r
+  agy=$(command -v agy) || fail "no agy in PATH"
+  real=$(readlink -f "$agy")
+  case $real in /nix/store/*|/System/Volumes/Data/nami/nix/store/*) ;; *) fail "agy is $real, not in the store" ;; esac
+  codesign --verify --verbose "$real" || fail "agy isn't signed"
+  agy --version || fail "agy doesn't run"
+  ! ls -d /nix/b???? 2>/dev/null || fail "a build folder was left in /nix"
+  nami remove antigravity-cli
+  hash -r
+  ! command -v agy >/dev/null || fail "agy is still in PATH"
+fi
 
 step "nami install ripgrep jq (as $(id -un), through the daemon)"
 nami install ripgrep jq

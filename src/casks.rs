@@ -1158,12 +1158,13 @@ pub fn not_built_on_a_mac(name: &str) -> String {
         (_, Some(true)) => format!("Homebrew has a formula of it: nami install {}{name}", crate::formulae::PREFIX),
         _ => format!("Homebrew's casks and formulae may have it: nami search {name}, then cask:<name> or formula:<name>"),
     };
-    format!("nami doesn't build packages on a Mac yet. {found}")
+    format!("nami builds only unfree packages on a Mac, from their makers' downloads. {found}")
 }
 
-/// Nothing is built on a Mac, so only a ready-built package counts.
+/// What a Mac can install: a ready-built package, or one its catalog has build definitions
+/// for (its unfree packages: mac_build.rs builds them).
 pub fn ready_built(pkg: &crate::index::Package) -> bool {
-    pkg.cache.is_some() || (!pkg.uncached && pkg.closure.is_none())
+    pkg.cache.is_some() || !pkg.uncached || pkg.closure.is_some()
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -4173,22 +4174,24 @@ echo agy
             "ripgrep": { "name": "ripgrep-15", "outputs": { "out": out("ripgrep-15") } },
             "iterm2": { "name": "iterm2-3.5", "outputs": { "out": out("iterm2-3.5") }, "uncached": true },
             "firefox": { "name": "firefox-150", "outputs": { "out": out("firefox-150") } },
+            // Unfree, with build definitions: built on the Mac (mac_build.rs), not a cask.
+            "antigravity-cli": { "name": "antigravity-cli-1.5", "outputs": { "out": out("antigravity-cli-1.5") }, "uncached": true, "unfree": true, "closure": "a".repeat(64) },
         });
         std::fs::write(root.join("nix/var/nami/index.json"), index.to_string()).unwrap();
         let store = crate::store::Store::open_direct_readonly(&root).unwrap();
         let index = crate::index::Index::load(&store).unwrap();
-        let casks = ["iterm2", "rectangle", "firefox", "google-chrome"];
-        let packages: Vec<String> = ["ripgrep", "iterm2", "rectangle", "firefox", "cask:google-chrome", "nosuchthing", "rectangle@0.8", "./mine", "flathub:org.x.Y"].iter().map(|s| s.to_string()).collect();
+        let casks = ["iterm2", "rectangle", "firefox", "google-chrome", "antigravity-cli"];
+        let packages: Vec<String> = ["ripgrep", "antigravity-cli", "iterm2", "rectangle", "firefox", "cask:google-chrome", "nosuchthing", "rectangle@0.8", "./mine", "flathub:org.x.Y"].iter().map(|s| s.to_string()).collect();
         let got = want(&packages, Some(&index), |t| casks.contains(&t));
         assert_eq!(got, vec![
             Wanted { listed: "iterm2".into(), token: "iterm2".into(), why: Some("nixpkgs has no ready-built Mac build of it".into()) },
             Wanted { listed: "rectangle".into(), token: "rectangle".into(), why: Some("nixpkgs has no package of that name for a Mac".into()) },
             Wanted { listed: "cask:google-chrome".into(), token: "google-chrome".into(), why: None },
         ]);
-        assert_eq!(want(&packages, None, |t| casks.contains(&t)).len(), 4);
+        assert_eq!(want(&packages, None, |t| casks.contains(&t)).len(), 5);
         std::fs::remove_dir_all(&root).unwrap();
         // A package no cache has a Mac build of: what's said, and where else to look.
-        assert_eq!(not_built_on_a_mac("nixpkgs:nami-no-such-tool@1.0"), "nami doesn't build packages on a Mac yet. Homebrew's casks and formulae may have it: nami search nami-no-such-tool, then cask:<name> or formula:<name>");
+        assert_eq!(not_built_on_a_mac("nixpkgs:nami-no-such-tool@1.0"), "nami builds only unfree packages on a Mac, from their makers' downloads. Homebrew's casks and formulae may have it: nami search nami-no-such-tool, then cask:<name> or formula:<name>");
     }
 
     #[test]

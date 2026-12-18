@@ -137,5 +137,16 @@
     "homepage": "https://www.mowglii.com/itsycal/",
     "mainProgram": "itsycal",
     "license": "BSD-2-Clause"
+  },
+  "antigravity-cli": {
+    "name": "antigravity-cli-1.5.29",
+    "outputs": {
+      "out": "/nix/store/aza2hwrsqjh3dpf6mcv9z59p5is7flln-antigravity-cli-1.5.29"
+    },
+    "description": "Google's agent in the terminal",
+    "mainProgram": "agy",
+    "unfree": true,
+    "uncached": true,
+    "closure": "c258961f15af0699a25be19b940984fe36b2f06cca32473913690e5a06250751"
   }
 }
