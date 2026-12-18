@@ -492,7 +492,7 @@ mod tests {
             "buildable": {"name": "buildable-1", "outputs": {}, "uncached": true, "closure": "0000"},
         })
         .to_string();
-        let want = if crate::index::MAC { 1 } else if crate::index::ARM_LINUX { 2 } else { 3 };
+        let want = if crate::index::MAC || crate::index::ARM_LINUX { 2 } else { 3 };
         let c = Catalog::from_vec(text.clone().into_bytes()).unwrap();
         assert_eq!((c.len(), c.installable()), (3, Some(want)));
         let mut old = make(text.as_bytes()).unwrap().idx;

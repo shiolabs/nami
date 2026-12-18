@@ -2108,12 +2108,14 @@ mod tests {
         });
         fs::write(tmp.join("nix/var/nami/index.json"), index.to_string()).unwrap();
         let cat = tmp.join("cat");
-        fs::create_dir_all(cat.join("defs")).unwrap();
-        fs::create_dir_all(cat.join("drvs")).unwrap();
+        // (The platform's own folders: drvs-aarch64-darwin on a Mac, index.rs's beside.)
+        let (defs, drvs) = (crate::index::beside("defs"), crate::index::beside("drvs"));
+        fs::create_dir_all(cat.join(&defs)).unwrap();
+        fs::create_dir_all(cat.join(&drvs)).unwrap();
         let write_shard = |s: &str, held: &BTreeMap<String, String>| {
             let mut xz = liblzma::write::XzEncoder::new(Vec::new(), 6);
             xz.write_all(serde_json::to_string(held).unwrap().as_bytes()).unwrap();
-            fs::write(cat.join(format!("defs/{s}.json.xz")), xz.finish().unwrap()).unwrap();
+            fs::write(cat.join(&defs).join(format!("{s}.json.xz")), xz.finish().unwrap()).unwrap();
         };
         let mut shards: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
         for (key, text) in [(sha(&def(plugin)), def(plugin)), (sha(&def("tampered")), def("other")), (sha(&parts), parts.clone()), (sha(part), part.into()), (sha("UEFUQ0g="), "UEFUQ0g=".into())] {
@@ -2123,9 +2125,9 @@ mod tests {
             write_shard(s, held);
         }
         assert!(!shards.contains_key(&sha(&def(old))[..3]), "(not in a shard that's there)");
-        fs::write(cat.join(format!("drvs/{old}.json")), def(old)).unwrap();
-        fs::write(cat.join("drvs/steam.closure.json"), &whole).unwrap();
-        fs::write(tmp.join("nix/var/nami/drvs-source"), cat.join("drvs").display().to_string()).unwrap();
+        fs::write(cat.join(&drvs).join(format!("{old}.json")), def(old)).unwrap();
+        fs::write(cat.join(&drvs).join("steam.closure.json"), &whole).unwrap();
+        fs::write(tmp.join("nix/var/nami/drvs-source"), cat.join(&drvs).display().to_string()).unwrap();
         let store = Store::open_direct_readonly(&tmp).unwrap();
         let index = Index::load(&store).unwrap();
         let b = Builder::new(&store, &index);
