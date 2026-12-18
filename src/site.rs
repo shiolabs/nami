@@ -32,18 +32,34 @@ fn test_said(v: Option<&str>) -> bool {
     v.is_some_and(|v| !matches!(v.trim(), "" | "0" | "no" | "false"))
 }
 
-/// `url` with `via=test` on a test computer, so the site doesn't count it as a person's
-/// (site/worker.js, /privacy).
+/// `url` with `via=test` on a test computer, so the site doesn't count it as a person's,
+/// and, asking nami's own site from namiOS, `os=namios`, so it counts namiOS computers
+/// apart from nami's on other systems (site/worker.js, /privacy). Nothing else is said.
 pub fn counted(store: &crate::store::Store, url: &str) -> String {
-    if (url.starts_with("https://") || url.starts_with("http://")) && is_test(&store.var_dir()) {
-        with_test(url)
-    } else {
-        url.to_string()
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return url.to_string();
     }
+    let namios = (url.starts_with(SERVED_FROM) || url.starts_with(PUBLIC)) && on_namios();
+    said(url, is_test(&store.var_dir()), namios)
 }
 
-fn with_test(url: &str) -> String {
-    format!("{url}{}via=test", if url.contains('?') { '&' } else { '?' })
+fn said(url: &str, test: bool, namios: bool) -> String {
+    let mut url = url.to_string();
+    for (on, what) in [(test, "via=test"), (namios, "os=namios")] {
+        if on {
+            url = format!("{url}{}{what}", if url.contains('?') { '&' } else { '?' });
+        }
+    }
+    url
+}
+
+/// This computer is namiOS: its /etc/os-release says `ID=nami`, as namiOS writes it.
+fn on_namios() -> bool {
+    std::fs::read_to_string("/etc/os-release").is_ok_and(|t| namios_release(&t))
+}
+
+fn namios_release(os_release: &str) -> bool {
+    os_release.lines().any(|l| l.strip_prefix("ID=").is_some_and(|v| v.trim().trim_matches(['"', '\'']) == "nami"))
 }
 
 #[cfg(test)]
@@ -52,8 +68,9 @@ mod tests {
 
     #[test]
     fn a_test_computer_says_so() {
-        assert_eq!(with_test("https://namios.dev/menu/nixos-unstable"), "https://namios.dev/menu/nixos-unstable?via=test");
-        assert_eq!(with_test("https://namios.dev/releases/1.0/nami-1.0-x86_64-linux.tar.gz?via=update"), "https://namios.dev/releases/1.0/nami-1.0-x86_64-linux.tar.gz?via=update&via=test");
+        assert_eq!(said("https://namios.dev/menu/nixos-unstable", true, false), "https://namios.dev/menu/nixos-unstable?via=test");
+        assert_eq!(said("https://namios.dev/releases/1.0/nami-1.0-x86_64-linux.tar.gz?via=update", true, false), "https://namios.dev/releases/1.0/nami-1.0-x86_64-linux.tar.gz?via=update&via=test");
+        assert_eq!(said("https://namios.dev/menu/nixos-unstable", false, false), "https://namios.dev/menu/nixos-unstable");
         assert!(test_said(Some("1")) && test_said(Some("yes")));
         assert!(!test_said(None) && !test_said(Some("")) && !test_said(Some("0")) && !test_said(Some("false")));
         let dir = std::env::temp_dir().join(format!("nami-test-mark-{}", std::process::id()));
@@ -61,6 +78,14 @@ mod tests {
         std::fs::write(dir.join(TEST_MARK), "").unwrap();
         assert!(is_test(&dir));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn namios_says_so() {
+        assert_eq!(said("https://namios.dev/menu/nixos-unstable", false, true), "https://namios.dev/menu/nixos-unstable?os=namios");
+        assert_eq!(said("https://namios.dev/menu/nixos-unstable", true, true), "https://namios.dev/menu/nixos-unstable?via=test&os=namios");
+        assert!(namios_release("NAME=\"nami\"\nID=nami\nVERSION_ID=\"189\"\n") && namios_release("ID=\"nami\"\n"));
+        assert!(!namios_release("NAME=\"Ubuntu\"\nID=ubuntu\nID_LIKE=debian\n") && !namios_release("ID_LIKE=nami\n") && !namios_release(""));
     }
 
     #[test]
