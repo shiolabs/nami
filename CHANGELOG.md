@@ -3,6 +3,10 @@
 What's new in each release of nami, newest first. Each version links to its
 full notes, the ones the nami app shows in Updates.
 
+## [0.34.0](docs/releases/0.34.0.md) · 2026-12-18
+
+nixpkgs' apps that aren't free software install on macOS: nami builds them on your Mac from their makers' downloads.
+
 ## [0.33.1](docs/releases/0.33.1.md) · 2026-12-18
 
 namiOS computers are counted apart from nami on other systems.
