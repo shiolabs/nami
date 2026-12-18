@@ -37,6 +37,9 @@ from concurrent.futures import ThreadPoolExecutor
 args = sys.argv[1:]
 in_parts_too = args[:1] == ["--parts"]
 attrs_file, out = (args[in_parts_too:] + [None, None])[:2]
+# MAX_STEPS: a package whose build takes more steps than that is left out (a Mac's: there,
+# a closure is the maker's download unpacked, never a compiler built from source).
+max_steps = int(os.environ.get("MAX_STEPS") or 0)
 cached_memo = {}
 
 
@@ -86,6 +89,8 @@ def closure(top):
             if drv is None:
                 raise RuntimeError(f"can't read {d}")
             drvs[d] = drv
+            if max_steps and len(drvs) > max_steps:
+                raise RuntimeError(f"more than {max_steps} steps to build")
             for s in drv["inputs"]["srcs"]:
                 if s not in srcs and not in_cache(s):
                     srcs[s] = None

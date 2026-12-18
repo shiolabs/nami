@@ -55,11 +55,12 @@ case ${SYSTEM:-x86_64-linux} in *-darwin|aarch64-linux)
   "$PY" "$UNCACHED" find-all $T/jobs.jsonl $OUT
   : > $T/drv-hashes.txt
   case $SYSTEM in *-darwin)
-    jq -r --rawfile uncached $OUT/uncached.txt '($uncached | split("\n") | map(select(length > 0) | {key: ., value: true}) | from_entries) as $nocache
-      | select(.drvPath and .meta.unfree == true and $nocache[.attr]) | [.attr, .drvPath] | @tsv' $T/jobs.jsonl > $T/unfree.tsv
+    # (-n and inputs: the table of what's not in the cache made once, not once a package.)
+    jq -nr --rawfile uncached $OUT/uncached.txt '($uncached | split("\n") | map(select(length > 0) | {key: ., value: true}) | from_entries) as $nocache
+      | inputs | select(.drvPath and .meta.unfree == true and $nocache[.attr]) | [.attr, .drvPath] | @tsv' $T/jobs.jsonl > $T/unfree.tsv
     echo "$(wc -l < $T/unfree.tsv) unfree packages to build on a Mac"
     mkdir -p $OUT/drvs
-    "$PY" "$CLOSURES" $T/unfree.tsv $OUT > $OUT/closures.log 2>&1 || true
+    MAX_STEPS=25 "$PY" "$CLOSURES" $T/unfree.tsv $OUT > $OUT/closures.log 2>&1 || true
     (cd $OUT/drvs && find . -name '*.closure.json' -printf '%P\0' | xargs -0 -r -n 2000 sha256sum) > $T/drv-hashes.txt
     echo "$(grep -c . $T/drv-hashes.txt || true) build closures" ;;
   esac
