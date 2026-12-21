@@ -113,6 +113,6 @@ With `keep:`, every file is kept by its sha256, so `nami apply --locked` builds 
 
 ## Where it works
 
-On Linux, x86_64 and aarch64. The build sandbox isn't on Macs yet, so on a Mac nami says so and installs nothing.
+On Linux, x86_64 and aarch64: every registry. On a Mac: PyPI, npm and Go, built in the Mac's own sandbox. A program its makers publish ready-built for macOS, like ruff's wheel or esbuild's npm package, comes as they built it. The other registries aren't on Macs yet: nami says so and installs nothing.
 
 The nami app doesn't install these yet: use `nami install`, or add them to your file.

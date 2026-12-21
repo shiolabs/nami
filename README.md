@@ -219,7 +219,7 @@ nami bundle . --test    # start it on seven distributions, each in a clean conta
 
 nami is alpha: most things work, some won't yet, and things change between releases.
 
-- On a Mac, packages come ready-built only. Desktop `settings:`, Flathub apps, language registries and bundles are Linux's. The nami app isn't notarized yet. [Install on a Mac](docs/guide/install.md#install-on-a-mac) has the list.
+- On a Mac, packages come ready-built, except unfree apps and tools from PyPI, npm and Go, which nami builds on your Mac. Desktop `settings:`, Flathub apps, the other language registries and bundles are Linux's. The nami app isn't notarized yet. [Install on a Mac](docs/guide/install.md#install-on-a-mac) has the list.
 - AUR packages build on x86_64 Linux only.
 - nami doesn't run on Windows.
 - Services in your files need systemd. On Alpine or Void, apps and files work.

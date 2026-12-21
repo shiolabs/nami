@@ -200,6 +200,7 @@ fi
 # macOS wheel, an npm package for this Mac); black's a venv of a few wheels; Go's compiled.
 step "nami install pypi:ruff pypi:black npm:prettier npm:esbuild go:golang.org/x/example/hello (built here)"
 nami install pypi:ruff pypi:black npm:prettier npm:esbuild go:golang.org/x/example/hello 2>&1 | tee "$work/langs.log"
+! grep -q "provided twice\|conflicts, keeping" "$work/langs.log" || fail "two tools' files met in the profile"
 hash -r
 for p in ruff black prettier esbuild hello; do ours "$p"; done
 ruff --version || fail "ruff doesn't run"
@@ -209,7 +210,8 @@ black -q "$work/fmt.py" && grep -q '^x = (1,)$' "$work/fmt.py" || fail "black di
 prettier --version || fail "prettier doesn't run"
 esbuild --version || fail "esbuild doesn't run"
 hello | grep -qi hello || fail "Go's hello doesn't run"
-for p in ruff esbuild hello; do
+# (Apple silicon runs only signed programs; esbuild's makers don't sign their Intel one.)
+[ "$(uname -m)" = arm64 ] && for p in ruff esbuild hello; do
   real=$(readlink -f "$(command -v "$p")")
   case $p in esbuild) real=$(find "$(dirname "$real")/../.." -path '*/@esbuild/darwin-*/bin/esbuild' 2>/dev/null | head -1); [ -n "$real" ] || fail "no esbuild for this Mac in its node_modules" ;; esac
   [ -z "$real" ] || codesign --verify "$real" || fail "$p isn't signed ($real)"

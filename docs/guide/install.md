@@ -60,6 +60,7 @@ Apps with a window, like Alacritty or IINA, go in a folder named **nami Apps** i
 What's different on a Mac:
 
 - Packages come ready-built from the binary cache. Apps that aren't free software aren't in it, so nami builds them on your Mac from their makers' downloads, in a sandbox. Any other package without a Mac build, or a package of your own, says it isn't ready-built for Mac. nami then names Homebrew's cask or formula of it, if Homebrew has one. A plain name with a cask of that name installs the cask, and nami says so.
+- Tools from PyPI, npm and Go are built on your Mac in the same sandbox. The other [language registries](language-tools.md) are Linux's for now.
 - Desktop `settings:`, Flathub apps and bundles are Linux features. nami leaves them out and says so, so one user.nami.yaml works on both.
 - Earlier versions, like `nami install nodejs@22`, aren't in the Mac catalog yet.
 - Apps for everyone on the Mac need `sudo`: `sudo nami install --system vlc`. Everything for you works without it.

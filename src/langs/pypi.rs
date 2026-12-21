@@ -121,6 +121,10 @@ pub fn python_for(files: &[File], cx: &Cx) -> String {
 
 /// uv's pylock.toml: each package's version and its wheel for here.
 pub fn read_pylock(text: &str) -> Result<Vec<(String, String, File)>> {
+    read_pylock_on(text, macos(), arch())
+}
+
+fn read_pylock_on(text: &str, mac: Option<(u32, u32)>, arch: &str) -> Result<Vec<(String, String, File)>> {
     let v: toml::Value = toml::from_str(text).context("reading uv's pylock.toml")?;
     let mut out = Vec::new();
     let mut no_wheel = Vec::new();
@@ -134,7 +138,7 @@ pub fn read_pylock(text: &str) -> Result<Vec<(String, String, File)>> {
                 let url = w.get("url")?.as_str()?.to_string();
                 let sha = w.get("hashes")?.get("sha256")?.as_str()?.to_string();
                 let file = super::file_name(&url);
-                Some((wheel_score(&file)?, url, sha, file))
+                Some((wheel_score_on(&file, mac, arch)?, url, sha, file))
             })
             .max_by_key(|(s, ..)| *s);
         match best {
@@ -176,11 +180,14 @@ pub fn resolve(cx: &Cx, spec: &Spec) -> Result<Resolved> {
 }
 
 /// The venv's builder: wheels in by their names, installed offline, the package's programs linked.
+/// The venv is in a folder of the package's name, so two tools' venvs don't meet in a profile.
 const SCRIPT: &str = r#"export HOME=$NIX_BUILD_TOP/home UV_CACHE_DIR=$NIX_BUILD_TOP/uv-cache UV_PYTHON_DOWNLOADS=never UV_NO_CONFIG=1
 mkdir -p "$HOME" "$out/bin"
-"$NAMI_PYTHON" -m venv --without-pip "$out/venv"
-uv pip install --python "$out/venv/bin/python" --offline --no-deps --no-index --no-cache --link-mode copy --compile-bytecode "$set"/*.whl
-"$out/venv/bin/python" - "$NAMI_PACKAGE" > $NIX_BUILD_TOP/.programs <<'EOF'
+venv="$out/lib/pypi/$NAMI_PACKAGE"
+mkdir -p "$out/lib/pypi"
+"$NAMI_PYTHON" -m venv --without-pip "$venv"
+uv pip install --python "$venv/bin/python" --offline --no-deps --no-index --no-cache --link-mode copy --compile-bytecode "$set"/*.whl
+"$venv/bin/python" - "$NAMI_PACKAGE" > $NIX_BUILD_TOP/.programs <<'EOF'
 import sys, importlib.metadata as m
 d = m.distribution(sys.argv[1])
 names = set()
@@ -199,7 +206,7 @@ if [ ! -s $NIX_BUILD_TOP/.programs ]; then
   exit 1
 fi
 while IFS= read -r p; do
-  ln -s "../venv/bin/$p" "$out/bin/$p"
+  ln -s "../lib/pypi/$NAMI_PACKAGE/bin/$p" "$out/bin/$p"
 done < $NIX_BUILD_TOP/.programs
 "#;
 
@@ -270,6 +277,8 @@ mod tests {
         let native = format!("multidict-7.2.1-cp314-cp314-manylinux2014_{0}.manylinux_2_17_{0}.manylinux_2_28_{0}.whl", arch());
         let any = "multidict-7.2.1-py3-none-any.whl";
         let abi3 = format!("cryptography-44.0.0-cp39-abi3-manylinux_2_28_{}.whl", arch());
+        // On Linux (a Mac's are a_macs_wheels).
+        let wheel_score = |f: &str| wheel_score_on(f, None, arch());
         assert!(wheel_score(&native).unwrap() > wheel_score(&abi3).unwrap());
         assert!(wheel_score(&abi3).unwrap() > wheel_score(any).unwrap());
         assert_eq!(wheel_score("x-1.0-cp314-cp314-win_amd64.whl"), None);
@@ -323,7 +332,7 @@ wheels = [{{ url = "https://files.pythonhosted.org/packages/be/48/ruff-0.17.6-py
             "b".repeat(64),
             "c".repeat(64)
         );
-        let got = read_pylock(&text).unwrap();
+        let got = read_pylock_on(&text, None, a).unwrap();
         assert_eq!(got.len(), 2);
         assert_eq!((got[0].0.as_str(), got[0].1.as_str()), ("multidict", "7.2.1"));
         assert_eq!(got[0].2.sha256.as_deref(), Some("a".repeat(64).as_str()), "the native wheel, not the pure one");
