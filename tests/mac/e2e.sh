@@ -221,6 +221,38 @@ nami remove pypi:ruff pypi:black npm:prettier npm:esbuild go:golang.org/x/exampl
 hash -r
 for p in ruff black prettier esbuild hello; do gone "$p" "removed"; done
 
+# The other registries, compiled on this Mac: Rust (ripgrep), Haskell (hello), a Lua rock with
+# a C module (luacheck's LuaFileSystem); Ruby (lolcat) and a .NET tool (csharpier) installed.
+# One whose build runs its registry's code is asked about first: said yes to, as its question
+# prints it.
+step "nami install crates:ripgrep gem:lolcat dotnet:csharpier hackage:hello luarocks:luacheck (built here)"
+approve() {
+  nami install "$1" </dev/null > "$work/ask.log" 2>&1 && { cat "$work/ask.log" >> "$work/langs2.log"; return 0; }
+  a=$(grep -o "$1#approved=[^ ]*" "$work/ask.log" | head -1)
+  [ -n "$a" ] || { cat "$work/ask.log"; fail "$1 wasn't installed"; }
+  nami install --yes "$a" 2>&1 | tee -a "$work/langs2.log"
+}
+for e in crates:ripgrep gem:lolcat dotnet:csharpier hackage:hello luarocks:luacheck; do approve "$e"; done
+! grep -q "provided twice\|conflicts, keeping" "$work/langs2.log" 2>/dev/null || fail "two tools' files met in the profile"
+hash -r
+for p in rg lolcat csharpier hello luacheck; do ours "$p"; done
+echo needle | rg -q needle || fail "ripgrep doesn't run"
+echo hi | lolcat || fail "lolcat doesn't run"
+csharpier --version || fail "csharpier doesn't run"
+printf 'class A{void M(){int x=1;}}\n' > "$work/a.cs"
+csharpier format "$work/a.cs" && grep -q 'int x = 1;' "$work/a.cs" || fail "csharpier didn't format"
+hello | grep -qi hello || fail "Haskell's hello doesn't run"
+luacheck --version | grep -q LuaFileSystem || fail "luacheck doesn't run, with LuaFileSystem"
+printf 'local unused = 1\n' > "$work/a.lua"
+luacheck "$work/a.lua" | grep -q 'unused variable' || fail "luacheck didn't find the unused variable"
+[ "$(uname -m)" = arm64 ] && for p in rg hello; do
+  codesign --verify "$(readlink -f "$(command -v "$p")")" || fail "$p isn't signed"
+done
+! ls -d /nix/b???? 2>/dev/null || fail "a build folder was left in /nix"
+nami remove crates:ripgrep gem:lolcat dotnet:csharpier hackage:hello luarocks:luacheck
+hash -r
+for p in rg lolcat csharpier hello luacheck; do gone "$p" "removed"; done
+
 step "nami install ripgrep jq (as $(id -un), through the daemon)"
 nami install ripgrep jq
 hash -r

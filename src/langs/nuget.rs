@@ -170,13 +170,13 @@ pub fn resolve(cx: &Cx, spec: &Spec) -> Result<Resolved> {
     Ok(Resolved { version, files, notes, count: 1, ..Default::default() })
 }
 
-const SCRIPT: &str = r#"export HOME=/build/home DOTNET_CLI_HOME=/build/home NUGET_PACKAGES=/build/nuget-packages
+const SCRIPT: &str = r#"export HOME=$NIX_BUILD_TOP/home DOTNET_CLI_HOME=$NIX_BUILD_TOP/home NUGET_PACKAGES=$NIX_BUILD_TOP/nuget-packages
 export DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1 DOTNET_GENERATE_ASPNET_CERTIFICATE=0 DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
-mkdir -p "$HOME" /build/feed "$out/bin" "$out/lib"
-cp "$set"/*.nupkg /build/feed/
-printf '<?xml version="1.0" encoding="utf-8"?>\n<configuration><packageSources><clear /><add key="nami" value="/build/feed" /></packageSources></configuration>\n' > /build/nuget.config
-dotnet tool install "$NAMI_ID" --version "$NAMI_VERSION" --tool-path /build/tools --configfile /build/nuget.config
-dir=$(find /build/tools/.store -type d -path "*/tools/$NAMI_TFM/any" | head -1)
+mkdir -p "$HOME" $NIX_BUILD_TOP/feed "$out/bin" "$out/lib"
+cp "$set"/*.nupkg $NIX_BUILD_TOP/feed/
+printf '<?xml version="1.0" encoding="utf-8"?>\n<configuration><packageSources><clear /><add key="nami" value="%s/feed" /></packageSources></configuration>\n' "$NIX_BUILD_TOP" > $NIX_BUILD_TOP/nuget.config
+dotnet tool install "$NAMI_ID" --version "$NAMI_VERSION" --tool-path $NIX_BUILD_TOP/tools --configfile $NIX_BUILD_TOP/nuget.config
+dir=$(find $NIX_BUILD_TOP/tools/.store -type d -path "*/tools/$NAMI_TFM/any" | head -1)
 if [ -z "$dir" ]; then
   echo "nami: dotnet tool install put no $NAMI_TFM build of $NAMI_ID in its store"
   exit 1
@@ -186,7 +186,7 @@ while IFS=$'\t' read -r name entry; do
   [ -f "$out/lib/tool/$entry" ] || { echo "nami: $NAMI_ID's command $name runs $entry, which its package doesn't have"; exit 1; }
   printf '#!%s\n%sexec "%s" "%s" "$@"\n' "$BASH" "$NAMI_ROLL" "$NAMI_DOTNET" "$out/lib/tool/$entry" > "$out/bin/$name"
   chmod +x "$out/bin/$name"
-done < /build/.commands
+done < $NIX_BUILD_TOP/.commands
 "#;
 
 pub fn build(cx: &Cx, spec: &Spec, r: &Resolved) -> Result<String> {

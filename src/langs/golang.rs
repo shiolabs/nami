@@ -73,8 +73,6 @@ pub fn build(cx: &Cx, spec: &Spec, r: &Resolved) -> Result<String> {
     job.env.insert("set".into(), set);
     job.env.insert("NAMI_PACKAGE".into(), spec.name.clone());
     job.env.insert("NAMI_VERSION".into(), r.version.clone());
-    // Go's linker signs a Mac's programs; strip would undo that (-s -w strips them already).
-    job.strip = !crate::index::MAC;
     job.run(cx)
 }
 

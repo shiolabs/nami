@@ -20,7 +20,7 @@
 
 **Every source in one file:** nixpkgs' 140,000 packages in the version you ask for, Flathub apps, AUR packages, tools from PyPI, npm and six other registries, GitHub releases and your own downloads. On a Mac, Homebrew's casks and formulae and App Store apps too. Each install is ready-built and checked against its signature or checksum.
 
-<img src="docs/readme/sources.png" width="100%" alt="Every source, one file. A user.nami.yaml lists nixpkgs:ripgrep, nixpkgs:nodejs: 22, flathub:com.spotify.Client, cask:visual-studio-code, formula:blueutil, appstore:xcode, github:ada/nami-packages/syncthing, aur:google-chrome, pypi:ruff and ./packages/zed. Threads join each line to nami, and nami to its sources: nixpkgs (147,728 packages), Flathub (3,387 apps), Homebrew on a Mac (7,048 Mac apps), the App Store on a Mac, community packages (tested on every change), the AUR on Linux (built for you), language registries on Linux (PyPI, npm, crates.io and more), GitHub releases on Linux (always the newest) and downloads (.deb, .rpm, AppImage).">
+<img src="docs/readme/sources.png" width="100%" alt="Every source, one file. A user.nami.yaml lists nixpkgs:ripgrep, nixpkgs:nodejs: 22, flathub:com.spotify.Client, cask:visual-studio-code, formula:blueutil, appstore:xcode, github:ada/nami-packages/syncthing, aur:google-chrome, pypi:ruff and ./packages/zed. Threads join each line to nami, and nami to its sources: nixpkgs (147,996 packages), Flathub (3,420 apps), Homebrew on a Mac (7,096 Mac apps), the App Store on a Mac, community packages (tested on every change), the AUR on Linux (built for you), language registries (PyPI, npm, crates.io and more), GitHub releases on Linux (always the newest) and downloads (.deb, .rpm, AppImage).">
 
 <p align="center">
   <img src="docs/readme/try.gif" width="100%" alt="A terminal on Ubuntu 24.04. nami search firefox lists firefox and similar apps instantly. nami install firefox ripgrep downloads them and prints: Installed firefox 161.0.1 and ripgrep 16.0.0, in your user.nami.yaml. cat ~/.config/nami/user.nami.yaml shows the two lines nami wrote.">
@@ -219,7 +219,7 @@ nami bundle . --test    # start it on seven distributions, each in a clean conta
 
 nami is alpha: most things work, some won't yet, and things change between releases.
 
-- On a Mac, packages come ready-built, except unfree apps and tools from PyPI, npm and Go, which nami builds on your Mac. Desktop `settings:`, Flathub apps, the other language registries and bundles are Linux's. The nami app isn't notarized yet. [Install on a Mac](docs/guide/install.md#install-on-a-mac) has the list.
+- On a Mac, packages come ready-built, except unfree apps and tools from language registries, which nami builds on your Mac. Desktop `settings:`, Flathub apps and bundles are Linux's. The nami app isn't notarized yet. [Install on a Mac](docs/guide/install.md#install-on-a-mac) has the list.
 - AUR packages build on x86_64 Linux only.
 - nami doesn't run on Windows.
 - Services in your files need systemd. On Alpine or Void, apps and files work.

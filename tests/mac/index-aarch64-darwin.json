@@ -170,5 +170,195 @@
       "p11kit": "/nix/store/ixwvmc99mcfwclymgdxd00q0ad0cybiv-nss-cacert-3.131.1-p11kit",
       "unbundled": "/nix/store/mdzds68xw3m6h9m5vcvyjb70zq28267i-nss-cacert-3.131.1-unbundled"
     }
+  },
+  "cargo": {
+    "description": "Downloads your Rust project's dependencies and builds your project",
+    "homepage": "https://crates.io",
+    "license": "MIT",
+    "mainProgram": "cargo",
+    "name": "cargo-1.99.1",
+    "outputs": {
+      "out": "/nix/store/z8pcc7w0sanmnywxbqrclmiqjw80s68k-cargo-1.99.1"
+    }
+  },
+  "rustc": {
+    "description": "Safe, concurrent, practical language (wrapper script)",
+    "homepage": "https://www.rust-lang.org/",
+    "license": "MIT",
+    "mainProgram": "rustc",
+    "name": "rustc-wrapper-1.99.1",
+    "outputs": {
+      "doc": "/nix/store/32m0a5ywpdw0gag85pigb9g81yzdhxsb-rustc-wrapper-1.99.1-doc",
+      "man": "/nix/store/82hx2pgh0bpw3jighcrmr9qgmj1g4mcc-rustc-wrapper-1.99.1-man",
+      "out": "/nix/store/i16nh2pndl6izb4fbpmdzk4qq0ngkpx7-rustc-wrapper-1.99.1"
+    }
+  },
+  "ruby": {
+    "description": "Object-oriented language for quick and easy programming",
+    "homepage": "https://www.ruby-lang.org/",
+    "license": "Ruby",
+    "mainProgram": "ruby",
+    "name": "ruby-3.4.13",
+    "outputs": {
+      "devdoc": "/nix/store/lqq4wfdall71j0hnxc69c868qpcaz7pq-ruby-3.4.13-devdoc",
+      "out": "/nix/store/38zc6lrh9ywnsbq5px7llm9hrz7r134q-ruby-3.4.13"
+    }
+  },
+  "ghc": {
+    "description": "Glasgow Haskell Compiler",
+    "homepage": "http://haskell.org/ghc",
+    "license": "BSD-3-Clause",
+    "name": "ghc-9.12.4.20261102",
+    "outputs": {
+      "doc": "/nix/store/rxy53vbr4wna324cm8zpn26w36n11p2k-ghc-9.12.4.20261102-doc",
+      "out": "/nix/store/kay8jnjvng5rqi51016sh55vjlnpvkrd-ghc-9.12.4.20261102"
+    }
+  },
+  "cabal-install": {
+    "description": "The command-line interface for Cabal and Hackage",
+    "homepage": "https://hackage.haskell.org/package/cabal-install",
+    "license": "BSD-3-Clause",
+    "mainProgram": "cabal",
+    "name": "cabal-install-3.18.1.0",
+    "outputs": {
+      "out": "/nix/store/57cfija21awbarqxjxv5m2rpz8243z9h-cabal-install-3.18.1.0"
+    }
+  },
+  "gmp": {
+    "description": "GNU multiple precision arithmetic library",
+    "homepage": "https://gmplib.org/",
+    "name": "gmp-with-cxx-6.3.0",
+    "outputs": {
+      "dev": "/nix/store/kw2v96d33nh5ib91ma0w5gsbvlykdl95-gmp-with-cxx-6.3.0-dev",
+      "info": "/nix/store/njbna7dvdp4w2f9bb17l0acgny2k92gh-gmp-with-cxx-6.3.0-info",
+      "out": "/nix/store/nv6d8phfvblxfsgrx5577ybay6v50ya5-gmp-with-cxx-6.3.0"
+    }
+  },
+  "libffi": {
+    "description": "Foreign function call interface library",
+    "homepage": "https://github.com/apple-oss-distributions/libffi/",
+    "license": "MIT",
+    "name": "libffi-40",
+    "outputs": {
+      "dev": "/nix/store/dr6wr989yzasykhxj460d092gvvnpa15-libffi-40-dev",
+      "info": "/nix/store/8dg42h7r79d3ivchf2bxsd4hbs10a2wb-libffi-40-info",
+      "man": "/nix/store/v2n82xqjdh6g4yk6zkad8xg949nlxx4b-libffi-40-man",
+      "out": "/nix/store/9rjkbsd1d6w9gaahx61sfsdm7d7nmvlv-libffi-40"
+    }
+  },
+  "lua5_4": {
+    "description": "Powerful, fast, lightweight, embeddable scripting language",
+    "homepage": "https://www.lua.org",
+    "license": "MIT",
+    "mainProgram": "lua",
+    "name": "lua-5.4.9",
+    "outputs": {
+      "doc": "/nix/store/h3ws6y76g8l6yv2apr72rcqqxvak6kqa-lua-5.4.9-doc",
+      "out": "/nix/store/4jpajvc17mx7y3c217qj78287b8cx3ga-lua-5.4.9"
+    }
+  },
+  "lua54Packages.luarocks": {
+    "description": "A package manager for Lua modules.",
+    "homepage": "http://www.luarocks.org",
+    "license": "MIT",
+    "mainProgram": "luarocks",
+    "name": "lua5.4-luarocks-3.13.0-1",
+    "outputs": {
+      "out": "/nix/store/xqfqv371a8xqv2wfcpign1hizigaj517-lua5.4-luarocks-3.13.0-1"
+    }
+  },
+  "zip": {
+    "description": "Compressor/archiver for creating and modifying zipfiles",
+    "homepage": "http://www.info-zip.org",
+    "license": "BSD-4-Clause",
+    "mainProgram": "zip",
+    "name": "zip-3.0",
+    "outputs": {
+      "out": "/nix/store/jcg6aic079ycgjpchkpyng651lfangvj-zip-3.0"
+    }
+  },
+  "unzip": {
+    "description": "Extraction utility for archives compressed in .zip format",
+    "homepage": "http://www.info-zip.org",
+    "license": "Info-ZIP",
+    "mainProgram": "unzip",
+    "name": "unzip-6.0",
+    "outputs": {
+      "out": "/nix/store/x13pwnnpi3b2q7sb53f3zzdbz1bc5pms-unzip-6.0"
+    }
+  },
+  "cmake": {
+    "description": "Cross-platform, open-source build system generator",
+    "homepage": "https://cmake.org/",
+    "license": "BSD-3-Clause",
+    "mainProgram": "cmake",
+    "name": "cmake-4.5.0",
+    "outputs": {
+      "out": "/nix/store/6bm9x3xc6c0ia0yrchxjsa8gkhjii4mx-cmake-4.5.0"
+    }
+  },
+  "dotnet-sdk_8": {
+    "description": "Core functionality needed to create .NET Core projects, that is shared between Visual Studio and CLI (wrapper) (combined) (wrapper)",
+    "homepage": "https://dotnet.github.io/",
+    "license": "MIT",
+    "mainProgram": "dotnet",
+    "name": "dotnet-sdk-wrapped-8.0.428",
+    "outputs": {
+      "out": "/nix/store/wbqlq4h0dq2w8w99zfvcyy0wcpqy483q-dotnet-sdk-wrapped-8.0.428"
+    }
+  },
+  "dotnet-sdk_9": {
+    "description": "Core functionality needed to create .NET Core projects, that is shared between Visual Studio and CLI (wrapper) (combined) (wrapper)",
+    "homepage": "https://dotnet.github.io/",
+    "license": "MIT",
+    "mainProgram": "dotnet",
+    "name": "dotnet-sdk-wrapped-9.0.321",
+    "outputs": {
+      "out": "/nix/store/zcg8515rif7w7m7j37nj2j8gsgwxs4a2-dotnet-sdk-wrapped-9.0.321"
+    }
+  },
+  "dotnet-sdk_10": {
+    "description": "Core functionality needed to create .NET Core projects, that is shared between Visual Studio and CLI (wrapper)",
+    "homepage": "https://dotnet.github.io/",
+    "license": "MIT",
+    "mainProgram": "dotnet",
+    "name": "dotnet-sdk-wrapped-10.0.404",
+    "outputs": {
+      "man": "/nix/store/naijjyk1h4i556kyl3yfba2v6ljcwsmw-dotnet-sdk-wrapped-10.0.404-man",
+      "out": "/nix/store/vh5xi35pc02ffdin4r7asd12idm3669m-dotnet-sdk-wrapped-10.0.404"
+    }
+  },
+  "dotnet-runtime_8": {
+    "description": "Core functionality needed to create .NET Core projects, that is shared between Visual Studio and CLI (wrapper)",
+    "homepage": "https://dotnet.github.io/",
+    "license": "MIT",
+    "mainProgram": "dotnet",
+    "name": "dotnet-runtime-wrapped-8.0.34",
+    "outputs": {
+      "man": "/nix/store/llkifk2dnscgy9pmqk0jsxvwpzck1gbv-dotnet-runtime-wrapped-8.0.34-man",
+      "out": "/nix/store/7nzgvkb648vnjmr560bbrl0pai3sz7l8-dotnet-runtime-wrapped-8.0.34"
+    }
+  },
+  "dotnet-runtime_9": {
+    "description": "Core functionality needed to create .NET Core projects, that is shared between Visual Studio and CLI (wrapper)",
+    "homepage": "https://dotnet.github.io/",
+    "license": "MIT",
+    "mainProgram": "dotnet",
+    "name": "dotnet-runtime-wrapped-9.0.23",
+    "outputs": {
+      "man": "/nix/store/522qa71z9vfspr0hsizh2c1l7488xfhr-dotnet-runtime-wrapped-9.0.23-man",
+      "out": "/nix/store/s29z0qllpimx7nk4imm0d20kzs347a6s-dotnet-runtime-wrapped-9.0.23"
+    }
+  },
+  "dotnet-runtime_10": {
+    "description": "Core functionality needed to create .NET Core projects, that is shared between Visual Studio and CLI (wrapper)",
+    "homepage": "https://dotnet.github.io/",
+    "license": "MIT",
+    "mainProgram": "dotnet",
+    "name": "dotnet-runtime-wrapped-10.0.15",
+    "outputs": {
+      "man": "/nix/store/anr2jsy7gxz1x4mw9sak97y80a46zyq1-dotnet-runtime-wrapped-10.0.15-man",
+      "out": "/nix/store/sg4png08zdy4mx8lz6127njyfzds4qlq-dotnet-runtime-wrapped-10.0.15"
+    }
   }
 }

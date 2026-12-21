@@ -684,14 +684,14 @@ impl<'a> Builder<'a> {
     }
 
     /// A package's own build (its package file's): on a Mac, only when it's ready-built
-    /// somewhere. A Mac builds PyPI's, npm's and Go's packages and its catalog's unfree ones;
+    /// somewhere. A Mac builds language registries' tools and its catalog's unfree packages;
     /// a package with a build of its own isn't built on a Mac yet.
     fn run_own(&self, job: Job) -> Result<Built> {
         if crate::index::MAC {
             let outs: Vec<String> = job.output_paths()?.into_values().collect();
             ensure!(
                 outs.iter().all(|p| self.store.is_valid(base_name(p))) || self.store.substitutable(&outs),
-                "{}: nami doesn't build your own packages on a Mac yet; it installs what's ready-built for a Mac, its catalog's unfree packages, and PyPI's, npm's and Go's",
+                "{}: nami doesn't build your own packages on a Mac yet; it installs what's ready-built for a Mac, its catalog's unfree packages, and tools from language registries (pypi:, npm:, crates: and the others)",
                 job.name
             );
         }

@@ -139,19 +139,19 @@ pub fn resolve(cx: &Cx, spec: &Spec) -> Result<Resolved> {
     Ok(Resolved { version, files, runs, count, ..Default::default() })
 }
 
-const SCRIPT: &str = r#"export HOME=/build/home GEM_HOME="$out/lib/gems" GEM_PATH="$out/lib/gems"
+const SCRIPT: &str = r#"export HOME=$NIX_BUILD_TOP/home GEM_HOME="$out/lib/gems" GEM_PATH="$out/lib/gems"
 mkdir -p "$HOME" "$out/lib/gems" "$out/bin"
 gem install --local --no-document --ignore-dependencies --no-user-install --install-dir "$out/lib/gems" --bindir "$out/lib/gem-bin" "$set"/*.gem
 rm -rf "$out/lib/gems/cache" "$out/lib/gems/doc"
-ruby -rrubygems/package -e 'puts Gem::Package.new(ARGV[0]).spec.executables' "$set/$NAMI_GEM_FILE" > /build/.programs
-if [ ! -s /build/.programs ]; then
+ruby -rrubygems/package -e 'puts Gem::Package.new(ARGV[0]).spec.executables' "$set/$NAMI_GEM_FILE" > $NIX_BUILD_TOP/.programs
+if [ ! -s $NIX_BUILD_TOP/.programs ]; then
   echo "nami: $NAMI_GEM has no programs to run: it's a library"
   exit 1
 fi
 while IFS= read -r p; do
   printf '#!%s\nexport GEM_PATH="%s" GEM_HOME="%s"\nexec "%s" "$@"\n' "$BASH" "$out/lib/gems" "$out/lib/gems" "$out/lib/gem-bin/$p" > "$out/bin/$p"
   chmod +x "$out/bin/$p"
-done < /build/.programs
+done < $NIX_BUILD_TOP/.programs
 "#;
 
 pub fn build(cx: &Cx, spec: &Spec, r: &Resolved) -> Result<String> {

@@ -954,8 +954,6 @@ fn check_packages_in(text: &str, packages: &[String], base: &Path, index: Option
         } else if let Some(lang) = crate::langs::lang_of(p) {
             if crate::langs::parse(p).is_none() {
                 out.push(diag(line, Severity::Error, format!("{p}: not a package name {} can have; write it as {} (a version after @)", lang.registry(), lang.example()), Some(format!("`nami search <word> --source {}` finds them", lang.source()))));
-            } else if let Err(e) = crate::langs::here(lang) {
-                out.push(diag(line, Severity::Warning, format!("{p}: {e}"), None));
             }
         } else if p.starts_with("github:") {
             if !p.contains('/') {

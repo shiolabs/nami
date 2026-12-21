@@ -479,7 +479,7 @@ while IFS=$'\t' read -r name version sha; do
   mkdir -p "$d"
   tar -xzf "$set/$name-$version.crate" -C "$d" --strip-components=1 --no-same-owner
   printf '{"files":{},"package":"%s"}' "$sha" > "$d/.cargo-checksum.json"
-done < /build/.crates
+done < "$NIX_BUILD_TOP/.crates"
 cat > "$CARGO_HOME/config.toml" <<EOF
 [source.crates-io]
 replace-with = "vendored-sources"

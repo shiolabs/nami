@@ -331,19 +331,19 @@ pub fn resolve(cx: &Cx, spec: &Spec) -> Result<Resolved> {
 /// The build: each tarball with its revision in place of its .cabal, in cabal's only
 /// repository; cabal install with every version and flag held; only the data files of the
 /// libraries kept (the programs read them where cabal's store put them).
-const SCRIPT: &str = r#"export HOME=/build/home CABAL_DIR=/build/cabal LANG=C.UTF-8
-mkdir -p "$HOME" "$CABAL_DIR" /build/repo /build/unpack "$out/bin"
+const SCRIPT: &str = r#"export HOME=$NIX_BUILD_TOP/home CABAL_DIR=$NIX_BUILD_TOP/cabal LANG=C.UTF-8
+mkdir -p "$HOME" "$CABAL_DIR" $NIX_BUILD_TOP/repo $NIX_BUILD_TOP/unpack "$out/bin"
 while IFS=$'\t' read -r p v; do
-  tar -xzf "$set/$p-$v.tar.gz" -C /build/unpack --no-same-owner
-  [ -d "/build/unpack/$p-$v" ] || { echo "nami: $p-$v.tar.gz has no folder $p-$v"; exit 1; }
-  chmod -R u+w "/build/unpack/$p-$v"
-  find "/build/unpack/$p-$v" -maxdepth 1 -name '*.cabal' -delete
-  cp "$set/$p-$v.cabal" "/build/unpack/$p-$v/$p.cabal"
-  tar -czf "/build/repo/$p-$v.tar.gz" -C /build/unpack "$p-$v"
-  rm -rf "/build/unpack/$p-$v"
-done < /build/.packages
-printf 'repository nami\n  url: file+noindex:///build/repo\n' > "$CABAL_DIR/config"
-mapfile -t held < /build/.constraints
+  tar -xzf "$set/$p-$v.tar.gz" -C $NIX_BUILD_TOP/unpack --no-same-owner
+  [ -d "$NIX_BUILD_TOP/unpack/$p-$v" ] || { echo "nami: $p-$v.tar.gz has no folder $p-$v"; exit 1; }
+  chmod -R u+w "$NIX_BUILD_TOP/unpack/$p-$v"
+  find "$NIX_BUILD_TOP/unpack/$p-$v" -maxdepth 1 -name '*.cabal' -delete
+  cp "$set/$p-$v.cabal" "$NIX_BUILD_TOP/unpack/$p-$v/$p.cabal"
+  tar -czf "$NIX_BUILD_TOP/repo/$p-$v.tar.gz" -C $NIX_BUILD_TOP/unpack "$p-$v"
+  rm -rf "$NIX_BUILD_TOP/unpack/$p-$v"
+done < $NIX_BUILD_TOP/.packages
+printf 'repository nami\n  url: file+noindex://%s/repo\n' "$NIX_BUILD_TOP" > "$CABAL_DIR/config"
+mapfile -t held < $NIX_BUILD_TOP/.constraints
 jobs=${NIX_BUILD_CORES:-1}
 [ "$jobs" -gt 4 ] && jobs=4
 cabal --store-dir="$out/lib/cabal" install "$NAMI_PACKAGE-$NAMI_VERSION" --installdir="$out/bin" --install-method=copy --overwrite-policy=always -j"$jobs" --with-compiler="$(command -v ghc)" "${held[@]}"

@@ -232,12 +232,12 @@ for _, key in ipairs({ "dependencies", "build_dependencies" }) do
   local t = tbl(env[key])
   for _, x in ipairs(t) do out(key, x) end
   local p = tbl(t.platforms)
-  for _, os in ipairs({ "unix", "linux" }) do
+  for _, os in ipairs({ "unix", "@os@" }) do
     for _, x in ipairs(tbl(p[os])) do out(key, x) end
   end
 end
 local b = tbl(env.build)
-local bp = tbl(tbl(b.platforms).linux)
+local bp = tbl(tbl(b.platforms)["@os@"])
 if next(bp) == nil then bp = tbl(tbl(b.platforms).unix) end
 local btype = bp.type or b.type
 if btype == nil and (b.modules or bp.modules) then btype = "builtin" end
@@ -260,7 +260,8 @@ for k in pairs(tbl(env.hooks)) do out("hook", k) end
 fn read_rockspec(cx: &Cx, lua: &std::path::Path, scratch: &Scratch, text: &str, what: &str) -> Result<Rockspec> {
     let reader = scratch.path().join("read-rockspec.lua");
     if !reader.exists() {
-        std::fs::write(&reader, READER)?;
+        // LuaRocks' name for this computer's system, as rockspecs' platforms name it.
+        std::fs::write(&reader, READER.replace("@os@", if crate::index::MAC { "macosx" } else { "linux" }))?;
     }
     let spec = scratch.path().join("rockspec");
     std::fs::write(&spec, text)?;
@@ -411,31 +412,31 @@ fn resolve_for(cx: &Cx, spec: &Spec, lua: &str, scratch: &Scratch) -> Result<Res
 
 /// The build: the rocks as a local server (a .src.rock made for each that's a rockspec and its
 /// archive), installed into the output's tree offline; the asked-for rock's programs linked.
-const SCRIPT: &str = r#"export HOME=/build/home TMPDIR=/build/tmp
-mkdir -p "$HOME" "$TMPDIR" /build/server "$out/bin"
-for f in "$set"/*.src.rock; do [ -e "$f" ] && cp "$f" /build/server/; done
+const SCRIPT: &str = r#"export HOME=$NIX_BUILD_TOP/home TMPDIR=$NIX_BUILD_TOP/tmp
+mkdir -p "$HOME" "$TMPDIR" $NIX_BUILD_TOP/server "$out/bin"
+for f in "$set"/*.src.rock; do [ -e "$f" ] && cp "$f" $NIX_BUILD_TOP/server/; done
 for spec in "$set"/*.rockspec; do
   [ -e "$spec" ] || continue
   id=$(basename "$spec" .rockspec)
-  mkdir -p "/build/mk/$id"
-  cp "$spec" "$set/sources/$id"/* "/build/mk/$id/"
-  (cd "/build/mk/$id" && zip -q "/build/server/$id.src.rock" ./*)
+  mkdir -p "$NIX_BUILD_TOP/mk/$id"
+  cp "$spec" "$set/sources/$id"/* "$NIX_BUILD_TOP/mk/$id/"
+  (cd "$NIX_BUILD_TOP/mk/$id" && zip -q "$NIX_BUILD_TOP/server/$id.src.rock" ./*)
 done
-luarocks-admin make-manifest /build/server >/dev/null
+luarocks-admin make-manifest $NIX_BUILD_TOP/server >/dev/null
 tree="$out/lib/luarocks"
-luarocks --tree "$tree" --only-server /build/server install --no-doc "$NAMI_ROCK" "$NAMI_VERSION"
-lua - "$tree/lib/luarocks/rocks-$NAMI_LUA/$NAMI_ROCK/$NAMI_VERSION/rock_manifest" > /build/.programs <<'EOF'
+luarocks --tree "$tree" --only-server $NIX_BUILD_TOP/server install --no-doc "$NAMI_ROCK" "$NAMI_VERSION"
+lua - "$tree/lib/luarocks/rocks-$NAMI_LUA/$NAMI_ROCK/$NAMI_VERSION/rock_manifest" > $NIX_BUILD_TOP/.programs <<'EOF'
 local e = {}
 assert(loadfile(arg[1], "t", e))()
 for k in pairs((e.rock_manifest or {}).bin or {}) do print(k) end
 EOF
-if [ ! -s /build/.programs ]; then
+if [ ! -s $NIX_BUILD_TOP/.programs ]; then
   echo "nami: $NAMI_ROCK has no programs to run: it's a library"
   exit 1
 fi
 while IFS= read -r p; do
   ln -s "../lib/luarocks/bin/$p" "$out/bin/$p"
-done < /build/.programs
+done < $NIX_BUILD_TOP/.programs
 "#;
 
 pub fn build(cx: &Cx, spec: &Spec, r: &Resolved) -> Result<String> {

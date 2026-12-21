@@ -16,7 +16,7 @@
 //! - Where the registry's code runs as it's built (a crate's build scripts and macros, a gem's
 //!   native extension, Template Haskell and Setup.hs, a rock's Makefile or commands),
 //!   `nami install` says so and asks first. npm's install scripts never run.
-//! - Built on Linux; on a Mac, PyPI's, npm's and Go's, in its own sandbox (src/mac_build.rs).
+//! - Built on Linux and on a Mac, in the Mac's own sandbox (src/mac_build.rs).
 
 pub mod crates;
 pub mod gem;
@@ -105,11 +105,6 @@ impl Lang {
             Lang::Hackage => "hackage:hlint",
             Lang::Luarocks => "luarocks:luacheck",
         }
-    }
-
-    /// Whether a Mac builds its packages.
-    pub fn on_a_mac(self) -> bool {
-        matches!(self, Lang::Pypi | Lang::Npm | Lang::Go)
     }
 
     /// Whether the registry's code can run as its packages are built, so `nami install` may
@@ -203,16 +198,6 @@ pub fn parse(entry: &str) -> Option<Spec> {
         return None;
     }
     Some(Spec { lang, name: name.to_string(), version: version.map(String::from) })
-}
-
-/// Built on Linux; on a Mac, PyPI's, npm's and Go's (the others aren't on Macs yet).
-pub fn here(lang: Lang) -> Result<()> {
-    ensure!(
-        !crate::index::MAC || lang.on_a_mac(),
-        "{}'s packages are built by nami on this computer, and building them isn't on Macs yet (PyPI's, npm's and Go's are); nothing was installed",
-        lang.registry()
-    );
-    Ok(())
 }
 
 // ---------- said yes to, at a version ----------
@@ -428,7 +413,8 @@ impl Job {
         env.insert("dontConfigure".into(), "1".into());
         env.insert("dontInstall".into(), "1".into());
         env.insert("buildPhase".into(), format!("runHook preBuild\n{}\nrunHook postBuild\n", self.script));
-        if !self.strip {
+        // A Mac's programs are signed (by the linker, ad hoc); strip would undo that.
+        if !self.strip || crate::index::MAC {
             env.insert("dontStrip".into(), "1".into());
         }
         if self.autopatch {
@@ -480,7 +466,6 @@ pub fn lines(rows: &[Vec<String>]) -> String {
 pub fn resolve(builder: &Builder, index: &Index, entry: &str, rev: Option<&str>, pins: &[Download]) -> Result<(Entry, String)> {
     let given = split_approved(entry).0;
     let mut spec = parse(given).with_context(|| format!("{given}: not a package name {}'s registry has", lang_of(given).map_or("its", |l| l.registry())))?;
-    here(spec.lang)?;
     let cx = Cx::new(builder, index);
     let what = spec.entry();
     let resolved = match rev {
@@ -551,7 +536,6 @@ pub fn fetch_set(cx: &Cx, name: &str, r: &Resolved, rel: &dyn Fn(&File) -> Resul
 /// asked).
 pub fn question(builder: &Builder, index: &Index, entry: &str, version: Option<&str>, file: &str, p: crate::style::Paint) -> Result<Option<(String, String)>> {
     let mut spec = parse(entry).with_context(|| format!("{entry}: not a package name its registry has"))?;
-    here(spec.lang)?;
     // Go and npm run nothing of the registry's as they're built (npm's install scripts are
     // left out); a wheel is files, a .NET tool a folder of assemblies: nothing to ask.
     if !spec.lang.may_ask() {
@@ -607,7 +591,7 @@ pub(crate) fn item(lang: Lang, name: &str, version: &str, description: Option<St
         popularity: None,
         desktop: Vec::new(),
         source: Some(lang.source().to_string()),
-        unavailable: here(lang).err().map(|e| e.to_string()),
+        unavailable: None,
         community: None,
         effects: Vec::new(),
         effect_tags: Vec::new(),

@@ -160,5 +160,191 @@
       "p11kit": "/nix/store/kf43942i19xlpy5dc1mhzlpl32hx5rnb-nss-cacert-3.131.1-p11kit",
       "unbundled": "/nix/store/l834482gsxyj7dcd42nvswdd2qcjmcn6-nss-cacert-3.131.1-unbundled"
     }
+  },
+  "cargo": {
+    "description": "Downloads your Rust project's dependencies and builds your project",
+    "homepage": "https://crates.io",
+    "license": "MIT",
+    "mainProgram": "cargo",
+    "name": "cargo-1.95.0",
+    "outputs": {
+      "out": "/nix/store/q68vm71pydj31a8vdxw8flzl8nwfv0nk-cargo-1.95.0"
+    }
+  },
+  "rustc": {
+    "description": "Safe, concurrent, practical language (wrapper script)",
+    "homepage": "https://www.rust-lang.org/",
+    "license": "MIT",
+    "mainProgram": "rustc",
+    "name": "rustc-wrapper-1.95.0",
+    "outputs": {
+      "doc": "/nix/store/j00v7cvw6v06bbxfjik80ng56z60b0ar-rustc-wrapper-1.95.0-doc",
+      "man": "/nix/store/zazmrxlbg2yiq4j2cv7vbdnl04aagkh9-rustc-wrapper-1.95.0-man",
+      "out": "/nix/store/7yzjr0d3gvl99vfbcv6v63m989vdl6rl-rustc-wrapper-1.95.0"
+    }
+  },
+  "ruby": {
+    "description": "Object-oriented language for quick and easy programming",
+    "homepage": "https://www.ruby-lang.org/",
+    "license": "Ruby",
+    "mainProgram": "ruby",
+    "name": "ruby-3.4.12",
+    "outputs": {
+      "devdoc": "/nix/store/072hzmwsy6ywpk6mzpj9f7n2lkrga2a5-ruby-3.4.12-devdoc",
+      "out": "/nix/store/b12h761adldhiqmkmgpjg60ss3wbnf5f-ruby-3.4.12"
+    }
+  },
+  "ghc": {
+    "description": "Glasgow Haskell Compiler",
+    "homepage": "http://haskell.org/ghc",
+    "license": "BSD-3-Clause",
+    "name": "ghc-9.10.3",
+    "outputs": {
+      "doc": "/nix/store/ld33mly1rwsb3imm0f380xfvyl9b6a1y-ghc-9.10.3-doc",
+      "out": "/nix/store/4w8wdiccxf72rkk1bi6v5vlxm921l7jx-ghc-9.10.3"
+    }
+  },
+  "cabal-install": {
+    "description": "The command-line interface for Cabal and Hackage",
+    "homepage": "https://hackage.haskell.org/package/cabal-install",
+    "license": "BSD-3-Clause",
+    "mainProgram": "cabal",
+    "name": "cabal-install-3.16.1.0",
+    "outputs": {
+      "out": "/nix/store/pvlk3azml9nlcipfj5z4p2as3fhzgwzc-cabal-install-3.16.1.0"
+    }
+  },
+  "gmp": {
+    "description": "GNU multiple precision arithmetic library",
+    "homepage": "https://gmplib.org/",
+    "license": "LGPL-3.0-only",
+    "name": "gmp-with-cxx-6.3.0",
+    "outputs": {
+      "dev": "/nix/store/fz506l2a5w3ry90i0xs4lqkds73pf3j5-gmp-with-cxx-6.3.0-dev",
+      "info": "/nix/store/mrv20ipba686j9izrhqi6jbhprc9f43b-gmp-with-cxx-6.3.0-info",
+      "out": "/nix/store/9qi1q645yvhg065v7ncxg9nv29vwsprr-gmp-with-cxx-6.3.0"
+    }
+  },
+  "libffi": {
+    "description": "Foreign function call interface library",
+    "homepage": "https://github.com/apple-oss-distributions/libffi/",
+    "license": "MIT",
+    "name": "libffi-40",
+    "outputs": {
+      "dev": "/nix/store/8nhknw6p4j2w01li1khb9zpwcvdg5k0a-libffi-40-dev",
+      "info": "/nix/store/94yvsx84mk6ya9jvxs70j25n5ndml8ps-libffi-40-info",
+      "man": "/nix/store/psxkpmhhw78cf1ldvc40q7nil9d578ws-libffi-40-man",
+      "out": "/nix/store/j9djywf3i9wdlzhjsbdd47xkbs0igm7f-libffi-40"
+    }
+  },
+  "lua5_4": {
+    "description": "Powerful, fast, lightweight, embeddable scripting language",
+    "homepage": "https://www.lua.org",
+    "license": "MIT",
+    "mainProgram": "lua",
+    "name": "lua-5.4.7",
+    "outputs": {
+      "doc": "/nix/store/gfbfsdajmspi38l7w3c1dabbr4xgs5jr-lua-5.4.7-doc",
+      "out": "/nix/store/554zaz4sr7asfnhp015cr3rs18dfzij0-lua-5.4.7"
+    }
+  },
+  "lua54Packages.luarocks": {
+    "description": "A package manager for Lua modules.",
+    "homepage": "http://www.luarocks.org",
+    "mainProgram": "luarocks",
+    "name": "lua5.4-luarocks-3.13.0-1",
+    "outputs": {
+      "out": "/nix/store/d1fah8rv6vkyrgr2x39ayva006drfj4r-lua5.4-luarocks-3.13.0-1"
+    }
+  },
+  "zip": {
+    "description": "Compressor/archiver for creating and modifying zipfiles",
+    "homepage": "http://www.info-zip.org",
+    "license": "BSD-4-Clause",
+    "mainProgram": "zip",
+    "name": "zip-3.0",
+    "outputs": {
+      "out": "/nix/store/vf790klhi85dgky1h2f9v08w4dpvjgcr-zip-3.0"
+    }
+  },
+  "unzip": {
+    "description": "Extraction utility for archives compressed in .zip format",
+    "homepage": "http://www.info-zip.org",
+    "license": "Info-ZIP",
+    "mainProgram": "unzip",
+    "name": "unzip-6.0",
+    "outputs": {
+      "out": "/nix/store/rmdrak6xgy4cz7gyai70zihhqh358xg2-unzip-6.0"
+    }
+  },
+  "cmake": {
+    "description": "Cross-platform, open-source build system generator",
+    "homepage": "https://cmake.org/",
+    "license": "BSD-3-Clause",
+    "mainProgram": "cmake",
+    "name": "cmake-4.1.6",
+    "outputs": {
+      "out": "/nix/store/0nwb9iybwx1dghbdnqfii2gfzzbs0h2q-cmake-4.1.6"
+    }
+  },
+  "dotnet-sdk_8": {
+    "description": ".NET Runtime 8.0.34 (wrapper) (combined) (wrapper)",
+    "homepage": "https://dotnet.github.io/",
+    "license": "MIT",
+    "mainProgram": "dotnet",
+    "name": "dotnet-sdk-wrapped-8.0.428",
+    "outputs": {
+      "out": "/nix/store/j953dwl5fns9ir3zrxz7ha2i94s5a2ni-dotnet-sdk-wrapped-8.0.428"
+    }
+  },
+  "dotnet-sdk_9": {
+    "description": ".NET Runtime 9.0.23 (wrapper) (combined) (wrapper)",
+    "homepage": "https://dotnet.github.io/",
+    "license": "MIT",
+    "mainProgram": "dotnet",
+    "name": "dotnet-sdk-wrapped-9.0.321",
+    "outputs": {
+      "out": "/nix/store/3n9k3qavqa1ysar5hn0nipnwqzx0h68h-dotnet-sdk-wrapped-9.0.321"
+    }
+  },
+  "dotnet-sdk_10": {
+    "description": ".NET SDK 10.0.404 (wrapper)",
+    "homepage": "https://dotnet.github.io/",
+    "license": "MIT",
+    "mainProgram": "dotnet",
+    "name": "dotnet-sdk-wrapped-10.0.404",
+    "outputs": {
+      "out": "/nix/store/yx58lm0dc4lxyn2acdvl9lsgmry864qj-dotnet-sdk-wrapped-10.0.404"
+    }
+  },
+  "dotnet-runtime_8": {
+    "description": ".NET Runtime 8.0.34 (wrapper)",
+    "homepage": "https://dotnet.github.io/",
+    "license": "MIT",
+    "mainProgram": "dotnet",
+    "name": "dotnet-runtime-wrapped-8.0.34",
+    "outputs": {
+      "out": "/nix/store/njr2csnka7ki10xd92mvma39qrwjpvlj-dotnet-runtime-wrapped-8.0.34"
+    }
+  },
+  "dotnet-runtime_9": {
+    "description": ".NET Runtime 9.0.23 (wrapper)",
+    "homepage": "https://dotnet.github.io/",
+    "license": "MIT",
+    "mainProgram": "dotnet",
+    "name": "dotnet-runtime-wrapped-9.0.23",
+    "outputs": {
+      "out": "/nix/store/ygbfkxp6czg2f8zvn99dgiyc8r746l5a-dotnet-runtime-wrapped-9.0.23"
+    }
+  },
+  "dotnet-runtime_10": {
+    "description": ".NET Runtime 10.0.15 (wrapper)",
+    "homepage": "https://dotnet.github.io/",
+    "license": "MIT",
+    "mainProgram": "dotnet",
+    "name": "dotnet-runtime-wrapped-10.0.15",
+    "outputs": {
+      "out": "/nix/store/i97cz8g8j0a4khrhdbjvmwprpmb92ab5-dotnet-runtime-wrapped-10.0.15"
+    }
   }
 }

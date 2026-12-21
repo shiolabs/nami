@@ -94,11 +94,11 @@ fn generate_lock(cx: &Cx, crate_gz: &[u8]) -> Result<String> {
     std::fs::read_to_string(src.join("Cargo.lock")).context("cargo wrote no Cargo.lock")
 }
 
-const SCRIPT: &str = r#"export HOME=/build/home CARGO_HOME=/build/cargo-home vendor=/build/vendor CARGO_TERM_COLOR=never
+const SCRIPT: &str = r#"export HOME=$NIX_BUILD_TOP/home CARGO_HOME=$NIX_BUILD_TOP/cargo-home vendor=$NIX_BUILD_TOP/vendor CARGO_TERM_COLOR=never
 @vendor@
-mkdir -p /build/src
-tar -xzf "$set/$NAMI_CRATE" -C /build/src --strip-components=1 --no-same-owner
-cd /build/src
+mkdir -p $NIX_BUILD_TOP/src
+tar -xzf "$set/$NAMI_CRATE" -C $NIX_BUILD_TOP/src --strip-components=1 --no-same-owner
+cd $NIX_BUILD_TOP/src
 [ -f Cargo.lock ] || cargo generate-lockfile --offline
 cargo install --path . --root "$out" --offline --locked --no-track -j "$NIX_BUILD_CORES"
 rm -f "$out/.crates.toml" "$out/.crates2.json"
