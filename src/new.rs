@@ -184,9 +184,15 @@ fn copy(prefix: &str, to: &Path, overwrite: bool) -> Result<usize> {
     Ok(n)
 }
 
-/// The repo's packages/ folder, where names are looked up.
+/// The packages/ folder a file in `folder` looks names up in, as reading it finds it
+/// (`config::packages_dir`: from the folder its links lead to, the nearest going up); with none,
+/// a new one beside that folder.
 pub fn packages_next_to(folder: &Path) -> PathBuf {
-    let parent = folder.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    if let Some(found) = crate::config::packages_dir(folder) {
+        return found;
+    }
+    let real = crate::config::absolute(folder);
+    let parent = real.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     parent.join(crate::config::PACKAGES_DIR)
 }
 
@@ -759,6 +765,23 @@ mod tests {
         assert!(!elsewhere.join("base").exists());
         std::fs::remove_file(shared.join(BEFORE_DIR)).unwrap();
         refresh_packages(&shared, &computer).unwrap();
+        std::fs::remove_dir_all(&top).unwrap();
+    }
+
+    #[test]
+    fn a_package_goes_where_its_file_looks_through_a_link() {
+        // /etc/nami a link to nami-config/namios, with nami-config/packages beside it.
+        let top = std::env::temp_dir().join(format!("nami-new-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        std::fs::create_dir_all(top.join("etc/nami-config/namios")).unwrap();
+        std::fs::create_dir_all(top.join("etc/nami-config/packages")).unwrap();
+        std::os::unix::fs::symlink("nami-config/namios", top.join("etc/nami")).unwrap();
+        let real = top.join("etc/nami-config/packages").canonicalize().unwrap();
+        assert_eq!(packages_next_to(&top.join("etc/nami")), real);
+        assert_eq!(crate::config::packages_dir(&top.join("etc/nami")).unwrap(), real);
+        // With none yet: beside the folder the link leads to.
+        std::fs::remove_dir(top.join("etc/nami-config/packages")).unwrap();
+        assert_eq!(packages_next_to(&top.join("etc/nami")), top.join("etc/nami-config").canonicalize().unwrap().join("packages"));
         std::fs::remove_dir_all(&top).unwrap();
     }
 
