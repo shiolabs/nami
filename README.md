@@ -232,6 +232,12 @@ nami is alpha: most things work, some won't yet, and things change between relea
 - [Search packages](https://namios.dev/packages).
 - [CHANGELOG.md](CHANGELOG.md): what's in each release.
 
+## Ideas and requests
+
+- **Ideas:** post one in [Ideas](https://github.com/shiolabs/nami/discussions/categories/ideas) and vote for others'. The most-wanted become requests.
+- **Requests:** [open one](https://github.com/shiolabs/nami/issues/new/choose), or give an existing one a 👍. We build the most-wanted first.
+- **[Roadmap](https://github.com/orgs/shiolabs/projects/1):** every request for nami and namiOS, and where it stands.
+
 ## Contributing
 
 ```sh

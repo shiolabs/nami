@@ -7,7 +7,8 @@ Thanks for wanting to help. nami is in alpha, so the most useful things right no
   your last ten changes and your nami files, secrets left out) and asks before
   sending. Or open an issue with what you did, what happened and
   `nami --version`.
-- **Ideas and questions.** Open an issue, or email hi@shiolabs.dev.
+- **Ideas.** Post one in [Ideas](https://github.com/shiolabs/nami/discussions/categories/ideas), where others vote for it. A request you want built: [open one](https://github.com/shiolabs/nami/issues/new/choose), or give an existing one a 👍. The [Roadmap](https://github.com/orgs/shiolabs/projects/1) shows where each stands.
+- **Questions.** Open an issue, or email hi@shiolabs.dev.
 - **Security problems.** Don't open an issue; see [SECURITY.md](SECURITY.md).
 - **An app that isn't in nixpkgs.** Send its recipe:
   [packaging/apps/README.md](packaging/apps/README.md) says how.
