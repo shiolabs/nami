@@ -234,6 +234,9 @@ fn chown_tree(path: &Path, uid: u32, gid: u32) -> Result<()> {
 /// home or on other disks; the network only for a download (checked against its hash
 /// after); no app opened, no launchd job, no sudo. The rest of macOS as it is: a step
 /// uses its programs (/usr/bin/xcrun, the SDK) as Nix's own builds on a Mac do.
+/// What a step may do. It writes only to its folder, and to the one file name Lua's own
+/// temporary files have (os.tmpname: /tmp/lua_XXXXXX, built into Lua; LuaRocks reads every
+/// command's output through one).
 fn profile(top: &[&Path], network: bool) -> String {
     let q = |p: &Path| format!("(subpath \"{}\")", p.display().to_string().replace('\\', "\\\\").replace('"', "\\\""));
     let top = top.iter().map(|p| q(p)).collect::<Vec<_>>().join(" ");
@@ -243,6 +246,7 @@ fn profile(top: &[&Path], network: bool) -> String {
 {net}
 (deny file-write*)
 (allow file-write* {top} (literal \"/dev/null\") (literal \"/dev/zero\") (literal \"/dev/tty\") (literal \"/dev/dtracehelper\") (regex #\"^/dev/fd/\"))
+(allow file-write* (regex #\"^(/private)?/tmp/lua_[A-Za-z0-9]+$\"))
 (deny file-read* (subpath \"/Users\") (subpath \"/Volumes\") (subpath \"/private/var/root\"))
 (allow file-read* {top})
 (allow file-read-metadata)
@@ -309,6 +313,8 @@ mod tests {
         let p = profile(&[Path::new("/nix/b1f3e"), Path::new("/System/Volumes/Data/nami/nix/b1f3e")], false);
         assert!(p.contains("(deny network*)") && p.contains("(deny file-write*)\n(allow file-write* (subpath \"/nix/b1f3e\") (subpath \"/System/Volumes/Data/nami/nix/b1f3e\")"));
         assert!(p.contains("(deny file-read* (subpath \"/Users\")") && p.contains("/usr/bin/sudo"));
+        // Lua's temporary files, nothing else of /tmp.
+        assert!(p.contains("(allow file-write* (regex #\"^(/private)?/tmp/lua_[A-Za-z0-9]+$\"))"));
         // A download has the network.
         assert!(!profile(&[Path::new("/x")], true).contains("network"));
     }

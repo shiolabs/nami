@@ -52,21 +52,78 @@ pub fn shipped_lock(crate_gz: &[u8]) -> Result<Option<String>> {
     Ok(found)
 }
 
+/// A version's numbers, for comparing (`1.96` is 1.96.0); None for a pre-release.
+fn numbers(v: &str) -> Option<Vec<u64>> {
+    if v.contains('-') {
+        return None;
+    }
+    let mut n: Vec<u64> = v.split('+').next()?.split('.').map(|p| p.parse().ok()).collect::<Option<_>>()?;
+    n.resize(3, 0);
+    Some(n)
+}
+
+/// The Rust each version needs (`rust_version` in the sparse index), by version.
+fn rust_needed(text: &str, version: &str) -> Option<String> {
+    text.lines().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()).find(|v| v["vers"].as_str() == Some(version)).and_then(|v| v["rust_version"].as_str().map(String::from))
+}
+
+/// The newest version that isn't a pre-release or yanked and builds with Rust `rust` (its
+/// `rust_version` no newer).
+pub fn newest_for(text: &str, rust: &[u64]) -> Option<String> {
+    text.lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter(|v| !v["yanked"].as_bool().unwrap_or(false))
+        .filter_map(|v| {
+            let vers = v["vers"].as_str()?.to_string();
+            let n = numbers(&vers)?;
+            let fits = v["rust_version"].as_str().and_then(numbers).is_none_or(|need| need.as_slice() <= rust);
+            fits.then_some((n, vers))
+        })
+        .max_by(|a, b| a.0.cmp(&b.0))
+        .map(|(_, v)| v)
+}
+
+/// The catalog's Rust: its version, as numbers and as said.
+fn catalog_rust(cx: &Cx) -> Option<(Vec<u64>, String)> {
+    let name = cx.index.get("rustc").ok()?.name.clone();
+    let said = name.rsplit('-').next()?.to_string();
+    Some((numbers(&said)?, said))
+}
+
 pub fn resolve(cx: &Cx, spec: &Spec) -> Result<Resolved> {
     let store = cx.store;
+    let index = super::get_text(store, &format!("{INDEX}/{}", index_path(&spec.name)))?.with_context(|| format!("crates.io has no crate called {}", spec.name))?;
+    let rust = catalog_rust(cx);
+    let mut notes = Vec::new();
     let version = match &spec.version {
         Some(v) => v.clone(),
-        None => newest(store, &spec.name)?,
+        None => {
+            let newest = newest(store, &spec.name)?;
+            match &rust {
+                // The newest the catalog's Rust builds: an older one when the newest needs a newer Rust.
+                Some((r, said)) => match newest_for(&index, r) {
+                    Some(v) if v != newest => {
+                        let need = rust_needed(&index, &newest).unwrap_or_default();
+                        notes.push(format!("{} {newest} needs Rust {need}, and nixpkgs here has Rust {said}: nami builds {v}, the newest it can", spec.name));
+                        v
+                    }
+                    Some(v) => v,
+                    None => bail!("every version of {} needs a newer Rust than nixpkgs here has ({said})", spec.name),
+                },
+                None => newest,
+            }
+        }
     };
-    let index = super::get_text(store, &format!("{INDEX}/{}", index_path(&spec.name)))?.with_context(|| format!("crates.io has no crate called {}", spec.name))?;
     let (sum, yanked) = index_entry(&index, &version).with_context(|| format!("crates.io has no {} {version}", spec.name))?;
     ensure!(!yanked, "{} {version} is yanked on crates.io (taken back by its authors)", spec.name);
+    if let (Some((r, said)), Some(need)) = (&rust, rust_needed(&index, &version)) {
+        ensure!(numbers(&need).is_none_or(|n| n.as_slice() <= r.as_slice()), "{} {version} needs Rust {need}, and nixpkgs here has Rust {said}; an older version builds (crates:{}@<version>)", spec.name, spec.name);
+    }
     let url = crate_url(&spec.name, &version);
     let mut data = Vec::new();
     store.http().get(&url).call().map_err(|e| anyhow::anyhow!("fetching {url}: {e}"))?.into_reader().take(1 << 30).read_to_end(&mut data)?;
     let got = crate::prefetch::hex(&<sha2::Sha256 as sha2::Digest>::digest(&data));
     ensure!(got == sum, "{url} isn't the crate crates.io's index names (its sha256 is {got}, not {sum})");
-    let mut notes = Vec::new();
     let lock = match shipped_lock(&data)? {
         Some(l) => l,
         None => {
@@ -184,6 +241,24 @@ mod tests {
         assert_eq!(index_entry(&text, "1.0.1"), Some(("b".repeat(64), false)));
         assert_eq!(index_entry(&text, "1.0.0").map(|e| e.1), Some(true));
         assert_eq!(index_entry(&text, "2.0.0"), None);
+    }
+
+    #[test]
+    fn the_newest_this_rust_builds() {
+        let text = [
+            r#"{"name":"x","vers":"1.0.0","cksum":"a","yanked":false}"#,
+            r#"{"name":"x","vers":"1.1.0","cksum":"a","yanked":false,"rust_version":"1.80"}"#,
+            r#"{"name":"x","vers":"1.2.0","cksum":"a","yanked":true,"rust_version":"1.80"}"#,
+            r#"{"name":"x","vers":"2.0.0-rc.1","cksum":"a","yanked":false,"rust_version":"1.80"}"#,
+            r#"{"name":"x","vers":"1.10.0","cksum":"a","yanked":false,"rust_version":"1.96"}"#,
+        ]
+        .join("\n");
+        assert_eq!(newest_for(&text, &[1, 96, 0]).as_deref(), Some("1.10.0"));
+        assert_eq!(newest_for(&text, &[1, 95, 0]).as_deref(), Some("1.1.0"));
+        assert_eq!(newest_for(&text, &[1, 70, 0]).as_deref(), Some("1.0.0"));
+        assert_eq!(rust_needed(&text, "1.10.0").as_deref(), Some("1.96"));
+        assert_eq!(numbers("1.96"), Some(vec![1, 96, 0]));
+        assert_eq!(numbers("2.0.0-rc.1"), None);
     }
 
     #[test]
