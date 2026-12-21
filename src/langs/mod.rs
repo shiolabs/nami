@@ -602,33 +602,43 @@ pub(crate) fn item(lang: Lang, name: &str, version: &str, description: Option<St
 /// Set while a search looks up names in passing: then a registry gets one short try.
 static QUICK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// A registry's answer, as JSON.
-pub(crate) fn get_json(store: &Store, url: &str) -> Result<Option<serde_json::Value>> {
+/// A registry's answer, as text (None: it has no such thing), with `accept` as the Accept
+/// header when given. An answer that can't be had, or breaks off as it's read, is asked for
+/// again twice; a search's quick look (QUICK) asks once, briefly.
+pub(crate) fn fetch_text(store: &Store, url: &str, accept: Option<&str>, wait: u64) -> Result<Option<String>> {
     let quick = QUICK.load(std::sync::atomic::Ordering::Relaxed);
     let mut tries = if quick { 2 } else { 0 };
+    let wait = if quick { 4 } else { wait };
     loop {
-        match store.http().get(url).timeout(std::time::Duration::from_secs(if quick { 4 } else { 20 })).call() {
-            Ok(r) => {
-                let text = r.into_string()?;
-                return Ok(Some(serde_json::from_str(&text).with_context(|| format!("reading {url}"))?));
-            }
-            Err(crate::net::Error::Status(404 | 410, _)) => return Ok(None),
-            Err(crate::net::Error::Transport(_)) if tries < 2 => {
-                tries += 1;
-                std::thread::sleep(std::time::Duration::from_secs(2 * tries));
-            }
-            Err(e) => bail!("asking {url}: {e}"),
+        let mut req = store.http().get(url).timeout(std::time::Duration::from_secs(wait));
+        if let Some(a) = accept {
+            req = req.set("Accept", a);
         }
+        let failed = match req.call() {
+            Ok(r) => match r.into_string() {
+                Ok(text) => return Ok(Some(text)),
+                Err(e) => anyhow!("reading {url}: {e}"),
+            },
+            Err(crate::net::Error::Status(404 | 410, _)) => return Ok(None),
+            Err(e @ crate::net::Error::Transport(_)) => anyhow!("asking {url}: {e}"),
+            Err(e) => bail!("asking {url}: {e}"),
+        };
+        if tries >= 2 {
+            return Err(failed);
+        }
+        tries += 1;
+        std::thread::sleep(std::time::Duration::from_secs(2 * tries));
     }
+}
+
+/// A registry's answer, as JSON.
+pub(crate) fn get_json(store: &Store, url: &str) -> Result<Option<serde_json::Value>> {
+    fetch_text(store, url, None, 20)?.map(|t| serde_json::from_str(&t).with_context(|| format!("reading {url}"))).transpose()
 }
 
 /// A registry's answer, as text.
 pub(crate) fn get_text(store: &Store, url: &str) -> Result<Option<String>> {
-    match store.http().get(url).timeout(std::time::Duration::from_secs(30)).call() {
-        Ok(r) => Ok(Some(r.into_string()?)),
-        Err(crate::net::Error::Status(404 | 410, _)) => Ok(None),
-        Err(e) => Err(anyhow!("asking {url}: {e}")),
-    }
+    fetch_text(store, url, None, 30)
 }
 
 /// `q`'s matches in `lang`'s registry, most fitting first.

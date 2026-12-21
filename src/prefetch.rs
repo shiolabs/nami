@@ -133,22 +133,29 @@ fn tree_key(name: &str, items: &[Item]) -> Option<String> {
     Some(hex(&h.finalize()))
 }
 
+/// `url` into `dest`. One that can't be had, or breaks off as it's read, is fetched again twice.
 fn download(store: &Store, url: &str, dest: &Path) -> Result<()> {
     crate::say!("fetching {url}");
     let mut tries = 0;
-    let response = loop {
-        match store.http().get(url).call() {
-            Err(crate::net::Error::Transport(e)) if tries < 2 => {
-                tries += 1;
-                crate::say!("fetching {url}: {e}; again in {}s", 2 * tries);
-                std::thread::sleep(std::time::Duration::from_secs(2 * tries));
+    loop {
+        let failed = match store.http().get(url).call() {
+            Ok(response) => {
+                let mut f = fs::File::create(dest)?;
+                match std::io::copy(&mut response.into_reader().take(4 << 30), &mut f) {
+                    Ok(_) => return Ok(()),
+                    Err(e) => format!("downloading {url}: {e}"),
+                }
             }
-            r => break r.map_err(|e| anyhow!("fetching {url}: {e}"))?,
+            Err(e @ crate::net::Error::Transport(_)) => format!("fetching {url}: {e}"),
+            Err(e) => bail!("fetching {url}: {e}"),
+        };
+        if tries >= 2 {
+            bail!("{failed}");
         }
-    };
-    let mut f = fs::File::create(dest)?;
-    std::io::copy(&mut response.into_reader().take(4 << 30), &mut f).with_context(|| format!("downloading {url}"))?;
-    Ok(())
+        tries += 1;
+        crate::say!("{failed}; again in {}s", 2 * tries);
+        std::thread::sleep(std::time::Duration::from_secs(2 * tries));
+    }
 }
 
 /// One file into `dest`: its local copy, else your keep's by its sha256, else fetched. Held to

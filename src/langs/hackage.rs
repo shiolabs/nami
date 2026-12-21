@@ -10,7 +10,7 @@
 
 use std::collections::BTreeSet;
 
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{ensure, Context, Result};
 
 use super::{host_command, run_host, Cx, Job, Lang, Resolved, Scratch, Spec};
 use crate::prefetch::{Check, File};
@@ -19,11 +19,7 @@ pub const SITE: &str = "https://hackage.haskell.org";
 
 /// A Hackage answer as JSON (Hackage says HTML unless asked for JSON).
 fn get_json(store: &crate::store::Store, url: &str) -> Result<Option<serde_json::Value>> {
-    match store.http().get(url).set("Accept", "application/json").timeout(std::time::Duration::from_secs(30)).call() {
-        Ok(r) => Ok(Some(serde_json::from_str(&r.into_string()?).with_context(|| format!("reading {url}"))?)),
-        Err(crate::net::Error::Status(404 | 410, _)) => Ok(None),
-        Err(e) => bail!("asking {url}: {e}"),
-    }
+    super::fetch_text(store, url, Some("application/json"), 30)?.map(|t| serde_json::from_str(&t).with_context(|| format!("reading {url}"))).transpose()
 }
 
 /// A tarball's address, and its .cabal revision's.

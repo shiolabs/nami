@@ -424,7 +424,8 @@ for spec in "$set"/*.rockspec; do
 done
 luarocks-admin make-manifest $NIX_BUILD_TOP/server >/dev/null
 tree="$out/lib/luarocks"
-luarocks --tree "$tree" --only-server $NIX_BUILD_TOP/server install --no-doc "$NAMI_ROCK" "$NAMI_VERSION"
+# The build environment's C compiler (LuaRocks says gcc, which a Mac's isn't).
+luarocks --tree "$tree" --only-server $NIX_BUILD_TOP/server install --no-doc "$NAMI_ROCK" "$NAMI_VERSION" CC="${CC:-cc}" LD="${CC:-cc}"
 lua - "$tree/lib/luarocks/rocks-$NAMI_LUA/$NAMI_ROCK/$NAMI_VERSION/rock_manifest" > $NIX_BUILD_TOP/.programs <<'EOF'
 local e = {}
 assert(loadfile(arg[1], "t", e))()
