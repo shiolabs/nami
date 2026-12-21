@@ -230,7 +230,8 @@ approve() {
   nami install "$1" </dev/null > "$work/ask.log" 2>&1 && { cat "$work/ask.log" >> "$work/langs2.log"; return 0; }
   a=$(grep -o "$1#approved=[^ ]*" "$work/ask.log" | head -1)
   [ -n "$a" ] || { cat "$work/ask.log"; fail "$1 wasn't installed"; }
-  nami install --yes "$a" 2>&1 | tee -a "$work/langs2.log"
+  nami install --yes "$a" > "$work/ask.log" 2>&1 || { cat "$work/ask.log"; fail "$1 wasn't installed"; }
+  cat "$work/ask.log" >> "$work/langs2.log"
 }
 for e in crates:ripgrep gem:lolcat dotnet:csharpier hackage:hello luarocks:luacheck; do approve "$e"; done
 ! grep -q "provided twice\|conflicts, keeping" "$work/langs2.log" 2>/dev/null || fail "two tools' files met in the profile"

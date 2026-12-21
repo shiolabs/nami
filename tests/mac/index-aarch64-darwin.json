@@ -360,5 +360,29 @@
       "man": "/nix/store/anr2jsy7gxz1x4mw9sak97y80a46zyq1-dotnet-runtime-wrapped-10.0.15-man",
       "out": "/nix/store/sg4png08zdy4mx8lz6127njyfzds4qlq-dotnet-runtime-wrapped-10.0.15"
     }
+  },
+  "pcre2": {
+    "description": "Perl Compatible Regular Expressions",
+    "homepage": "https://www.pcre.org/",
+    "license": "BSD-3-Clause",
+    "name": "pcre2-10.49",
+    "outputs": {
+      "bin": "/nix/store/scvy58g6r5936xpqcqdcmzhh7v4nb7vy-pcre2-10.49-bin",
+      "dev": "/nix/store/70c07sair4pam5lhiyzdcrrxhlzly01v-pcre2-10.49-dev",
+      "devdoc": "/nix/store/xsi0czjjn9b4z44q2dgjm5lc8ka0y02h-pcre2-10.49-devdoc",
+      "doc": "/nix/store/a57z2vn7c1q1yf9wqyn012bcqzgz7yh7-pcre2-10.49-doc",
+      "man": "/nix/store/7gjjbdkp9zwrx9njl7yj5b7d3qkxf999-pcre2-10.49-man",
+      "out": "/nix/store/xbh398akaqrc1mzrypipx5wy0cdl8qbj-pcre2-10.49"
+    }
+  },
+  "bundler": {
+    "description": "Manage your Ruby application's gem dependencies",
+    "homepage": "https://bundler.io",
+    "license": "MIT",
+    "mainProgram": "bundler",
+    "name": "bundler-2.7.2",
+    "outputs": {
+      "out": "/nix/store/h5yh1sppmxf81jj8nygqhbcyi629csd9-bundler-2.7.2"
+    }
   }
 }
