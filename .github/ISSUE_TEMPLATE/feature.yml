@@ -2,6 +2,10 @@ name: Idea or request
 description: Something nami should do, or an app that should work better
 labels: [enhancement]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        **Search the open requests first.** If yours is there, give it a 👍: we build the most-wanted first. Every request is on the public [Roadmap](https://github.com/orgs/shiolabs/projects/1), with where it stands.
   - type: textarea
     id: want
     attributes:
