@@ -1,1 +1,8 @@
 blank_issues_enabled: true
+contact_links:
+  - name: An idea, not a request yet
+    url: https://github.com/shiolabs/nami/discussions/categories/ideas
+    about: Share it in Ideas, where others can vote for it. The most-wanted become requests on the Roadmap.
+  - name: The Roadmap
+    url: https://github.com/orgs/shiolabs/projects/1
+    about: Every request for nami and namiOS, and where it stands
