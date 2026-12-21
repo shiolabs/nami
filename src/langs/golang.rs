@@ -57,7 +57,7 @@ pub fn resolve(cx: &Cx, spec: &Spec) -> Result<Resolved> {
     Ok(Resolved { version, files, count, local, scratch: Some(scratch), ..Default::default() })
 }
 
-const SCRIPT: &str = r#"export HOME=/build/home GOPATH=/build/go GOMODCACHE=/build/go/mod GOCACHE=/build/go-cache
+const SCRIPT: &str = r#"export HOME=$NIX_BUILD_TOP/home GOPATH=$NIX_BUILD_TOP/go GOMODCACHE=$NIX_BUILD_TOP/go/mod GOCACHE=$NIX_BUILD_TOP/go-cache
 export GOPROXY="file://$set" GOSUMDB=off GONOSUMDB='*' GOTOOLCHAIN=local CGO_ENABLED=0 GOFLAGS=-trimpath
 GOBIN="$out/bin" go install -ldflags='-s -w' "$NAMI_PACKAGE@$NAMI_VERSION"
 "#;
@@ -73,6 +73,8 @@ pub fn build(cx: &Cx, spec: &Spec, r: &Resolved) -> Result<String> {
     job.env.insert("set".into(), set);
     job.env.insert("NAMI_PACKAGE".into(), spec.name.clone());
     job.env.insert("NAMI_VERSION".into(), r.version.clone());
+    // Go's linker signs a Mac's programs; strip would undo that (-s -w strips them already).
+    job.strip = !crate::index::MAC;
     job.run(cx)
 }
 

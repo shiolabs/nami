@@ -56,11 +56,39 @@ fn arch() -> &'static str {
     }
 }
 
+/// This Mac's macOS version (None on Linux), asked once.
+fn macos() -> Option<(u32, u32)> {
+    static V: std::sync::OnceLock<Option<(u32, u32)>> = std::sync::OnceLock::new();
+    *V.get_or_init(crate::casks::macos_version)
+}
+
+/// Whether a wheel's platform tag runs here: Linux's (manylinux, linux) for this processor; on
+/// a Mac (`mac`: its macOS version), macOS's for this processor (or both, universal2) and a
+/// macOS no newer than this one.
+pub fn platform_fits(tag: &str, mac: Option<(u32, u32)>, arch: &str) -> bool {
+    if tag == "any" {
+        return true;
+    }
+    let Some(here) = mac else {
+        return (tag.starts_with("manylinux") || tag.starts_with("linux_")) && tag.ends_with(arch);
+    };
+    let Some(rest) = tag.strip_prefix("macosx_") else { return false };
+    let mut parts = rest.splitn(3, '_');
+    let (Some(major), Some(minor), Some(cpu)) = (parts.next(), parts.next(), parts.next()) else { return false };
+    let (Ok(major), Ok(minor)) = (major.parse::<u32>(), minor.parse::<u32>()) else { return false };
+    let cpus: &[&str] = if arch == "aarch64" { &["arm64", "universal2"] } else { &["x86_64", "intel", "universal2", "universal"] };
+    cpus.contains(&cpu) && (major, minor) <= here
+}
+
 /// How well a wheel fits: None when it's for another kind of computer; else higher for one
 /// built for this one (its own platform, then CPython's ABI, then the stable ABI).
 pub fn wheel_score(file: &str) -> Option<i32> {
+    wheel_score_on(file, macos(), arch())
+}
+
+fn wheel_score_on(file: &str, mac: Option<(u32, u32)>, arch: &str) -> Option<i32> {
     let (py, abi, plat) = wheel_tags(file)?;
-    let plat_ok = plat.iter().any(|p| p == "any" || ((p.starts_with("manylinux") || p.starts_with("linux_")) && p.ends_with(arch())));
+    let plat_ok = plat.iter().any(|p| platform_fits(p, mac, arch));
     if !plat_ok || !py.iter().any(|p| p.starts_with("py3") || p.starts_with("cp3") || p == "py2.py3") {
         return None;
     }
@@ -148,11 +176,11 @@ pub fn resolve(cx: &Cx, spec: &Spec) -> Result<Resolved> {
 }
 
 /// The venv's builder: wheels in by their names, installed offline, the package's programs linked.
-const SCRIPT: &str = r#"export HOME=/build/home UV_CACHE_DIR=/build/uv-cache UV_PYTHON_DOWNLOADS=never UV_NO_CONFIG=1
+const SCRIPT: &str = r#"export HOME=$NIX_BUILD_TOP/home UV_CACHE_DIR=$NIX_BUILD_TOP/uv-cache UV_PYTHON_DOWNLOADS=never UV_NO_CONFIG=1
 mkdir -p "$HOME" "$out/bin"
 "$NAMI_PYTHON" -m venv --without-pip "$out/venv"
 uv pip install --python "$out/venv/bin/python" --offline --no-deps --no-index --no-cache --link-mode copy --compile-bytecode "$set"/*.whl
-"$out/venv/bin/python" - "$NAMI_PACKAGE" > /build/.programs <<'EOF'
+"$out/venv/bin/python" - "$NAMI_PACKAGE" > $NIX_BUILD_TOP/.programs <<'EOF'
 import sys, importlib.metadata as m
 d = m.distribution(sys.argv[1])
 names = set()
@@ -166,13 +194,13 @@ for f in d.files or []:
 for n in sorted(names):
     print(n)
 EOF
-if [ ! -s /build/.programs ]; then
+if [ ! -s $NIX_BUILD_TOP/.programs ]; then
   echo "nami: $NAMI_PACKAGE has no programs to run (no console scripts): it's a library"
   exit 1
 fi
 while IFS= read -r p; do
   ln -s "../venv/bin/$p" "$out/bin/$p"
-done < /build/.programs
+done < $NIX_BUILD_TOP/.programs
 "#;
 
 pub fn build(cx: &Cx, spec: &Spec, r: &Resolved) -> Result<String> {
@@ -245,12 +273,30 @@ mod tests {
         assert!(wheel_score(&native).unwrap() > wheel_score(&abi3).unwrap());
         assert!(wheel_score(&abi3).unwrap() > wheel_score(any).unwrap());
         assert_eq!(wheel_score("x-1.0-cp314-cp314-win_amd64.whl"), None);
-        assert_eq!(wheel_score("x-1.0-cp314-cp314-macosx_11_0_arm64.whl"), None);
+        assert_eq!(wheel_score_on("x-1.0-cp314-cp314-macosx_11_0_arm64.whl", None, "aarch64"), None);
         assert_eq!(wheel_score("x-1.0-py2-none-any.whl"), None);
         assert_eq!(wheel_score("x-1.0.tar.gz"), None);
         assert_eq!(wheel_tags("ruff-0.17.6-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl").unwrap().2, ["manylinux_2_17_x86_64", "manylinux2014_x86_64"]);
         // A build tag (the sixth part) is read past.
         assert_eq!(wheel_tags("x-1.0-1-py3-none-any.whl").unwrap().0, ["py3"]);
+    }
+
+    #[test]
+    fn a_macs_wheels() {
+        let mac = Some((14, 5));
+        let score = |f: &str, arch| wheel_score_on(f, mac, arch);
+        assert!(score("x-1.0-cp313-cp313-macosx_11_0_arm64.whl", "aarch64").is_some());
+        assert!(score("x-1.0-cp313-cp313-macosx_10_13_universal2.whl", "aarch64").is_some());
+        assert!(score("x-1.0-cp313-cp313-macosx_10_13_universal2.whl", "x86_64").is_some());
+        assert!(score("x-1.0-cp313-cp313-macosx_10_9_x86_64.whl", "x86_64").is_some());
+        assert_eq!(score("x-1.0-cp313-cp313-macosx_10_9_x86_64.whl", "aarch64"), None);
+        assert_eq!(score("x-1.0-cp313-cp313-macosx_11_0_arm64.whl", "x86_64"), None);
+        // Built for a newer macOS than this one.
+        assert_eq!(score("x-1.0-cp313-cp313-macosx_15_0_arm64.whl", "aarch64"), None);
+        assert!(score("x-1.0-cp313-cp313-macosx_14_0_arm64.whl", "aarch64").is_some());
+        assert_eq!(score("x-1.0-cp313-cp313-manylinux_2_28_aarch64.whl", "aarch64"), None);
+        assert!(score("x-1.0-py3-none-any.whl", "aarch64").is_some());
+        assert!(score("x-1.0-cp313-cp313-macosx_11_0_arm64.whl", "aarch64") > score("x-1.0-py3-none-any.whl", "aarch64"));
     }
 
     #[test]

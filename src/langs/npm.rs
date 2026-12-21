@@ -52,8 +52,8 @@ const p = require(process.argv[1] + "/package.json");
 let b = p.bin;
 if (typeof b === "string") b = { [p.name.split("/").pop()]: b };
 for (const [k, v] of Object.entries(b || {})) console.log(k + "\t" + v);
-' "$pkg" > /build/.bins
-if [ ! -s /build/.bins ]; then
+' "$pkg" > $NIX_BUILD_TOP/.bins
+if [ ! -s $NIX_BUILD_TOP/.bins ]; then
   echo "nami: $NAMI_PACKAGE has no programs to run (its package.json names no bin): it's a library"
   exit 1
 fi
@@ -63,7 +63,7 @@ while IFS=$'\t' read -r name target; do
   name=${name##*/}
   chmod +x "$pkg/$target"
   ln -sf "../lib/node_modules/$NAMI_PACKAGE/$target" "$out/bin/$name"
-done < /build/.bins
+done < $NIX_BUILD_TOP/.bins
 "#;
 
 pub fn build(cx: &Cx, spec: &Spec, r: &Resolved) -> Result<String> {
@@ -87,7 +87,7 @@ pub fn build(cx: &Cx, spec: &Spec, r: &Resolved) -> Result<String> {
         elves.add_tar_gz(&fs::read(cx.store.phys(&set).join(&i.rel))?).with_context(|| format!("reading {}", i.file.url))?;
     }
     let libs = crate::prefetch::libraries(cx.store, cx.index, &what, &elves)?;
-    let script = format!("export HOME=/build/home root=\"$out/lib\"\n{}{BINS}", crate::prefetch::NPM_TREE_SH);
+    let script = format!("export HOME=$NIX_BUILD_TOP/home root=\"$out/lib\"\n{}{BINS}", crate::prefetch::NPM_TREE_SH);
     let mut job = Job::new(&format!("npm-{}", spec.short()), &r.version, &script);
     job.tools = vec!["nodejs".into()];
     // Node.js on the programs' #! lines (patchShebangs finds it among these).

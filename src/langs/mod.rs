@@ -16,7 +16,7 @@
 //! - Where the registry's code runs as it's built (a crate's build scripts and macros, a gem's
 //!   native extension, Template Haskell and Setup.hs, a rock's Makefile or commands),
 //!   `nami install` says so and asks first. npm's install scripts never run.
-//! - Built on Linux; building isn't on Macs yet.
+//! - Built on Linux; on a Mac, PyPI's, npm's and Go's, in its own sandbox (src/mac_build.rs).
 
 pub mod crates;
 pub mod gem;
@@ -105,6 +105,11 @@ impl Lang {
             Lang::Hackage => "hackage:hlint",
             Lang::Luarocks => "luarocks:luacheck",
         }
+    }
+
+    /// Whether a Mac builds its packages.
+    pub fn on_a_mac(self) -> bool {
+        matches!(self, Lang::Pypi | Lang::Npm | Lang::Go)
     }
 
     /// Whether the registry's code can run as its packages are built, so `nami install` may
@@ -200,11 +205,11 @@ pub fn parse(entry: &str) -> Option<Spec> {
     Some(Spec { lang, name: name.to_string(), version: version.map(String::from) })
 }
 
-/// Linux only: nami's build sandbox isn't on Macs yet.
+/// Built on Linux; on a Mac, PyPI's, npm's and Go's (the others aren't on Macs yet).
 pub fn here(lang: Lang) -> Result<()> {
     ensure!(
-        cfg!(target_os = "linux"),
-        "{}'s packages are built by nami on this computer, and building isn't on Macs yet; nothing was installed",
+        !crate::index::MAC || lang.on_a_mac(),
+        "{}'s packages are built by nami on this computer, and building them isn't on Macs yet (PyPI's, npm's and Go's are); nothing was installed",
         lang.registry()
     );
     Ok(())

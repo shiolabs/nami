@@ -294,7 +294,8 @@ fn for_here(data: &[u8], l: &crate::elf::Linking) -> bool {
 impl Elves {
     /// File `rel` (its contents `data`), if it's an ELF program or library.
     pub fn add(&mut self, rel: &str, data: &[u8]) {
-        if data.len() < 64 || &data[..4] != b"\x7fELF" {
+        // A Mac's programs are Mach-O: an ELF file in a package is another computer's.
+        if crate::index::MAC || data.len() < 64 || &data[..4] != b"\x7fELF" {
             return;
         }
         let Some(l) = crate::elf::linking(data) else { return };
@@ -385,6 +386,9 @@ fn normalize(p: &str) -> String {
 /// can't be found where it looks (its RUNPATH, `$ORIGIN`), glibc's aside: (library, the file
 /// that needs it). Empty: everything resolves.
 pub fn unresolved(store: &Store, out: &str) -> Result<Vec<(String, String)>> {
+    if crate::index::MAC {
+        return Ok(Vec::new());
+    }
     let root = store.phys(out);
     let mut missing = Vec::new();
     let mut stack = vec![root.clone()];
@@ -663,7 +667,7 @@ pub const NPM_TREE_SH: &str = r#"while IFS=$'\t' read -r rel place; do
   d="$root/$place"
   mkdir -p "$d"
   tar -xzf "$set/$rel" -C "$d" --strip-components=1 --no-same-owner --no-same-permissions --warning=no-unknown-keyword
-done < /build/.npm
+done < $NIX_BUILD_TOP/.npm
 chmod -R u+w,a+rX "$root"
 "#;
 

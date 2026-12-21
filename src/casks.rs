@@ -201,7 +201,7 @@ impl Platform {
     }
 }
 
-fn macos_version() -> Option<(u32, u32)> {
+pub fn macos_version() -> Option<(u32, u32)> {
     if !crate::index::MAC {
         return None;
     }

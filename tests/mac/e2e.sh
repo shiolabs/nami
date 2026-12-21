@@ -195,6 +195,30 @@ if [ -d "$here/drvs-$system" ]; then
   ! command -v agy >/dev/null || fail "agy is still in PATH"
 fi
 
+# PyPI's, npm's and Go's packages: resolved here, built in the Mac's build sandbox with no
+# network, each program run. ruff's and esbuild's are Mach-O programs from their makers (a
+# macOS wheel, an npm package for this Mac); black's a venv of a few wheels; Go's compiled.
+step "nami install pypi:ruff pypi:black npm:prettier npm:esbuild go:golang.org/x/example/hello (built here)"
+nami install pypi:ruff pypi:black npm:prettier npm:esbuild go:golang.org/x/example/hello 2>&1 | tee "$work/langs.log"
+hash -r
+for p in ruff black prettier esbuild hello; do ours "$p"; done
+ruff --version || fail "ruff doesn't run"
+black --version || fail "black doesn't run"
+printf 'x = ( 1, )\n' > "$work/fmt.py"
+black -q "$work/fmt.py" && grep -q '^x = (1,)$' "$work/fmt.py" || fail "black didn't format"
+prettier --version || fail "prettier doesn't run"
+esbuild --version || fail "esbuild doesn't run"
+hello | grep -qi hello || fail "Go's hello doesn't run"
+for p in ruff esbuild hello; do
+  real=$(readlink -f "$(command -v "$p")")
+  case $p in esbuild) real=$(find "$(dirname "$real")/../.." -path '*/@esbuild/darwin-*/bin/esbuild' 2>/dev/null | head -1); [ -n "$real" ] || fail "no esbuild for this Mac in its node_modules" ;; esac
+  [ -z "$real" ] || codesign --verify "$real" || fail "$p isn't signed ($real)"
+done
+! ls -d /nix/b???? 2>/dev/null || fail "a build folder was left in /nix"
+nami remove pypi:ruff pypi:black npm:prettier npm:esbuild go:golang.org/x/example/hello
+hash -r
+for p in ruff black prettier esbuild hello; do gone "$p" "removed"; done
+
 step "nami install ripgrep jq (as $(id -un), through the daemon)"
 nami install ripgrep jq
 hash -r

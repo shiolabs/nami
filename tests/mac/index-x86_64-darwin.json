@@ -138,5 +138,27 @@
     "description": "Tiny menu bar calendar",
     "homepage": "https://www.mowglii.com/itsycal/",
     "license": "MIT"
+  },
+  "uv": {
+    "description": "Extremely fast Python package installer and resolver, written in Rust",
+    "homepage": "https://github.com/astral-sh/uv",
+    "license": "Apache-2.0",
+    "mainProgram": "uv",
+    "name": "uv-0.11.21",
+    "outputs": {
+      "out": "/nix/store/z3q8d9mmd3ga5m61bfd5kdpy53qdh9nv-uv-0.11.21"
+    }
+  },
+  "cacert": {
+    "description": "Bundle of X.509 certificates of public Certificate Authorities (CA)",
+    "homepage": "https://firefox-source-docs.mozilla.org/security/nss/runbooks/rootstore.html#root-store-consumers",
+    "license": "MPL-2.0",
+    "name": "nss-cacert-3.131.1",
+    "outputs": {
+      "hashed": "/nix/store/jq5gnr5ni6hp4lgfaivhhkhy32p50zgd-nss-cacert-3.131.1-hashed",
+      "out": "/nix/store/ciy46qh8wnkgjix5jwvj6wp1hnryjwfm-nss-cacert-3.131.1",
+      "p11kit": "/nix/store/kf43942i19xlpy5dc1mhzlpl32hx5rnb-nss-cacert-3.131.1-p11kit",
+      "unbundled": "/nix/store/l834482gsxyj7dcd42nvswdd2qcjmcn6-nss-cacert-3.131.1-unbundled"
+    }
   }
 }

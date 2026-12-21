@@ -24,7 +24,7 @@ use std::os::unix::process::CommandExt;
 const STORE_LEN: usize = STORE_DIR.len();
 
 impl Builder<'_> {
-    pub(super) fn sandbox_mac(&self, job: &Job, outputs: &BTreeMap<String, String>, fixed: Option<(&str, &str)>) -> Result<()> {
+    pub(super) fn sandbox_mac(&self, job: &Job, outputs: &BTreeMap<String, String>, fixed: Option<(&str, &str)>, nix_outputs: bool) -> Result<()> {
         ensure!(crate::sys::euid() == 0, "{}: a Mac builds through nami's daemon, as root, which runs the build as nobody", job.name);
         let nobody = crate::sys::account_by_name("nobody").ok_or_else(|| anyhow!("this Mac has no user nobody to build as"))?;
         let closure = self.store.closure(&job.inputs)?;
@@ -33,7 +33,7 @@ impl Builder<'_> {
 
         let top = step_folder()?;
         let alias = top.display().to_string();
-        let result = self.build_in(job, outputs, fixed, &closure, &top, &alias, &nobody);
+        let result = self.build_in(job, outputs, fixed, nix_outputs, &closure, &top, &alias, &nobody);
         if result.is_err() && self.keep_failed {
             crate::say!("build folder kept at {}", top.display());
         } else {
@@ -45,7 +45,7 @@ impl Builder<'_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn build_in(&self, job: &Job, outputs: &BTreeMap<String, String>, fixed: Option<(&str, &str)>, closure: &std::collections::BTreeSet<String>, top: &Path, alias: &str, nobody: &crate::sys::Account) -> Result<()> {
+    fn build_in(&self, job: &Job, outputs: &BTreeMap<String, String>, fixed: Option<(&str, &str)>, nix_outputs: bool, closure: &std::collections::BTreeSet<String>, top: &Path, alias: &str, nobody: &crate::sys::Account) -> Result<()> {
         let build_dir = top.join("build");
         fs::create_dir(&build_dir)?;
         let renames = renames(outputs, alias, &build_dir.display().to_string());
@@ -56,6 +56,13 @@ impl Builder<'_> {
         }
         job.env = job.env.iter().map(|(k, v)| (k.clone(), renamed_env(v, &renames))).collect();
         job.command = job.command.iter().map(|c| renamed_env(c, &renames)).collect();
+        // nami's own builds (a package from PyPI, npm, Go) get their outputs made, as on Linux;
+        // the catalog's make them themselves.
+        if !nix_outputs {
+            for path in outputs.values() {
+                fs::create_dir(top.join(base_name(path)))?;
+            }
+        }
         chown_tree(top, nobody.uid, nobody.gid)?;
 
         // Both of its names: /nix is a link on a Mac (mac_store.rs), and the sandbox may match
