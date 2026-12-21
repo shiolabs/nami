@@ -5,7 +5,7 @@ full notes, the ones the nami app shows in Updates.
 
 ## [0.35.0](docs/releases/0.35.0.md) · 2026-12-21
 
-Tools from PyPI, npm and Go install on macOS: `nami install pypi:ruff`, `npm:prettier`, `go:github.com/charmbracelet/glow`.
+Tools from PyPI, npm and Go install on macOS, like ruff, prettier and glow.
 
 ## [0.34.0](docs/releases/0.34.0.md) · 2026-12-18
 

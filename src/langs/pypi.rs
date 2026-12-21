@@ -80,12 +80,9 @@ pub fn platform_fits(tag: &str, mac: Option<(u32, u32)>, arch: &str) -> bool {
     cpus.contains(&cpu) && (major, minor) <= here
 }
 
-/// How well a wheel fits: None when it's for another kind of computer; else higher for one
-/// built for this one (its own platform, then CPython's ABI, then the stable ABI).
-pub fn wheel_score(file: &str) -> Option<i32> {
-    wheel_score_on(file, macos(), arch())
-}
-
+/// How well a wheel fits on Linux (`mac` None) or a Mac of that macOS, with this processor:
+/// None when it's for another kind of computer; else higher for one built for this one (its
+/// own platform, then CPython's ABI, then the stable ABI).
 fn wheel_score_on(file: &str, mac: Option<(u32, u32)>, arch: &str) -> Option<i32> {
     let (py, abi, plat) = wheel_tags(file)?;
     let plat_ok = plat.iter().any(|p| platform_fits(p, mac, arch));
