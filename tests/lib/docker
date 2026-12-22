@@ -9,7 +9,8 @@ self=$(dirname "$(readlink -f "$0")")
 # there add ?via=test, and namios.dev counts them apart (site/worker.js).
 if [ "${1:-}" = run ]; then shift; set -- run -e NAMI_TEST=1 "$@"; fi
 for d in $(echo "$PATH" | tr : ' '); do
-  [ "$d" = "$self" ] && continue
+  # (By its real name: reached as tests/lib/../lib, this would run itself for ever.)
+  [ "$(readlink -f "$d")" = "$self" ] && continue
   [ -x "$d/docker" ] && exec "$d/docker" "$@"
 done
 base=${XDG_CONFIG_HOME:-$HOME/.config}/nami-tests

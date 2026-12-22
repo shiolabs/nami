@@ -35,6 +35,7 @@ nami search "photo editor" --json         # apps; --all: tools and libraries too
 nami info gimp ripgrep --json             # version, description, homepage, licence, installed or not
 nami versions nodejs --json               # the versions there are
 nami list --json                          # what's installed
+nami state --json                         # the whole computer: both files' changes, packages, services, files, and programs from outside nami
 nami config path                          # which user.nami.yaml is theirs
 nami config --user get --json             # their whole file; or a path: get env.EDITOR --json
 nami config get packages --json --file /etc/nami/system.nami.yaml   # the computer's

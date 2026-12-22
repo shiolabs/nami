@@ -78,6 +78,20 @@ check "undo" "nami undo"
 check "old port again" "sleep 1; get 8080 | grep 'served by nami'"
 check "the nami file restored too" "grep -q 'p 8080' /etc/nami/system.nami"
 
+echo "== a change that breaks the service: back by itself"
+cp /etc/nami/system.nami /tmp/good.nami
+before=$(nami status --json | grep -o '"generation":[0-9]*' | head -1)
+sed -i 's|-p 8080 -h /etc/demo|-p 8080 -h /etc/demo --no-such-flag|' /etc/nami/system.nami
+check_fails "apply fails" "nami apply --json </dev/null"
+check "and says it went back, as data" "grep -q '\"reason\":\"went_back\"' /tmp/out && grep -q '\"failed\":\[\"web.service\"\]' /tmp/out"
+check "the service runs as before" "sleep 1; systemctl is-active web.service && get 8080 | grep 'served by nami'"
+check "on the change before" "[ \"\$(nami status --json | grep -o '\"generation\":[0-9]*' | head -1)\" = '$before' ]"
+check "the file is as written" "grep -q 'no-such-flag' /etc/nami/system.nami"
+check "--keep keeps the broken change" "nami apply --keep </dev/null"
+check "and says so" "grep -q 'Kept anyway' /tmp/out && ! get 8080"
+cp /tmp/good.nami /etc/nami/system.nami
+check "fixed and applied: running again" "nami apply </dev/null && sleep 1 && get 8080 | grep 'served by nami'"
+
 echo "== edited by hand, then managed on"
 echo "hand edit" > /etc/demo/index.html
 check "status says it changed" "nami status | grep 'index.html was changed by hand'"

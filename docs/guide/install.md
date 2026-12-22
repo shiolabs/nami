@@ -367,6 +367,16 @@ To update only when you ask, add one line to system.nami.yaml and run `sudo nami
 
 To update your own apps, see [Update your apps](first-apps.md#update-your-apps).
 
+## Bring what's already installed
+
+Programs you installed with apt, pip, pipx, uv, npm, cargo or Homebrew aren't in your file yet. `nami adopt` installs each with nami and lists it there:
+
+```sh
+nami adopt
+```
+
+See [Bring in programs installed outside nami](changes.md#bring-in-programs-installed-outside-nami).
+
 ## Bring your Nix setup
 
 nami installs from nixpkgs and the same binary cache as Nix, so the packages are the same. You describe them in YAML instead of the Nix language.

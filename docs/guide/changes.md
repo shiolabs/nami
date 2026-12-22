@@ -78,6 +78,19 @@ Undo goes back to the change you made this one from: if you undo, then install s
 
 Undo doesn't change the files in `home/`, or files you link with `source:`. Keep those in git. With [Sync](sync.md#undo-a-sync), `nami sync undo` takes back what a sync changed in `home/`.
 
+### When a change breaks a service
+
+After a change, nami watches the services it started or restarted for a few seconds. If one fails or keeps restarting, nami asks whether to go back to the change before:
+
+```text
+✗ web.service failed after change 13 · its log: journalctl -u web.service
+Go back to change 12? [Y/n]
+```
+
+When nobody can answer (a script, `--json`, the daily update, an agent), it goes back by itself and the command fails with the reason `went_back`. Your file stays as you wrote it: fix it and apply again. `nami apply --keep` keeps the change even so.
+
+A change to system.nami.yaml that leaves the computer without a network goes back the same way. A service that had already failed before the change doesn't count. This needs systemd: a Mac's services aren't watched yet.
+
 
 ## Old changes go by themselves
 
@@ -169,3 +182,32 @@ ada · only you
 ```
 
 nami never throws away a hand edit. When an apply puts its own copy of an `/etc` file back, the edited one is kept as `<file>.nami-backup`.
+
+## Bring in programs installed outside nami
+
+A program installed with `apt install`, `pip install --user`, `pipx`, `uv tool`, `npm install -g`, `cargo install` or, on a Mac, `brew install` isn't in your file, so another computer set up from the file won't have it. `nami status` says when there are some:
+
+```text
+  ○ 3 programs from outside nami: htop (apt), ruff (pip) and prettier (npm) · nami adopt
+```
+
+`nami adopt` installs each with nami from the matching source and lists it in your user.nami.yaml, as `nami install` does:
+
+```sh
+nami adopt
+```
+
+```text
+From outside nami
+  htop 3.3.0-4build2 · apt → htop
+  ruff 0.17.8 · pip → pypi:ruff
+  prettier 3.4.2 · npm → npm:prettier
+✓ Installed htop 3.5.3, pypi:ruff and npm:prettier · in your user.nami.yaml · 240 MB more on disk
+  Undo with nami undo
+The copies from outside are still there. To remove them:
+  sudo apt remove htop
+  pip uninstall ruff
+  npm uninstall -g prettier
+```
+
+`nami adopt htop` brings in only that one, and `nami undo` takes the change back. With `sudo`, they go into the system's system.nami.yaml. Of apt's packages, nami counts those you asked for by name, not the system as it was installed or what they pulled in. A program nami's sources don't have is said and left as it is.

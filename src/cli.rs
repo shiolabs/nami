@@ -118,6 +118,9 @@ pub(crate) enum Command {
         /// Your own file, user.nami.yaml (the default without sudo)
         #[arg(long, conflicts_with_all = ["file", "system"])]
         user: bool,
+        /// Keep the change even if a service it starts fails or the network goes (without it, nami goes back to the change before)
+        #[arg(long)]
+        keep: bool,
         /// Why, in a sentence: kept with the change in `nami history` (NAMI_WHY too)
         #[arg(long, value_name = "REASON")]
         why: Option<String>,
@@ -859,6 +862,36 @@ pub(crate) enum Command {
         /// Yours, from your user.nami.yaml (the default without sudo)
         #[arg(long = "user", alias = "mine")]
         mine: bool,
+    },
+    /// Show the whole computer as data
+    ///
+    /// Both setups, the system's and yours: each one's file, the change in use and who made it,
+    /// its packages with their sources, its services as they run now and the files it wrote.
+    /// Then the programs installed from outside nami. One document, for scripts and agents
+    State {
+        /// Print JSON: {"nami", "os", "system", "user", "outside"}; a setup is {"file", "pending", "change", "made", "by", "packages", "services", "files"}
+        #[arg(long)]
+        json: bool,
+    },
+    /// Bring in programs installed outside nami
+    ///
+    /// What apt was asked for by hand, pip --user's, pipx's and uv's tools, npm -g's, cargo
+    /// install's, and Homebrew's on a Mac: each is installed with nami from the matching source
+    /// and listed in your user.nami.yaml, as `nami install` does (with sudo: in the system's
+    /// system.nami.yaml). The copy from outside stays until you remove it; the command for that
+    /// is printed
+    Adopt {
+        /// Only these, by the names `nami state` lists them under (default: all of them)
+        names: Vec<String>,
+        /// Print JSON: {"ok": true} once it's done; an error as {"error": {"code", "message", "hint"}}
+        #[arg(long)]
+        json: bool,
+        /// Install without asking first (for scripts)
+        #[arg(long, short)]
+        yes: bool,
+        /// Why, in a sentence: kept with the change in `nami history` (NAMI_WHY too)
+        #[arg(long, value_name = "REASON")]
+        why: Option<String>,
     },
     /// Say what put a package, file or service there
     ///

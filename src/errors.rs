@@ -313,6 +313,7 @@ pub const REASONS: &[(&str, Code, &str)] = &[
     ("unfree_blocked", Code::Denied, "A package that isn't free software, where the file says `unfree: false`."),
     ("invalid_file", Code::InvalidFile, "A nami file has problems. `problems` lists each one in the shape of `nami check --json`. `fix` is the first one's."),
     ("invalid_value", Code::InvalidFile, "A nami file has a wrong value, a value of the wrong kind, or YAML that doesn't read."),
+    ("went_back", Code::Failed, "The change was made, then a service it started failed or the network went, so nami went back to the change before. `failed` names the services, `went_back_to` the change. The file is as written."),
 ];
 
 /// The reason by the error's words, as one from the daemon is only text.
@@ -461,6 +462,45 @@ pub fn json() -> bool {
     JSON.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+static KEPT_STDOUT: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+
+/// With --json, a command that only changes something says what it does along the way on
+/// stderr, whoever prints it (this code, or a program it runs): stdout is for its one JSON
+/// value, printed once `stdout_back` has run.
+pub fn stdout_aside() {
+    use std::io::Write;
+    use std::sync::atomic::Ordering::Relaxed;
+    if KEPT_STDOUT.load(Relaxed) >= 0 {
+        return;
+    }
+    let _ = std::io::stdout().flush();
+    // SAFETY: calls on this process's own stdout and stderr; the copy isn't passed to programs it runs.
+    unsafe {
+        let kept = libc::fcntl(1, libc::F_DUPFD_CLOEXEC, 3);
+        if kept >= 0 {
+            if libc::dup2(2, 1) >= 0 {
+                KEPT_STDOUT.store(kept, Relaxed);
+            } else {
+                libc::close(kept);
+            }
+        }
+    }
+}
+
+/// Stdout as it was before `stdout_aside`.
+pub fn stdout_back() {
+    use std::io::Write;
+    let kept = KEPT_STDOUT.swap(-1, std::sync::atomic::Ordering::Relaxed);
+    if kept >= 0 {
+        let _ = std::io::stdout().flush();
+        // SAFETY: as above.
+        unsafe {
+            libc::dup2(kept, 1);
+            libc::close(kept);
+        }
+    }
+}
+
 pub fn wants_json(args: &[String]) -> bool {
     args.iter().skip(1).take_while(|a| *a != "--").any(|a| a == "--json")
 }
@@ -604,7 +644,7 @@ mod tests {
             assert!(CODES.iter().any(|(c, _)| c == code) && !about.is_empty());
         }
         let words: Vec<&str> = REASONS.iter().map(|(r, ..)| *r).collect();
-        assert_eq!(words, ["unknown_package", "ambiguous_name", "needs_approval", "needs_try", "try_failed", "plan_changed", "not_admin", "agent_not_allowed", "unknown_key", "unfree_blocked", "invalid_file", "invalid_value"]);
+        assert_eq!(words, ["unknown_package", "ambiguous_name", "needs_approval", "needs_try", "try_failed", "plan_changed", "not_admin", "agent_not_allowed", "unknown_key", "unfree_blocked", "invalid_file", "invalid_value", "went_back"]);
     }
 
     #[test]

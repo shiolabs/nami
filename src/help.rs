@@ -15,14 +15,14 @@ pub const DOCS: &str = "https://namios.dev/docs";
 /// command in no group is hidden (`nami help --all` lists those too).
 pub const GROUPS: &[(&str, &[&str])] = &[
     ("Get started", &["install", "remove", "search", "info", "versions", "list", "upgrade", "update"]),
-    ("Your setup", &["apply", "check", "config", "show", "options", "secret", "home", "layers", "import"]),
+    ("Your setup", &["apply", "check", "config", "show", "options", "secret", "home", "layers", "import", "adopt"]),
     ("Changes and backups", &["undo", "history", "diff", "why", "backup", "sync", "keep"]),
     ("Projects", &["new", "shell", "run", "try", "allow", "up", "down", "logs", "project"]),
     ("Ship your apps", &["bundle", "build", "package", "push"]),
     ("Apps from other distributions", &["start", "libraries", "add-to-launcher", "package-info", "file-apps"]),
     ("namiOS", &["desktop"]),
     ("Agents", &["skill", "propose", "proposals"]),
-    ("nami itself", &["status", "doctor", "report", "self-update", "storage", "gc", "migrate", "completions", "self-uninstall"]),
+    ("nami itself", &["status", "state", "doctor", "report", "self-update", "storage", "gc", "migrate", "completions", "self-uninstall"]),
 ];
 
 /// Commands that only say what to use now: in no list.
@@ -99,6 +99,14 @@ pub const EXAMPLES: &[(&str, &[(&str, &str)])] = &[
     ("why", &[
         ("Which line installs ripgrep, and which change added it", "nami why ripgrep"),
         ("Where a dotfile comes from", "nami why ~/.gitconfig"),
+    ]),
+    ("adopt", &[
+        ("Bring in what apt, pip, npm and cargo installed", "nami adopt"),
+        ("Only one of them", "nami adopt htop"),
+    ]),
+    ("state", &[
+        ("This computer in a few lines", "nami state"),
+        ("All of it, for a script or an agent", "nami state --json"),
     ]),
     ("new", &[
         ("List the examples", "nami new"),

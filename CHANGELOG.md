@@ -3,6 +3,10 @@
 What's new in each release of nami, newest first. Each version links to its
 full notes, the ones the nami app shows in Updates.
 
+## [0.37.0](docs/releases/0.37.0.md) · 2026-12-22
+
+A change that breaks a service goes back to the one before. nami also finds the programs you installed without it and brings them into your file.
+
 ## [0.36.0](docs/releases/0.36.0.md) · 2026-12-21
 
 Every language registry works on macOS: tools from crates.io, RubyGems, NuGet, Hackage and LuaRocks install on a Mac too.

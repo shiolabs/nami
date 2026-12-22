@@ -119,6 +119,7 @@ fn dump_result(out: std::io::Result<std::process::Output>) -> std::result::Resul
 
 #[derive(Default)]
 struct Deb {
+    version: String,
     priority: String,
     section: String,
     deps: Vec<String>,
@@ -166,7 +167,7 @@ fn dpkg(root: &Path) -> (BTreeMap<String, Deb>, BTreeSet<String>) {
             continue;
         }
         let deps = ["Pre-Depends", "Depends", "Recommends"].iter().filter_map(|k| s.get(*k)).flat_map(|d| dep_names(d)).collect();
-        installed.insert(name.clone(), Deb { priority: s.get("Priority").cloned().unwrap_or_default(), section: s.get("Section").cloned().unwrap_or_default(), deps });
+        installed.insert(name.clone(), Deb { version: s.get("Version").cloned().unwrap_or_default(), priority: s.get("Priority").cloned().unwrap_or_default(), section: s.get("Section").cloned().unwrap_or_default(), deps });
     }
     let auto = stanzas(&std::fs::read_to_string(root.join("var/lib/apt/extended_states")).unwrap_or_default())
         .into_iter()
@@ -247,6 +248,24 @@ fn os_release(root: &Path) -> BTreeMap<String, String> {
 fn assignment(root: &Path, file: &str, key: &str) -> Option<String> {
     let text = std::fs::read_to_string(root.join(file)).ok()?;
     text.lines().filter_map(|l| l.trim().strip_prefix(&format!("{key}="))).map(|v| v.trim().trim_matches(['"', '\'']).to_string()).find(|v| !v.is_empty())
+}
+
+/// What apt was asked for by hand on this computer, besides the system as it was installed: each
+/// with its version and nami's match (`nami adopt`, crate::outside). Libraries, headers, kernels
+/// and language packs nami has no package for are part of how the old system was built: left out.
+pub fn by_hand(root: &Path, apps: &Apps) -> Vec<(String, String, Match)> {
+    let (installed, auto) = dpkg(root);
+    let base = base(root, &installed);
+    let mut out = Vec::new();
+    for (name, deb) in installed.iter().filter(|(n, _)| !auto.contains(*n) && !base.contains(*n)) {
+        let (desktops, programs) = deb_files(root, name);
+        let matched = apps.deb(name, &desktops, &programs);
+        if matched == Match::Unknown && kind_of(name).is_some() {
+            continue;
+        }
+        out.push((name.clone(), deb.version.clone(), matched));
+    }
+    out
 }
 
 pub fn read_with(root: &Path, person: Person, apps: &Apps, dump: Option<std::result::Result<String, String>>) -> Result<Moved> {

@@ -988,6 +988,10 @@ impl<'a> Activation<'a> {
         Activation { target, link_base: link_base.to_path_buf(), new, old, plan }
     }
 
+    pub fn target(&self) -> &Target {
+        &self.target
+    }
+
     /// Warnings for units nami installs for the first time that are already there: a distro's
     /// copy, which ours overrides, or a file in our directory that isn't nami's, moved aside.
     /// Taking over a unit is often the point, but it shouldn't go unnoticed.
@@ -1027,6 +1031,13 @@ impl<'a> Activation<'a> {
             let new: Vec<&Unit> = self.new.map(|n| n.units.iter().collect()).unwrap_or_default();
             crate::launchd::run(&self.target, verb, units, &new, &self.plan.because);
             return;
+        }
+        // One that crashed again and again is refused by systemd ("Start request repeated too
+        // quickly") until its count is cleared: a changed unit starts with a clean count.
+        if verb != "stop" {
+            for u in units {
+                let _ = self.target.systemctl(&["reset-failed", u]);
+            }
         }
         let mut args = vec![verb];
         args.extend(units.iter().map(String::as_str));

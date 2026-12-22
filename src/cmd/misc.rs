@@ -300,3 +300,18 @@ pub(crate) fn doctor(store: &Store, profiles: &Profiles, json: bool) -> Result<(
     }
     Ok(())
 }
+
+/// `nami state`: the computer as one document (crate::state), or in a few lines.
+pub(crate) fn state(root: &std::path::Path, json: bool) -> Result<()> {
+    let store = Store::open_direct_readonly(root)?;
+    let v = crate::state::gather(&store)?;
+    if json {
+        println!("{v}");
+    } else {
+        let paint = crate::style::out();
+        for l in crate::state::in_words(&v, crate::tell::now()).lines() {
+            println!("{}", paint.line(l));
+        }
+    }
+    Ok(())
+}

@@ -19,6 +19,22 @@
     "long_about": "Add a downloaded app to the launcher\n\nPut a program built for another distribution (an AppImage, a downloaded app) in the launcher, with its own name and picture when it brings them",
     "subcommands": {}
   },
+  "adopt": {
+    "about": "Bring in programs installed outside nami",
+    "after_help": "Examples:\n  # Bring in what apt, pip, npm and cargo installed\n  $ nami adopt\n\n  # Only one of them\n  $ nami adopt htop",
+    "aliases": [],
+    "args": [
+      "Arg { id: \"names\", help: Some(StyledStr(\"Only these, by the names `nami state` lists them under (default: all of them)\")), action: Some(Append), value_parser: Some(ValueParser::string), settings: ArgFlags(0), val_names: [\"NAMES\"], num_vals: Some(1..), index: Some(1), help_heading: Some(None) } conflicts: []",
+      "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON: {\\\"ok\\\": true} once it's done; an error as {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}}\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"json\"), disp_ord: Some(0), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+      "Arg { id: \"yes\", help: Some(StyledStr(\"Install without asking first (for scripts)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), short: Some('y'), long: Some(\"yes\"), disp_ord: Some(1), val_names: [\"YES\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+      "Arg { id: \"why\", help: Some(StyledStr(\"Why, in a sentence: kept with the change in `nami history` (NAMI_WHY too)\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"why\"), disp_ord: Some(2), val_names: [\"REASON\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+      "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
+      "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
+    ],
+    "hidden": false,
+    "long_about": "Bring in programs installed outside nami\n\nWhat apt was asked for by hand, pip --user's, pipx's and uv's tools, npm -g's, cargo install's, and Homebrew's on a Mac: each is installed with nami from the matching source and listed in your user.nami.yaml, as `nami install` does (with sudo: in the system's system.nami.yaml). The copy from outside stays until you remove it; the command for that is printed",
+    "subcommands": {}
+  },
   "allow": {
     "about": "Let the cd hook load this project",
     "after_help": "Examples:\n  # Let the cd hook load the project here\n  $ nami allow\n\n  # Take the permission back\n  $ nami allow --remove",
@@ -50,7 +66,8 @@
       "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON: with --plan, the plan; with --try, each check's outcome; with --dry-run, what would change; else {\\\"ok\\\": true} once it's done. An error is {\\\"error\\\": {...}}\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"json\"), disp_ord: Some(8), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"system\", help: Some(StyledStr(\"The system's file, system.nami.yaml, as `sudo nami apply` (for programs with no terminal for sudo; admins)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\"], settings: ArgFlags(0), long: Some(\"system\"), aliases: [(\"computer\", false)], disp_ord: Some(9), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\"]",
       "Arg { id: \"user\", help: Some(StyledStr(\"Your own file, user.nami.yaml (the default without sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\", \"system\"], settings: ArgFlags(0), long: Some(\"user\"), disp_ord: Some(10), val_names: [\"USER\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\", \"system\"]",
-      "Arg { id: \"why\", help: Some(StyledStr(\"Why, in a sentence: kept with the change in `nami history` (NAMI_WHY too)\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"why\"), disp_ord: Some(11), val_names: [\"REASON\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+      "Arg { id: \"keep\", help: Some(StyledStr(\"Keep the change even if a service it starts fails or the network goes (without it, nami goes back to the change before)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"keep\"), disp_ord: Some(11), val_names: [\"KEEP\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+      "Arg { id: \"why\", help: Some(StyledStr(\"Why, in a sentence: kept with the change in `nami history` (NAMI_WHY too)\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"why\"), disp_ord: Some(12), val_names: [\"REASON\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
@@ -2167,6 +2184,19 @@
     ],
     "hidden": false,
     "long_about": "Start a program built for another distribution\n\nStart a program built for another distribution (a download, an AppImage), as Files does when you open one: it's made a program first if it isn't one yet (asked), and what it lacks is said",
+    "subcommands": {}
+  },
+  "state": {
+    "about": "Show the whole computer as data",
+    "after_help": "Examples:\n  # This computer in a few lines\n  $ nami state\n\n  # All of it, for a script or an agent\n  $ nami state --json",
+    "aliases": [],
+    "args": [
+      "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON: {\\\"nami\\\", \\\"os\\\", \\\"system\\\", \\\"user\\\", \\\"outside\\\"}; a setup is {\\\"file\\\", \\\"pending\\\", \\\"change\\\", \\\"made\\\", \\\"by\\\", \\\"packages\\\", \\\"services\\\", \\\"files\\\"}\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"json\"), disp_ord: Some(0), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+      "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
+      "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
+    ],
+    "hidden": false,
+    "long_about": "Show the whole computer as data\n\nBoth setups, the system's and yours: each one's file, the change in use and who made it, its packages with their sources, its services as they run now and the files it wrote. Then the programs installed from outside nami. One document, for scripts and agents",
     "subcommands": {}
   },
   "status": {

@@ -33,6 +33,7 @@ nami skill show                              # prints it
 |---|---|
 | Find apps and tools | `nami search`, `nami info` |
 | Read your file or the computer's, find mistakes | `nami config get`, `nami show`, `nami check` |
+| See the whole computer at once | `nami state` |
 | Look back at changes | `nami history`, `nami diff`, `nami why` |
 | Install or remove your apps | `nami install --user`, `nami remove --user` |
 | Change your setup, apply it, go back | `nami config --user`, `nami apply --user`, `nami undo --user` |

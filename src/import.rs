@@ -37,6 +37,11 @@ mod windows;
 
 pub use nixtool::set_fetch as set_nix_fetch;
 
+/// What apt was asked for by hand here, each with its version and nami's match (crate::outside).
+pub fn apt_by_hand(root: &Path, apps: &moving::Apps) -> Vec<(String, String, moving::Match)> {
+    debian::by_hand(root, apps)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Kind {

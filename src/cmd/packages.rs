@@ -1223,3 +1223,50 @@ pub(crate) fn confirm_packages(root: &std::path::Path, packages: &[String], syst
     }
     Ok(out)
 }
+
+/// `nami adopt`: what's installed here from outside nami (crate::outside), said; the entries
+/// that install it with nami, which the caller installs as `nami install` would; and the
+/// commands that take the copies from outside away (`adopted`). With names, only those. The
+/// lines go to stderr with --json, which prints only the outcome.
+pub(crate) fn adopt(root: &std::path::Path, names: &[String], json: bool) -> Result<(Vec<String>, Vec<String>)> {
+    let store = Store::open_direct_readonly(root)?;
+    let index = Index::load(&store).ok();
+    let mut found = crate::state::outside(&store, index.as_ref());
+    for n in names {
+        if !found.iter().any(|o| &o.name == n) {
+            return Err(crate::errors::coded_hint(crate::errors::Code::NotFound, format!("{n} isn't a program from outside nami on this computer"), "nami state lists them."));
+        }
+    }
+    if !names.is_empty() {
+        found.retain(|o| names.contains(&o.name));
+    }
+    let paint = if json { style::err() } else { style::out() };
+    let say = |l: &str| if json { eprintln!("{}", paint.line(l)) } else { println!("{}", paint.line(l)) };
+    if found.is_empty() {
+        say("✓ Nothing from outside nami · every program nami can see here is in a nami file");
+        return Ok((Vec::new(), Vec::new()));
+    }
+    say("From outside nami");
+    let mut entries: Vec<String> = Vec::new();
+    for o in &found {
+        let version = if o.version.is_empty() { String::new() } else { format!(" {}", o.version) };
+        if o.entries.is_empty() {
+            say(&format!("  {}{version} · {} · not in nami's sources, left as it is", o.name, o.by));
+        } else {
+            say(&format!("  {}{version} · {} → {}", o.name, o.by, o.entries.join(" ")));
+            entries.extend(o.entries.iter().filter(|e| !entries.contains(e)).cloned().collect::<Vec<_>>());
+        }
+    }
+    let remove = found.iter().filter(|o| !o.entries.is_empty()).map(|o| o.remove.clone()).collect();
+    Ok((entries, remove))
+}
+
+/// After `nami adopt` installed them: the copies from outside are still there.
+pub(crate) fn adopted(remove: &[String], json: bool) {
+    let paint = if json { style::err() } else { style::out() };
+    let say = |l: &str| if json { eprintln!("{}", paint.line(l)) } else { println!("{}", paint.line(l)) };
+    say("The copies from outside are still there. To remove them:");
+    for r in remove {
+        say(&format!("  {r}"));
+    }
+}

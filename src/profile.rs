@@ -679,6 +679,7 @@ impl<'a> Profiles<'a> {
         for w in services.overrides() {
             crate::say!("{w}");
         }
+        crate::after_apply::watch(&services, self.system);
         services.stop();
         let mut said = Vec::new();
         if self.system {

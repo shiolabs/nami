@@ -11,6 +11,7 @@ Add `--json` to any command whose output a program reads. It prints one JSON val
 nami search ripgrep --json        # [{"attr": "ripgrep", "version": "16.0.0", ...}]
 nami list --json                  # what's installed
 nami status --json                # who you are to nami, your change, the catalog
+nami state --json                 # the whole computer, in one document
 nami history --json               # every change, to go back to, and who made it
 nami why ripgrep --json           # the line that installs it, and the change that added it
 nami check user.nami.yaml --json  # problems in a file, by line, each with its fix
@@ -21,6 +22,47 @@ nami apply --try --json           # the plan's checks, run in a scratch place
 Commands that only change something, such as `install`, `remove`, `apply`, `undo` and `update`, print `{"ok": true}` when they're done. What they say along the way goes to stderr.
 
 Most other commands take `--json` too: `nami <command> --help` says so.
+
+### The whole computer
+
+`nami state --json` joins what the others say into one document: both setups, and what's installed from outside nami.
+
+```json
+{
+  "nami": "0.37.0",
+  "os": { "name": "Ubuntu 24.04.1 LTS", "system": "x86_64-linux", "nami_os": false },
+  "system": {
+    "file": "/etc/nami/system.nami.yaml",
+    "pending": false,
+    "change": 14,
+    "made": 1766300000,
+    "packages": [{ "entry": "tailscale", "version": "1.92.3", "source": "nixpkgs" }],
+    "services": [{ "name": "tailscaled", "unit": "tailscaled.service", "user": false, "enable": true, "state": "active" }],
+    "files": [{ "path": "/etc/hosts", "changed": false }]
+  },
+  "user": {
+    "name": "ada",
+    "file": "/home/ada/.config/nami/user.nami.yaml",
+    "pending": true,
+    "change": 31,
+    "made": 1766386400,
+    "by": { "agent": "claude-code", "person": "ada", "why": "ripgrep for the search task" },
+    "packages": [{ "entry": "pypi:ruff", "version": "0.17.8", "source": "pypi" }],
+    "services": [],
+    "files": [{ "path": "~/.gitconfig" }]
+  },
+  "outside": [{ "name": "htop", "by": "apt", "version": "3.3.0-4build2", "entries": ["htop"], "remove": "sudo apt remove htop" }]
+}
+```
+
+| Key | What it says |
+|---|---|
+| `system`, `user` | A setup, or `null` when there's none. Run with `sudo`, there's no `user`. |
+| `pending` | The file has changes that aren't applied yet. |
+| `change`, `made`, `by` | The change in use, when it was made (seconds since 1970) and who made it. |
+| `services[].state` | As systemd says now: `active`, `failed`, `inactive`. |
+| `files[].changed` | An `/etc` file of nami's that was edited by hand since. |
+| `outside` | Programs installed without nami: by `apt`, `pip`, `pipx`, `uv`, `npm`, `cargo` or `brew`. `entries` is what installs each with nami, empty when nami's sources don't have it. [`nami adopt`](changes.md#bring-in-programs-installed-outside-nami) brings them in. |
 
 ## Plan, then apply
 
@@ -327,6 +369,7 @@ The reasons stay the same too:
 | `unfree_blocked` | `denied` | A package that isn't free software, where the file says `unfree: false`. | The edit that takes it out, or the one that takes out `unfree: false`. |
 | `invalid_file` | `invalid_file` | A nami file has problems. | The first problem's fix. |
 | `invalid_value` | `invalid_file` | A wrong value, a value of the wrong kind, or YAML that doesn't read. | None. `hint` says what's expected. |
+| `went_back` | `failed` | The change was made, then a service it started failed or the network went, so nami went back to the change before. `failed` names the services, `went_back_to` the change. The file is as written. | None. Read the service's log, fix the file, apply again. |
 
 The exit code says the same, with or without `--json`:
 

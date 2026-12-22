@@ -3,6 +3,9 @@
 
 mod agents;
 mod why;
+mod after_apply;
+mod outside;
+mod state;
 mod cli;
 mod cmd;
 mod arch;
@@ -211,8 +214,9 @@ fn main() {
         print!("{}", complete::script(shell).unwrap_or_default());
         return;
     }
-    let says_ok = json && matches!(&cli, Parsed::Nami(Cli { command: Command::Install { .. } | Command::Remove { .. } | Command::Rollback { .. } | Command::Update { .. } | Command::Apply { dry_run: false, plan: false, try_plan: false, .. }, .. }));
+    let says_ok = json && matches!(&cli, Parsed::Nami(c) if only_changes(&c.command));
     let ran = run(cli);
+    errors::stdout_back();
     if ran.is_ok() && says_ok {
         println!("{}", serde_json::json!({ "ok": true }));
     }
@@ -236,6 +240,12 @@ fn main() {
         // 75 (EX_TEMPFAIL) for the network, so a retry may work; 77 needs an admin; 2 bad usage.
         std::process::exit(errors::classify(&e).0.exit_code());
     }
+}
+
+/// Commands that only change something: with --json they print `{"ok": true}` when they're
+/// done, and nothing else on stdout.
+fn only_changes(command: &Command) -> bool {
+    matches!(command, Command::Install { .. } | Command::Adopt { .. } | Command::Remove { .. } | Command::Rollback { .. } | Command::Update { .. } | Command::Apply { dry_run: false, plan: false, try_plan: false, .. })
 }
 
 fn run(cli: Parsed) -> Result<()> {
@@ -276,6 +286,17 @@ fn run(cli: Parsed) -> Result<()> {
         Parsed::Nami(cli) => cli,
     };
     without_nixpkgs(&mut cli.command);
+    // `nami adopt`: what's here from outside nami, said; an install of it, as if typed; then
+    // how to take the copies from outside away.
+    if let Command::Adopt { names, json, yes, why } = cli.command {
+        let (packages, remove) = cmd::packages::adopt(&root, &names, json)?;
+        if packages.is_empty() {
+            return Ok(());
+        }
+        run(Parsed::Nami(Cli { color: cli.color, command: Command::Install { packages, system: false, user: false, json, yes, why } }))?;
+        cmd::packages::adopted(&remove, json);
+        return Ok(());
+    }
     // Needs no store, so it runs on a GitHub runner.
     if let Command::Catalog { command: CatalogCommand::CaskIcons { casks, installs, top, also } } = &cli.command {
         return cmd::catalog::cask_icons(casks.clone(), installs.clone(), *top, also.clone());
@@ -348,6 +369,9 @@ fn run(cli: Parsed) -> Result<()> {
     // `install --user`, `remove --user`: what's the system's is refused, with how to propose it.
     cmd::packages::only_yours(&root, &cli.command)?;
     // `--why`: kept with the change it makes (crate::agents).
+    if let Command::Apply { keep: true, .. } = &cli.command {
+        after_apply::set_keep(true);
+    }
     if let Command::Apply { why, .. } | Command::Install { why, .. } | Command::Remove { why, .. } = &cli.command {
         agents::set_why(why.clone());
     }
@@ -424,6 +448,7 @@ fn run(cli: Parsed) -> Result<()> {
         Command::Proposals { command } => return proposals_command(&root, command),
         Command::Check { file, base, json } => return cmd::apply::check(&root, file, base, json),
         Command::Why { what, json, system, user } => return why::command(&root, &what, why::Look { system: !user, user: !system }, json),
+        Command::State { json } => return cmd::misc::state(&root, json),
         Command::Show { file, json, .. } => return cmd::apply::show(&root, file, json),
         Command::Options { json, schema } => return cmd::apply::options(json, schema),
         // Only copies files into the keep: no store lock, no daemon.
@@ -483,6 +508,11 @@ fn run(cli: Parsed) -> Result<()> {
     };
     let cli = for_whom(cli, &root)?;
     cmd::daemon::forward(&cli.command, &root)?;
+    // Done here, not by the daemon (whose own nami does the same): what's said along the way
+    // goes to stderr.
+    if errors::json() && only_changes(&cli.command) {
+        errors::stdout_aside();
+    }
     if profile::is_child() && changes_own_apps(&cli.command) {
         anyhow::bail!("{CHILD_APPS}");
     }
@@ -562,7 +592,7 @@ fn run(cli: Parsed) -> Result<()> {
         Command::SystemInit { from } => cmd::setup::system_init(&store, &profiles, from)?,
         Command::Doctor { json, .. } => cmd::misc::doctor(&store, &profiles, json)?,
         Command::Gc { old, keep, older_than, now, .. } => cmd::generations::gc(&store, &profiles, old, keep, older_than, now)?,
-        Command::AttachBundleRuntime { .. } | Command::Completions { .. } | Command::Backup { .. } | Command::Sync { .. } | Command::Desktop(_) | Command::Skill { .. } | Command::Mcp | Command::Proposals { .. } | Command::Propose { .. } | Command::Daemon | Command::Secret { .. } | Command::Config { .. } | Command::Check { .. } | Command::Options { .. } | Command::Show { .. } | Command::Import { .. } | Command::Libraries { .. } | Command::Start { .. } | Command::AddToLauncher { .. } | Command::PackageInfo { .. } | Command::OpenPackage { .. } | Command::FileApps { .. } | Command::Search { .. } | Command::Info { .. } | Command::Versions { .. } | Command::Project { .. } | Command::Hook { .. } | Command::Try { .. } | Command::HookEnv { .. } | Command::Allow { .. } | Command::Up { .. } | Command::Down { .. } | Command::Logs { .. } | Command::Storage { .. } | Command::Keep { .. } | Command::Why { .. } => unreachable!(),
+        Command::AttachBundleRuntime { .. } | Command::Completions { .. } | Command::Backup { .. } | Command::Sync { .. } | Command::Desktop(_) | Command::Skill { .. } | Command::Mcp | Command::Proposals { .. } | Command::Propose { .. } | Command::Daemon | Command::Secret { .. } | Command::Config { .. } | Command::Check { .. } | Command::Options { .. } | Command::Show { .. } | Command::Import { .. } | Command::Libraries { .. } | Command::Start { .. } | Command::AddToLauncher { .. } | Command::PackageInfo { .. } | Command::OpenPackage { .. } | Command::FileApps { .. } | Command::Search { .. } | Command::Info { .. } | Command::Versions { .. } | Command::Project { .. } | Command::Hook { .. } | Command::Try { .. } | Command::HookEnv { .. } | Command::Allow { .. } | Command::Up { .. } | Command::Down { .. } | Command::Logs { .. } | Command::Storage { .. } | Command::Keep { .. } | Command::Why { .. } | Command::State { .. } | Command::Adopt { .. } => unreachable!(),
     }
     Ok(())
 }
@@ -702,7 +732,7 @@ mod tests {
         assert!(!changes_system(&Command::Install { packages: strings(&["flathub:a.b"]), system: true, user: false, json: false, yes: false, why: None }));
         assert!(!changes_system(&Command::Remove { packages: strings(&["gimp"]), system: false, user: false, json: false, why: None }));
         // Sudo decides: plain apply and undo are yours; --system or the system's file goes to the daemon.
-        let apply = |file: Option<&str>, system: bool| Command::Apply { file: file.map(std::path::PathBuf::from), locked: false, upgrade: false, dry_run: false, plan: false, plan_hash: None, try_plan: false, tried: false, password_stdin: false, json: false, system, user: false, why: None };
+        let apply = |file: Option<&str>, system: bool| Command::Apply { file: file.map(std::path::PathBuf::from), locked: false, upgrade: false, dry_run: false, plan: false, plan_hash: None, try_plan: false, tried: false, password_stdin: false, json: false, system, user: false, keep: false, why: None };
         assert!(!changes_system(&apply(None, false)));
         assert!(changes_system(&apply(None, true)));
         assert!(!changes_system(&apply(Some("/home/ada/user.nami.yaml"), false)));

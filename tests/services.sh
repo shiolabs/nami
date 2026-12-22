@@ -2,7 +2,7 @@
 # `services:` and `files:`: in an Ubuntu container booted with systemd, a
 # service of your own (a nixpkgs busybox httpd serving a file from /etc) is
 # enabled and started; changing it restarts it, `nami undo` brings the old one
-# back, a `restart-on:` file changing restarts it, removing it stops it and
+# back, a change that makes it crash goes back by itself (`--keep` keeps it), a `restart-on:` file changing restarts it, removing it stops it and
 # restores the file that was there. A user who
 # isn't an admin runs a package's user unit (syncthing) and one of her own.
 # Then, in a container without systemd: the services are left out (and it

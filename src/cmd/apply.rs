@@ -192,7 +192,7 @@ fn and_list(parts: &[String]) -> String {
     }
 }
 
-fn services_status(profiles: &Profiles) -> Result<Vec<serde_json::Value>> {
+pub(crate) fn services_status(profiles: &Profiles) -> Result<Vec<serde_json::Value>> {
     let Some(s) = profiles.current()?.and_then(|m| m.services) else { return Ok(Vec::new()) };
     let Some(target) = profiles.services_target() else { return Ok(Vec::new()) };
     let names: Vec<String> = s.units.iter().map(|u| u.name.clone()).collect();
@@ -800,6 +800,7 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
     let extras = profile::Extras { services: units, etc: etc_files };
     let after = profiles.commit_with(index.as_ref(), wanted, Some(config.caches), Some(home), Some(extras), runtime_lock)?;
     report(profiles, before, after)?;
+    crate::after_apply::check(profiles, before, after)?;
     // The downloads you installed, as nami.lock has them: back from the keep (checked above).
     let opened_left = if mine && locked { crate::keep::reinstall_opened(store.root(), &old_lock.opened) } else { Vec::new() };
     for (p, why) in &opened_left {
@@ -1408,8 +1409,10 @@ pub(crate) fn status(store: &Store, profiles: &Profiles, json: bool) -> Result<(
     // A catalog that came with the system has the image's 1970 date: nothing to show.
     let catalog_time = std::fs::metadata(&index_file).and_then(|m| m.modified()).ok()
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).filter(|d| d.as_secs() > 86400 * 365).map(|d| profile::format_time(d.as_secs()));
-    let (packages, installable) = Index::load(&store).ok().map(|i| (i.len(), i.installable())).unzip();
+    let index = Index::load(&store).ok();
+    let (packages, installable) = index.as_ref().map(|i| (i.len(), i.installable())).unzip();
     let installable = installable.flatten();
+    let outside = crate::state::outside(store, index.as_ref());
     let personal = Profiles::personal(&store).ok();
     // A file linked from your repo that an app saved over: its changes go into the repo's file.
     if !profile::is_root()
@@ -1443,6 +1446,7 @@ pub(crate) fn status(store: &Store, profiles: &Profiles, json: bool) -> Result<(
         "files": if profiles.is_system() { etc::status(store.root(), &store.var_dir()) } else { Vec::new() }
             .into_iter().map(|(path, changed)| serde_json::json!({ "path": path, "changed": changed })).collect::<Vec<_>>(),
         "waiting": waiting_files(profiles),
+        "outside": outside,
     });
     if json {
         println!("{v}");
@@ -1488,6 +1492,10 @@ pub(crate) fn status(store: &Store, profiles: &Profiles, json: bool) -> Result<(
         }
         for w in v["waiting"].as_array().into_iter().flatten() {
             card.push(format!("○ {} isn't there while {} isn't installed", w["path"].as_str().unwrap_or(""), w["package"].as_str().unwrap_or("")));
+        }
+        let can = crate::outside::can_adopt(&outside);
+        if !can.is_empty() {
+            card.push(format!("○ {} from outside nami: {} · nami adopt", tell::count(can.len(), "program", "programs"), crate::outside::in_words(&can)));
         }
         let files = v["files"].as_array().map_or(0, |a| a.iter().filter(|f| f["changed"].as_bool() != Some(true)).count());
         if files > 0 {

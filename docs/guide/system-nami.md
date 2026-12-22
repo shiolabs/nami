@@ -49,7 +49,7 @@ services:
   - cups.socket            # a unit by its whole name
 ```
 
-nami installs each package with its unit and starts it with the computer. Take a line out and apply, and the service stops and its unit goes. Services need systemd, or launchd on a Mac ([On a Mac](#on-a-mac)); without either, nami sets up everything else and says so.
+nami installs each package with its unit and starts it with the computer. Take a line out and apply, and the service stops and its unit goes. A change that makes a service fail [goes back](changes.md#when-a-change-breaks-a-service). Services need systemd, or launchd on a Mac ([On a Mac](#on-a-mac)); without either, nami sets up everything else and says so.
 
 The same entries in your user.nami.yaml run as your own services ([user.nami.yaml](user-nami.md#run-a-service-for-yourself)).
 
