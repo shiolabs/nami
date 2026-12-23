@@ -223,7 +223,7 @@ nami search bluetooth              # a formula shows only where nixpkgs has noth
 nami install formula:blueutil
 ```
 
-In your user.nami.yaml, write `- formula:blueutil` under `packages:`. A plain name is always nixpkgs'. On Linux, nami leaves formulae out and says so.
+In your user.nami.yaml, write `- formula:blueutil` under `packages:`. A plain name is always nixpkgs'. The same line works [on Linux](#homebrews-formulae-on-linux).
 
 nami reads the formula from Homebrew's API, downloads its bottle for your Mac from ghcr.io and checks it against the formula's sha256. Its dependencies are formulae too, each downloaded, checked and installed first. A formula's Ruby code never runs.
 
@@ -234,8 +234,8 @@ If Homebrew is installed too, nami shares its Cellar. nami uses a formula Homebr
 - Formulae have only the newest version. `openssl@3` is a formula of its own name, so it works; `formula:jq@1.7.1` doesn't.
 - nami.lock keeps each bottle's address and sha256, its dependencies' too. With [`keep:`](keep.md), `nami apply --locked` installs the same bottles again, years later.
 - `nami upgrade` moves each formula to its newest version, with its dependencies.
-- nami doesn't build formulae, so one without a bottle for your Mac isn't installed. Neither is one that needs Linux, Xcode, a newer macOS, or a post-install step written in Ruby. `nami info formula:<name>` says why.
-- Post-install steps written as data (a link, a folder, a file, one of the formula's own programs run) are done after the bottle is in place. The ca-certificates and openssl@3 formulae use them.
+- nami doesn't build formulae, so one without a bottle for your computer isn't installed. Neither is one that needs Xcode, a newer macOS, or a post-install step nami doesn't do, such as one written in Ruby. `nami info formula:<name>` says why.
+- Post-install steps written as data (a link, a folder, a copy, permissions, one of the formula's own programs run) are done after the bottle is in place. The ca-certificates, node and python formulae use them.
 
 #### Formulae from a tap
 
@@ -265,6 +265,25 @@ nami keeps what it installs in `/nix`. macOS keeps the top of the disk read-only
 On a Mac where an earlier nami was installed, `/nix` may be an APFS volume of its own named Nix Store. It keeps working, and uninstalling nami removes it. `nami doctor` shows which one your Mac has.
 
 To uninstall nami from a Mac, see [Uninstall nami](#uninstall-nami).
+
+## Homebrew's formulae on Linux
+
+`formula:` works on Linux too, on x86_64 and ARM, for command-line tools nixpkgs doesn't have. You don't need Homebrew.
+
+```sh
+nami search --source homebrew ripgrep
+nami install formula:ripgrep
+```
+
+In your user.nami.yaml, write `- formula:ripgrep` under `packages:`. `nami upgrade`, `nami remove`, `nami undo` and nami.lock work as they do for [formulae on a Mac](#command-line-tools-from-homebrews-formulae).
+
+Homebrew builds its Linux bottles for one folder, /home/linuxbrew/.linuxbrew. If it isn't there, nami makes it yours first, and sudo asks for your password. In a script, nami prints the command and changes nothing.
+
+- The bottles run with glibc and GCC's libraries from nami's catalog, so they work on distributions with an older glibc.
+- If Homebrew is installed too, nami shares its folder and leaves Homebrew's own files as they are.
+- `sudo nami install --system formula:<name>` needs the folder to be root's. On namiOS, formulae go in user.nami.yaml only.
+- Not on Linux: casks, formulae from a tap, and formulae Homebrew has only for Macs. `nami info formula:<name>` says why a formula can't be installed.
+- `gcc` is installed only for the formulae that need its libraries. For the compiler, use nixpkgs' `gcc`.
 
 ## Set up from your config repo
 

@@ -9,7 +9,7 @@ Add `--json` to any command whose output a program reads. It prints one JSON val
 
 ```sh
 nami search ripgrep --json        # [{"attr": "ripgrep", "version": "16.0.0", ...}]
-nami list --json                  # what's installed
+nami list --json                  # what's installed, each "for": "you" or "everyone"
 nami status --json                # who you are to nami, your change, the catalog
 nami state --json                 # the whole computer, in one document
 nami history --json               # every change, to go back to, and who made it
@@ -29,7 +29,7 @@ Most other commands take `--json` too: `nami <command> --help` says so.
 
 ```json
 {
-  "nami": "0.37.0",
+  "nami": "0.38.0",
   "os": { "name": "Ubuntu 24.04.1 LTS", "system": "x86_64-linux", "nami_os": false },
   "system": {
     "file": "/etc/nami/system.nami.yaml",

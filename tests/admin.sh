@@ -8,4 +8,4 @@ cd "$(dirname "$0")/.."
 PATH="$PWD/tests/lib:$PATH"   # docker, or rootless podman where there is none
 index=$(realpath "${1:?index}")
 docker run --rm --privileged -v "$PWD/target/release/nami":/new/nami:ro -v "$PWD":/src:ro -v "$index":/i.xz:ro \
-  ubuntu:24.04 bash /src/tests/admin-inner.sh
+  ubuntu:24.04 bash -c "apt-get -qq update >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get -qq install -y python3 >/dev/null 2>&1; bash /src/tests/admin-inner.sh"

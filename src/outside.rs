@@ -141,7 +141,7 @@ fn cargo(home: &Path, out: &mut Vec<Outside>) {
 
 /// Homebrew on a Mac: the formulae asked for by name (not what they pulled in), and every cask.
 fn brew(root: &Path, out: &mut Vec<Outside>) {
-    for prefix in ["opt/homebrew", "usr/local"] {
+    for prefix in ["opt/homebrew", "usr/local", "home/linuxbrew/.linuxbrew"] {
         let cellar = root.join(prefix).join("Cellar");
         for name in names_in(&cellar) {
             let Some(version) = names_in(&cellar.join(&name)).pop() else { continue };

@@ -166,6 +166,42 @@ fn a_stack_of_packages_sets_up_each() {
     std::fs::remove_dir_all(&d).unwrap();
 }
 
+/// A person's own folders, off namiOS: one that lists packages is those, whatever it's called
+/// (`dev/db` isn't the catalog's db), at any depth; one that lists none, or names its program,
+/// is that program; and all of each one's setup applies, so nothing is said to be left out.
+#[test]
+fn a_persons_folders_are_what_they_list() {
+    let d = std::env::temp_dir().join(format!("nami-folders-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    for (p, text) in [
+        ("dev", "packages:\n  - ./db\n  - ./zed\n"),
+        ("dev/db", "packages:\n  - nixpkgs:\n      - usql\n      - redis\nfiles:\n  ~/.agents/db.md: x\n"),
+        ("dev/zed", "packages:\n  - cask:\n      - zed\nenv:\n  VISUAL: zed\n"),
+        ("bat", "files:\n  ~/.config/bat/config: x\n"),
+        ("edit", "extends: helix\npackages:\n  - nil\n"),
+    ] {
+        std::fs::create_dir_all(d.join(p)).unwrap();
+        std::fs::write(d.join(p).join("package.nami.yaml"), text).unwrap();
+    }
+    super::merge::TEST_ON_NAMI_OS.with(|c| c.set(false));
+    let read = load_text("packages:\n  - ./dev\n  - ./bat\n  - ./edit\n", USER_FILE, &d);
+    let (groups, here) = (groups(), [set_up_here("bat"), set_up_here("helix")]);
+    super::merge::TEST_ON_NAMI_OS.with(|c| c.set(true));
+    let read = read.unwrap();
+    let mut packages = read.packages.clone();
+    packages.sort();
+    assert_eq!(packages, ["bat", "cask:zed", "helix", "nil", "redis", "usql"]);
+    let home = read.home.as_ref().unwrap();
+    assert_eq!(home.env["VISUAL"], "zed");
+    assert!(home.files.contains_key(".agents/db.md") && home.files.contains_key(".config/bat/config"));
+    assert_eq!(groups, [("db".to_string(), "./dev/db".to_string()), ("dev".into(), "./dev".into()), ("zed".into(), "./dev/zed".into())]);
+    assert_eq!(here, [true, true]);
+    // The computer's keep the folder's name as their program.
+    let system = load_text("packages:\n  - ./dev/db\n", SYSTEM_FILE, &d).unwrap();
+    assert!(system.os.unwrap().packages.iter().any(|p| p == "db"));
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
 /// Packages that list each other in a circle are refused, with the circle.
 #[test]
 fn packages_in_a_circle_are_refused() {
@@ -1564,12 +1600,12 @@ fn flat_file_says_which_file_lists_each_package() {
         "  - nixpkgs:bun  # dev/js/package.nami.yaml, from dev\n",
         "  - nixpkgs:biome  # dev/js/package.nami.yaml, from dev\n",
         "  - nixpkgs:fish  # shell/package.nami.yaml\n",
-        "  - js  # dev/package.nami.yaml\n",
-        "  - dev  # user.nami.yaml\n",
         "  - jq  # user.nami.yaml\n",
     ] {
         assert!(flat.contains(line), "{line:?} in:\n{flat}");
     }
+    // The folders themselves are no package.
+    assert!(!flat.contains("- js ") && !flat.contains("- dev "), "{flat}");
     // Read again, it's the same packages.
     let mut back: Value = serde_yaml::from_str(&flat).unwrap();
     back.as_mapping_mut().unwrap().remove("login-shell");

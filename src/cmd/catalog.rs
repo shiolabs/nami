@@ -43,6 +43,8 @@ pub(crate) fn refresh(store: &Store) -> Result<()> {
             Ok(n) => println!("{}", style::out().line(&format!("✓ Homebrew's casks refreshed · {} casks", tell::thousands(n)))),
             Err(e) => eprintln!("Homebrew's casks weren't refreshed: {e:#}"),
         }
+    }
+    if crate::formulae::list_kept() {
         match crate::formulae::refresh() {
             Ok(n) => println!("{}", style::out().line(&format!("✓ Homebrew's formulae refreshed · {} formulae", tell::thousands(n)))),
             Err(e) => eprintln!("Homebrew's formulae weren't refreshed: {e:#}"),

@@ -139,14 +139,14 @@ pub fn own_icon(paths: &[String]) -> Option<PathBuf> {
     None
 }
 
-pub fn item(attr: &str, pkg: Option<&Package>, name: &str, installed: &[Entry], bin: &PathBuf, index: Option<&Index>) -> Item {
+pub fn item(attr: &str, pkg: Option<&Package>, name: &str, installed: &[Entry], bins: &[PathBuf], index: Option<&Index>) -> Item {
     let entry = installed.iter().find(|e| e.attr == attr);
     let is_installed = entry.is_some();
     let icon = entry.and_then(|e| own_icon(&e.paths)).or_else(|| index.and_then(|i| i.icon(attr))).map(|p| p.display().to_string());
     let program = is_installed.then(|| {
         let p = pkg.and_then(|p| p.main_program.clone()).unwrap_or_else(|| attr.to_string());
-        bin.join(p)
-    }).filter(|p| p.exists()).map(|p| p.display().to_string());
+        bins.iter().map(|b| b.join(&p)).find(|p| p.exists())
+    }).flatten().map(|p| p.display().to_string());
     Item {
         attr: attr.to_string(),
         name: name.to_string(),
@@ -178,14 +178,12 @@ pub fn item(attr: &str, pkg: Option<&Package>, name: &str, installed: &[Entry], 
 
 /// Ranked search: how well it matches, then how many use it; apps first. Without `all`, only
 /// apps; `category` narrows to one kind. An empty `q` lists them, most used first.
-pub fn search(index: &Index, q: &str, all: bool, category: Option<&str>, profiles: &Profiles) -> Result<Vec<Item>> {
-    Ok(search_counting(index, q, all, category, profiles, false)?.0)
+pub fn search(index: &Index, q: &str, all: bool, category: Option<&str>, installed: &[Entry], bins: &[PathBuf]) -> Result<Vec<Item>> {
+    Ok(search_counting(index, q, all, category, installed, bins, false)?.0)
 }
 
 /// `search`, and with `count` how many tools and libraries --all would add.
-pub fn search_counting(index: &Index, q: &str, all: bool, category: Option<&str>, profiles: &Profiles, count: bool) -> Result<(Vec<Item>, usize)> {
-    let installed = profiles.current_packages()?;
-    let bin = profile_bin(profiles);
+pub fn search_counting(index: &Index, q: &str, all: bool, category: Option<&str>, installed: &[Entry], bins: &[PathBuf], count: bool) -> Result<(Vec<Item>, usize)> {
     let q = q.trim().to_lowercase();
     // A category is a bit in each package's search record (index_file.rs).
     let group: Option<u8> = match category {
@@ -263,7 +261,7 @@ pub fn search_counting(index: &Index, q: &str, all: bool, category: Option<&str>
             _ => true,
         };
         if keep {
-            out.push(item(a, Some(p), &p.name, &installed, &bin, Some(index)));
+            out.push(item(a, Some(p), &p.name, installed, bins, Some(index)));
         }
     }
     Ok((out, hidden))
@@ -313,7 +311,7 @@ pub fn list(index: Option<&Index>, profiles: &Profiles) -> Result<Vec<Item>> {
                 return it;
             }
             let pkg = index.and_then(|i| i.get(&e.attr).ok());
-            let mut it = item(&e.attr, pkg, &e.name, &installed, &bin, index);
+            let mut it = item(&e.attr, pkg, &e.name, &installed, std::slice::from_ref(&bin), index);
             // Recipes aren't in the catalog: what's installed says whether it's an app.
             if !it.app {
                 it.app = e.paths.iter().any(|p| {
@@ -473,8 +471,7 @@ mod tests {
         std::fs::write(root.join("nix/var/nami/index.json"), index.to_string()).unwrap();
         let store = crate::store::Store::open_direct_readonly(&root).unwrap();
         let index = Index::load(&store).unwrap();
-        let profiles = Profiles::system(&store);
-        let names = |q: &str| search(&index, q, true, None, &profiles).unwrap().into_iter().map(|i| i.attr).collect::<Vec<_>>();
+        let names = |q: &str| search(&index, q, true, None, &[], &[]).unwrap().into_iter().map(|i| i.attr).collect::<Vec<_>>();
         assert_eq!(names("pandoc")[..2], ["pandoc", "haskellPackages.pandoc"]);
         assert_eq!(names("ggplot2")[..2], ["rPackages.ggplot2", "rPackages.ggplot2movies"]);
         assert_eq!(names("magit")[0], "emacsPackages.magit");
@@ -482,7 +479,7 @@ mod tests {
         assert_eq!(names("jq"), ["jq", "haskellPackages.jq"], "short words find names in sets too, after their own");
         assert_eq!(names("gimp"), ["gimp"]);
         // Without --all, apps only, and a tool asked for by its very name: no set's libraries.
-        let apps = |q: &str| search(&index, q, false, None, &profiles).unwrap().into_iter().map(|i| i.attr).collect::<Vec<_>>();
+        let apps = |q: &str| search(&index, q, false, None, &[], &[]).unwrap().into_iter().map(|i| i.attr).collect::<Vec<_>>();
         assert_eq!(apps("pandoc"), ["pandoc"]);
         assert_eq!(apps("JQ"), ["jq"]);
         assert!(apps("pando").is_empty());

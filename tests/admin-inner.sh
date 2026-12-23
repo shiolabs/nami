@@ -14,7 +14,7 @@ useradd -m -s /bin/bash -G sudo bob     # an admin
 useradd -m -s /bin/bash alice           # not one
 as() { su - "$1" -c "$2"; }
 system_has() { nami list --json | grep -q "\"attr\":\"$1\""; }
-# (Their own profile's change in use: an admin's `nami list --json` is the computer's.)
+# (Their own profile's change in use.)
 mine_has() { d=/nix/var/nami/profiles/per-user/$1; grep -q "\"attr\": *\"$2\"" "$d/$(readlink "$d/default").json"; }
 
 echo "== who is who"
@@ -32,6 +32,10 @@ check "his apps stay in his file, not moved to the computer's" "grep -q jq /home
 check "bob installs tree for everyone, without sudo" "as bob 'cd / && nami install --system tree' && system_has tree && grep -q tree /etc/nami/system.nami.yaml && ! grep -q tree /home/bob/.config/nami/user.nami"
 check "everyone gets tree" "as alice 'command -v tree'"
 check "nami list shows both, each said whose" "as bob 'nami list' | grep -q 'System · system.nami' && as bob 'nami list' | grep -q 'Yours · user.nami' && as alice 'nami list' | grep -q 'System · system.nami'"
+check "so does --json: his jq for him, tree for everyone (namios issue 2)" "as bob 'nami list --json' > /tmp/bl && python3 -c 'import json; l=[(i[\"attr\"], i[\"for\"]) for i in json.load(open(\"/tmp/bl\"))]; assert (\"jq\",\"you\") in l and (\"tree\",\"everyone\") in l, l'"
+installed_json() { python3 -c 'import json,sys; i=[i for i in json.load(sys.stdin) if i["attr"]=="jq"][0]; assert i["installed"] and i["program"].startswith("/home/bob/"), i'; }
+check "info and search --json say his jq is installed, and where it runs" "as bob 'nami info jq --json' | installed_json && as bob 'nami search jq --json' | installed_json"
+check "and not alice's, who has tree by everyone's" "as alice 'nami info jq tree --json' > /tmp/ai && python3 -c 'import json; assert {i[\"attr\"]: i[\"installed\"] for i in json.load(open(\"/tmp/ai\"))} == {\"jq\": False, \"tree\": True}'"
 check "nami status: the computer's and his own" "as bob 'nami status' | grep -q 'System · for everyone' && as bob 'nami status' | grep -q 'bob · only you'"
 check "nami upgrade is his own; --system the computer's (through the daemon)" "as bob 'nami upgrade' && as bob 'nami upgrade --system' && grep -q 'bob: nami upgrade --system' /tmp/daemon.log && ! grep -q 'bob: nami upgrade\$' /tmp/daemon.log"
 check "alice can't install for everyone" "as alice 'nami install --system hello; echo rc=\$?' 2>&1 | grep -q 'requires an administrator' && ! system_has hello"

@@ -240,6 +240,8 @@ files:
 
 A package file with nothing to build is the catalog's program of the folder's name, or of what `extends:` names, with its setup. `extends:` can hold the program at a version, as a nami file's `- syncthing: "2.1"` does: `extends: syncthing@2.1` is the newest 2.1.x the catalog has had, `@2.1.7` exactly that one, ready-built and pinned in `nami.lock`.
 
+A folder your user.nami.yaml lists can also group packages. If it has `packages:` and no `extends:` or `name:`, it installs what it lists and nothing more, so `./dev/db` never installs the catalog's `db`. To set up a program and add others beside it, name the program with `extends:` or list it too.
+
 ```yaml file="packages/syncthing/package.nami.yaml"
 extends: syncthing@2.1
 services:

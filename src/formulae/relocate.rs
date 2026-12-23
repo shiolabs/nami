@@ -6,26 +6,27 @@
 //! those only at that prefix.
 //!
 //! A load command that gets longer grows into the room the linker leaves after the load
-//! commands, before the first section; one that can't is an error, never a cut path. A changed
+//! commands, before the first section; one that can't is an error, never a cut path. (A Linux
+//! bottle's ELF files are linux.rs's.) A changed
 //! Mach-O file's signature no longer holds: it's signed again (`codesign --sign -`) by the caller.
 
 use anyhow::{bail, ensure, Result};
 
 pub const PLACEHOLDER: &str = "@@HOMEBREW_";
 
-/// The placeholders and what they become on this Mac.
-pub fn placeholders(prefix: &str, repository: &str) -> Vec<(&'static str, String)> {
+/// The placeholders and what they become here.
+pub fn placeholders(prefix: &str, repository: &str, linux: bool) -> Vec<(&'static str, String)> {
     vec![
         ("@@HOMEBREW_PREFIX@@", prefix.to_string()),
         ("@@HOMEBREW_CELLAR@@", format!("{prefix}/Cellar")),
         ("@@HOMEBREW_REPOSITORY@@", repository.to_string()),
         ("@@HOMEBREW_LIBRARY@@", format!("{repository}/Library")),
         ("@@HOMEBREW_PERL@@", "/usr/bin/perl".to_string()),
-        ("@@HOMEBREW_JAVA@@", format!("{prefix}/opt/openjdk/libexec/openjdk.jdk/Contents/Home")),
+        ("@@HOMEBREW_JAVA@@", format!("{prefix}/opt/openjdk/libexec{}", if linux { "" } else { "/openjdk.jdk/Contents/Home" })),
     ]
 }
 
-fn replace_all(s: &str, map: &[(&str, String)]) -> String {
+pub fn replace_all(s: &str, map: &[(&str, String)]) -> String {
     let mut out = s.to_string();
     for (from, to) in map {
         if out.contains(from) {
@@ -215,7 +216,7 @@ mod tests {
     use super::*;
 
     fn arm() -> Vec<(&'static str, String)> {
-        placeholders("/opt/homebrew", "/opt/homebrew")
+        placeholders("/opt/homebrew", "/opt/homebrew", false)
     }
 
     /// jq 1.8.2's bottle for arm64_sequoia (its program's first 4400 bytes: the header and load
@@ -234,7 +235,7 @@ mod tests {
         assert!(!macho(&mut data, &arm()).unwrap());
         // Intel's prefix, /usr/local: shorter still.
         let mut data = include_bytes!("../../tests/fixtures/formulae/jq-bin-head.macho").to_vec();
-        assert!(macho(&mut data, &placeholders("/usr/local", "/usr/local/Homebrew")).unwrap());
+        assert!(macho(&mut data, &placeholders("/usr/local", "/usr/local/Homebrew", false)).unwrap());
         assert_eq!(paths(&data)[0], "/usr/local/Cellar/jq/1.8.2/lib/libjq.1.dylib");
     }
 

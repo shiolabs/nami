@@ -86,6 +86,24 @@ impl Formula {
                 }
             }
         }
+        // What macOS has itself, a bottle on Linux needs from Homebrew: all but what's only for
+        // building or testing it (`{"python": "build"}`).
+        let mut dependencies = strings("dependencies");
+        if here.linux {
+            for d in v.get("uses_from_macos").and_then(Value::as_array).into_iter().flatten() {
+                let name = match d {
+                    Value::String(s) => Some(s.as_str()),
+                    Value::Object(o) => o.iter().next().filter(|(_, when)| {
+                        let all = when.as_array().cloned().unwrap_or_else(|| vec![(*when).clone()]);
+                        all.iter().any(|w| !matches!(w.as_str(), Some("build" | "test")))
+                    }).map(|(n, _)| n.as_str()),
+                    _ => None,
+                };
+                if let Some(n) = name.filter(|n| !dependencies.iter().any(|d| d == n)) {
+                    dependencies.push(n.to_string());
+                }
+            }
+        }
         let requirements = v.get("requirements").and_then(Value::as_array).into_iter().flatten().filter_map(|r| {
             Some(Requirement {
                 name: r.get("name")?.as_str()?.to_string(),
@@ -102,8 +120,10 @@ impl Formula {
             revision: v.get("revision").and_then(Value::as_u64).unwrap_or(0) as u32,
             rebuild: stable.and_then(|b| b.get("rebuild")).and_then(Value::as_u64).unwrap_or(0) as u32,
             bottles,
-            dependencies: strings("dependencies"),
-            keg_only: v.get("keg_only").and_then(Value::as_bool).unwrap_or(false),
+            dependencies,
+            // (Kept apart from what macOS has itself: nothing to be kept apart from on Linux.)
+            keg_only: v.get("keg_only").and_then(Value::as_bool).unwrap_or(false)
+                && !(here.linux && v.get("keg_only_reason").and_then(|r| r.get("reason")).and_then(Value::as_str).is_some_and(|r| r.ends_with("_by_macos"))),
             post_install_ruby: v.get("post_install_defined").and_then(Value::as_bool).unwrap_or(false),
             post_install_steps: v.get("post_install_steps").and_then(Value::as_array).cloned().unwrap_or_default(),
             requirements,
@@ -136,9 +156,14 @@ pub fn pick<'a>(bottles: &'a BTreeMap<String, BottleFile>, here: &Platform) -> O
     here.tags_down().into_iter().find_map(|t| bottles.get_key_value(t.as_str())).map(|(t, f)| (t.as_str(), f))
 }
 
-/// Where Homebrew's formulae go on this Mac: /opt/homebrew on Apple silicon, /usr/local on Intel.
+/// Where Homebrew's formulae go: /opt/homebrew on Apple silicon, /usr/local on an Intel Mac,
+/// /home/linuxbrew/.linuxbrew on Linux.
 pub fn default_prefix(here: &Platform) -> &'static str {
-    if here.arm { "/opt/homebrew" } else { "/usr/local" }
+    match (here.linux, here.arm) {
+        (true, _) => "/home/linuxbrew/.linuxbrew",
+        (_, true) => "/opt/homebrew",
+        _ => "/usr/local",
+    }
 }
 
 /// Why nami can't pour `f` here, said plainly; else its bottle. `clt`: the Command Line Tools
@@ -151,7 +176,11 @@ pub fn bottle_for<'a>(f: &'a Formula, here: &Platform, prefix: &str, clt: bool) 
     for r in f.requirements.iter().filter(|r| r.contexts.is_empty() || r.contexts.iter().any(|c| c != "build" && c != "test")) {
         let wanted = r.version.as_deref().and_then(crate::casks::parse_macos);
         match r.name.as_str() {
+            "linux" | "linuxkernel" | "brewedglibcnotolder" if here.linux => {}
             "linux" | "linuxkernel" | "brewedglibcnotolder" => return Err("it's for Linux".into()),
+            "macos" if here.linux => return Err("it's for Macs".into()),
+            // As Homebrew has them: they say nothing of Linux.
+            "maximum_macos" | "xcode" if here.linux => {}
             "macos" => {
                 if let (Some(w), true) = (wanted, here.macos != (0, 0)) {
                     if crate::casks::cmp_macos(here.macos, w) == std::cmp::Ordering::Less {
@@ -169,7 +198,11 @@ pub fn bottle_for<'a>(f: &'a Formula, here: &Platform, prefix: &str, clt: bool) 
             "arch" => {
                 let arm = matches!(r.version.as_deref(), Some("arm64" | "arm"));
                 if r.version.is_some() && arm != here.arm {
-                    return Err(format!("it's for {} Macs", if arm { "Apple silicon" } else { "Intel" }));
+                    return Err(match (here.linux, arm) {
+                        (true, true) => "it's for ARM computers".into(),
+                        (true, false) => "it's for x86_64 computers".into(),
+                        (false, _) => format!("it's for {} Macs", if arm { "Apple silicon" } else { "Intel" }),
+                    });
                 }
             }
             "xcode" => return Err("it needs Xcode to run, which nami doesn't install".into()),
@@ -178,26 +211,29 @@ pub fn bottle_for<'a>(f: &'a Formula, here: &Platform, prefix: &str, clt: bool) 
     }
     match f.pour_only_if.as_deref() {
         None | Some("default_prefix") => {}
-        Some("clt_installed") if clt => {}
+        Some("clt_installed") if clt || here.linux => {}
         Some("clt_installed") => return Err("its bottle is poured only with Apple's Command Line Tools installed (xcode-select --install)".into()),
         Some(other) => return Err(format!("its bottle is poured only when {other}")),
     }
     if f.post_install_ruby {
         return Err("it has a post-install step written in Ruby, which nami doesn't run".into());
     }
-    for s in &f.post_install_steps {
+    for s in f.post_install_steps.iter().filter(|s| for_here(s, here.linux)) {
         let kind = s.get("type").and_then(Value::as_str).unwrap_or("?");
-        if !STEPS.contains(&kind) {
+        if !STEPS.contains(&kind) && !(here.linux && kind == GCC_SPECS) {
             return Err(format!("its post-install step `{kind}` is one nami doesn't do"));
         }
     }
     let Some((tag, b)) = pick(&f.bottles, here) else {
+        if here.linux && f.mac_only() {
+            return Err("Homebrew has it only for Macs".into());
+        }
         let mac = here.tag().unwrap_or_else(|| "this Mac".into());
         return Err(format!("Homebrew has no bottle of it for {mac}, and nami pours bottles: it doesn't build formulae"));
     };
     let cellar = format!("{prefix}/Cellar");
     if !b.cellar.starts_with(':') && b.cellar != cellar {
-        return Err(format!("its bottle works only in {}, and this Mac's formulae go in {cellar}", b.cellar));
+        return Err(format!("its bottle works only in {}, and formulae go in {cellar} here", b.cellar));
     }
     if !matches!(b.cellar.as_str(), ":any" | ":any_skip_relocation") && !b.cellar.starts_with('/') {
         return Err(format!("its bottle's cellar {} is one nami doesn't know", b.cellar));
@@ -260,7 +296,16 @@ pub fn plan(top: &Formula, here: &Platform, prefix: &str, clt: bool, mut fetch: 
                 f
             }
         };
+        // Asked for by another of its names (`python`, which is python@3.15 now).
+        if f.name != name && !chain.is_empty() {
+            let own = f.name.clone();
+            seen.entry(own.clone()).or_insert(f);
+            return visit(&own, chain, seen, order, here, prefix, clt, fetch);
+        }
         let (_, b) = bottle_for(&f, here, prefix, clt).map_err(|why| anyhow::anyhow!("{}{name}: {why}", needs(chain)))?;
+        if let Some(why) = only_as_dependency(&f, here).filter(|_| chain.is_empty()) {
+            bail!("{name}: {why}");
+        }
         let b = b.clone();
         chain.push(name.to_string());
         for d in &f.dependencies {
@@ -280,15 +325,32 @@ pub fn plan(top: &Formula, here: &Platform, prefix: &str, clt: bool, mut fetch: 
 
 // ---------- Post-install steps, as data ----------
 
-/// The post-install steps nami does: link, make a folder, touch a file, run one of the keg's
-/// own programs. Others are refused before anything is poured.
-pub const STEPS: &[&str] = &["symlink", "mkdir_p", "touch", "run"];
+/// The post-install steps nami does: link, make a folder, touch a file, copy, take away, set
+/// permissions, run one of the keg's own programs. Others are refused before anything is poured.
+pub const STEPS: &[&str] = &["symlink", "mkdir_p", "touch", "run", "copy", "remove", "set_permissions"];
+
+/// GCC's own step on Linux: the specs its compilers link with. Programs that need GCC only for
+/// its libraries do without.
+const GCC_SPECS: &str = "configure_gcc_runtime";
+
+/// Why a formula nami pours for others isn't installed for itself.
+pub fn only_as_dependency(f: &Formula, here: &Platform) -> Option<String> {
+    let gcc = here.linux && f.post_install_steps.iter().any(|s| s.get("type").and_then(Value::as_str) == Some(GCC_SPECS));
+    gcc.then(|| "its compilers need a setup step nami doesn't do; nixpkgs has it: nami install gcc".into())
+}
+
+/// Whether a step is this system's: `on` guards name the other's.
+fn for_here(s: &Value, linux: bool) -> bool {
+    let here = if linux { "linux" } else { "macos" };
+    s.get("guards").and_then(Value::as_array).into_iter().flatten().filter(|g| g.get("condition").and_then(Value::as_str) == Some("on")).all(|g| g.get("value").and_then(Value::as_str) == Some(here))
+}
 
 /// The places a step names, for one keg.
 pub struct Places<'a> {
     pub prefix: &'a Path,
     pub keg: &'a Path,
     pub name: &'a str,
+    pub linux: bool,
 }
 
 impl Places<'_> {
@@ -298,6 +360,10 @@ impl Places<'_> {
             "prefix" => self.keg.to_path_buf(),
             "opt_prefix" => opt,
             "bin" | "sbin" | "lib" | "libexec" | "share" | "include" => self.keg.join(b),
+            "frameworks" => self.keg.join("Frameworks"),
+            "bash_completion" => self.keg.join("etc/bash_completion.d"),
+            "zsh_completion" => self.keg.join("share/zsh/site-functions"),
+            "fish_completion" => self.keg.join("share/fish/vendor_completions.d"),
             "pkgshare" => self.keg.join("share").join(self.name),
             "etc" => self.prefix.join("etc"),
             "pkgetc" => self.prefix.join("etc").join(self.name),
@@ -318,6 +384,11 @@ impl Places<'_> {
             let key = rest[at + 2..end].trim();
             if key == "formula_name" {
                 out.push_str(self.name);
+            } else if key == "version.major_minor" {
+                // `3.13` of the keg's 3.13.11_1.
+                let v = self.keg.file_name().map(|v| v.to_string_lossy().into_owned()).unwrap_or_default();
+                let v = v.split('_').next().unwrap_or_default().split('.').take(2).collect::<Vec<_>>().join(".");
+                out.push_str(&v);
             } else {
                 out.push_str(&self.base(key)?.display().to_string());
             }
@@ -344,8 +415,17 @@ impl Places<'_> {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
     Symlink { source: PathBuf, target: PathBuf, force: bool },
+    /// A link in `target` to each that `sources` (with `*` in it) names.
+    LinkEach { sources: PathBuf, target: PathBuf },
     Mkdir(PathBuf),
     Touch(PathBuf),
+    /// Into `target` when it's a folder, else as it; a folder only when `recursive`.
+    Copy { source: PathBuf, target: PathBuf, recursive: bool },
+    /// Each may have `*` in it. `link_to`: only a link whose target has this in it.
+    Remove { paths: Vec<PathBuf>, recursive: bool, link_to: Option<String> },
+    Permissions { paths: Vec<PathBuf>, mode: Mode },
+    /// Another system's, or one nothing here needs.
+    Nothing,
     Run { program: PathBuf, args: Vec<String> },
 }
 
@@ -356,11 +436,98 @@ pub struct Step {
     pub guards: Vec<(PathBuf, bool)>,
 }
 
+/// `0755`, or `u+w`: bits added (or taken, `-`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Mode {
+    Set(u32),
+    Add(u32),
+    Take(u32),
+}
+
+impl Mode {
+    pub fn parse(s: &str) -> Result<Mode> {
+        if !s.is_empty() && s.chars().all(|c| c.is_digit(8)) {
+            let m = u32::from_str_radix(s, 8)?;
+            ensure!(m & !0o777 == 0, "the permissions {s} aren't ones nami sets");
+            return Ok(Mode::Set(m));
+        }
+        let at = s.find(['+', '-']).with_context(|| format!("the permissions {s:?} aren't ones nami reads"))?;
+        let who = if at == 0 { "ugo" } else { &s[..at] }.replace('a', "ugo");
+        let mut bits = 0;
+        for w in who.chars() {
+            let shift = match w { 'u' => 6, 'g' => 3, 'o' => 0, _ => bail!("the permissions {s:?} aren't ones nami reads") };
+            for p in s[at + 1..].chars() {
+                bits |= match p { 'r' => 4, 'w' => 2, 'x' => 1, _ => bail!("the permissions {s:?} aren't ones nami reads") } << shift;
+            }
+        }
+        Ok(if s.as_bytes()[at] == b'+' { Mode::Add(bits) } else { Mode::Take(bits) })
+    }
+
+    pub fn of(self, had: u32) -> u32 {
+        match self {
+            Mode::Set(m) => (had & !0o777) | m,
+            Mode::Add(b) => had | b,
+            Mode::Take(b) => had & !b,
+        }
+    }
+}
+
+/// What a step's path with `*` in it names: `*` in one name, `**` any folders down. Never
+/// through a link.
+pub fn matching(pattern: &Path) -> Vec<PathBuf> {
+    let mut found = vec![PathBuf::new()];
+    for c in pattern.components() {
+        let name = c.as_os_str().to_string_lossy().into_owned();
+        let real_dir = |d: &PathBuf| d.symlink_metadata().is_ok_and(|m| m.is_dir());
+        let inside = |d: &PathBuf| -> Vec<PathBuf> { std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()).collect() };
+        found = if name == "**" {
+            let mut all = Vec::new();
+            let mut stack: Vec<PathBuf> = found.into_iter().filter(real_dir).collect();
+            while let Some(d) = stack.pop() {
+                stack.extend(inside(&d).into_iter().filter(real_dir));
+                all.push(d);
+            }
+            all
+        } else if name.contains(['*', '{']) {
+            found.iter().filter(|d| real_dir(d)).flat_map(inside).filter(|p| p.file_name().is_some_and(|n| glob(&name, &n.to_string_lossy()))).collect()
+        } else {
+            found.into_iter().map(|d| d.join(c)).collect()
+        };
+    }
+    found.retain(|p| p.symlink_metadata().is_ok());
+    found.sort();
+    found
+}
+
+/// `*` for anything, `{a,b}` for either.
+fn glob(pattern: &str, name: &str) -> bool {
+    if let Some((before, rest)) = pattern.split_once('{')
+        && let Some((either, after)) = rest.split_once('}')
+    {
+        return either.split(',').any(|e| glob(&format!("{before}{e}{after}"), name));
+    }
+    if !pattern.contains('*') {
+        return pattern == name;
+    }
+    let parts: Vec<&str> = pattern.split('*').collect();
+    let Some(mut rest) = name.strip_prefix(parts[0]) else { return false };
+    let last = parts[parts.len() - 1];
+    for p in &parts[1..parts.len() - 1] {
+        let Some(i) = rest.find(p) else { return false };
+        rest = &rest[i + p.len()..];
+    }
+    rest.len() >= last.len() && rest.ends_with(last)
+}
+
 pub fn steps(raw: &[Value], at: &Places) -> Result<Vec<Step>> {
+    let places = |s: &Value| -> Result<Vec<PathBuf>> { s.get("paths").and_then(Value::as_array).context("a post-install step without its paths")?.iter().map(|p| at.place(p)).collect() };
+    let yes = |s: &Value, k: &str| s.get(k).and_then(Value::as_bool).unwrap_or(false);
     raw.iter()
+        .filter(|s| for_here(s, at.linux))
         .map(|s| {
             let kind = s.get("type").and_then(Value::as_str).unwrap_or("?");
             let action = match kind {
+                "symlink" if yes(s, "source_glob") => Action::LinkEach { sources: at.place(s.get("source").context("a symlink step without a source")?)?, target: at.place(s.get("target").context("a symlink step without a target")?)? },
                 "symlink" => Action::Symlink { source: at.place(s.get("source").context("a symlink step without a source")?)?, target: at.place(s.get("target").context("a symlink step without a target")?)?, force: s.get("force").and_then(Value::as_bool).unwrap_or(false) },
                 "mkdir_p" => Action::Mkdir(at.place(s.get("path").context("a mkdir_p step without a path")?)?),
                 "touch" => Action::Touch(at.place(s.get("path").context("a touch step without a path")?)?),
@@ -373,9 +540,22 @@ pub fn steps(raw: &[Value], at: &Places) -> Result<Vec<Step>> {
                     let args = s.get("args").and_then(Value::as_array).into_iter().flatten().map(|a| at.fill(a.as_str().context("a run step's argument that isn't text")?)).collect::<Result<Vec<_>>>()?;
                     Action::Run { program, args }
                 }
+                "copy" => {
+                    ensure!(!yes(s, "source_glob"), "a copy step of a pattern is one nami doesn't do");
+                    Action::Copy { source: at.place(s.get("source").context("a copy step without a source")?)?, target: at.place(s.get("target").context("a copy step without a target")?)?, recursive: yes(s, "recursive") }
+                }
+                "remove" => {
+                    let paths = places(s)?;
+                    // Never the prefix itself, or one of its own folders.
+                    ensure!(paths.iter().all(|p| p.strip_prefix(at.prefix).is_ok_and(|r| r.components().count() > 1)), "a post-install step takes away a folder of {} itself", at.prefix.display());
+                    Action::Remove { paths, recursive: yes(s, "recursive"), link_to: s.get("symlink_target_contains").and_then(Value::as_str).map(String::from) }
+                }
+                // (Without `non_recursive`, what's under each too: only files do for that.)
+                "set_permissions" => Action::Permissions { paths: places(s)?, mode: Mode::parse(s.get("permissions").and_then(Value::as_str).context("a set_permissions step without its permissions")?)? },
+                GCC_SPECS if at.linux => Action::Nothing,
                 other => bail!("its post-install step `{other}` is one nami doesn't do"),
             };
-            let guards = s.get("guards").and_then(Value::as_array).into_iter().flatten().map(|g| {
+            let guards = s.get("guards").and_then(Value::as_array).into_iter().flatten().filter(|g| g.get("condition").and_then(Value::as_str) != Some("on")).map(|g| {
                 let there = match g.get("condition").and_then(Value::as_str) {
                     Some("if_exists") => true,
                     Some("unless_exists") => false,
@@ -397,9 +577,9 @@ pub(crate) mod tests {
         serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap()
     }
 
-    const SEQUOIA: Platform = Platform { arm: true, macos: (15, 0) };
-    const SONOMA: Platform = Platform { arm: true, macos: (14, 0) };
-    const INTEL: Platform = Platform { arm: false, macos: (14, 0) };
+    const SEQUOIA: Platform = Platform { arm: true, macos: (15, 0), linux: false };
+    const SONOMA: Platform = Platform { arm: true, macos: (14, 0), linux: false };
+    const INTEL: Platform = Platform { arm: false, macos: (14, 0), linux: false };
 
     #[test]
     fn a_formula_is_read() {
@@ -421,15 +601,15 @@ pub(crate) mod tests {
     fn the_bottle_is_this_macs() {
         let jq = Formula::read(&fixture("jq"), &SEQUOIA).unwrap();
         assert_eq!(pick(&jq.bottles, &SEQUOIA).map(|b| b.0), Some("arm64_sequoia"));
-        assert_eq!(pick(&jq.bottles, &Platform { arm: true, macos: (26, 0) }).map(|b| b.0), Some("arm64_tahoe"));
+        assert_eq!(pick(&jq.bottles, &Platform { arm: true, macos: (26, 0), linux: false }).map(|b| b.0), Some("arm64_tahoe"));
         assert_eq!(pick(&jq.bottles, &INTEL).map(|b| b.0), Some("sonoma"));
-        assert_eq!(pick(&jq.bottles, &Platform { arm: false, macos: (13, 0) }).map(|b| b.0), None);
+        assert_eq!(pick(&jq.bottles, &Platform { arm: false, macos: (13, 0), linux: false }).map(|b| b.0), None);
         let ca = Formula::read(&fixture("ca-certificates"), &INTEL).unwrap();
         assert_eq!(pick(&ca.bottles, &INTEL).map(|b| b.0), Some("all"));
         // blueutil has no bottle for macOS 27 yet; Sequoia's would do on 27, and 26's comes first.
         let b = Formula::read(&fixture("blueutil"), &SEQUOIA).unwrap();
-        assert_eq!(pick(&b.bottles, &Platform { arm: true, macos: (27, 0) }).map(|b| b.0), Some("arm64_golden_gate"));
-        assert_eq!(pick(&b.bottles, &Platform { arm: true, macos: (12, 0) }).map(|b| b.0), None);
+        assert_eq!(pick(&b.bottles, &Platform { arm: true, macos: (27, 0), linux: false }).map(|b| b.0), Some("arm64_golden_gate"));
+        assert_eq!(pick(&b.bottles, &Platform { arm: true, macos: (12, 0), linux: false }).map(|b| b.0), None);
     }
 
     #[test]
@@ -437,7 +617,7 @@ pub(crate) mod tests {
         let o = Formula::read(&fixture("openssl@3"), &SEQUOIA).unwrap();
         assert!(bottle_for(&o, &SEQUOIA, "/opt/homebrew", false).is_ok());
         // Built for /opt/homebrew/Cellar, which an Intel Mac's /usr/local isn't.
-        let why = bottle_for(&o, &Platform { arm: true, macos: (15, 0) }, "/usr/local", false).unwrap_err();
+        let why = bottle_for(&o, &Platform { arm: true, macos: (15, 0), linux: false }, "/usr/local", false).unwrap_err();
         assert!(why.contains("works only in /opt/homebrew/Cellar"), "{why}");
         // No bottle for Sonoma, nor for Intel.
         let why = bottle_for(&o, &SONOMA, "/opt/homebrew", false).unwrap_err();
@@ -498,16 +678,66 @@ pub(crate) mod tests {
         assert!(e.contains("go round in a circle (a → b → c → a)"), "{e}");
     }
 
+    /// On Linux: its own bottle and dependencies, nothing that's a Mac's alone.
+    #[test]
+    fn linux_pours_its_own_bottles() {
+        const LINUX: Platform = Platform { arm: false, macos: (0, 0), linux: true };
+        let prefix = default_prefix(&LINUX);
+        let jq = Formula::read(&fixture("jq"), &LINUX).unwrap();
+        assert_eq!(bottle_for(&jq, &LINUX, prefix, false).unwrap().0, "x86_64_linux");
+        assert_eq!(bottle_for(&jq, &Platform { arm: true, ..LINUX }, prefix, false).unwrap().0, "arm64_linux");
+        assert_eq!(bottle_for(&Formula::read(&fixture("blueutil"), &LINUX).unwrap(), &LINUX, prefix, false).unwrap_err(), "it's for Macs");
+        assert!(Formula::read(&fixture("wget"), &LINUX).unwrap().dependencies.iter().any(|d| d == "util-linux"));
+        // What a Mac has itself is Homebrew's here; what's only for building it isn't needed.
+        let mut v = fixture("jq");
+        v["keg_only"] = true.into();
+        v["keg_only_reason"] = serde_json::json!({"reason": ":shadowed_by_macos", "explanation": ""});
+        assert!(!Formula::read(&v, &LINUX).unwrap().keg_only && Formula::read(&v, &SEQUOIA).unwrap().keg_only);
+        v["uses_from_macos"] = serde_json::json!(["bzip2", {"python": "build"}, {"unzip": ["build", "test"]}, {"expat": "no_linkage"}, "oniguruma"]);
+        assert_eq!(Formula::read(&v, &LINUX).unwrap().dependencies, ["oniguruma", "bzip2", "expat"]);
+        assert_eq!(Formula::read(&v, &SEQUOIA).unwrap().dependencies, ["oniguruma"]);
+        let mut f = jq.clone();
+        f.bottles.retain(|t, _| !t.ends_with("_linux"));
+        assert_eq!(bottle_for(&f, &LINUX, prefix, false).unwrap_err(), "Homebrew has it only for Macs");
+        // GCC, for the programs that need its libraries; not for itself.
+        let mut gcc = jq.clone();
+        gcc.name = "gcc".into();
+        gcc.dependencies.clear();
+        gcc.post_install_steps = vec![serde_json::json!({"type": "configure_gcc_runtime"})];
+        assert!(bottle_for(&gcc, &SEQUOIA, "/opt/homebrew", false).is_err());
+        let mut needs = jq.clone();
+        needs.dependencies = vec!["gcc".into()];
+        assert_eq!(plan(&needs, &LINUX, prefix, false, |_| Ok(gcc.clone())).unwrap().kegs.len(), 2);
+        // By another of its names, and once however it's named.
+        needs.dependencies = vec!["gnu-cc".into(), "gcc".into()];
+        assert_eq!(plan(&needs, &LINUX, prefix, false, |_| Ok(gcc.clone())).unwrap().kegs.iter().map(|k| k.name.as_str()).collect::<Vec<_>>(), ["gcc", "jq"]);
+        assert!(plan(&gcc, &LINUX, prefix, false, |_| bail!("none")).unwrap_err().to_string().contains("nixpkgs has it"));
+    }
+
+    #[test]
+    fn a_steps_paths_and_permissions() {
+        assert!(glob("npm-*", "npm-ls.1") && glob("{npm,npx}*", "npx.1") && glob("*.so.*", "a.so.1") && !glob("a*a", "a") && !glob("npm-*", "xnpm-"));
+        assert_eq!((Mode::parse("0755").unwrap(), Mode::parse("u+w").unwrap(), Mode::parse("go-rx").unwrap()), (Mode::Set(0o755), Mode::Add(0o200), Mode::Take(0o055)));
+        assert_eq!(Mode::Set(0o700).of(0o100644), 0o100700);
+        for bad in ["4755", "u+s", "", "x"] {
+            assert!(Mode::parse(bad).is_err(), "{bad}");
+        }
+        let at = Places { prefix: Path::new("/opt/homebrew"), keg: Path::new("/opt/homebrew/Cellar/x/1"), name: "x", linux: false };
+        for whole in ["{{HOMEBREW_PREFIX}}", "{{HOMEBREW_PREFIX}}/lib", "{{etc}}"] {
+            assert!(steps(&[serde_json::json!({"type": "remove", "recursive": true, "paths": [{"path": whole}]})], &at).is_err(), "{whole}");
+        }
+    }
+
     #[test]
     fn post_install_steps_are_read_as_data() {
         let (prefix, keg) = (Path::new("/opt/homebrew"), Path::new("/opt/homebrew/Cellar/ca-certificates/2026-12-03"));
-        let at = Places { prefix, keg, name: "ca-certificates" };
+        let at = Places { prefix, keg, name: "ca-certificates", linux: false };
         let ca = Formula::read(&fixture("ca-certificates"), &SEQUOIA).unwrap();
         let s = steps(&ca.post_install_steps, &at).unwrap();
         assert_eq!(s, [Step { action: Action::Run { program: keg.join("libexec/post-install"), args: vec![format!("{}/share/ca-certificates/cacert.pem", keg.display()), "/opt/homebrew/etc/ca-certificates/cert.pem".into()] }, guards: Vec::new() }]);
         let o = Formula::read(&fixture("openssl@3"), &SEQUOIA).unwrap();
         let okeg = Path::new("/opt/homebrew/Cellar/openssl@3/3.5.10");
-        let s = steps(&o.post_install_steps, &Places { prefix, keg: okeg, name: "openssl@3" }).unwrap();
+        let s = steps(&o.post_install_steps, &Places { prefix, keg: okeg, name: "openssl@3", linux: false }).unwrap();
         assert_eq!(s[0].action, Action::Symlink { source: "/opt/homebrew/etc/ca-certificates/cert.pem".into(), target: "/opt/homebrew/etc/openssl@3/cert.pem".into(), force: true });
         let guarded = serde_json::json!([{"path": {"base": "var", "path": "cayley"}, "guards": [{"base": "var", "path": "cayley", "condition": "unless_exists", "id": "1"}], "type": "mkdir_p"}]);
         let s = steps(guarded.as_array().unwrap(), &at).unwrap();

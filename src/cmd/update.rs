@@ -47,6 +47,8 @@ fn update_other_linux(store: &Store, profiles: &Profiles) -> Result<Vec<String>>
             Ok(n) => println!("Homebrew's casks: {n}"),
             Err(e) => eprintln!("Homebrew's casks weren't refreshed: {e:#}"),
         }
+    }
+    if crate::formulae::list_kept() {
         match crate::formulae::refresh() {
             Ok(n) => println!("Homebrew's formulae: {n}"),
             Err(e) => eprintln!("Homebrew's formulae weren't refreshed: {e:#}"),
@@ -79,6 +81,7 @@ pub(crate) fn update_other_distribution(store: &Store, profiles: &Profiles) -> R
     anyhow::ensure!(profile::is_root(), "nami os-update updates the computer, as root ({daily} runs it daily)");
     // Old changes first, so the update has room when space is low.
     say_clean_up(clean_up_everything(&store));
+    crate::mac_shells::mend_here(store.root());
     let system = update_other_linux(&store, &profiles);
     // Not for Update Now: its next step is the person's own `nami upgrade`. The store's lock
     // goes first, since their changes are the daemon's to make under it.

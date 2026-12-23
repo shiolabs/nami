@@ -219,6 +219,7 @@ pub(crate) fn doctor(store: &Store, profiles: &Profiles, json: bool) -> Result<(
         }
         if crate::index::MAC {
             say(&crate::mac_store::doctor_line(store.root()));
+            say(&crate::mac_shells::doctor_line(store.root()));
         }
         let about: std::collections::BTreeMap<String, String> = runtime::describe(store.root()).into_iter().collect();
         let runtime = profiles.current()?.map(|m| m.runtime).unwrap_or_default();
@@ -245,6 +246,10 @@ pub(crate) fn doctor(store: &Store, profiles: &Profiles, json: bool) -> Result<(
             let names: Vec<String> = runtime.iter().map(|e| tell::name_version(&e.name).0).collect();
             say(&format!("✓ For apps with windows · {}", names.join(", ")));
         }
+    }
+    if json && crate::index::MAC {
+        let lost = crate::mac_shells::missing(store.root());
+        println!("{}", serde_json::json!({ "check": "shells find nami's programs", "ok": lost.is_empty(), "saw": (!lost.is_empty()).then(|| crate::mac_shells::doctor_line(store.root())) }));
     }
     if cfg!(target_os = "linux") {
         let file = std::fs::canonicalize(system_config()).ok();

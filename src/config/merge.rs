@@ -353,6 +353,7 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
         SET_UP.with(|s| s.borrow_mut().clear());
         NAMED.with(|s| s.borrow_mut().clear());
         SET_UP_HERE.with(|s| s.borrow_mut().clear());
+        GROUPS.with(|s| s.borrow_mut().clear());
         FOLDER_OF.with(|s| s.borrow_mut().clear());
     }
     if let Some(list) = own.get_mut("packages").and_then(Value::as_sequence_mut) {
@@ -404,6 +405,21 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
                 let program = crate::build::program_of(&text);
                 let own_name = crate::yaml_text::from_str(&text).ok().and_then(|v| v.get("name")?.as_str().map(String::from));
                 let folder = dir.canonicalize().ok().and_then(|d| d.file_name().map(|f| f.to_string_lossy().into_owned()));
+                // In a person's file, a folder that lists packages and names no program is those
+                // packages, whatever the folder is called: `./dev/db` isn't the catalog's db.
+                let lists = setup.get("packages").and_then(Value::as_sequence).is_some_and(|l| !l.is_empty());
+                if scope == Scope::User && kind == Kind::Nami && remote.is_none() && !named && lists && program.is_none() && own_name.is_none() {
+                    if let Some(f) = &folder {
+                        crate::package_settings::remember(&[&path], f, &text);
+                        // From the top file's folder, for a message to name.
+                        let shown = if depth == 0 { path.clone() } else { relative_to(&absolute(&dir), &TOP.with(|t| t.borrow().clone())) };
+                        GROUPS.with(|g| g.borrow_mut().insert(f.clone(), shown));
+                    }
+                    check_adds_only(&setup, name, &path)?;
+                    folders.push((label, dir, serde_yaml::to_string(&Value::Mapping(setup))?, from_repo, named));
+                    *p = Value::Null;
+                    continue;
+                }
                 let pkg = program.clone().or(own_name).or(folder).ok_or_else(|| anyhow::anyhow!("{name}: {path}: which package? (name:)"))?;
                 FOLDERS.with(|f| f.borrow_mut().insert(crate::index::split_version(&pkg).0.to_string(), setup.clone()));
                 FOLDER_OF.with(|f| { f.borrow_mut().entry(crate::index::split_version(&pkg).0.to_string()).or_insert_with(|| (path.clone(), dir.clone())); });
@@ -422,12 +438,11 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
                 crate::package_settings::remember(&[&path, &folder], &folder, &text);
                 FOLDERS.with(|f| f.borrow_mut().insert(folder, setup.clone()));
             }
-            if let Some(k) = setup.keys().filter_map(Value::as_str).find(|k| SINGLE_KEYS.contains(k)) {
-                anyhow::bail!("{name}: {path}/package.nami.yaml: {k}: a package only adds; {k}: goes in the file that lists it");
-            }
+            check_adds_only(&setup, name, &path)?;
             // Even with nothing to set up, its checks.nami.yaml comes along.
             folders.push((label, dir, serde_yaml::to_string(&Value::Mapping(setup))?, from_repo, named));
         }
+        list.retain(|p| !p.is_null());
     }
     // How deep each package is listed, so for single values the nearer one wins.
     if depth == 0 {
@@ -496,6 +511,11 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
         };
         CHAIN.with(|c| c.borrow_mut().pop());
         let (value, its_own) = loaded?;
+        // A person's own folder, or one from a repo: all of its personal part applies, anywhere.
+        if scope == Scope::User && !named
+            && let Some(n) = NAMED.with(|n| n.borrow().get(&real).cloned()) {
+                SET_UP_HERE.with(|s| s.borrow_mut().insert(n));
+            }
         siblings.push((label.clone(), value.clone()));
         // A package folder (your own, or one from a repo you said yes to) sets up its files and
         // services on any Linux, as the file's own do, with the programs it lists (what its
@@ -605,6 +625,8 @@ thread_local! {
     static FOLDER_OF: std::cell::RefCell<std::collections::BTreeMap<String, (String, std::path::PathBuf)>> = Default::default();
     /// The package names whose folder's setup applies off namiOS.
     static SET_UP_HERE: std::cell::RefCell<std::collections::BTreeSet<String>> = Default::default();
+    /// A person's folders that are the packages they list: the folder's name -> as listed.
+    static GROUPS: std::cell::RefCell<std::collections::BTreeMap<String, String>> = Default::default();
     static TOP: std::cell::RefCell<std::path::PathBuf> = Default::default();
     static DEPTHS: std::cell::RefCell<std::collections::HashMap<String, usize>> = Default::default();
 }
@@ -641,6 +663,19 @@ pub fn folder_of(name: &str) -> Option<(String, std::path::PathBuf)> {
 /// namiOS: its services and files.
 pub fn set_up_here(name: &str) -> bool {
     SET_UP_HERE.with(|s| s.borrow().contains(crate::index::split_version(name).0))
+}
+
+/// The folders of the last person's file read that are the packages they list, not a program of
+/// the folder's name: that name, and the folder as listed.
+pub fn groups() -> Vec<(String, String)> {
+    GROUPS.with(|g| g.borrow().iter().map(|(n, p)| (n.clone(), p.clone())).collect())
+}
+
+fn check_adds_only(setup: &serde_yaml::Mapping, name: &str, path: &str) -> anyhow::Result<()> {
+    if let Some(k) = setup.keys().filter_map(Value::as_str).find(|k| SINGLE_KEYS.contains(k)) {
+        anyhow::bail!("{name}: {path}/package.nami.yaml: {k}: a package only adds; {k}: goes in the file that lists it");
+    }
+    Ok(())
 }
 
 /// The setup keys a package file has that only namiOS sets up: all but files:, services: and packages:.

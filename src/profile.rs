@@ -545,6 +545,8 @@ impl<'a> Profiles<'a> {
                     Err(_) => fs::create_dir(&to)?,
                 }
                 self.link_tree(&from, &logical, &to)?;
+            } else if to.symlink_metadata().is_ok() && [crate::formulae::PLAN_FILE, crate::formulae::linux::RUNTIME_FILE].iter().any(|f| to.ends_with(f)) {
+                // Each formula's own record, read from its store path.
             } else if to.symlink_metadata().is_ok() {
                 crate::say!("warning: {} is provided twice, keeping the first", to.display());
             } else {

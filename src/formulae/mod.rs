@@ -1,15 +1,15 @@
-//! Homebrew's formulae on a Mac: `- formula:blueutil` in a nami file's packages, for the
-//! command-line tools nixpkgs doesn't have (most of them Mac-only). Homebrew itself isn't used:
-//! nami reads the formula's JSON (formulae.brew.sh/api), pours its bottle for this Mac (from
+//! Homebrew's formulae: `- formula:blueutil` in a nami file's packages, for the command-line
+//! tools nixpkgs doesn't have, on a Mac and on Linux. Homebrew itself isn't used: nami reads the
+//! formula's JSON (formulae.brew.sh/api), pours its bottle for this Mac or for Linux (from
 //! ghcr.io, checked by the formula's sha256) and every dependency's, each a formula too.
 //!
 //! Bottles are built for Homebrew's prefix, so that's where they go: /opt/homebrew (Apple
-//! silicon) or /usr/local (Intel), each keg in `Cellar/<name>/<version>` with its
+//! silicon), /usr/local (Intel) or /home/linuxbrew/.linuxbrew (Linux, linux.rs), each keg in `Cellar/<name>/<version>` with its
 //! `opt/<name>` link, the placeholders in its files replaced (relocate.rs) and a changed
 //! program signed again. A keg nami poured has a `.nami-bottle` file with its sha256; one
 //! without is Homebrew's own, used as it's found and never removed. nami's records of what it
 //! poured are in /nami/backends/homebrew/formulae.json (the computer's) or
-//! ~/Library/Application Support/nami/formulae.json (a person's). The listed formula's programs
+//! ~/Library/Application Support/nami/formulae.json (a person's; Linux: ~/.local/share/nami). The listed formula's programs
 //! are linked from a store path (`formula-<name>-<version>`, its plan in
 //! `share/nami/formula.json`) into the profile's bin, so undo and rollback switch them as any
 //! package; a keg no kept store path's plan has is taken away as the store is cleaned up.
@@ -17,9 +17,10 @@
 //! nami.lock keeps each keg's bottle by its URL and sha256 (`downloads`), and the plan itself
 //! (`formula:<name>@<version>`), so `keep:` and `apply --locked` pour exactly those again.
 //! `formula:owner/tap/name` is a formula from someone's tap (tap.rs), asked about before it's
-//! first installed and pinned to the tap's commit. On Linux, formula entries are left out.
+//! first installed and pinned to the tap's commit; a Mac's alone, for now.
 
 pub mod bottle;
+pub mod linux;
 pub mod relocate;
 pub mod tap;
 
@@ -68,15 +69,17 @@ pub fn tap_address(t: &str) -> Option<crate::casks::tap::Tap> {
     crate::casks::tap::parse(t).filter(|t| valid_name(&t.token))
 }
 
+const TAPS_ARE_MACS: &str = "nami installs formulae from a tap only on a Mac; Homebrew's own work here (formula:<name>)";
+
 pub const NOT_A_FORMULA: &str = " isn't one of Homebrew's formulae";
 
 /// What `nami check` says of a `formula:` entry.
 pub fn check_entry(p: &str) -> Option<(crate::config::Severity, String, Option<String>)> {
     use crate::config::Severity;
     let n = split_approved(p).0.strip_prefix(PREFIX)?;
-    if let Some(t) = tap_address(n) {
+    if tap_address(n).is_some() {
         if !crate::index::MAC {
-            return Some((Severity::Note, format!("{p}: a formula from the tap {}, left out on Linux", t.name()), None));
+            return Some((Severity::Note, format!("{p}: left out on Linux: {TAPS_ARE_MACS}"), None));
         }
         return None;
     }
@@ -84,10 +87,7 @@ pub fn check_entry(p: &str) -> Option<(crate::config::Severity, String, Option<S
         return Some((Severity::Error, format!("{p}: a formula from a tap is written formula:owner/tap/name"), None));
     }
     if !valid_name(n) {
-        return Some((Severity::Error, format!("{p}: a formula is named as Homebrew names it, as formula:blueutil"), Some("`nami search <word>` finds them, on a Mac".into())));
-    }
-    if !crate::index::MAC {
-        return Some((Severity::Note, format!("{p}: a Mac command-line tool from Homebrew's formulae, left out on Linux"), None));
+        return Some((Severity::Error, format!("{p}: a formula is named as Homebrew names it, as formula:blueutil"), Some("`nami search --source homebrew <word>` finds them".into())));
     }
     // `jq@1.7.1`, when Homebrew has jq but no formula of that name (openssl@3 is one of its own).
     if let Some((base, _)) = n.rsplit_once('@').filter(|_| find(n).is_none())
@@ -126,12 +126,12 @@ pub fn store_name(name: &str, version: &str) -> String {
     s.chars().take(200).collect()
 }
 
-// ---------- Homebrew's prefix on this Mac ----------
+// ---------- Homebrew's prefix ----------
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Prefix {
     pub root: PathBuf,
-    /// Homebrew's own repository: the prefix on Apple silicon, /usr/local/Homebrew on Intel.
+    /// Homebrew's own repository: the prefix on Apple silicon, its Homebrew folder elsewhere.
     pub repository: PathBuf,
 }
 
@@ -143,7 +143,7 @@ impl Prefix {
         }
         let here = Platform::here();
         let root = PathBuf::from(bottle::default_prefix(&here));
-        let repository = if here.arm { root.clone() } else { root.join("Homebrew") };
+        let repository = if here.arm && !here.linux { root.clone() } else { root.join("Homebrew") };
         Prefix { root, repository }
     }
 
@@ -160,7 +160,7 @@ impl Prefix {
     }
 
     fn map(&self) -> Vec<(&'static str, String)> {
-        relocate::placeholders(&self.root.display().to_string(), &self.repository.display().to_string())
+        relocate::placeholders(&self.root.display().to_string(), &self.repository.display().to_string(), !crate::index::MAC)
     }
 
     /// The folders kegs go in, there and writable: made for root, or for a person after a question
@@ -177,6 +177,10 @@ impl Prefix {
                 let _ = std::os::unix::fs::chown(d, Some(0), Some(80));
                 let _ = std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o775));
             }
+        }
+        // What's installed for everyone on Linux is never where one person can change it.
+        if system && !crate::index::MAC && let Some(d) = dirs.iter().find(|d| d.is_dir() && owned_by_another(d)) {
+            bail!("{} is {}'s, so formulae for everyone can't go there. Install it without sudo, as {0}", d.display(), owner_of(d).unwrap_or_else(|| "another account".into()));
         }
         let missing: Vec<&PathBuf> = dirs.iter().filter(|d| !d.is_dir()).collect();
         let unwritable: Vec<&PathBuf> = dirs.iter().filter(|d| d.is_dir() && !writable(d)).collect();
@@ -196,6 +200,9 @@ impl Prefix {
         }
         let me = std::env::var("USER").ok().filter(|u| !u.is_empty() && u.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))).context("no USER to make the folders for")?;
         let shown: Vec<String> = missing.iter().map(|d| d.display().to_string()).collect();
+        if !crate::index::MAC {
+            return self.make_on_linux(&me, terminal);
+        }
         let cmd = format!("sudo /bin/mkdir -p {0} && sudo /usr/sbin/chown {me}:admin {0}", shown.join(" "));
         ensure!(terminal, "Homebrew's formulae go in {}, which this Mac hasn't got. Make it yours first: {cmd}", self.root.display());
         crate::say!("Homebrew's formulae go in {}, which this Mac hasn't got: nami makes {} yours (sudo asks for your password).", self.root.display(), shown.join(", "));
@@ -204,6 +211,29 @@ impl Prefix {
         ensure!(ok, "{} weren't made; {cmd} makes them", shown.join(", "));
         Ok(())
     }
+}
+
+impl Prefix {
+    /// /home/linuxbrew/.linuxbrew, made yours: Homebrew's Linux bottles are built for that folder.
+    fn make_on_linux(&self, me: &str, terminal: bool) -> Result<()> {
+        let root = self.root.display().to_string();
+        let cmd = format!("sudo mkdir -p {root} && sudo chown {me}: {root}");
+        ensure!(terminal, "Homebrew's formulae go in {root}, which isn't here yet. Make it yours first: {cmd}");
+        crate::say!("Homebrew's formulae go in {root}: nami makes it yours (sudo asks for your password).");
+        let ok = Command::new("sudo").args(["mkdir", "-p", &root]).status().is_ok_and(|s| s.success())
+            && Command::new("sudo").args(["chown", &format!("{me}:"), &root]).status().is_ok_and(|s| s.success());
+        ensure!(ok, "{root} wasn't made; {cmd} makes it");
+        for d in ["Cellar", "opt", "etc", "var", "lib"] {
+            let d = self.root.join(d);
+            std::fs::create_dir_all(&d).with_context(|| format!("can't make {}", d.display()))?;
+        }
+        Ok(())
+    }
+}
+
+fn owned_by_another(d: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    d.metadata().is_ok_and(|m| m.uid() != 0)
 }
 
 fn writable(d: &Path) -> bool {
@@ -262,6 +292,7 @@ pub fn page(name: &str) -> Result<Value> {
 /// newest when none). Returns its JSON and the tap's commit.
 pub fn definition(name: &str, commit: Option<&str>) -> Result<(Value, Option<String>)> {
     let Some(t) = tap_address(name) else { return Ok((page(name)?, None)) };
+    ensure!(crate::index::MAC, "{TAPS_ARE_MACS}");
     let commit = match commit {
         Some(c) => c.to_string(),
         None => crate::casks::tap::newest_commit(&t)?,
@@ -277,6 +308,8 @@ pub fn plan_of(v: &Value, here: &Platform, px: &Prefix) -> Result<Plan> {
     let prefix = px.root.display().to_string();
     bottle::plan(&top, here, &prefix, clt_installed(), |n| {
         ensure!(tap_address(n).is_none(), "it depends on {n}, a formula from another tap, which nami doesn't follow");
+        // The API has a formula by its own name alone; the list knows its others.
+        let n = if here.linux { real_name(n) } else { n };
         Formula::read(&page(n)?, here)
     })
 }
@@ -352,12 +385,15 @@ pub fn download(url: &str, headers: &[(&str, &str)], dest: &Path, sha256: Option
 
 /// Pours one keg into the Cellar (or finds it there) and links `opt/<name>` to it. Returns
 /// whether it was poured now, so its post-install steps run.
-fn pour(k: &Keg, px: &Prefix, system: bool) -> Result<bool> {
+fn pour(k: &Keg, px: &Prefix, system: bool, linux: Option<&linux::Linux>) -> Result<bool> {
     let dir = px.keg(k);
     if dir.symlink_metadata().is_ok() {
         match std::fs::read_to_string(dir.join(MARKER)) {
             Ok(s) if s.trim() == k.sha256 => {
                 link_opt(k, px)?;
+                if linux.is_some() {
+                    linux::link_libraries(k, px)?;
+                }
                 return Ok(false);
             }
             Ok(_) => {}
@@ -370,13 +406,16 @@ fn pour(k: &Keg, px: &Prefix, system: bool) -> Result<bool> {
             }
         }
     }
+    if let Some(l) = linux {
+        l.link_runtime(px)?;
+    }
     let work = px.cellar().join(format!(".nami-{}-{}-{}", k.name, k.version, std::process::id()));
     let _ = crate::store::remove_tree(&work);
     std::fs::create_dir_all(work.join("x")).with_context(|| format!("can't make {}", work.display()))?;
     let poured = (|| -> Result<()> {
         let file = work.join("bottle.tar.gz");
         download(&k.url, &[], &file, Some(&k.sha256), &format!("{} {}", k.name, k.version))?;
-        let ok = Command::new("/usr/bin/tar").arg("-xzf").arg(&file).arg("-C").arg(work.join("x")).stdin(Stdio::null()).status().context("running tar")?.success();
+        let ok = untar(&file, &work.join("x"))?;
         ensure!(ok, "{} {}'s bottle couldn't be unpacked", k.name, k.version);
         let _ = std::fs::remove_file(&file);
         let top: Vec<String> = std::fs::read_dir(work.join("x"))?.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
@@ -386,6 +425,9 @@ fn pour(k: &Keg, px: &Prefix, system: bool) -> Result<bool> {
         let changed = relocate_tree(&inner, &px.map())?;
         for f in &changed {
             sign_again(f)?;
+        }
+        if let Some(l) = linux {
+            l.relocate(&inner, &px.map())?;
         }
         // What the bottle has for the prefix's etc and var: copied there when it isn't yet, so
         // what's been changed there stays.
@@ -407,8 +449,21 @@ fn pour(k: &Keg, px: &Prefix, system: bool) -> Result<bool> {
     let _ = crate::store::remove_tree(&work);
     poured?;
     link_opt(k, px)?;
+    if linux.is_some() {
+        linux::link_libraries(k, px)?;
+    }
     record(system, k);
     Ok(true)
+}
+
+/// A bottle unpacked by tar; gunzipped here, as a small Linux system may have no gzip for it.
+fn untar(file: &Path, to: &Path) -> Result<bool> {
+    let mut tar = Command::new(if crate::index::MAC { "/usr/bin/tar" } else { "tar" }).arg("-xf").arg("-").arg("-C").arg(to).stdin(Stdio::piped()).spawn().context("running tar")?;
+    let mut gz = flate2::read::MultiGzDecoder::new(std::io::BufReader::new(std::fs::File::open(file)?));
+    let fed = std::io::copy(&mut gz, &mut tar.stdin.take().context("tar's input")?);
+    let ok = tar.wait()?.success();
+    // (tar may stop reading at the archive's end, before the padding after it.)
+    Ok(ok && fed.map_or_else(|e| e.kind() == std::io::ErrorKind::BrokenPipe, |_| true))
 }
 
 /// `opt/<name>`: a link to the keg, which other kegs' programs load its libraries through.
@@ -510,7 +565,7 @@ fn copy_missing(from: &Path, to: &Path) -> Result<()> {
 fn post_install(k: &Keg, px: &Prefix) {
     use bottle::Action;
     let keg = px.keg(k);
-    let at = bottle::Places { prefix: &px.root, keg: &keg, name: &k.name };
+    let at = bottle::Places { prefix: &px.root, keg: &keg, name: &k.name, linux: !crate::index::MAC };
     let steps = match bottle::steps(&k.steps, &at) {
         Ok(s) => s,
         Err(e) => return crate::say!("warning: {}'s post-install steps: {e:#}", k.name),
@@ -521,6 +576,15 @@ fn post_install(k: &Keg, px: &Prefix) {
         }
         let done: Result<()> = (|| {
             match &s.action {
+                Action::LinkEach { sources, target } => {
+                    for from in bottle::matching(sources) {
+                        let to = target.join(from.file_name().context("a link to nothing")?);
+                        if to.symlink_metadata().is_ok_and(|m| !m.is_dir()) {
+                            std::fs::remove_file(&to)?;
+                        }
+                        std::os::unix::fs::symlink(&from, &to)?;
+                    }
+                }
                 Action::Symlink { source, target, force } => {
                     if target.symlink_metadata().is_ok() {
                         if !force || target.symlink_metadata()?.is_dir() {
@@ -536,6 +600,41 @@ fn post_install(k: &Keg, px: &Prefix) {
                     std::fs::create_dir_all(p.parent().context("a file at the top")?)?;
                     std::fs::OpenOptions::new().create(true).append(true).open(p)?;
                 }
+                Action::Copy { source, target, recursive } => {
+                    let to = if target.is_dir() { target.join(source.file_name().context("a copy of nothing")?) } else { target.clone() };
+                    std::fs::create_dir_all(to.parent().context("a copy at the top")?)?;
+                    if source.is_dir() {
+                        ensure!(*recursive, "{} is a folder", source.display());
+                        std::fs::create_dir_all(&to)?;
+                        copy_missing(source, &to)?;
+                    } else {
+                        std::fs::copy(source, &to)?;
+                    }
+                }
+                Action::Remove { paths, recursive, link_to } => {
+                    for p in paths.iter().flat_map(|p| bottle::matching(p)) {
+                        let m = p.symlink_metadata()?;
+                        if let Some(part) = link_to {
+                            if m.is_symlink() && std::fs::read_link(&p)?.to_string_lossy().contains(part.as_str()) {
+                                std::fs::remove_file(&p)?;
+                            }
+                        } else if !m.is_dir() {
+                            std::fs::remove_file(&p)?;
+                        } else if *recursive {
+                            crate::store::remove_tree(&p)?;
+                        }
+                    }
+                }
+                Action::Permissions { paths, mode } => {
+                    use std::os::unix::fs::PermissionsExt;
+                    for p in paths.iter().flat_map(|p| bottle::matching(p)) {
+                        let m = p.symlink_metadata()?;
+                        if !m.is_symlink() {
+                            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(mode.of(m.permissions().mode())))?;
+                        }
+                    }
+                }
+                Action::Nothing => {}
                 Action::Run { program, args } => {
                     crate::say!("{}'s post-install step: {} {}", k.name, program.display(), args.join(" "));
                     let ok = Command::new(program).args(args).stdin(Stdio::null()).status()?.success();
@@ -565,14 +664,14 @@ pub struct Poured {
     pub url: String,
 }
 
-/// The computer's in /nami/backends/homebrew (layout.rs), a person's in their ~/Library.
+/// The computer's in /nami/backends/homebrew (layout.rs), a person's in their own folder.
 fn records_file(system: bool) -> Option<PathBuf> {
     if system || crate::profile::is_root() {
         let var = crate::migrate::var_dir(&PathBuf::from(std::env::var_os("NAMI_ROOT").unwrap_or_else(|| "/".into())));
         return Some(crate::layout::backend(&var, "homebrew").join("formulae.json"));
     }
     let home = std::env::var_os("HOME").filter(|h| !h.is_empty())?;
-    Some(Path::new(&home).join("Library/Application Support/nami/formulae.json"))
+    Some(Path::new(&home).join(if crate::index::MAC { "Library/Application Support/nami/formulae.json" } else { ".local/share/nami/formulae.json" }))
 }
 
 fn read_records(file: &Path) -> Records {
@@ -733,14 +832,16 @@ pub fn install(store: &crate::store::Store, wanted: &[Wanted], old: &crate::lock
     if wanted.is_empty() {
         return (done, left);
     }
-    if !crate::index::MAC {
-        return (done, wanted.iter().map(|w| (w.listed.clone(), "Homebrew's formulae are Mac tools".to_string())).collect());
-    }
     let px = Prefix::here();
     if let Err(e) = px.ready(system, std::io::stdin().is_terminal()) {
         return (done, wanted.iter().map(|w| (w.listed.clone(), format!("{e:#}"))).collect());
     }
     let here = Platform::here();
+    let linux = here.linux.then(|| linux::Linux::new(store));
+    let linux = linux.as_ref();
+    if here.linux {
+        linux::mend(store, &px);
+    }
     for w in wanted {
         let had = old.packages.get(&w.listed).filter(|l| l.name.starts_with(&format!("{PREFIX}{}-", w.short())) && !l.paths.is_empty() && l.paths.iter().all(|p| store.is_valid(crate::store::base_name(p))));
         let pinned = approved_commit(&w.name).or_else(|| old.packages.get(&w.listed).and_then(|l| l.rev.clone()));
@@ -753,7 +854,7 @@ pub fn install(store: &crate::store::Store, wanted: &[Wanted], old: &crate::lock
         // What's there stays, its kegs poured again if they went.
         if let (Some(l), false) = (had, upgrade) {
             if let Some(plan) = kept_plan(store, old, w) {
-                if let Err(e) = pour_all(&plan, &px, system) {
+                if let Err(e) = pour_all(&plan, &px, system, linux) {
                     left.push((w.listed.clone(), format!("{e:#}")));
                     continue;
                 }
@@ -765,7 +866,7 @@ pub fn install(store: &crate::store::Store, wanted: &[Wanted], old: &crate::lock
             if !upgrade
                 && let Some(plan) = kept_plan(store, old, w)
             {
-                return install_plan(store, w, &plan, &px, system, pinned.clone());
+                return install_plan(store, w, &plan, &px, system, pinned.clone(), linux);
             }
             let commit = if upgrade && tap_address(&w.name).is_some() { None } else { pinned.as_deref() };
             let (v, rev) = definition(&w.name, commit)?;
@@ -778,7 +879,7 @@ pub fn install(store: &crate::store::Store, wanted: &[Wanted], old: &crate::lock
             {
                 return Ok(keep_had(l));
             }
-            install_plan(store, w, &plan, &px, system, rev)
+            install_plan(store, w, &plan, &px, system, rev, linux)
         })();
         match (made, had) {
             (Ok(i), _) => done.push(i),
@@ -793,17 +894,17 @@ pub fn install(store: &crate::store::Store, wanted: &[Wanted], old: &crate::lock
     (done, left)
 }
 
-fn pour_all(plan: &Plan, px: &Prefix, system: bool) -> Result<()> {
+fn pour_all(plan: &Plan, px: &Prefix, system: bool, linux: Option<&linux::Linux>) -> Result<()> {
     for k in &plan.kegs {
-        if pour(k, px, system).with_context(|| format!("pouring {} {}", k.name, k.version))? {
+        if pour(k, px, system, linux).with_context(|| format!("pouring {} {}", k.name, k.version))? {
             post_install(k, px);
         }
     }
     Ok(())
 }
 
-fn install_plan(store: &crate::store::Store, w: &Wanted, plan: &Plan, px: &Prefix, system: bool, rev: Option<String>) -> Result<Installed> {
-    pour_all(plan, px, system)?;
+fn install_plan(store: &crate::store::Store, w: &Wanted, plan: &Plan, px: &Prefix, system: bool, rev: Option<String>, linux: Option<&linux::Linux>) -> Result<Installed> {
+    pour_all(plan, px, system, linux)?;
     let top = plan.top().context("a plan without its formula")?;
     let keg = px.keg(top);
     let work = std::env::temp_dir().join(format!("nami-{}-{}", store_name(&top.name, "stage"), std::process::id()));
@@ -828,7 +929,13 @@ fn install_plan(store: &crate::store::Store, w: &Wanted, plan: &Plan, px: &Prefi
         let dir = stage.join(PLAN_FILE);
         std::fs::create_dir_all(dir.parent().context("plan file")?)?;
         std::fs::write(&dir, serde_json::to_vec_pretty(plan)?)?;
-        store.add_path(&stage, &store_name(&top.name, &top.version))
+        // What its bottles run with on Linux, kept while this is.
+        let runtime = linux.map(|l| l.runtime()).transpose()?;
+        if let Some(r) = &runtime {
+            std::fs::write(stage.join(linux::RUNTIME_FILE), format!("{}\n{}\n", r[0], r[1]))?;
+        }
+        let refs: Vec<String> = runtime.iter().flatten().map(|p| crate::store::base_name(p).to_string()).collect();
+        store.add_path_referring(&stage, &store_name(&top.name, &top.version), &refs)
     })();
     // The plan, kept by the keep beside the bottles: nami.lock names it.
     let plan_sha = serde_json::to_vec(plan).ok().and_then(|text| {
@@ -852,14 +959,21 @@ fn install_plan(store: &crate::store::Store, w: &Wanted, plan: &Plan, px: &Prefi
 
 const SPARE_FOR: u64 = 3600;
 
+/// The store's formula paths.
+fn store_paths(store: &crate::store::Store) -> Vec<PathBuf> {
+    std::fs::read_dir(store.db_dir())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| Some(store.phys(&format!("{}/{}", crate::store::STORE_DIR, e.file_name().to_string_lossy().strip_suffix(".json").filter(|b| b.contains("-formula-"))?))))
+        .collect()
+}
+
 /// The kegs the store's formula paths need, by `name/version`.
 fn live_kegs(store: &crate::store::Store) -> BTreeSet<String> {
     let mut live = BTreeSet::new();
-    for e in std::fs::read_dir(store.db_dir()).into_iter().flatten().flatten() {
-        let name = e.file_name().to_string_lossy().into_owned();
-        let Some(base) = name.strip_suffix(".json").filter(|b| b.contains("-formula-")) else { continue };
-        let file = store.phys(&format!("{}/{base}", crate::store::STORE_DIR)).join(PLAN_FILE);
-        if let Ok(plan) = serde_json::from_slice::<Plan>(&std::fs::read(&file).unwrap_or_default()) {
+    for p in store_paths(store) {
+        if let Ok(plan) = serde_json::from_slice::<Plan>(&std::fs::read(p.join(PLAN_FILE)).unwrap_or_default()) {
             live.extend(plan.kegs.iter().map(|k| format!("{}/{}", k.name, k.version)));
         }
     }
@@ -869,10 +983,16 @@ fn live_kegs(store: &crate::store::Store) -> BTreeSet<String> {
 /// Takes away the kegs nami poured that no kept store path needs, and their `opt` links. How
 /// many went, and their size.
 pub fn sweep(store: &crate::store::Store) -> (usize, u64) {
-    if !crate::index::MAC && std::env::var_os("NAMI_HOMEBREW_PREFIX").is_none() {
+    // (A scratch store's formulae say nothing of the kegs this computer needs.)
+    if !crate::index::MAC && store.root() != Path::new("/") && std::env::var_os("NAMI_HOMEBREW_PREFIX").is_none() {
         return (0, 0);
     }
-    sweep_in(&Prefix::here(), &live_kegs(store), records_file(true).as_deref())
+    let px = Prefix::here();
+    let gone = sweep_in(&px, &live_kegs(store), records_file(true).as_deref());
+    if !crate::index::MAC && px.cellar().is_dir() {
+        linux::mend(store, &px);
+    }
+    gone
 }
 
 fn sweep_in(px: &Prefix, live: &BTreeSet<String>, records: Option<&Path>) -> (usize, u64) {
@@ -880,11 +1000,14 @@ fn sweep_in(px: &Prefix, live: &BTreeSet<String>, records: Option<&Path>) -> (us
     let mut gone = Vec::new();
     for f in std::fs::read_dir(px.cellar()).into_iter().flatten().flatten() {
         let fname = f.file_name().to_string_lossy().into_owned();
-        if fname.starts_with('.') {
+        if fname.starts_with('.') || !f.file_type().is_ok_and(|t| t.is_dir()) {
             continue;
         }
         for v in std::fs::read_dir(f.path()).into_iter().flatten().flatten() {
             let keg = v.path();
+            if !v.file_type().is_ok_and(|t| t.is_dir()) {
+                continue;
+            }
             let key = format!("{fname}/{}", v.file_name().to_string_lossy());
             if live.contains(&key) || !keg.join(MARKER).is_file() {
                 continue;
@@ -955,7 +1078,10 @@ pub struct Summary {
     pub executables: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dependencies: Vec<String>,
-    /// Why nami can't pour it on this Mac.
+    /// Its other names: `python` for python@3.15.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<String>,
+    /// Why nami can't pour it here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refusal: Option<String>,
 }
@@ -963,7 +1089,7 @@ pub struct Summary {
 pub fn summarize(v: &Value, here: &Platform, prefix: &str, installs: &BTreeMap<String, u64>) -> Option<Summary> {
     let f = Formula::read(v, here).ok()?;
     Some(Summary {
-        refusal: bottle::bottle_for(&f, here, prefix, true).err(),
+        refusal: bottle::bottle_for(&f, here, prefix, true).err().or_else(|| bottle::only_as_dependency(&f, here)),
         desc: f.desc.clone(),
         homepage: f.homepage.clone(),
         version: f.pkg_version(),
@@ -971,6 +1097,7 @@ pub fn summarize(v: &Value, here: &Platform, prefix: &str, installs: &BTreeMap<S
         mac_only: f.mac_only(),
         executables: f.executables.clone(),
         dependencies: f.dependencies.clone(),
+        aliases: v.get("aliases").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(String::from).collect(),
         name: f.name,
     })
 }
@@ -1019,6 +1146,11 @@ fn keep_list(list: &[Summary], here: &Platform) {
     }
 }
 
+/// Whether the list is one to keep fresh: always on a Mac; on Linux, once it was asked for.
+pub fn list_kept() -> bool {
+    crate::index::MAC || list_file().is_some_and(|f| f.exists())
+}
+
 pub fn refresh() -> Result<usize> {
     let here = Platform::here();
     let list = fetch_list(&here)?;
@@ -1030,7 +1162,7 @@ pub fn refresh() -> Result<usize> {
 pub fn list() -> Option<&'static [Summary]> {
     static LIST: OnceLock<Option<Vec<Summary>>> = OnceLock::new();
     LIST.get_or_init(|| {
-        if !crate::index::MAC || cfg!(test) {
+        if cfg!(test) {
             return None;
         }
         let here = Platform::here();
@@ -1059,6 +1191,14 @@ pub fn find(name: &str) -> Option<&'static Summary> {
     let list = list()?;
     let by = BY.get_or_init(|| list.iter().enumerate().map(|(i, s)| (s.name.clone(), i)).collect());
     by.get(name).map(|&i| &list[i])
+}
+
+/// A formula's own name, for one of its others.
+fn real_name(name: &str) -> &str {
+    if find(name).is_some() {
+        return name;
+    }
+    list().into_iter().flatten().find(|s| s.aliases.iter().any(|a| a == name)).map_or(name, |s| s.name.as_str())
 }
 
 pub fn known(name: &str) -> Option<bool> {
@@ -1137,11 +1277,16 @@ fn installed_versions(installed: &[Entry]) -> BTreeMap<String, String> {
     installed.iter().filter_map(|e| Some((entry_formula(e)?.to_string(), entry_version(e)))).collect()
 }
 
-pub fn add_to_search(items: &mut Vec<crate::query::Item>, q: &str, limit: usize, index: &crate::index::Index, installed: &[Entry]) {
+/// `asked`: for Homebrew's alone (`--source homebrew`), so those nixpkgs has too. On Linux the
+/// list, 5 MB a day, is fetched only then, or for someone who has a formula.
+pub fn add_to_search(items: &mut Vec<crate::query::Item>, q: &str, limit: usize, index: &crate::index::Index, installed: &[Entry], asked: bool) {
+    if !crate::index::MAC && !asked && !installed.iter().any(is_entry) {
+        return;
+    }
     let Some(list) = list() else { return };
     // nixpkgs' program of the same name stands in for the formula only when this search shows it.
     let shown = |n: &str| items.iter().any(|i| i.source.is_none() && (i.name == n || i.attr == n || i.program.as_deref() == Some(n)));
-    let ready = |n: &str| shown(n) && index.get(n).is_ok_and(crate::casks::ready_built);
+    let ready = |n: &str| !asked && shown(n) && index.get(n).is_ok_and(crate::casks::ready_built);
     let hits = search_list(list, q, limit, |s| ready(&s.name) || s.executables.iter().any(|e| ready(e)));
     let have = installed_versions(installed);
     items.extend(hits.into_iter().map(|s| item(s, have.get(&s.name).map(String::as_str))));
@@ -1183,7 +1328,7 @@ mod tests {
         bottle::tests::fixture(name)
     }
 
-    const SEQUOIA: Platform = Platform { arm: true, macos: (15, 0) };
+    const SEQUOIA: Platform = Platform { arm: true, macos: (15, 0), linux: false };
 
     #[test]
     fn names_and_entries() {
@@ -1210,9 +1355,10 @@ mod tests {
         assert_eq!(check_entry("formula:JQ").map(|c| c.0), Some(Severity::Error));
         assert!(check_entry("formula:a/b").is_some_and(|c| c.1.contains("formula:owner/tap/name")));
 
+        // (No list in tests: a formula by a good name says nothing.)
+        assert_eq!(check_entry("formula:openssl@3"), None);
         if !crate::index::MAC {
-            assert_eq!(check_entry("formula:blueutil").map(|c| c.0), Some(Severity::Note));
-            assert_eq!(check_entry("formula:openssl@3").map(|c| c.0), Some(Severity::Note));
+            assert_eq!(check_entry("formula:ada/tools/hello-cli").map(|c| c.0), Some(Severity::Note));
         }
     }
 
@@ -1242,7 +1388,7 @@ mod tests {
     #[test]
     fn search_puts_nixpkgs_first() {
         let installs = BTreeMap::from([("jq".to_string(), 500_000u64), ("blueutil".to_string(), 4000)]);
-        let list: Vec<Summary> = ["jq", "blueutil", "openssl@3"].iter().filter_map(|n| summarize(&fixture(n), &Platform { arm: true, macos: (14, 0) }, "/opt/homebrew", &installs)).collect();
+        let list: Vec<Summary> = ["jq", "blueutil", "openssl@3"].iter().filter_map(|n| summarize(&fixture(n), &Platform { arm: true, macos: (14, 0), linux: false }, "/opt/homebrew", &installs)).collect();
         assert!(list.iter().find(|s| s.name == "openssl@3").unwrap().refusal.is_some());
         let nixpkgs = |s: &Summary| s.name == "jq";
         assert!(search_list(&list, "jq", 10, nixpkgs).is_empty());
@@ -1328,6 +1474,50 @@ mod tests {
         let touch = Keg { steps: vec![serde_json::json!({"type": "touch", "path": {"path": "{{var}}/log/x/access.log"}}), serde_json::json!({"type": "mkdir_p", "path": {"base": "var", "path": "db"}, "guards": [{"base": "var", "path": "db", "condition": "unless_exists", "id": "1"}]})], ..k.clone() };
         post_install(&touch, &px);
         assert!(root.join("var/log/x/access.log").is_file() && root.join("var/db").is_dir());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// node's steps, as Homebrew has them: npm copied into the prefix in place of an older one,
+    /// its manual pages linked; and python's, which makes its venv scripts writable.
+    #[test]
+    fn nodes_and_pythons_steps_are_done() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("nami-nodesteps-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let px = Prefix { root: root.clone(), repository: root.clone() };
+        let keg = |name: &str, version: &str, steps: Value| Keg { name: name.into(), version: version.into(), url: String::new(), sha256: String::new(), cellar: String::new(), deps: Vec::new(), steps: steps.as_array().unwrap().clone(), keg_only: false };
+        let npm = "{{HOMEBREW_PREFIX}}/lib/node_modules/npm";
+        let node = keg("node", "26.1.0", serde_json::json!([
+            {"type": "mkdir_p", "path": {"path": "{{HOMEBREW_PREFIX}}/lib/node_modules"}},
+            {"type": "mkdir_p", "path": {"path": "{{HOMEBREW_PREFIX}}/share/man/man1"}},
+            {"type": "remove", "recursive": true, "paths": [{"path": npm}], "guards": [{"path": npm, "condition": "if_exists", "id": "1"}]},
+            {"type": "copy", "recursive": true, "source": {"path": "{{libexec}}/lib/node_modules/npm"}, "target": {"path": "{{HOMEBREW_PREFIX}}/lib/node_modules"}},
+            {"type": "symlink", "force": true, "source_glob": true, "source": {"path": format!("{npm}/man/man1/{{npm,npx,package-}}*")}, "target": {"path": "{{HOMEBREW_PREFIX}}/share/man/man1"}},
+        ]));
+        let from = px.keg(&node).join("libexec/lib/node_modules/npm");
+        std::fs::create_dir_all(from.join("man/man1")).unwrap();
+        for f in ["cli.js", "man/man1/npm-ls.1", "man/man1/npx.1", "man/man1/other.1"] {
+            std::fs::write(from.join(f), "new").unwrap();
+        }
+        std::fs::create_dir_all(root.join("lib/node_modules/npm")).unwrap();
+        std::fs::write(root.join("lib/node_modules/npm/gone.js"), "old").unwrap();
+        post_install(&node, &px);
+        assert!(root.join("lib/node_modules/npm/cli.js").is_file() && !root.join("lib/node_modules/npm/gone.js").exists());
+        assert!(root.join("share/man/man1/npm-ls.1").is_file() && root.join("share/man/man1/npx.1").is_file());
+        assert!(!root.join("share/man/man1/other.1").exists());
+
+        let (here, there) = if crate::index::MAC { ("macos", "linux") } else { ("linux", "macos") };
+        let venv = "python{{version.major_minor}}/venv/scripts/**/*";
+        let python = keg("python@3.13", "3.13.11_1", serde_json::json!([
+            {"type": "set_permissions", "permissions": "u+w", "non_recursive": true, "paths": [{"base": "lib", "path": venv}], "guards": [{"condition": "on", "value": here, "id": "1"}]},
+            {"type": "set_permissions", "permissions": "0777", "non_recursive": true, "paths": [{"base": "lib", "path": venv}], "guards": [{"condition": "on", "value": there, "id": "2"}]},
+        ]));
+        let scripts = px.keg(&python).join("lib/python3.13/venv/scripts/common");
+        std::fs::create_dir_all(&scripts).unwrap();
+        std::fs::write(scripts.join("activate"), "x").unwrap();
+        std::fs::set_permissions(scripts.join("activate"), std::fs::Permissions::from_mode(0o444)).unwrap();
+        post_install(&python, &px);
+        assert_eq!(std::fs::metadata(scripts.join("activate")).unwrap().permissions().mode() & 0o777, 0o644);
         std::fs::remove_dir_all(&root).unwrap();
     }
 

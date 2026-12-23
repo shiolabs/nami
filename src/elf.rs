@@ -102,6 +102,20 @@ pub fn linking(data: &[u8]) -> Option<Linking> {
     Some(out)
 }
 
+/// The loader a 64-bit program asks for (`readelf -l`'s interpreter).
+pub fn interpreter(data: &[u8]) -> Option<String> {
+    if data.len() < 64 || &data[..4] != b"\x7fELF" || data[4] != 2 || data[5] != 1 {
+        return None;
+    }
+    let u16_at = |o: usize| data.get(o..o + 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as usize);
+    let u64_at = |o: usize| data.get(o..o + 8).map(|b| u64::from_le_bytes(b.try_into().unwrap()) as usize);
+    let (phoff, phentsize, phnum) = (u64_at(0x20)?, u16_at(0x36)?, u16_at(0x38)?);
+    let h = (0..phnum).map(|i| phoff + i * phentsize).find(|&h| data.get(h..h + 4) == Some(&[3, 0, 0, 0][..]))?;
+    let (offset, size) = (u64_at(h + 8)?, u64_at(h + 32)?);
+    let raw = data.get(offset..offset.checked_add(size)?)?;
+    Some(String::from_utf8_lossy(raw.split(|&b| b == 0).next()?).into_owned())
+}
+
 /// The symbols a library defines for others (`nm -D --defined-only`).
 pub fn exported(data: &[u8]) -> Option<std::collections::BTreeSet<String>> {
     if data.len() < 64 || &data[..4] != b"\x7fELF" || data[4] != 2 || data[5] != 1 {

@@ -355,7 +355,7 @@ mod tests {
     use super::*;
     use crate::casks::Platform;
 
-    const ARM: Platform = Platform { arm: true, macos: (15, 0) };
+    const ARM: Platform = Platform { arm: true, macos: (15, 0), linux: false };
 
     fn tap() -> Tap {
         crate::casks::tap::parse("ada/tools/hello-cli").unwrap()

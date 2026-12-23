@@ -173,12 +173,14 @@ pub struct Platform {
     pub arm: bool,
     /// (0, 0) when it isn't known.
     pub macos: (u32, u32),
+    /// Linux, which only Homebrew's formulae have packages for.
+    pub linux: bool,
 }
 
 impl Platform {
     pub fn here() -> Platform {
         static HERE: OnceLock<Platform> = OnceLock::new();
-        *HERE.get_or_init(|| Platform { arm: cfg!(target_arch = "aarch64"), macos: macos_version().unwrap_or((0, 0)) })
+        *HERE.get_or_init(|| Platform { arm: cfg!(target_arch = "aarch64"), macos: macos_version().unwrap_or((0, 0)), linux: !crate::index::MAC })
     }
 
     /// From macOS 11 on, named by the first number alone.
@@ -188,6 +190,9 @@ impl Platform {
     }
 
     pub fn tag(&self) -> Option<String> {
+        if self.linux {
+            return Some(if self.arm { "arm64_linux" } else { "x86_64_linux" }.into());
+        }
         let c = self.codename()?;
         Some(if self.arm { format!("arm64_{c}") } else { c.to_string() })
     }
@@ -195,6 +200,9 @@ impl Platform {
     /// This Mac's tag, then its processor's for each older macOS, newest first: a bottle made for
     /// an older macOS runs on a newer one.
     pub fn tags_down(&self) -> Vec<String> {
+        if self.linux {
+            return self.tag().into_iter().collect();
+        }
         let mut out: Vec<String> = CODENAMES.iter().rev().filter(|(v, _)| self.macos != (0, 0) && cmp_macos(*v, self.macos) != std::cmp::Ordering::Greater).map(|(_, c)| if self.arm { format!("arm64_{c}") } else { c.to_string() }).collect();
         out.dedup();
         out
@@ -3142,7 +3150,7 @@ pub(crate) fn app_icon_file(icon_file: Option<&str>, icon_name: Option<&str>, re
 }
 
 /// The Macs the icon set is made for.
-const ICON_MACS: [Platform; 3] = [Platform { arm: true, macos: (26, 0) }, Platform { arm: true, macos: (15, 0) }, Platform { arm: false, macos: (15, 0) }];
+const ICON_MACS: [Platform; 3] = [Platform { arm: true, macos: (26, 0), linux: false }, Platform { arm: true, macos: (15, 0), linux: false }, Platform { arm: false, macos: (15, 0), linux: false }];
 
 /// The casks the icon set is for: the `top` most installed that nami installs, then each of
 /// `also` (Discover's) that it installs too.
@@ -3385,9 +3393,9 @@ mod tests {
         serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap()
     }
 
-    const ARM_SEQUOIA: Platform = Platform { arm: true, macos: (15, 1) };
-    const INTEL_SEQUOIA: Platform = Platform { arm: false, macos: (15, 3) };
-    const ARM_TAHOE: Platform = Platform { arm: true, macos: (26, 0) };
+    const ARM_SEQUOIA: Platform = Platform { arm: true, macos: (15, 1), linux: false };
+    const INTEL_SEQUOIA: Platform = Platform { arm: false, macos: (15, 3), linux: false };
+    const ARM_TAHOE: Platform = Platform { arm: true, macos: (26, 0), linux: false };
 
     fn planned(name: &str, here: &Platform) -> std::result::Result<Plan, String> {
         plan(&Cask::read(&fixture(name), here).unwrap(), here)
@@ -3418,8 +3426,8 @@ mod tests {
         assert_eq!(ARM_SEQUOIA.tag().as_deref(), Some("arm64_sequoia"));
         assert_eq!(INTEL_SEQUOIA.tag().as_deref(), Some("sequoia"));
         assert_eq!(ARM_TAHOE.tag().as_deref(), Some("arm64_tahoe"));
-        assert_eq!(Platform { arm: false, macos: (10, 15) }.tag().as_deref(), Some("catalina"));
-        assert_eq!(Platform { arm: true, macos: (0, 0) }.tag(), None);
+        assert_eq!(Platform { arm: false, macos: (10, 15), linux: false }.tag().as_deref(), Some("catalina"));
+        assert_eq!(Platform { arm: true, macos: (0, 0), linux: false }.tag(), None);
         assert_eq!(parse_macos("14"), Some((14, 0)));
         assert_eq!(parse_macos("10.15"), Some((10, 15)));
         assert_eq!(parse_macos("15.1.1"), Some((15, 1)));
@@ -3437,7 +3445,7 @@ mod tests {
         assert_eq!(p.sha256.as_deref(), Some("4dec773a2f550d64147d88e07d987ce8119bdff045f1c6993a9a5eeb9f68496c"));
         assert_eq!(p.apps, vec![AppPart { source: "Rectangle.app".into(), target: "Rectangle.app".into() }]);
         assert!(p.links.is_empty() && p.headers.is_empty() && p.nested.is_none() && p.auto_updates);
-        let old = Platform { arm: true, macos: (13, 6) };
+        let old = Platform { arm: true, macos: (13, 6), linux: false };
         assert_eq!(planned("rectangle", &old).unwrap_err(), "Rectangle 2.0.5 needs macOS 14 or newer; this Mac has macOS 13.6");
         let it = planned("iterm2", &INTEL_SEQUOIA).unwrap();
         assert_eq!((it.name.as_str(), it.apps[0].target.as_str()), ("iTerm2", "iTerm.app"));
@@ -3452,7 +3460,7 @@ mod tests {
         assert_ne!(arm.sha256, intel.sha256);
         assert_eq!(intel.version, "1.104.38");
         // On a macOS no variation names, the cask's own: there, it's for Apple silicon alone.
-        let intel_tahoe = Platform { arm: false, macos: (26, 1) };
+        let intel_tahoe = Platform { arm: false, macos: (26, 1), linux: false };
         assert_eq!(planned("raycast", &intel_tahoe).unwrap_err(), "Raycast is for Macs with Apple silicon; this one has an Intel processor");
         assert!(planned("slack", &INTEL_SEQUOIA).unwrap().url.contains("/x64/"));
         assert!(planned("slack", &ARM_SEQUOIA).unwrap().url.contains("/arm64/"));
@@ -3679,7 +3687,7 @@ echo agy
         let commit = "dc1e29347c9c9a155f6a8dbc59dc86bcd862be7e";
         let shown = tap_preview("cask:steipete/tap/codexbar", &t, commit, &text, &ARM_SEQUOIA, false).unwrap();
         assert_eq!(shown, "cask:steipete/tap/codexbar: CodexBar 0.87.0, from the tap steipete/tap\n  Menu bar usage monitor for Codex and Claude\n  from github.com/steipete/homebrew-tap at dc1e29347c9c, not reviewed by nami or Homebrew\n  downloads from github.com\n  puts CodexBar.app in Applications (nami Apps)\n  links the program codexbar into your PATH, from CodexBar.app\n");
-        let old = Platform { arm: true, macos: (13, 6) };
+        let old = Platform { arm: true, macos: (13, 6), linux: false };
         let e = tap_preview("cask:steipete/tap/codexbar", &t, commit, &text, &old, false).unwrap_err();
         assert_eq!(format!("{e:#}"), "CodexBar 0.87.0 needs macOS 14 or newer; this Mac has macOS 13.6 (the tap steipete/tap's cask, at dc1e29347c9c); nothing was changed");
         // Read as data: what a yes carries is the commit alone.

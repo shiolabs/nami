@@ -469,14 +469,14 @@ mod tests {
         assert_eq!(steps[0]["steps"][0]["command"]["path"], "/usr/bin/xattr");
         assert_eq!(steps[0]["steps"][0]["allow_failure"], true);
         // Planned as any cask is, its postflight said.
-        let here = super::super::Platform { arm: true, macos: (15, 1) };
+        let here = super::super::Platform { arm: true, macos: (15, 1), linux: false };
         let mut c = super::super::Cask::read(&v, &here).unwrap();
         c.runs_code = true;
         let p = super::super::plan(&c, &here).unwrap();
         assert_eq!(p.apps[0].source, "AeroSpace-v0.22.1-Beta/AeroSpace.app");
         assert_eq!(p.programs, vec![super::super::Program { name: "aerospace".into(), source: "AeroSpace-v0.22.1-Beta/bin/aerospace".into(), ..Default::default() }]);
         assert_eq!(p.flights, ["postflight_steps"]);
-        let old = super::super::Platform { arm: true, macos: (12, 6) };
+        let old = super::super::Platform { arm: true, macos: (12, 6), linux: false };
         assert!(super::super::plan(&super::super::Cask::read(&v, &old).unwrap(), &old).unwrap_err().contains("needs macOS 13 or newer"));
     }
 

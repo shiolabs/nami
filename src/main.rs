@@ -74,6 +74,7 @@ mod lock;
 mod log;
 mod machine;
 mod mac_apps;
+mod mac_shells;
 mod mac_store;
 mod new;
 mod oldnames;

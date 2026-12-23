@@ -881,10 +881,10 @@ end
         assert_eq!(v["depends_on"], json!({ "macos": { ">=": ["big_sur"] } }));
         assert_eq!(v["artifacts"], json!([{ "binary": ["agy", { "target": "antigravity" }] }, { "font": ["fonts/Agy Mono.ttf"] }, { "app": ["Agy.app"] }]));
         // And planned as any cask is.
-        let here = super::super::Platform { arm: true, macos: (15, 1) };
+        let here = super::super::Platform { arm: true, macos: (15, 1), linux: false };
         let plan = super::super::plan(&super::super::Cask::read(&v, &here).unwrap(), &here).unwrap();
         assert_eq!(plan.programs, vec![super::super::Program { name: "antigravity".into(), source: "agy".into(), ..Default::default() }]);
-        let old = super::super::Platform { arm: true, macos: (10, 15) };
+        let old = super::super::Platform { arm: true, macos: (10, 15), linux: false };
         assert!(super::super::plan(&super::super::Cask::read(&v, &old).unwrap(), &old).unwrap_err().contains("needs macOS 11 or newer"));
         // :no_check, :latest, a macOS by its name.
         let v = read("cask \"x\" do\n  version :latest\n  sha256 :no_check\n  url \"https://e.org/x.zip\"\n  depends_on macos: :sonoma\n  app \"X.app\"\nend\n", "x").unwrap();
@@ -979,8 +979,8 @@ end
         std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/taps").join(name)).unwrap()
     }
 
-    const ARM: super::super::Platform = super::super::Platform { arm: true, macos: (15, 1) };
-    const INTEL: super::super::Platform = super::super::Platform { arm: false, macos: (14, 6) };
+    const ARM: super::super::Platform = super::super::Platform { arm: true, macos: (15, 1), linux: false };
+    const INTEL: super::super::Platform = super::super::Platform { arm: false, macos: (14, 6), linux: false };
 
     fn planned(v: &Value, here: &super::super::Platform) -> std::result::Result<super::super::Plan, String> {
         super::super::plan(&super::super::Cask::read(v, here).unwrap(), here)

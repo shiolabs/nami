@@ -100,6 +100,16 @@ Read the log, or keep the build folder to look inside with `nami build -K <folde
 | `nami's window couldn't open` | The app draws with Vulkan. `nami doctor` shows the graphics drivers, and the `nami` command does everything the app does. |
 | A device ignores a new udev rule | Run `sudo udevadm trigger` for devices already plugged in. |
 
+## Fix commands that aren't found on a Mac
+
+A macOS update can replace /etc/zshrc, and with it the lines that put nami's programs on your PATH. nami adds them again when the Mac starts, and once a day. `nami doctor` says if they're missing. To add them now:
+
+```sh
+sudo nami os-update --set-up
+```
+
+Then open a new terminal window.
+
 ## Get back to a setup that worked
 
 Every change can be undone:

@@ -124,6 +124,20 @@ pub(crate) fn upgrade_flathub(store: &Store) -> Result<()> {
 
 /// What you have and what everyone has, to say where something's installed. On namiOS the
 /// system's apps are system.nami.yaml's, not a profile's.
+/// What `installed` means in search's and info's JSON, as in their text: installed for whoever
+/// asks or for everyone, theirs first. An admin's own apps are theirs too.
+fn installed_here(store: &Store, root: &std::path::Path, index: &Index) -> Vec<profile::Entry> {
+    let (mine, everyone) = installed_lists(store, root, index);
+    let theirs: Vec<profile::Entry> = everyone.into_iter().filter(|e| !mine.iter().any(|m| m.attr == e.attr)).collect();
+    mine.into_iter().chain(theirs).collect()
+}
+
+/// The folders their programs are in, in that order.
+fn installed_bins(store: &Store) -> Vec<std::path::PathBuf> {
+    let mine = Profiles::personal(store).ok().filter(|p| !p.is_system());
+    mine.iter().map(query::profile_bin).chain([query::profile_bin(&Profiles::system(store))]).collect()
+}
+
 fn installed_lists(store: &Store, root: &std::path::Path, index: &Index) -> (Vec<profile::Entry>, Vec<profile::Entry>) {
     let mut everyone = Profiles::system(store).current_packages().unwrap_or_default();
     if let Some((flat, roots)) = crate::nami_os::plugin().and_then(|os| os.current_system(root)) {
@@ -299,12 +313,11 @@ pub(crate) fn versions(root: &std::path::Path, packages: Vec<String>, json: bool
 
 pub(crate) fn info(root: &std::path::Path, packages: Vec<String>, json: bool, screenshots: bool, all: bool) -> Result<()> {
     let store = Store::open_direct_readonly(&root)?;
-    let profiles = Profiles::for_current_user(&store)?;
     let index = Index::load(&store)?;
-    let installed = profiles.current_packages()?;
+    let installed = installed_here(&store, root, &index);
     // Everyone's, for a cask's icon: an app the computer has shows its own.
     let everyone = if index::MAC { Profiles::system(&store).current_packages().unwrap_or_default() } else { Vec::new() };
-    let bin = query::profile_bin(&profiles);
+    let bins = installed_bins(&store);
     let mut items: Vec<query::Item> = Vec::new();
     for a in &packages {
         // An AUR package: the AUR's word on it, and in words what its PKGBUILD at its newest commit does.
@@ -350,7 +363,7 @@ pub(crate) fn info(root: &std::path::Path, packages: Vec<String>, json: bool, sc
         if let Some(n) = crate::formulae::name(a) {
             match crate::formulae::info(n, &installed) {
                 Some(i) => items.push(i),
-                None if !json => eprintln!("{}", if index::MAC { format!("{n}{}", crate::formulae::NOT_A_FORMULA) } else { format!("{a}: Homebrew's formulae are Mac tools") }),
+                None if !json => eprintln!("{n}{}", crate::formulae::NOT_A_FORMULA),
                 None => {}
             }
             continue;
@@ -371,13 +384,13 @@ pub(crate) fn info(root: &std::path::Path, packages: Vec<String>, json: bool, sc
         if let Some(spec) = crate::python_env::parse(a) {
             let pkg = index.get(&spec.python).ok();
             let name = installed.iter().find(|e| e.attr == *a).map(|e| e.name.clone()).or_else(|| pkg.map(|p| p.name.clone())).unwrap_or_default();
-            let mut it = query::item(a, pkg, &name, &installed, &bin, Some(&index));
+            let mut it = query::item(a, pkg, &name, &installed, &bins, Some(&index));
             it.description = Some(spec.about(&it.version));
             items.push(it);
             continue;
         }
         match index.get(a) {
-            Ok(p) => items.push(query::item(a, Some(p), &p.name, &installed, &bin, Some(&index))),
+            Ok(p) => items.push(query::item(a, Some(p), &p.name, &installed, &bins, Some(&index))),
             Err(e) if index::split_version(a).1.is_some() => eprintln!("{e:#}"),
             Err(_) if json => {}
             Err(_) => {
@@ -454,11 +467,12 @@ pub(crate) fn search(root: &std::path::Path, term: String, all: bool, category: 
         && !json {
             return search_version(&index, base, wanted);
         }
-    let (mut items, mut hidden) = query::search_counting(&index, &term, all, category.as_deref(), &profiles, !json && !all)?;
+    let (installed, bins) = (installed_here(&store, root, &index), installed_bins(&store));
+    let (mut items, mut hidden) = query::search_counting(&index, &term, all, category.as_deref(), &installed, &bins, !json && !all)?;
     // No app by that name: it's probably a tool or library, so look there too.
     let widened = !all && items.is_empty();
     if widened {
-        items = query::search(&index, &term, true, category.as_deref(), &profiles)?;
+        items = query::search(&index, &term, true, category.as_deref(), &installed, &bins)?;
         hidden = 0;
     }
     if with_flathub && category.is_none() {
@@ -466,8 +480,13 @@ pub(crate) fn search(root: &std::path::Path, term: String, all: bool, category: 
     }
     if index::MAC && category.is_none() {
         casks::add_to_search(&mut items, &term, 20, &index, &profiles.current_packages().unwrap_or_default(), &Profiles::system(&store).current_packages().unwrap_or_default());
-        // Homebrew's formulae where nixpkgs has no such program, then the App Store's apps.
-        crate::formulae::add_to_search(&mut items, &term, 10, &index, &profiles.current_packages().unwrap_or_default());
+    }
+    // Homebrew's formulae where nixpkgs has no such program, then the App Store's apps.
+    if category.is_none() {
+        let asked = source.as_deref() == Some("homebrew");
+        crate::formulae::add_to_search(&mut items, &term, if asked { 40 } else { 10 }, &index, &installed, asked);
+    }
+    if index::MAC && category.is_none() {
         crate::appstore::add_to_search(&mut items, &term, 10, &Profiles::personal(&store).and_then(|p| p.current_packages()).unwrap_or_default());
     }
     // People's recipes, after the catalog's: what their files list is installed.
@@ -771,11 +790,45 @@ pub(crate) fn upgrade(store: &Store, profiles: &Profiles, dry_run: bool, json: b
     Ok(())
 }
 
+/// What system.nami.yaml lists, where the computer has no profile of its own (namiOS, whose
+/// whole system the file is).
+fn listed_for_everyone(store: &Store, index: Option<&Index>) -> Vec<query::Item> {
+    let file = Profiles::system(store).managed_config().ok().flatten().or_else(|| Some(system_config()).filter(|f| f.exists()));
+    let listed = file.and_then(|f| config::load(&f).ok()).map(|c| c.packages).unwrap_or_default();
+    listed
+        .iter()
+        .map(|p| {
+            let pkg = index.and_then(|i| i.get(p).ok());
+            let entry = profile::Entry { attr: p.clone(), name: pkg.map(|p| p.name.clone()).unwrap_or_default(), paths: Vec::new() };
+            query::item(p, pkg, &entry.name, std::slice::from_ref(&entry), &[], index)
+        })
+        .collect()
+}
+
 pub(crate) fn list(store: &Store, profiles: &Profiles, json: bool) -> Result<()> {
     let index = Index::load(&store).ok();
     let items = query::list(index.as_ref(), &profiles)?;
     if json {
-        println!("{}", serde_json::to_string(&items)?);
+        // Both, as the text has them, each saying whose it is.
+        let (mine, mut everyone) = if !profiles.is_system() {
+            (items, query::list(index.as_ref(), &Profiles::system(store)).unwrap_or_default())
+        } else if profile::is_root() {
+            (Vec::new(), items)
+        } else {
+            (query::list(index.as_ref(), &Profiles::personal(store)?)?, items)
+        };
+        if everyone.is_empty() && !profile::is_root() {
+            everyone = listed_for_everyone(store, index.as_ref());
+        }
+        let mut all = Vec::new();
+        for (whose, list) in [("you", mine), ("everyone", everyone)] {
+            for i in list {
+                let mut v = serde_json::to_value(&i)?;
+                v["for"] = whose.into();
+                all.push(v);
+            }
+        }
+        println!("{}", serde_json::Value::Array(all));
         return Ok(());
     }
     let row = |i: &query::Item| {
@@ -799,13 +852,7 @@ pub(crate) fn list(store: &Store, profiles: &Profiles, json: bool) -> Result<()>
     {
         let mut everyone = split(everyone_items);
         if everyone.is_empty() {
-            let listed = computer.managed_config().ok().flatten().or_else(|| Some(system_config()).filter(|f| f.exists())).and_then(|f| config::load(&f).ok()).map(|c| c.packages).unwrap_or_default();
-            for p in listed {
-                let pkg = index.as_ref().and_then(|i| i.get(&p).ok());
-                let version = pkg.map(|p| p.name.rsplit_once('-').map(|(_, v)| v.to_string()).unwrap_or_default()).unwrap_or_default();
-                let (name, pin) = index::split_version(&p);
-                everyone.push(show::Row { name: name.to_string(), pin: pin.map(String::from), version, about: pkg.and_then(|p| p.description.clone()).unwrap_or_default() });
-            }
+            everyone.extend(listed_for_everyone(store, index.as_ref()).iter().map(row));
         }
         groups.push(("System · system.nami.yaml".into(), everyone));
         if !profile::is_root() {

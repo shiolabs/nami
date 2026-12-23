@@ -431,6 +431,17 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
             eprintln!("{}: {keys} only {work} on namiOS. {distro} keeps its own (`nami check` says each line)", file.display());
         }
     }
+    // A folder that lists packages was also the catalog's program of the folder's name, before.
+    for (name, path) in config::groups() {
+        let listed = config.packages.iter().any(|p| *p == name || index::split_version(p).0 == name || p.strip_suffix(name.as_str()).is_some_and(|s| s.ends_with(':')));
+        if old_lock.packages.contains_key(&name) && !listed && !cask_wanted.iter().any(|c| c.listed.ends_with(&format!(":{name}"))) && !formula_wanted.iter().any(|f| f.name == name) {
+            eprintln!("{}: {path} is the packages it lists, so {name} from the catalog goes; to keep it, add `- {name}` to {path}/package.nami.yaml", file.display());
+        }
+    }
+    // A set isn't in the lock, so a locked apply knows it by its folder.
+    if locked {
+        left_out.extend(config.packages.iter().filter(|p| config::is_plain_entry(p) && config::is_package_file(p) && !old_lock.packages.contains_key(*p)).map(|p| (p.clone(), String::new())));
+    }
     // Check what its sets list. A namiOS set is a whole computer: elsewhere the system stays as it is.
     if let (Some(index), false) = (index.as_ref(), locked) {
         for p in &config.packages {
@@ -849,8 +860,10 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
             println!("{}", style::out().dim(&format!("Keeping the last {keep} changes (history: {keep}): {} went", tell::and_list(&list))));
         }
     }
-    if !left_out.is_empty() {
-        let names: Vec<&str> = left_out.iter().map(|(p, _)| p.as_str()).collect();
+    // (A set has no program of its name: nothing of it is missing.)
+    let missing: Vec<&str> = left_out.iter().map(|(p, _)| p.as_str()).filter(|p| !config::is_package_file(p)).collect();
+    if !missing.is_empty() {
+        let names = missing;
         eprintln!("everything else is set up; left out (not in the catalog): {}. Fix their names in {}", names.join(", "), file.display());
     }
     if !unavailable.is_empty() {
@@ -1172,17 +1185,23 @@ fn casks_of(mut config: Config, index: Option<&Index>, file: &std::path::Path, l
     (config, wanted)
 }
 
-/// Take the file's App Store apps and Homebrew formulae out of its packages: a Mac installs them,
-/// Linux leaves them out with a line. App Store apps are a person's (their Apple Account's).
+/// Take the file's App Store apps and Homebrew formulae out of its packages: formulae are poured
+/// here (but not into the system namiOS builds), App Store apps are a Mac's. Those left out are
+/// said. App Store apps are a person's (their Apple Account's).
 fn mac_sources_of(mut config: Config, file: &std::path::Path, left_out: &[(String, String)], system: bool) -> (Config, Vec<String>, Vec<formulae::Wanted>) {
     let ours = |p: &String| appstore::is_appstore(p) || formulae::is_formula(p);
     if !index::MAC {
-        let (macs, packages): (Vec<String>, Vec<String>) = config.packages.into_iter().partition(ours);
+        let (theirs, packages): (Vec<String>, Vec<String>) = config.packages.into_iter().partition(ours);
         config.packages = packages;
-        if !macs.is_empty() {
-            eprintln!("{}: leaving out {}: Mac apps and tools (the App Store's, Homebrew's formulae), not on Linux", file.display(), tell::and_list(&macs));
+        let (stores, formulae): (Vec<String>, Vec<String>) = theirs.into_iter().filter(|p| !left_out.iter().any(|(l, _)| l == p)).partition(|p| appstore::is_appstore(p));
+        if !stores.is_empty() {
+            eprintln!("{}: leaving out {}: the App Store's apps are for Macs", file.display(), tell::and_list(&stores));
         }
-        return (config, Vec::new(), Vec::new());
+        if system && crate::nami_os::here() && !formulae.is_empty() {
+            eprintln!("{}: leaving out {}: on namiOS, Homebrew's formulae are each person's: list them in your user.nami.yaml", file.display(), tell::and_list(&formulae));
+            return (config, Vec::new(), Vec::new());
+        }
+        return (config, Vec::new(), formulae::want(&formulae));
     }
     let (macs, packages): (Vec<String>, Vec<String>) = config.packages.into_iter().partition(ours);
     config.packages = packages;
@@ -1559,7 +1578,7 @@ mod tests {
             let (_, stores, formulae) = mac_sources_of(config, std::path::Path::new("system.nami.yaml"), &[], true);
             assert!(stores.is_empty() && formulae.len() == 2);
         } else {
-            assert!(stores.is_empty() && formulae.is_empty());
+            assert!(stores.is_empty() && formulae.len() == 2);
         }
     }
 }
