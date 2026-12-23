@@ -917,10 +917,10 @@ mod tests {
         fs::create_dir_all(store.phys(out).join("lib")).unwrap();
         fs::write(store.phys(out).join("lib/libbar.so.2"), b"x").unwrap();
         assert!(unresolved(&store, out).unwrap().is_empty());
-        // An arm64 library beside it, needing what nothing here has: not this computer's.
-        let mut arm = program(&["libaaudio.so"], "");
-        arm[0x12..0x14].copy_from_slice(&183u16.to_le_bytes());
-        fs::write(store.phys(out).join("lib/libagent.so"), arm).unwrap();
+        // Another processor's library beside it, needing what nothing here has: not this computer's.
+        let mut other = program(&["libaaudio.so"], "");
+        other[0x12..0x14].copy_from_slice(&if crate::arch::ARM { 62u16 } else { 183 }.to_le_bytes());
+        fs::write(store.phys(out).join("lib/libagent.so"), other).unwrap();
         assert!(unresolved(&store, out).unwrap().is_empty());
         assert!(!needed(&store.phys(out)).unwrap().contains_key("libaaudio.so"));
         // One named by its path, from $ORIGIN: there, or said.
