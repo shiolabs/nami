@@ -720,7 +720,7 @@ pub fn own_libraries(dir: &Path) -> Result<std::collections::BTreeSet<String>> {
         let ours = meta.file_type().is_symlink()
             || (meta.is_file() && {
                 let mut head = [0u8; 20];
-                fs::File::open(p).and_then(|mut f| std::io::Read::read_exact(&mut f, &mut head)).is_ok() && &head[..4] == b"\x7fELF" && head[0x12..0x14] == X86_64
+                fs::File::open(p).and_then(|mut f| std::io::Read::read_exact(&mut f, &mut head)).is_ok() && &head[..4] == b"\x7fELF" && head[0x12..0x14] == MACHINE
             });
         if ours {
             out.insert(name);
@@ -743,8 +743,8 @@ fn walk(root: &Path, dir: &Path, f: &mut dyn FnMut(&str, &Path, &fs::Metadata)) 
     Ok(())
 }
 
-/// e_machine, little-endian: EM_X86_64.
-const X86_64: [u8; 2] = [62, 0];
+/// This computer's e_machine, little-endian: EM_AARCH64 or EM_X86_64.
+const MACHINE: [u8; 2] = if crate::arch::ARM { [183, 0] } else { [62, 0] };
 
 fn each_elf(dir: &Path, f: &mut dyn FnMut(&str, &crate::elf::Linking)) -> Result<()> {
     let mut found = Vec::new();
@@ -762,7 +762,7 @@ fn each_elf(dir: &Path, f: &mut dyn FnMut(&str, &crate::elf::Linking)) -> Result
         let data = fs::read(&p)?;
         // Another computer's program (an Android agent's arm64 library in an IDE): not run here,
         // so not checked.
-        if data.get(0x12..0x14) != Some(&X86_64[..]) {
+        if data.get(0x12..0x14) != Some(&MACHINE[..]) {
             continue;
         }
         if let Some(l) = crate::elf::linking(&data) {
@@ -879,7 +879,7 @@ mod tests {
         let total = dyn_off + 16 * dynamic.len();
         let mut f = vec![0u8; total];
         f[..8].copy_from_slice(&[0x7f, b'E', b'L', b'F', 2, 1, 1, 0]);
-        f[0x12..0x14].copy_from_slice(&X86_64);
+        f[0x12..0x14].copy_from_slice(&MACHINE);
         f[0x20..0x28].copy_from_slice(&(ph as u64).to_le_bytes());
         f[0x36..0x38].copy_from_slice(&56u16.to_le_bytes());
         f[0x38..0x3a].copy_from_slice(&(n_ph as u16).to_le_bytes());

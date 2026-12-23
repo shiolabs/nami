@@ -3,6 +3,10 @@
 What's new in each release of nami, newest first. Each version links to its
 full notes, the ones the nami app shows in Updates.
 
+## [0.39.0](docs/releases/0.39.0.md) · 2026-12-23
+
+Homebrew's casks and people's taps work on Linux, and a tap's formula can be built from source.
+
 ## [0.38.0](docs/releases/0.38.0.md) · 2026-12-23
 
 Homebrew's formulae install on Linux, and nami's programs stay on your PATH after a macOS update.

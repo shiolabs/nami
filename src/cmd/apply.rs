@@ -401,7 +401,7 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
         }
     }
     let config = if index::MAC { mac_only(config, file) } else { config };
-    let (config, cask_wanted) = casks_of(config, index.as_ref(), file, &left_out);
+    let (config, cask_wanted) = casks_of(config, index.as_ref(), file, &left_out, profiles.is_system());
     let (config, appstore_listed, formula_wanted) = mac_sources_of(config, file, &left_out, profiles.is_system());
     // An App Store app by name is the id nami.lock has for it, else the one Apple's search finds.
     let (appstore_wanted, appstore_unfound) = if appstore_listed.is_empty() { (Vec::new(), Vec::new()) } else { appstore::want(&appstore_listed, &old_lock, locked) };
@@ -1170,15 +1170,23 @@ fn mac_only(mut config: Config, file: &std::path::Path) -> Config {
     config
 }
 
-/// Take the file's casks out of its packages: a Mac installs them, Linux leaves them out with a line.
-fn casks_of(mut config: Config, index: Option<&Index>, file: &std::path::Path, left_out: &[(String, String)]) -> (Config, Vec<casks::Wanted>) {
+/// Take the file's casks out of its packages, to be installed as casks; on Linux those that are a
+/// Mac's apps are left out with a line.
+fn casks_of(mut config: Config, index: Option<&Index>, file: &std::path::Path, left_out: &[(String, String)], system: bool) -> (Config, Vec<casks::Wanted>) {
     if !index::MAC {
-        let (macs, packages): (Vec<String>, Vec<String>) = config.packages.into_iter().partition(|p| casks::is_cask(p));
+        // Those with a version for Linux are installed; a Mac's alone are left out, in one line.
+        let (theirs, packages): (Vec<String>, Vec<String>) = config.packages.into_iter().partition(|p| casks::is_cask(p));
         config.packages = packages;
+        let theirs: Vec<String> = theirs.into_iter().filter(|p| !left_out.iter().any(|(l, _)| l == p)).collect();
+        let (macs, casks): (Vec<String>, Vec<String>) = theirs.into_iter().partition(|p| casks::token(p).and_then(casks::find).is_some_and(|s| s.mac_only));
         if !macs.is_empty() {
             eprintln!("{}: leaving out {}: Mac apps from Homebrew's casks, not on Linux", file.display(), tell::and_list(&macs));
         }
-        return (config, Vec::new());
+        if system && crate::nami_os::here() && !casks.is_empty() {
+            eprintln!("{}: leaving out {}: on namiOS, Homebrew's casks are each person's: list them in your user.nami.yaml", file.display(), tell::and_list(&casks));
+            return (config, Vec::new());
+        }
+        return (config, casks::want(&casks, None, |_| false));
     }
     let wanted: Vec<casks::Wanted> = casks::want(&config.packages, index, |t| casks::known(t) == Some(true)).into_iter().filter(|w| !left_out.iter().any(|(l, _)| *l == w.listed)).collect();
     config.packages.retain(|p| !wanted.iter().any(|w| w.listed == *p) && !(casks::is_cask(p) && left_out.iter().any(|(l, _)| l == p)));
@@ -1549,16 +1557,17 @@ pub(crate) fn status(store: &Store, profiles: &Profiles, json: bool) -> Result<(
 mod tests {
     use super::*;
 
-    /// One user.nami.yaml for a Mac and Linux: Linux leaves out casks, said in a line.
+    /// One user.nami.yaml for a Mac and Linux.
     #[test]
-    fn linux_leaves_out_casks() {
+    fn casks_are_taken_apart() {
         let text = "packages:\n  - ripgrep\n  - cask:rectangle\n  - flathub:org.gnome.Calculator\n  - cask:google-chrome\n";
         let config = config::load_text(text, "user.nami.yaml", std::path::Path::new(".")).unwrap();
-        let (config, wanted) = casks_of(config, None, std::path::Path::new("user.nami.yaml"), &[("cask:nosuch".to_string(), String::new())]);
+        let (config, wanted) = casks_of(config, None, std::path::Path::new("user.nami.yaml"), &[("cask:nosuch".to_string(), String::new())], false);
         if index::MAC {
             assert_eq!(wanted.iter().map(|w| w.token.as_str()).collect::<Vec<_>>(), ["rectangle", "google-chrome"]);
         } else {
-            assert!(wanted.is_empty());
+            // (With no list to tell by, as here, each is tried, and left out saying why.)
+            assert_eq!(wanted.len(), 2);
         }
         assert_eq!(config.packages, ["ripgrep", "flathub:org.gnome.Calculator"]);
     }

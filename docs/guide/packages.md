@@ -284,7 +284,7 @@ Put package files in your [config repo](config-repos.md) under `packages/`, in a
 
 ## Install a community package
 
-Besides nixpkgs (the catalog), Flathub, Homebrew's casks on a Mac, [the AUR](aur.md) and [language registries](language-tools.md), packages come from people who publish their package files on GitHub: **community packages**. `nami search` lists them all, each with where it's from, and with what it does besides installing its program when it does more: `service`, `system files`, `shell init`, `builds`. Community packages are tested automatically, but nobody at nami reviews them.
+Besides nixpkgs (the catalog), Flathub, [Homebrew's formulae and casks](install.md#homebrew-on-linux), [the AUR](aur.md) and [language registries](language-tools.md), packages come from people who publish their package files on GitHub: **community packages**. `nami search` lists them all, each with where it's from, and with what it does besides installing its program when it does more: `service`, `system files`, `shell init`, `builds`. Community packages are tested automatically, but nobody at nami reviews them.
 
 ```sh
 nami search syncthing

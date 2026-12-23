@@ -79,8 +79,10 @@ fn be64(b: &[u8], at: usize) -> Option<u64> {
     Some(u64::from_be_bytes(b.get(at..at + 8)?.try_into().ok()?))
 }
 
+/// A compiled Java class starts with a universal file's four bytes too; where that says how
+/// many parts it has, a class has its version, 45 or more.
 pub fn is_macho(data: &[u8]) -> bool {
-    matches!(le32(data, 0), Some(MH_MAGIC | MH_MAGIC_64)) || matches!(be32(data, 0), Some(FAT_MAGIC | FAT_MAGIC_64))
+    matches!(le32(data, 0), Some(MH_MAGIC | MH_MAGIC_64)) || (matches!(be32(data, 0), Some(FAT_MAGIC | FAT_MAGIC_64)) && be32(data, 4).is_some_and(|parts| parts <= 32))
 }
 
 /// The placeholders in a Mach-O file's load commands replaced, in place; whether it changed.
@@ -222,6 +224,15 @@ mod tests {
     /// jq 1.8.2's bottle for arm64_sequoia (its program's first 4400 bytes: the header and load
     /// commands, up to its first section): its own library by the Cellar's placeholder, with one
     /// byte to spare for "/opt/homebrew/Cellar" (a byte longer), oniguruma's by the prefix's.
+    /// gettext's javaversion.class: Java's, not a Mac's universal program.
+    #[test]
+    fn a_java_class_isnt_a_macs_program() {
+        assert!(!is_macho(b"\xca\xfe\xba\xbe\x00\x03\x00\x2d\x00\x1c\x07\x00"));
+        assert!(!is_macho(b"\xca\xfe\xba\xbe\x00\x00\x00\x41"));
+        assert!(is_macho(b"\xca\xfe\xba\xbe\x00\x00\x00\x02\x01\x00\x00\x07"));
+        assert!(!is_macho(b"\xca\xfe\xba\xbe"));
+    }
+
     #[test]
     fn jq_from_its_bottle_is_relocated() {
         let mut data = include_bytes!("../../tests/fixtures/formulae/jq-bin-head.macho").to_vec();

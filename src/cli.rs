@@ -707,7 +707,7 @@ pub(crate) enum Command {
     /// files in /etc, drivers: docker, steam, tailscale) goes into system.nami.yaml, for
     /// everyone, by an administrator.
     Install {
-        /// Names from the catalog; flathub:<app id>; aur:<name>; a registry's tool (pypi:, npm:, crates:, go:, gem:, dotnet:, hackage:, luarocks:); on a Mac cask:<token>, formula:<name> or appstore:<name>; a community package (github:owner/repo/packages/<name>); a ./package folder; or a download (.deb, .rpm, AppImage)
+        /// Names from the catalog; flathub:<app id>; aur:<name>; a registry's tool (pypi:, npm:, crates:, go:, gem:, dotnet:, hackage:, luarocks:); Homebrew's formula:<name> or cask:<token>; on a Mac appstore:<name>; a community package (github:owner/repo/packages/<name>); a ./package folder; or a download (.deb, .rpm, AppImage)
         packages: Vec<String>,
         /// For the system: everyone on this computer, in system.nami.yaml (administrators)
         #[arg(long = "system", aliases = ["for-everyone", "everyone"])]
@@ -798,7 +798,7 @@ pub(crate) enum Command {
         /// Only community packages (people's, from GitHub): those that match, or every one
         #[arg(long, hide = true)]
         community: bool,
-        /// Only from one source: nixpkgs, homebrew (a Mac's casks and formulae), appstore (a Mac's App Store), flathub, community, aur, or a registry: pypi, npm, crates, go, gem, dotnet, hackage, luarocks
+        /// Only from one source: nixpkgs, homebrew (its casks and formulae), appstore (a Mac's App Store), flathub, community, aur, or a registry: pypi, npm, crates, go, gem, dotnet, hackage, luarocks
         #[arg(long, value_parser = ["nixpkgs", "homebrew", "appstore", "flathub", "community", "aur", "pypi", "npm", "crates", "go", "gem", "dotnet", "hackage", "luarocks"])]
         source: Option<String>,
     },

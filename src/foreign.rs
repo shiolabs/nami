@@ -651,7 +651,7 @@ fn cache_for(file: &Path) -> PathBuf {
     home().join(".cache/nami/packages").join(hex)
 }
 
-fn appimage_offset(file: &Path) -> Result<u64> {
+pub fn appimage_offset(file: &Path) -> Result<u64> {
     let mut head = [0u8; 64];
     fs::File::open(file)?.read_exact(&mut head)?;
     let u16_at = |o: usize| u16::from_le_bytes([head[o], head[o + 1]]) as u64;

@@ -839,14 +839,11 @@ fn flathub_apps_are_a_persons() {
 }
 
 #[test]
-fn casks_are_a_macs_and_never_a_projects() {
+fn casks_are_never_a_projects() {
     let text = "packages:\n  - htop\n  - cask:rectangle\n";
     for tier in [Tier::User, Tier::System] {
         let d = check_tier(text, Path::new("."), None, tier);
         assert!(!d.iter().any(|d| d.severity == Severity::Error), "{d:?}");
-        if !crate::index::MAC {
-            assert!(d.iter().any(|d| d.line == 3 && d.severity == Severity::Note && d.message == "cask:rectangle: a Mac app from Homebrew's casks, left out on Linux"), "{d:?}");
-        }
     }
     // Named by its token on Linux too, so one file serves both.
     let mut out = Vec::new();

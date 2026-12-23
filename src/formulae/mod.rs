@@ -17,11 +17,14 @@
 //! nami.lock keeps each keg's bottle by its URL and sha256 (`downloads`), and the plan itself
 //! (`formula:<name>@<version>`), so `keep:` and `apply --locked` pour exactly those again.
 //! `formula:owner/tap/name` is a formula from someone's tap (tap.rs), asked about before it's
-//! first installed and pinned to the tap's commit; a Mac's alone, for now.
+//! first installed and pinned to the tap's commit; without a bottle, it's made from its
+//! download when that's only putting files in place (made.rs).
 
 pub mod bottle;
 pub mod linux;
+pub mod made;
 pub mod relocate;
+pub mod ruby;
 pub mod tap;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -69,8 +72,6 @@ pub fn tap_address(t: &str) -> Option<crate::casks::tap::Tap> {
     crate::casks::tap::parse(t).filter(|t| valid_name(&t.token))
 }
 
-const TAPS_ARE_MACS: &str = "nami installs formulae from a tap only on a Mac; Homebrew's own work here (formula:<name>)";
-
 pub const NOT_A_FORMULA: &str = " isn't one of Homebrew's formulae";
 
 /// What `nami check` says of a `formula:` entry.
@@ -78,9 +79,6 @@ pub fn check_entry(p: &str) -> Option<(crate::config::Severity, String, Option<S
     use crate::config::Severity;
     let n = split_approved(p).0.strip_prefix(PREFIX)?;
     if tap_address(n).is_some() {
-        if !crate::index::MAC {
-            return Some((Severity::Note, format!("{p}: left out on Linux: {TAPS_ARE_MACS}"), None));
-        }
         return None;
     }
     if n.contains('/') {
@@ -288,18 +286,126 @@ pub fn page(name: &str) -> Result<Value> {
     fetch_json(&format!("{}/formula/{name}.json", api())).with_context(|| format!("asking Homebrew for its formula {name}"))
 }
 
-/// A formula by its entry's name: core's from the API, a tap's from the tap at `commit` (its
-/// newest when none). Returns its JSON and the tap's commit.
-pub fn definition(name: &str, commit: Option<&str>) -> Result<(Value, Option<String>)> {
-    let Some(t) = tap_address(name) else { return Ok((page(name)?, None)) };
-    ensure!(crate::index::MAC, "{TAPS_ARE_MACS}");
+/// In the JSON of a tap's formula: the commit it was read at.
+const COMMIT: &str = "nami_commit";
+
+/// A tap's formula as its file has it.
+enum FromTap {
+    /// Read as data: it's poured, or made from its download.
+    Data(Value),
+    /// Built by running its file (ruby.rs), and why: `it has no bottle for Linux`.
+    Run(String),
+}
+
+struct TapFile {
+    from: FromTap,
+    text: String,
+    commit: String,
+}
+
+/// A tap's formula at `commit` (its newest when none).
+fn tap_file(t: &crate::casks::tap::Tap, commit: Option<&str>) -> Result<TapFile> {
     let commit = match commit {
         Some(c) => c.to_string(),
-        None => crate::casks::tap::newest_commit(&t)?,
+        None => crate::casks::tap::newest_commit(t)?,
     };
-    let text = tap::fetch(&t, &commit)?;
-    let v = tap::read(&text, &t, &Platform::here()).with_context(|| format!("reading {}'s formula {} (at {})", t.name(), t.token, &commit[..12]))?;
-    Ok((v, Some(commit)))
+    let text = tap::fetch(t, &commit)?;
+    let mut from = read_tap_file(&text, t, &Platform::here()).with_context(|| format!("reading {}'s formula {} (at {})", t.name(), t.token, &commit[..12]))?;
+    if let FromTap::Data(v) = &mut from {
+        v[COMMIT] = commit.as_str().into();
+    }
+    Ok(TapFile { from, text, commit })
+}
+
+fn read_tap_file(text: &str, t: &crate::casks::tap::Tap, here: &Platform) -> Result<FromTap> {
+    let v = match tap::read(text, t, here) {
+        Ok(v) => v,
+        // (Only Linux builds them. What isn't a formula at all isn't one to run either.)
+        Err(e) if here.linux && text.lines().any(|l| l.starts_with("class ") && l.contains("< Formula")) => return Ok(FromTap::Run(e.to_string().replace("nami reads only a formula's plain lines, and this one has", "it has"))),
+        Err(e) => return Err(e),
+    };
+    let f = Formula::read(&v, here)?;
+    let elsewhere = f.disabled.is_some() || f.requirements.iter().any(|r| r.name == "macos" && r.contexts.is_empty());
+    if here.linux && !elsewhere && f.source.is_none() && bottle::pick(&f.bottles, here).is_none() {
+        return Ok(FromTap::Run("it has no bottle for Linux".into()));
+    }
+    Ok(FromTap::Data(v))
+}
+
+/// Before a tap's formula that's built by running its file: what that does, and the file, whole.
+fn build_preview(p: &str, t: &crate::casks::tap::Tap, f: &TapFile, why: &str) -> String {
+    let mut out = format!("{p}: a formula from the tap {}\n", t.name());
+    out += &format!("  from github.com/{}/{} at {}, not reviewed by nami or Homebrew\n", t.owner, t.repo, &f.commit[..f.commit.len().min(12)]);
+    out += &format!("  nami builds it from source ({why}) by running this file: Ruby from the tap, with Homebrew's formula code.\n");
+    out += "  It runs in a sandbox without network access, on the downloads it names. It can't read or change anything on this computer. What it builds runs as you, as any program does.\n";
+    out += "  Its file:\n";
+    for l in f.text.lines() {
+        out += &format!("    │ {}\n", crate::casks::as_written(l));
+    }
+    out
+}
+
+/// A formula by its entry's name: core's from the API, a tap's from the tap at `commit` (its
+/// newest when none). Returns its JSON, the tap's commit, and the sha256 of its file when it's
+/// one that runs: said yes to in this run, or by nami.lock (`locked`), else asked about now.
+fn definition(store: &crate::store::Store, listed: &str, name: &str, commit: Option<&str>, locked: Option<&str>) -> Result<(Value, Option<String>, Option<String>)> {
+    let Some(t) = tap_address(name) else { return Ok((page(name)?, None, None)) };
+    let f = tap_file(&t, commit)?;
+    let why = match f.from {
+        FromTap::Data(v) => return Ok((v, Some(f.commit), None)),
+        FromTap::Run(ref why) => why.clone(),
+    };
+    let sha = crate::casks::ruby::digest(&f.text);
+    let said = approved_said(name).is_some_and(|s| s.covers(&f.commit, &sha)) || locked.is_some_and(|l| l.eq_ignore_ascii_case(&sha));
+    if !said {
+        eprint!("{}", build_preview(listed, &t, &f, &why));
+        ask_build(listed, &crate::casks::approved_file(listed, &f.commit, &sha))?;
+    }
+    let mut v = ruby::evaluate(store, &t, &f.text)?;
+    v[COMMIT] = f.commit.as_str().into();
+    if v.get(ruby::KEY).is_some() {
+        v[ruby::KEY]["commit"] = f.commit.as_str().into();
+    }
+    Ok((v, Some(f.commit), Some(sha)))
+}
+
+/// The yes to a formula's file shown just now: No by default, and without a terminal the
+/// command that says yes to exactly this file.
+fn ask_build(p: &str, approved: &str) -> Result<()> {
+    use std::io::{IsTerminal, Write};
+    if crate::errors::json() || !std::io::stdin().is_terminal() || !std::io::stderr().is_terminal() {
+        return Err(crate::errors::coded(crate::errors::Code::NeedsInput, format!("{p} is built by running its file, and nobody said yes to this one; nothing was changed. Read it above, then: nami install --yes {approved}")));
+    }
+    eprint!("Run its file and install it? [y/N] ");
+    std::io::stderr().flush()?;
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer)?;
+    ensure!(matches!(answer.trim().to_lowercase().as_str(), "y" | "yes"), "{p} not installed; nothing was changed");
+    Ok(())
+}
+
+/// A formula another one needs, by the name it's given: Homebrew's own, else one of the tap the
+/// other is from (`own`), at the same commit.
+fn needed(n: &str, own: Option<&crate::casks::tap::Tap>, commit: Option<&str>) -> Result<Value> {
+    let from_own = |t: &crate::casks::tap::Tap| -> Result<Value> {
+        match tap_file(t, commit)?.from {
+            FromTap::Data(d) => Ok(d),
+            FromTap::Run(_) => anyhow::bail!("{n} is from the same tap and has to be built from source itself, and nami doesn't build one formula for another yet"),
+        }
+    };
+    if let Some(t) = tap_address(n) {
+        ensure!(own.is_some_and(|o| o.name().eq_ignore_ascii_case(&t.name())), "it depends on {n}, a formula from another tap, which nami doesn't follow");
+        return from_own(&t);
+    }
+    // The API has a formula by its own name alone; the list knows its others.
+    let name = if Platform::here().linux { real_name(n) } else { n };
+    match (page(name), own) {
+        (Err(e), Some(o)) if e.to_string().contains("asking Homebrew") && format!("{e:#}").contains("no such formula") => match from_own(&crate::casks::tap::Tap { token: n.to_string(), ..o.clone() }) {
+            Err(why) if !why.to_string().contains("from the same tap") => Err(e),
+            got => got,
+        },
+        (got, _) => got,
+    }
 }
 
 /// The plan of what to pour for a formula's JSON: its dependencies from Homebrew's API.
@@ -307,10 +413,7 @@ pub fn plan_of(v: &Value, here: &Platform, px: &Prefix) -> Result<Plan> {
     let top = Formula::read(v, here)?;
     let prefix = px.root.display().to_string();
     bottle::plan(&top, here, &prefix, clt_installed(), |n| {
-        ensure!(tap_address(n).is_none(), "it depends on {n}, a formula from another tap, which nami doesn't follow");
-        // The API has a formula by its own name alone; the list knows its others.
-        let n = if here.linux { real_name(n) } else { n };
-        Formula::read(&page(n)?, here)
+        Formula::read(&needed(n, tap_address(&top.full_name).as_ref(), v.get(COMMIT).and_then(Value::as_str))?, here)
     })
 }
 
@@ -385,11 +488,12 @@ pub fn download(url: &str, headers: &[(&str, &str)], dest: &Path, sha256: Option
 
 /// Pours one keg into the Cellar (or finds it there) and links `opt/<name>` to it. Returns
 /// whether it was poured now, so its post-install steps run.
-fn pour(k: &Keg, px: &Prefix, system: bool, linux: Option<&linux::Linux>) -> Result<bool> {
+/// `before`: the kegs of its plan poured before it.
+fn pour(k: &Keg, before: &[Keg], px: &Prefix, system: bool, linux: Option<&linux::Linux>) -> Result<bool> {
     let dir = px.keg(k);
     if dir.symlink_metadata().is_ok() {
         match std::fs::read_to_string(dir.join(MARKER)) {
-            Ok(s) if s.trim() == k.sha256 => {
+            Ok(s) if s.trim() == k.mark() => {
                 link_opt(k, px)?;
                 if linux.is_some() {
                     linux::link_libraries(k, px)?;
@@ -409,25 +513,42 @@ fn pour(k: &Keg, px: &Prefix, system: bool, linux: Option<&linux::Linux>) -> Res
     if let Some(l) = linux {
         l.link_runtime(px)?;
     }
+    let built = match &k.build {
+        Some(b) => Some(build_keg(k, b, before, px, system, linux.context("nami builds formulae from source only on Linux")?)?),
+        None => None,
+    };
     let work = px.cellar().join(format!(".nami-{}-{}-{}", k.name, k.version, std::process::id()));
     let _ = crate::store::remove_tree(&work);
     std::fs::create_dir_all(work.join("x")).with_context(|| format!("can't make {}", work.display()))?;
     let poured = (|| -> Result<()> {
         let file = work.join("bottle.tar.gz");
-        download(&k.url, &[], &file, Some(&k.sha256), &format!("{} {}", k.name, k.version))?;
-        let ok = untar(&file, &work.join("x"))?;
-        ensure!(ok, "{} {}'s bottle couldn't be unpacked", k.name, k.version);
-        let _ = std::fs::remove_file(&file);
-        let top: Vec<String> = std::fs::read_dir(work.join("x"))?.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
-        ensure!(top == [k.name.clone()], "{} {}'s bottle has {} at its top, not its keg alone", k.name, k.version, top.join(", "));
         let inner = work.join("x").join(&k.name).join(&k.version);
-        ensure!(inner.is_dir(), "{}'s bottle isn't of version {}", k.name, k.version);
-        let changed = relocate_tree(&inner, &px.map())?;
-        for f in &changed {
-            sign_again(f)?;
+        if built.is_none() {
+            download(&k.url, &[], &file, Some(&k.sha256), &format!("{} {}", k.name, k.version))?;
         }
-        if let Some(l) = linux {
-            l.relocate(&inner, &px.map())?;
+        if let (Some(from), Some(l)) = (&built, linux) {
+            ruby::copy(from, &inner)?;
+            l.settle(&k.name, &inner, &k.deps, px)?;
+        } else if k.made.is_empty() {
+            let ok = untar(&file, &work.join("x"))?;
+            ensure!(ok, "{} {}'s bottle couldn't be unpacked", k.name, k.version);
+            let _ = std::fs::remove_file(&file);
+            let top: Vec<String> = std::fs::read_dir(work.join("x"))?.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+            ensure!(top == [k.name.clone()], "{} {}'s bottle has {} at its top, not its keg alone", k.name, k.version, top.join(", "));
+            ensure!(inner.is_dir(), "{}'s bottle isn't of version {}", k.name, k.version);
+            let changed = relocate_tree(&inner, &px.map())?;
+            for f in &changed {
+                sign_again(f)?;
+            }
+            if let Some(l) = linux {
+                l.relocate(&inner, &px.map())?;
+            }
+        } else {
+            std::fs::create_dir_all(&inner)?;
+            made::make(&k.name, &k.url, &k.made, &file, &work, &inner)?;
+            if let Some(l) = linux {
+                l.settle(&k.name, &inner, &k.deps, px)?;
+            }
         }
         // What the bottle has for the prefix's etc and var: copied there when it isn't yet, so
         // what's been changed there stays.
@@ -438,7 +559,7 @@ fn pour(k: &Keg, px: &Prefix, system: bool, linux: Option<&linux::Linux>) -> Res
             }
         }
         let _ = crate::store::remove_tree(&inner.join(".bottle"));
-        std::fs::write(inner.join(MARKER), format!("{}\n", k.sha256))?;
+        std::fs::write(inner.join(MARKER), format!("{}\n", k.mark()))?;
         std::fs::create_dir_all(dir.parent().unwrap_or(&px.cellar()))?;
         if dir.symlink_metadata().is_ok() {
             std::fs::rename(&dir, work.join("old"))?;
@@ -722,6 +843,9 @@ pub fn plan_name(name: &str, version: &str) -> String {
 /// What nami.lock pins of a plan: each keg's bottle by its URL and sha256, and the plan itself.
 pub fn downloads_of(plan: &Plan, plan_sha: Option<&str>, name: &str) -> Vec<crate::lock::Download> {
     let mut out: Vec<crate::lock::Download> = plan.kegs.iter().map(|k| crate::lock::Download { url: k.url.clone(), sha256: k.sha256.clone() }).collect();
+    for d in plan.kegs.iter().filter_map(|k| k.build.as_ref()).flat_map(|b| b.downloads.iter().skip(1)) {
+        out.push(crate::lock::Download { url: d.url.clone(), sha256: d.sha256.clone() });
+    }
     if let Some(s) = plan_sha {
         out.push(crate::lock::Download { url: plan_name(name, &plan.version), sha256: s.to_string() });
     }
@@ -766,7 +890,7 @@ pub fn entries(wanted: &[Wanted], old: &crate::lock::Lock) -> Vec<Entry> {
 // ---------- Taps said yes to ----------
 
 const APPROVED: &str = "#approved=";
-static APPROVALS: std::sync::Mutex<BTreeMap<String, String>> = std::sync::Mutex::new(BTreeMap::new());
+static APPROVALS: std::sync::Mutex<BTreeMap<String, crate::casks::Said>> = std::sync::Mutex::new(BTreeMap::new());
 
 pub fn approved(p: &str, commit: &str) -> String {
     format!("{p}{APPROVED}{commit}")
@@ -774,19 +898,29 @@ pub fn approved(p: &str, commit: &str) -> String {
 
 pub fn split_approved(p: &str) -> (&str, Option<&str>) {
     match p.rsplit_once(APPROVED) {
-        Some((a, c)) if crate::casks::tap::is_commit(c) && name(a).is_some_and(|n| tap_address(n).is_some()) => (a, Some(c)),
+        Some((a, c)) if crate::casks::Said::parse(c).is_some() && name(a).is_some_and(|n| tap_address(n).is_some()) => (a, Some(c)),
         _ => (p, None),
     }
 }
 
-pub fn approve(p: &str, commit: &str) {
-    if let Some(n) = name(p) {
-        APPROVALS.lock().unwrap().insert(n.to_string(), commit.to_string());
+/// The install that follows takes the tap's formula at this commit (and runs this file).
+pub fn approve(p: &str, said: &str) {
+    if let (Some(n), Some(s)) = (name(p), crate::casks::Said::parse(said)) {
+        APPROVALS.lock().unwrap().insert(n.to_string(), s);
     }
 }
 
-fn approved_commit(n: &str) -> Option<String> {
+fn approved_said(n: &str) -> Option<crate::casks::Said> {
     APPROVALS.lock().unwrap().get(n).cloned()
+}
+
+fn approved_commit(n: &str) -> Option<String> {
+    approved_said(n).map(|s| s.commit)
+}
+
+/// The sha256 of the formula's file nami.lock says yes to, for one that's built by running it.
+fn locked_file(l: &crate::lock::Locked) -> Option<&str> {
+    l.inputs.iter().find_map(|i| i.strip_prefix(ruby::FILE))
 }
 
 pub fn is_tap_entry(p: &str) -> bool {
@@ -797,13 +931,27 @@ pub fn tap_of(p: &str) -> Option<String> {
     name(split_approved(p).0).and_then(tap_address).map(|t| t.name())
 }
 
+/// A tap's formula, as shown before it's installed.
+pub struct TapShown {
+    pub text: String,
+    /// What a yes carries.
+    pub approved: String,
+    /// It's built by running its file: a yes is to that file, even from a tap trusted already.
+    pub runs: bool,
+}
+
 /// Before a tap's formula is first installed: what it is and pours, read at `commit` (else the
-/// tap's newest), and the commit shown. Nobody reviewed it: its tap's owner is trusted from here.
-pub fn show_tap(p: &str, commit: Option<&str>, _system: bool) -> Result<(String, String)> {
+/// tap's newest). Nobody reviewed it: its tap's owner is trusted from here, for formulae nami
+/// reads as data. One that's built is shown whole, and a yes is to that file.
+pub fn show_tap(p: &str, commit: Option<&str>) -> Result<TapShown> {
     let n = name(p).context("not a formula")?;
     let t = tap_address(n).with_context(|| format!("{p} isn't a formula from a tap (formula:owner/tap/name)"))?;
-    let (v, commit) = definition(n, commit)?;
-    let commit = commit.unwrap_or_default();
+    let file = tap_file(&t, commit)?;
+    let commit = file.commit.clone();
+    let v = match &file.from {
+        FromTap::Data(v) => v.clone(),
+        FromTap::Run(why) => return Ok(TapShown { text: build_preview(p, &t, &file, why), approved: crate::casks::approved_file(p, &commit, &crate::casks::ruby::digest(&file.text)), runs: true }),
+    };
     let here = Platform::here();
     let px = Prefix::here();
     let plan = plan_of(&v, &here, &px)?;
@@ -814,13 +962,15 @@ pub fn show_tap(p: &str, commit: Option<&str>, _system: bool) -> Result<(String,
     }
     out += &format!("  from github.com/{}/{} at {}, not reviewed by nami or Homebrew\n", t.owner, t.repo, &commit[..commit.len().min(12)]);
     if let Some(k) = plan.top() {
-        out += &format!("  pours its bottle from {} into {}\n", k.url.split('/').nth(2).unwrap_or_default(), px.cellar().display());
+        let cellar = px.cellar();
+        let (host, into) = (k.url.split('/').nth(2).unwrap_or_default(), cellar.display());
+        out += &if k.made.is_empty() { format!("  pours its bottle from {host} into {into}\n") } else { format!("  puts its download from {host} in {into}\n") };
     }
     let deps: Vec<&str> = plan.kegs.iter().filter(|k| k.name != f.name).map(|k| k.name.as_str()).collect();
     if !deps.is_empty() {
         out += &format!("  and its dependencies from Homebrew's formulae: {}\n", deps.join(", "));
     }
-    Ok((out, commit))
+    Ok(TapShown { text: out, approved: approved(p, &commit), runs: false })
 }
 
 /// Installs the formulae a file lists: from the store path nami.lock names when it's there,
@@ -866,10 +1016,11 @@ pub fn install(store: &crate::store::Store, wanted: &[Wanted], old: &crate::lock
             if !upgrade
                 && let Some(plan) = kept_plan(store, old, w)
             {
-                return install_plan(store, w, &plan, &px, system, pinned.clone(), linux);
+                return install_plan(store, w, &plan, &px, system, pinned.clone(), None, linux);
             }
             let commit = if upgrade && tap_address(&w.name).is_some() { None } else { pinned.as_deref() };
-            let (v, rev) = definition(&w.name, commit)?;
+            let yes = old.packages.get(&w.listed).and_then(locked_file);
+            let (v, rev, file) = definition(store, &w.listed, &w.name, commit, yes)?;
             let plan = plan_of(&v, &here, &px)?;
             if locked && !same_bottles(&plan, &pins) {
                 bail!("nami.lock's {} isn't here, and Homebrew's formulae have only their newest ({} now): a keep: has the one pinned", w.name, plan.version);
@@ -879,7 +1030,7 @@ pub fn install(store: &crate::store::Store, wanted: &[Wanted], old: &crate::lock
             {
                 return Ok(keep_had(l));
             }
-            install_plan(store, w, &plan, &px, system, rev, linux)
+            install_plan(store, w, &plan, &px, system, rev, file, linux)
         })();
         match (made, had) {
             (Ok(i), _) => done.push(i),
@@ -894,16 +1045,38 @@ pub fn install(store: &crate::store::Store, wanted: &[Wanted], old: &crate::lock
     (done, left)
 }
 
+/// A keg built from source: what it's built with is poured first (and cleaned up later, as
+/// nothing keeps it). The folder with the keg, in the store.
+fn build_keg(k: &Keg, b: &ruby::Build, before: &[Keg], px: &Prefix, system: bool, linux: &linux::Linux) -> Result<PathBuf> {
+    let here = Platform::here();
+    let mut needs: Vec<Keg> = before.to_vec();
+    for d in &b.with {
+        let own = tap_address(&b.of);
+        let plan = plan_of(&needed(d, own.as_ref(), Some(b.commit.as_str()).filter(|c| !c.is_empty()))?, &here, px).with_context(|| format!("{} is built with {d}", k.name))?;
+        for w in plan.kegs {
+            if !needs.iter().any(|n| n.name == w.name) {
+                if pour(&w, &needs, px, system, Some(linux)).with_context(|| format!("pouring {} {}, to build {}", w.name, w.version, k.name))? {
+                    post_install(&w, px);
+                }
+                needs.push(w);
+            }
+        }
+    }
+    ruby::build(linux.store(), k, b, &needs, px, &linux.runtime()?)
+}
+
 fn pour_all(plan: &Plan, px: &Prefix, system: bool, linux: Option<&linux::Linux>) -> Result<()> {
-    for k in &plan.kegs {
-        if pour(k, px, system, linux).with_context(|| format!("pouring {} {}", k.name, k.version))? {
+    for (n, k) in plan.kegs.iter().enumerate() {
+        if pour(k, &plan.kegs[..n], px, system, linux).with_context(|| format!("pouring {} {}", k.name, k.version))? {
             post_install(k, px);
         }
     }
     Ok(())
 }
 
-fn install_plan(store: &crate::store::Store, w: &Wanted, plan: &Plan, px: &Prefix, system: bool, rev: Option<String>, linux: Option<&linux::Linux>) -> Result<Installed> {
+fn install_plan(store: &crate::store::Store, w: &Wanted, plan: &Plan, px: &Prefix, system: bool, rev: Option<String>, file: Option<String>, linux: Option<&linux::Linux>) -> Result<Installed> {
+    // (The file said yes to: a plan kept from before has it too.)
+    let file = file.or_else(|| plan.top().and_then(|k| k.build.as_ref()).map(ruby::Build::digest));
     pour_all(plan, px, system, linux)?;
     let top = plan.top().context("a plan without its formula")?;
     let keg = px.keg(top);
@@ -950,7 +1123,7 @@ fn install_plan(store: &crate::store::Store, w: &Wanted, plan: &Plan, px: &Prefi
     let name = entry_name(&top.name, &top.version);
     Ok(Installed {
         entry: Entry { attr: w.listed.clone(), name: name.clone(), paths: vec![path.clone()] },
-        lock: crate::lock::Locked { name, paths: vec![path], rev, inputs: Vec::new() },
+        lock: crate::lock::Locked { name, paths: vec![path], rev, inputs: file.map(|f| format!("{}{f}", ruby::FILE)).into_iter().collect() },
         downloads: downloads_of(plan, plan_sha.as_deref(), &w.name),
     })
 }
@@ -1322,6 +1495,7 @@ pub fn updates(installed: &[Entry]) -> Vec<(String, String, String)> {
 
 #[cfg(test)]
 mod tests {
+
     use super::*;
 
     fn fixture(name: &str) -> Value {
@@ -1357,9 +1531,26 @@ mod tests {
 
         // (No list in tests: a formula by a good name says nothing.)
         assert_eq!(check_entry("formula:openssl@3"), None);
-        if !crate::index::MAC {
-            assert_eq!(check_entry("formula:ada/tools/hello-cli").map(|c| c.0), Some(Severity::Note));
-        }
+        assert_eq!(check_entry("formula:ada/tools/hello-cli"), None);
+    }
+
+    /// Which of a tap's formulae run their file: on Linux, one without a bottle that compiles,
+    /// or that nami can't read; never a Mac's own, nor what isn't a formula.
+    #[test]
+    fn which_formulae_run_their_file() {
+        let t = tap_address("ada/tools/tool").unwrap();
+        let linux = Platform { arm: false, macos: (0, 0), linux: true };
+        let text = format!("class Tool < Formula\n  url \"https://e.org/tool-1.0.tar.gz\"\n  sha256 \"{}\"\n  def install\n    system \"make\"\n  end\nend\n", "b".repeat(64));
+        let runs = |t2: &str, here: &Platform| read_tap_file(t2, &t, here).map(|f| matches!(f, FromTap::Run(_)));
+        assert!(runs(&text, &linux).unwrap());
+        assert!(!runs(&text, &SEQUOIA).unwrap());
+        assert!(!runs(&text.replace("system \"make\"", "bin.install \"tool\""), &linux).unwrap());
+        assert!(!runs(&text.replace("  def install", "  depends_on :macos\n  def install"), &linux).unwrap());
+        assert!(runs(&text.replace("  def install", "  if ENV[\"X\"]\n    y\n  end\n  def install"), &linux).unwrap());
+        assert!(runs("puts 1\n", &linux).is_err());
+        let TapFile { commit, .. } = TapFile { from: FromTap::Run("it has no bottle for Linux".into()), text: String::new(), commit: "c".repeat(40) };
+        let shown = build_preview("formula:ada/tools/tool", &t, &TapFile { from: FromTap::Run(String::new()), text: "a\u{1b}[2J\n".into(), commit }, "why");
+        assert!(shown.contains("not reviewed by nami or Homebrew") && !shown.contains('\u{1b}'));
     }
 
     /// nami.lock pins each keg's bottle by its sha256, and the plan by its own.
@@ -1465,7 +1656,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         let px = Prefix { root: root.clone(), repository: root.clone() };
         let o = Formula::read(&fixture("openssl@3"), &SEQUOIA).unwrap();
-        let k = Keg { name: o.name.clone(), version: o.pkg_version(), url: String::new(), sha256: String::new(), cellar: String::new(), deps: Vec::new(), steps: o.post_install_steps.clone(), keg_only: true };
+        let k = Keg { name: o.name.clone(), version: o.pkg_version(), url: String::new(), sha256: String::new(), cellar: String::new(), deps: Vec::new(), steps: o.post_install_steps.clone(), keg_only: true, made: Vec::new(), build: None };
         std::fs::create_dir_all(px.keg(&k)).unwrap();
         std::fs::create_dir_all(root.join("etc/openssl@3")).unwrap();
         std::fs::write(root.join("etc/openssl@3/cert.pem"), "old").unwrap();
@@ -1485,7 +1676,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("nami-nodesteps-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let px = Prefix { root: root.clone(), repository: root.clone() };
-        let keg = |name: &str, version: &str, steps: Value| Keg { name: name.into(), version: version.into(), url: String::new(), sha256: String::new(), cellar: String::new(), deps: Vec::new(), steps: steps.as_array().unwrap().clone(), keg_only: false };
+        let keg = |name: &str, version: &str, steps: Value| Keg { name: name.into(), version: version.into(), url: String::new(), sha256: String::new(), cellar: String::new(), deps: Vec::new(), steps: steps.as_array().unwrap().clone(), keg_only: false, made: Vec::new(), build: None };
         let npm = "{{HOMEBREW_PREFIX}}/lib/node_modules/npm";
         let node = keg("node", "26.1.0", serde_json::json!([
             {"type": "mkdir_p", "path": {"path": "{{HOMEBREW_PREFIX}}/lib/node_modules"}},

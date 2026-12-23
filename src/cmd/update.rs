@@ -42,7 +42,7 @@ fn updated(before: &[Entry], after: &[Entry]) -> Vec<String> {
 /// changes not applied: those are an admin's.
 fn update_other_linux(store: &Store, profiles: &Profiles) -> Result<Vec<String>> {
     println!("catalog: {} packages", Index::refresh(store)?);
-    if crate::index::MAC {
+    if casks::list_kept() {
         match casks::refresh() {
             Ok(n) => println!("Homebrew's casks: {n}"),
             Err(e) => eprintln!("Homebrew's casks weren't refreshed: {e:#}"),

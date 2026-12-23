@@ -38,6 +38,7 @@ check "node and its npm" "as 'nami install formula:node && node -e \"console.log
 check "yt-dlp, on Homebrew's Python" "as 'nami install formula:yt-dlp && yt-dlp --version' | grep -q '^20'"
 check "curl, on what a Mac has itself (OpenLDAP, Kerberos)" "as 'nami install formula:curl && \$(readlink -f ~/.local/state/nami/profile/bin/curl) -fsS https://example.com' | grep -qi example"
 check "neovim, which finds a library where brew links it" "as 'nami install formula:neovim' > /tmp/i 2>&1 && as 'nvim --version' | grep -q NVIM && ! grep -i 'provided twice' /tmp/i"
+check "git, which needs gettext (it carries a compiled Java class)" "as 'nami install formula:git && \$(readlink -f ~/.local/state/nami/profile/bin/git) --version' | grep -q 'git version'"
 check "glib, whose programs find zlib through its libraries" "as 'nami install formula:glib && gio version' | grep -q '^2'"
 check "nothing names a placeholder still" "! grep -rlI '@@HOMEBREW_' $P/Cellar | grep -v '/share/doc/' | head -3 | grep ."
 check "the file lists them" "grep -q 'formula:jq' $FILE && as 'nami check'"
@@ -64,7 +65,7 @@ find $P/Cellar -name .nami-bottle -exec touch -d '3 days ago' {} +
 as 'nami gc --old' >/tmp/gc 2>&1; nami gc --old >>/tmp/gc 2>&1
 check "cleaning up takes the kegs nothing needs, and their links" "! ls -d $P/Cellar/jq $P/Cellar/node $P/opt/jq 2>/dev/null | grep . && ! find $P/lib -maxdepth 1 -xtype l | grep ."
 check "what's still installed runs" "as 'bat --version && yt-dlp --version && nvim --version && curl --version'"
-as 'nami remove formula:bat formula:openssl@3 formula:yt-dlp formula:neovim formula:curl formula:glib' >/dev/null 2>&1
+as 'nami remove formula:bat formula:openssl@3 formula:yt-dlp formula:neovim formula:curl formula:glib formula:git' >/dev/null 2>&1
 find $P/Cellar -name .nami-bottle -exec touch -d '3 days ago' {} +
 as 'nami gc --old' >>/tmp/gc 2>&1; nami gc --old >>/tmp/gc 2>&1
 check "with none left, no kegs and no loader" "[ -z \"\$(find $P/Cellar $P/opt $P/lib -mindepth 1 ! -path '*/lib/gio*' ! -path '*/lib/node_modules*')\" ]"

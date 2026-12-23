@@ -10,7 +10,7 @@ pub(crate) mod merge;
 mod from_source;
 pub(crate) mod names;
 mod update;
-mod upstream;
+pub mod upstream;
 pub(crate) mod wants;
 
 use std::io::Read;

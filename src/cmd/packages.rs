@@ -375,7 +375,7 @@ pub(crate) fn info(root: &std::path::Path, packages: Vec<String>, json: bool, sc
             continue;
         }
         if let Some(t) = casks::token(a) {
-            let why = if index::MAC { format!("{t}{}", casks::NOT_A_CASK) } else { format!("{a}: Homebrew's casks are Mac apps") };
+            let why = if index::MAC { format!("{t}{}", casks::NOT_A_CASK) } else { if t.contains('/') { format!("{a}: a cask from a tap; nami install {a} shows what it is before it asks") } else { format!("{t}{}", casks::NOT_A_CASK) } };
             if !json {
                 eprintln!("{why}");
             }
@@ -478,7 +478,9 @@ pub(crate) fn search(root: &std::path::Path, term: String, all: bool, category: 
     if with_flathub && category.is_none() {
         flathub::add_to_search(&mut items, &term, 20);
     }
-    if index::MAC && category.is_none() {
+    // (On Linux: asked for, or once a cask is installed.)
+    let casks_too = index::MAC || source.as_deref() == Some("homebrew") || installed.iter().any(casks::is_cask_entry);
+    if casks_too && category.is_none() {
         casks::add_to_search(&mut items, &term, 20, &index, &profiles.current_packages().unwrap_or_default(), &Profiles::system(&store).current_packages().unwrap_or_default());
     }
     // Homebrew's formulae where nixpkgs has no such program, then the App Store's apps.
@@ -603,9 +605,9 @@ pub(crate) fn install(store: &Store, profiles: &Profiles, packages: Vec<String>)
             }
         }
         // A cask nami can't install yet, like one with steps run as it's installed, isn't written into the file.
-        if index::MAC {
+        if index::MAC || packages.iter().any(|p| casks::is_cask(p)) {
             let index = Index::load(&store).ok();
-            for w in casks::want(&packages, index.as_ref(), |t| casks::known(t) == Some(true)) {
+            for w in casks::want(&packages, index.as_ref(), |t| index::MAC && casks::known(t) == Some(true)) {
                 if let Some(why) = casks::find(&w.token).and_then(|s| s.refusal.clone()) {
                     return Err(errors::coded_hint(errors::Code::Unsupported, format!("{}; nothing was changed", why.trim_end_matches('.')), "`nami search <word>` finds the apps nami can install."));
                 }
@@ -872,7 +874,7 @@ pub(crate) fn list(store: &Store, profiles: &Profiles, json: bool) -> Result<()>
 /// Whether installing `p` asks first: a community package always, one with effects here too.
 pub(crate) fn asks_first(p: &str) -> bool {
     // A cask from someone's tap, the first time: its tap's owner is trusted from then on.
-    if index::MAC && (casks::is_tap_entry(p) || crate::formulae::is_tap_entry(p)) {
+    if casks::is_tap_entry(p) || crate::formulae::is_tap_entry(p) {
         return true;
     }
     // One of Homebrew's casks that runs steps as it's installed: they're shown, and a yes is to them.
@@ -914,7 +916,7 @@ fn refuse_unshown_aur(store: &Store, given: &str, listed: &[String], lock: &std:
 pub(crate) fn refuse_unshown_aur_entries(root: &std::path::Path, packages: &[String], system: bool) -> Result<()> {
     let bare: Vec<&String> = packages.iter().filter(|p| crate::aur::is_aur(p) && crate::aur::split_approved(p).1.is_none()).collect();
     // A tap's cask without a yes to its file: refused if nami installs it by running that file.
-    let casks: Vec<&String> = packages.iter().filter(|p| index::MAC && (unshown_tap_cask(p) || (system && casks::is_tap_entry(p)) || api_cask(p))).collect();
+    let casks: Vec<&String> = packages.iter().filter(|p| unshown_tap_cask(p) || (index::MAC && ((system && casks::is_tap_entry(p)) || api_cask(p)))).collect();
     if bare.is_empty() && casks.is_empty() {
         return Ok(());
     }
@@ -1160,21 +1162,28 @@ fn confirm_api_cask(given: &str, system: bool, terminal: bool) -> Result<String>
 /// A tap's formula, asked about before it's installed, as a tap's cask is: what it is and pours,
 /// read at the tap's newest commit (or the one carried), No by default. A tap the file already has
 /// a formula or cask from is trusted.
-fn confirm_formula_tap(given: &str, listed: &[String], system: bool, terminal: bool) -> Result<String> {
+fn confirm_formula_tap(given: &str, listed: &[String], terminal: bool) -> Result<String> {
     use std::io::Write;
     use crate::formulae;
     let (p, carried) = formulae::split_approved(given);
     let tap = formulae::tap_of(p).unwrap_or_default();
-    if listed.iter().any(|l| formulae::tap_of(l).as_deref() == Some(tap.as_str()) || casks::tap_of(l).as_deref() == Some(tap.as_str())) {
+    let trusted = listed.iter().any(|l| formulae::tap_of(l).as_deref() == Some(tap.as_str()) || casks::tap_of(l).as_deref() == Some(tap.as_str()));
+    let shown = formulae::show_tap(p, carried.and_then(casks::Said::parse).map(|s| s.commit).as_deref())?;
+    if trusted && !shown.runs {
         return Ok(given.to_string());
     }
-    let (text, commit) = formulae::show_tap(p, carried, system)?;
-    eprint!("{text}");
-    let approved = formulae::approved(p, &commit);
+    eprint!("{}", shown.text);
+    let approved = shown.approved;
     if !terminal {
-        return Err(errors::coded_hint(errors::Code::NeedsInput, format!("{p} is a formula from someone's tap ({tap}); nothing was changed"), format!("Read what it pours above, then: nami install --yes {approved}")));
+        let (what, read) = if shown.runs { ("that nami builds by running its file", "Read its file above") } else { ("", "Read what it pours above") };
+        let what = if what.is_empty() { String::new() } else { format!(" {what}") };
+        return Err(errors::coded_hint(errors::Code::NeedsInput, format!("{p} is a formula from someone's tap ({tap}){what}; nothing was changed"), format!("{read}, then: nami install --yes {approved}")));
     }
-    eprint!("Install it, and trust the tap {tap} from now on? [y/N] ");
+    if shown.runs {
+        eprint!("Run its file and install it? [y/N] ");
+    } else {
+        eprint!("Install it, and trust the tap {tap} from now on? [y/N] ");
+    }
     std::io::stderr().flush()?;
     let mut answer = String::new();
     std::io::stdin().read_line(&mut answer)?;
@@ -1198,7 +1207,7 @@ pub(crate) fn confirm_packages(root: &std::path::Path, packages: &[String], syst
     let terminal = !json && std::io::stdin().is_terminal();
     let mut out = Vec::new();
     for given in packages {
-        if index::MAC && casks::is_tap_entry(given) {
+        if casks::is_tap_entry(given) {
             if listed.iter().any(|l| l == casks::split_approved(given).0) {
                 out.push(given.clone());
             } else {
@@ -1214,11 +1223,11 @@ pub(crate) fn confirm_packages(root: &std::path::Path, packages: &[String], syst
             }
             continue;
         }
-        if index::MAC && crate::formulae::is_tap_entry(given) {
+        if crate::formulae::is_tap_entry(given) {
             if listed.iter().any(|l| l == crate::formulae::split_approved(given).0) {
                 out.push(given.clone());
             } else {
-                out.push(confirm_formula_tap(given, &listed, system, terminal)?);
+                out.push(confirm_formula_tap(given, &listed, terminal)?);
             }
             continue;
         }

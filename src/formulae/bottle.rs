@@ -49,6 +49,10 @@ pub struct Formula {
     pub deprecated: bool,
     pub pour_only_if: Option<String>,
     pub executables: Vec<String>,
+    /// A tap's without a bottle, made from its download (made.rs).
+    pub source: Option<super::made::Source>,
+    /// A tap's built by its own `install` (ruby.rs).
+    pub build: Option<super::ruby::Build>,
 }
 
 impl Formula {
@@ -131,6 +135,8 @@ impl Formula {
             deprecated: v.get("deprecated").and_then(Value::as_bool).unwrap_or(false),
             pour_only_if: s("pour_bottle_only_if"),
             executables: strings("executables"),
+            build: v.get(super::ruby::KEY).and_then(|s| serde_json::from_value(s.clone()).ok()),
+            source: v.get(super::made::KEY).and_then(|s| serde_json::from_value(s.clone()).ok()),
             version,
             name,
         })
@@ -229,7 +235,7 @@ pub fn bottle_for<'a>(f: &'a Formula, here: &Platform, prefix: &str, clt: bool) 
             return Err("Homebrew has it only for Macs".into());
         }
         let mac = here.tag().unwrap_or_else(|| "this Mac".into());
-        return Err(format!("Homebrew has no bottle of it for {mac}, and nami pours bottles: it doesn't build formulae"));
+        return Err(format!("Homebrew has no bottle of it for {mac}, and nami doesn't compile formulae"));
     };
     let cellar = format!("{prefix}/Cellar");
     if !b.cellar.starts_with(':') && b.cellar != cellar {
@@ -256,6 +262,25 @@ pub struct Keg {
     pub steps: Vec<Value>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub keg_only: bool,
+    /// Not poured: `url` is its maker's download, and this is what goes where (made.rs).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub made: Vec<super::made::Put>,
+    /// Not poured: built from `url` and the rest it names, by the formula's `install` (ruby.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build: Option<super::ruby::Build>,
+}
+
+impl Keg {
+    /// What its marker file says: which bottle it is, or which download, put together how.
+    pub fn mark(&self) -> String {
+        if let Some(b) = &self.build {
+            return b.mark();
+        }
+        if self.made.is_empty() {
+            return self.sha256.clone();
+        }
+        crate::catalog::sha256_hex(format!("{}\n{}", self.sha256, serde_json::to_string(&self.made).unwrap_or_default()).as_bytes())
+    }
 }
 
 /// A listed formula and every formula it depends on, each poured before what needs it. Kept in
@@ -302,7 +327,16 @@ pub fn plan(top: &Formula, here: &Platform, prefix: &str, clt: bool, mut fetch: 
             seen.entry(own.clone()).or_insert(f);
             return visit(&own, chain, seen, order, here, prefix, clt, fetch);
         }
-        let (_, b) = bottle_for(&f, here, prefix, clt).map_err(|why| anyhow::anyhow!("{}{name}: {why}", needs(chain)))?;
+        // One made from its download is held to the rest of what a bottle is.
+        let poured = pick(&f.bottles, here).is_some();
+        let source = f.source.clone().filter(|_| !poured);
+        let build = f.build.clone().filter(|_| !poured);
+        let from = source.as_ref().map(|s| (&s.url, &s.sha256)).or(build.as_ref().and_then(|b| b.downloads.first()).map(|d| (&d.url, &d.sha256)));
+        let as_poured = match from {
+            None => f.clone(),
+            Some((url, sha)) => Formula { bottles: BTreeMap::from([("all".to_string(), BottleFile { cellar: ":any".into(), url: url.clone(), sha256: sha.clone() })]), ..f.clone() },
+        };
+        let (_, b) = bottle_for(&as_poured, here, prefix, clt).map_err(|why| anyhow::anyhow!("{}{name}: {why}", needs(chain)))?;
         if let Some(why) = only_as_dependency(&f, here).filter(|_| chain.is_empty()) {
             bail!("{name}: {why}");
         }
@@ -313,7 +347,7 @@ pub fn plan(top: &Formula, here: &Platform, prefix: &str, clt: bool, mut fetch: 
             visit(d, chain, seen, order, here, prefix, clt, fetch)?;
         }
         chain.pop();
-        order.push(Keg { name: f.name.clone(), version: f.pkg_version(), url: b.url, sha256: b.sha256, cellar: b.cellar, deps: f.dependencies.clone(), steps: f.post_install_steps.clone(), keg_only: f.keg_only });
+        order.push(Keg { name: f.name.clone(), version: f.pkg_version(), url: b.url, sha256: b.sha256, cellar: b.cellar, deps: f.dependencies.clone(), steps: f.post_install_steps.clone(), keg_only: f.keg_only, made: source.map(|s| s.puts).unwrap_or_default(), build });
         Ok(())
     }
     fn needs(chain: &[String]) -> String {
@@ -621,7 +655,7 @@ pub(crate) mod tests {
         assert!(why.contains("works only in /opt/homebrew/Cellar"), "{why}");
         // No bottle for Sonoma, nor for Intel.
         let why = bottle_for(&o, &SONOMA, "/opt/homebrew", false).unwrap_err();
-        assert!(why.contains("no bottle of it for arm64_sonoma") && why.contains("doesn't build formulae"), "{why}");
+        assert!(why.contains("no bottle of it for arm64_sonoma") && why.contains("doesn't compile formulae"), "{why}");
         let mut f = Formula::read(&fixture("jq"), &SEQUOIA).unwrap();
         f.disabled = Some("it's unmaintained".into());
         assert_eq!(bottle_for(&f, &SEQUOIA, "/opt/homebrew", false).unwrap_err(), "Homebrew disabled it (it's unmaintained)");

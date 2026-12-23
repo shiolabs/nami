@@ -75,7 +75,7 @@ nami search rectangle            # apps from Homebrew's casks come after the cat
 nami install cask:rectangle
 ```
 
-In your user.nami.yaml, write `- cask:rectangle` under `packages:`. A plain name works too: `- iterm2` is nixpkgs' iTerm2 when the Mac catalog has it ready-built, and otherwise the cask of that name. nami says which one it used. On Linux, nami leaves casks out and says so.
+In your user.nami.yaml, write `- cask:rectangle` under `packages:`. A plain name works too: `- iterm2` is nixpkgs' iTerm2 when the Mac catalog has it ready-built, and otherwise the cask of that name. nami says which one it used. On Linux, `cask:` installs the casks that have a [version for Linux](#homebrew-on-linux). nami leaves out the others and says so.
 
 nami downloads each app from its developer and checks it against the checksum in Homebrew's cask. A few casks have no checksum, because the developer's link always has the newest version, like Google Chrome's. nami installs those only if Apple has notarized the app. macOS asks before you open a downloaded app the first time. nami keeps a copy of each app it installs, so undoing a removal doesn't download it again.
 
@@ -223,7 +223,7 @@ nami search bluetooth              # a formula shows only where nixpkgs has noth
 nami install formula:blueutil
 ```
 
-In your user.nami.yaml, write `- formula:blueutil` under `packages:`. A plain name is always nixpkgs'. The same line works [on Linux](#homebrews-formulae-on-linux).
+In your user.nami.yaml, write `- formula:blueutil` under `packages:`. A plain name is always nixpkgs'. The same line works [on Linux](#homebrew-on-linux).
 
 nami reads the formula from Homebrew's API, downloads its bottle for your Mac from ghcr.io and checks it against the formula's sha256. Its dependencies are formulae too, each downloaded, checked and installed first. A formula's Ruby code never runs.
 
@@ -234,7 +234,7 @@ If Homebrew is installed too, nami shares its Cellar. nami uses a formula Homebr
 - Formulae have only the newest version. `openssl@3` is a formula of its own name, so it works; `formula:jq@1.7.1` doesn't.
 - nami.lock keeps each bottle's address and sha256, its dependencies' too. With [`keep:`](keep.md), `nami apply --locked` installs the same bottles again, years later.
 - `nami upgrade` moves each formula to its newest version, with its dependencies.
-- nami doesn't build formulae, so one without a bottle for your computer isn't installed. Neither is one that needs Xcode, a newer macOS, or a post-install step nami doesn't do, such as one written in Ruby. `nami info formula:<name>` says why.
+- nami doesn't compile Homebrew's own formulae, so one without a bottle for your computer isn't installed. Neither is one that needs Xcode, a newer macOS, or a post-install step nami doesn't do, such as one written in Ruby. `nami info formula:<name>` says why.
 - Post-install steps written as data (a link, a folder, a copy, permissions, one of the formula's own programs run) are done after the bottle is in place. The ca-certificates, node and python formulae use them.
 
 #### Formulae from a tap
@@ -245,9 +245,17 @@ A formula from someone's tap is written `formula:<owner>/<tap>/<name>`:
 nami install formula:ada/tools/hello-cli     # Formula/hello-cli.rb in github.com/ada/homebrew-tools
 ```
 
-The first time, nami shows what the formula is and where its bottle comes from, read from the tap's newest commit, and asks whether to install it and trust the tap from now on. A tap you have a cask from is trusted already. nami.lock pins the tap's commit.
+The first time, nami shows what the formula is and where it comes from, read from the tap's newest commit, and asks whether to install it and trust the tap from now on. A tap you have a cask from is trusted already. nami.lock pins the tap's commit.
 
-nami reads only a formula's plain lines: `desc`, `homepage`, `url`, `version`, `revision`, `license`, `keg_only`, `depends_on`, and the `bottle do` block with its `root_url`, `rebuild` and each `sha256`. It skips `def install`, `test do` and `livecheck do` blocks. A formula with more, like `if`, `on_sonoma` or a `post_install`, isn't installed, and nami says what it couldn't read. Most taps have no bottles, only Ruby to build from, so their formulae aren't installed either.
+nami reads a formula as data, without running it: its plain lines, its `bottle do` block, and the lines `on_linux`, `on_macos`, `on_arm`, `if OS.mac?` and the like pick for your computer. Then it installs it in one of these ways:
+
+| The formula has | What nami does |
+| --- | --- |
+| A bottle for your computer | Pours it |
+| No bottle, and an `install` that only puts files in place, like `bin.install "hello"` | Downloads the file the formula names, checks its sha256 and puts the files in place |
+| No bottle, and an `install` that compiles or runs anything else | On Linux, [builds it from source](#build-a-taps-formula-from-source). On a Mac, it isn't installed |
+
+A formula with something nami can't read, like `on_sonoma` or `if ENV[...]`, is built from source on Linux. On a Mac it isn't installed, and nami says what it couldn't read.
 
 ### The nami app on a Mac
 
@@ -266,9 +274,11 @@ On a Mac where an earlier nami was installed, `/nix` may be an APFS volume of it
 
 To uninstall nami from a Mac, see [Uninstall nami](#uninstall-nami).
 
-## Homebrew's formulae on Linux
+## Homebrew on Linux
 
-`formula:` works on Linux too, on x86_64 and ARM, for command-line tools nixpkgs doesn't have. You don't need Homebrew.
+`formula:` and `cask:` work on Linux too, on x86_64 and ARM. You don't need Homebrew.
+
+### Formulae on Linux
 
 ```sh
 nami search --source homebrew ripgrep
@@ -282,8 +292,42 @@ Homebrew builds its Linux bottles for one folder, /home/linuxbrew/.linuxbrew. If
 - The bottles run with glibc and GCC's libraries from nami's catalog, so they work on distributions with an older glibc.
 - If Homebrew is installed too, nami shares its folder and leaves Homebrew's own files as they are.
 - `sudo nami install --system formula:<name>` needs the folder to be root's. On namiOS, formulae go in user.nami.yaml only.
-- Not on Linux: casks, formulae from a tap, and formulae Homebrew has only for Macs. `nami info formula:<name>` says why a formula can't be installed.
+- Formulae Homebrew has only for Macs aren't installed. `nami info formula:<name>` says why a formula can't be.
 - `gcc` is installed only for the formulae that need its libraries. For the compiler, use nixpkgs' `gcc`.
+
+### Build a tap's formula from source
+
+[Formulae from a tap](#formulae-from-a-tap) work on Linux as on a Mac. One without a bottle that needs compiling is built on your computer:
+
+```sh
+nami install formula:ada/tools/hello-cli
+```
+
+A formula is Ruby, and building it runs that Ruby. nami shows the whole file first, and the answer is No unless you type yes. The yes is to that file only: a changed file is shown and asked about again. Without a terminal, nami prints the command that says yes to it, `nami install --yes formula:<owner>/<tap>/<name>#approved=<commit>-<digest>`.
+
+- **The build runs in a sandbox.** It has no network access and sees nothing of your computer. nami downloads the source, resources and patches the formula names first, and checks each one's sha256.
+- **Homebrew's own code runs it**, at a version nami pins, with nixpkgs' Ruby and compiler. What it's built with comes from Homebrew's bottles.
+- **Some can't be built**: a source fetched with git, a download without a sha256, a `post_install` written in Ruby, or a build that downloads more as it runs, as many Go, Rust and Node ones do. nami says which it is.
+- nami.lock keeps the tap's commit, the file's sha256 and each download's.
+
+### Casks on Linux
+
+Some of Homebrew's casks have a version for Linux: command-line programs, fonts and AppImages.
+
+```sh
+nami install cask:codex
+nami install cask:zed
+nami install cask:font-3270
+```
+
+- Programs run with libraries from nixpkgs, so they work the same on any distribution. If nixpkgs doesn't have a library one needs, nami names it and installs nothing.
+- An AppImage is unpacked, so it doesn't need FUSE. It gets an entry in your app menu and a command in your PATH.
+- `nami upgrade` moves casks to their newest version. That includes apps that would update themselves, because they can't change their own files here.
+- A user.nami.yaml you share with a Mac can list Mac apps too. On Linux, nami leaves those out in one line.
+- A cask without a checksum isn't installed. Most of the Google Fonts ones have none: use nixpkgs' `google-fonts`.
+- A cask that runs its maker's installer, or needs one of Homebrew's formulae, isn't installed. `nami info cask:<name>` says why.
+- On namiOS, casks go in user.nami.yaml only.
+- [Casks from a tap](#casks-from-a-tap) work the same way. If nami can't read one as data, it shows the file and asks, then runs it in the sandbox only to learn what to download. The cask's own steps never run on Linux.
 
 ## Set up from your config repo
 

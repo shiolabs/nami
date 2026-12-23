@@ -15,7 +15,7 @@ nami.lock records the exact version of everything your file installs. Packages f
 | PyPI, npm, crates.io, Go, RubyGems, NuGet, Hackage, LuaRocks (`pypi:`, `npm:`, `crates:`, `go:`, `gem:`, `dotnet:`, `hackage:`, `luarocks:`) | A version; each wheel, tarball, crate, module, gem, package, .cabal revision and rock by its sha256 |
 | `version: latest` | A release, and its file's sha256 |
 | Flathub | The app's commit, its runtime's, and their extensions' |
-| Homebrew casks (Mac) | A version, and its download's sha256 |
+| Homebrew casks | A version, and its download's sha256 |
 | Homebrew formulae | A version; each bottle, its dependencies' too, by its address and sha256 |
 | Mac App Store apps | The app's id (for a name, the id it was found as), and the version installed |
 | A package's downloads | Each file's address and sha256 |

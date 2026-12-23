@@ -162,8 +162,12 @@ pub fn fetch_one_of(tap: &Tap, commit: &str, paths: &[String], what: &str) -> Re
 enum Part {
     Lit(String),
     Version,
+    /// `#{version.csv.first}` and the like: a part of the version, by [`version_part`].
+    VersionPart(String),
     /// `#{arch}`: what the cask's `arch` line says for this Mac's processor.
     Arch,
+    /// `#{os}`: what its `os` line says for this system.
+    Os,
     /// `#{appdir}`, `#{HOMEBREW_PREFIX}`, `#{staged_path}`: Homebrew's places, as its JSON
     /// writes them (`$APPDIR`, …). Only where a program or its name goes.
     Place(&'static str),
@@ -174,11 +178,43 @@ fn interpolated(inner: &str) -> Option<Part> {
     Some(match inner {
         "version" => Part::Version,
         "arch" => Part::Arch,
+        "os" => Part::Os,
         "appdir" => Part::Place("appdir"),
         "HOMEBREW_PREFIX" => Part::Place("prefix"),
         "staged_path" => Part::Place("staged"),
+        v if v.strip_prefix("version.").is_some_and(|how| version_part("1.2.3,4", how).is_some()) => Part::VersionPart(v["version.".len()..].to_string()),
         _ => return None,
     })
+}
+
+/// `version.<how>`, as Homebrew's cask versions have it: `csv.first`, `major_minor`,
+/// `dots_to_underscores`, one after another. None for a word that isn't one of these.
+fn version_part(version: &str, how: &str) -> Option<String> {
+    let mut v = version.to_string();
+    let mut words = how.split('.');
+    while let Some(w) = words.next() {
+        let numbers = |n: usize| v.split(['.', '-', '_', ',']).take(n).collect::<Vec<_>>().join(".");
+        v = match w {
+            "csv" => {
+                let n = match words.next()? { "first" => 0, "second" => 1, "third" => 2, "fourth" => 3, _ => return None };
+                v.split(',').nth(n).unwrap_or_default().to_string()
+            }
+            "major" => numbers(1),
+            "major_minor" => numbers(2),
+            "major_minor_patch" => numbers(3),
+            "minor" => v.split(['.', '-', '_', ',']).nth(1).unwrap_or_default().to_string(),
+            "patch" => v.split(['.', '-', '_', ',']).nth(2).unwrap_or_default().to_string(),
+            "before_comma" => v.split(',').next().unwrap_or_default().to_string(),
+            "after_comma" => v.split_once(',').map(|(_, b)| b.to_string()).unwrap_or_default(),
+            "no_dots" => v.replace('.', ""),
+            "dots_to_underscores" => v.replace('.', "_"),
+            "dots_to_hyphens" => v.replace('.', "-"),
+            "hyphens_to_dots" => v.replace('-', "."),
+            "to_s" => v,
+            _ => return None,
+        };
+    }
+    Some(v)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -225,9 +261,23 @@ pub fn is_unread(e: &anyhow::Error) -> bool {
 fn without_unread_blocks(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut skipping: Option<usize> = None;
+    let mut caveats_to: Option<String> = None;
     for line in text.split_inclusive('\n') {
         let indent = line.len() - line.trim_start_matches([' ', '\t']).len();
         let t = line.trim();
+        // (`caveats <<~EOS`: what a cask says once it's installed, to the line that's its word.)
+        if let Some(end) = &caveats_to {
+            if t == end {
+                caveats_to = None;
+            }
+            out.push('\n');
+            continue;
+        }
+        if let Some(w) = t.strip_prefix("caveats <<~").filter(|w| skipping.is_none() && !w.is_empty() && w.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')) {
+            caveats_to = Some(w.to_string());
+            out.push('\n');
+            continue;
+        }
         match skipping {
             Some(at) => {
                 if indent == at && t == "end" {
@@ -585,17 +635,51 @@ fn body(toks: &[Tok], i: &mut usize, depth: usize) -> Result<Vec<Stanza>> {
 /// aren't put in place.)
 const LEFT_ASIDE: &[&str] = &["zap", "caveats", "auto_updates", "conflicts_with", "uninstall", "manpage", "bash_completion", "zsh_completion", "fish_completion"];
 
-/// A tap's `.rb`, read into the JSON Homebrew's API would have of it: what an Apple silicon
-/// Mac reads, and what an Intel Mac reads differently as its `variations` (one for each macOS),
-/// as Homebrew's own JSON has them.
-pub fn read(text: &str, token: &str) -> Result<Value> {
+/// A tap's `.rb`, read into the JSON Homebrew's API would have of it. On Linux: its lines for
+/// `here` alone; a cask with nothing for Linux says so in its `supported_platforms`, as
+/// Homebrew's JSON does.
+pub fn read(text: &str, token: &str, here: &super::Platform) -> Result<Value> {
+    if here.linux {
+        ensure!(!text.contains('\0'), cant("a NUL byte"));
+        ensure!(text.len() as u64 <= MAX_RB, "the cask file is bigger than a cask is");
+        let mine = super::brewfile::for_here(text, here);
+        let for_linux = mentions_linux(text);
+        let v = match stanzas_of(&mine, token).and_then(|list| read_for(&list.iter().collect::<Vec<_>>(), token, here)) {
+            Ok(v) => Ok(v),
+            // (A Mac's alone: said so, whatever else nami can't read in it.)
+            Err(e) if for_linux => Err(e),
+            Err(_) => stanzas_of(text, token).or_else(|e| if is_unread(&e) { Ok(Vec::new()) } else { Err(e) }).map(|_| json!({ "token": token, "artifacts": [] })),
+        };
+        let mut v = v?;
+        let tags = if for_linux { json!([here.tag()]) } else { json!([]) };
+        v["supported_platforms"] = tags;
+        return Ok(v);
+    }
+    read_mac(text, token)
+}
+
+/// Whether a cask file has anything for Linux at all: a block, a key or a download of its own.
+fn mentions_linux(text: &str) -> bool {
+    text.lines().map(str::trim).filter(|l| !l.starts_with('#') && !l.starts_with("desc ")).any(|l| l.to_ascii_lowercase().contains("linux"))
+}
+
+fn stanzas_of(text: &str, token: &str) -> Result<Vec<Stanza>> {
+    let (name, list) = stanzas(&lex(&without_unread_blocks(text))?)?;
+    ensure!(name == token, "the file is the cask {name:?}, not {token:?}");
+    Ok(list)
+}
+
+/// What an Apple silicon Mac reads, and what an Intel Mac reads differently as its `variations`
+/// (one for each macOS), as Homebrew's own JSON has them.
+fn read_mac(text: &str, token: &str) -> Result<Value> {
     ensure!(!text.contains('\0'), cant("a NUL byte"));
     ensure!(text.len() as u64 <= MAX_RB, "the cask file is bigger than a cask is");
     let toks = lex(&without_unread_blocks(text))?;
     let (name, list) = stanzas(&toks)?;
     ensure!(name == token, "the file is the cask {name:?}, not {token:?}");
-    let mut arm = read_for(&for_mac(&list, true), token, true)?;
-    let intel = read_for(&for_mac(&list, false), token, false)?;
+    let mac = |arm| super::Platform { arm, macos: (0, 0), linux: false };
+    let mut arm = read_for(&for_mac(&list, true), token, &mac(true))?;
+    let intel = read_for(&for_mac(&list, false), token, &mac(false))?;
     let (Value::Object(a), Value::Object(i)) = (&mut arm, &intel) else { unreachable!() };
     let mut differs = Map::new();
     for k in a.keys().chain(i.keys()) {
@@ -613,10 +697,11 @@ pub fn read(text: &str, token: &str) -> Result<Value> {
 }
 
 /// The cask's lines for one processor, read.
-fn read_for(list: &[&Stanza], token: &str, arm: bool) -> Result<Value> {
+fn read_for(list: &[&Stanza], token: &str, here: &super::Platform) -> Result<Value> {
     // `#{version}` is the version said; it must come first, as Ruby reads it. `#{arch}` too.
     let mut version: Option<String> = None;
     let mut arch: Option<String> = None;
+    let os = std::cell::RefCell::new(None::<String>);
     // `paths`: where Homebrew's places may be said (a program's source, its name).
     let lit = |a: &Arg, version: &Option<String>, arch: &Option<String>, what: &str, paths: bool| -> Result<String> {
         let Arg::Str(parts) = a else { bail!(cant(format_args!("a `{what}` that isn't a string"))) };
@@ -625,7 +710,12 @@ fn read_for(list: &[&Stanza], token: &str, arm: bool) -> Result<Value> {
             match p {
                 Part::Lit(l) => s.push_str(l),
                 Part::Version => s.push_str(version.as_deref().ok_or_else(|| cant(format_args!("`#{{version}}` in `{what}` before its `version`")))?),
+                Part::VersionPart(how) => {
+                    let v = version.as_deref().ok_or_else(|| cant(format_args!("`#{{version}}` in `{what}` before its `version`")))?;
+                    s.push_str(&version_part(v, how).unwrap_or_default());
+                }
                 Part::Arch => s.push_str(arch.as_deref().ok_or_else(|| cant(format_args!("`#{{arch}}` in `{what}` without an `arch` line before it")))?),
+                Part::Os => s.push_str(os.borrow().as_deref().ok_or_else(|| cant(format_args!("`#{{os}}` in `{what}` without an `os` line before it")))?),
                 Part::Place(p) if paths => match *p {
                     "appdir" => s.push_str("$APPDIR"),
                     "prefix" => s.push_str("$HOMEBREW_PREFIX"),
@@ -645,10 +735,19 @@ fn read_for(list: &[&Stanza], token: &str, arm: bool) -> Result<Value> {
             _ => bail!(cant(format_args!("a `{}` line nami can't read", st.word))),
         }
     }
-    // `arm: "…", intel: "…"`: this processor's.
-    fn by_arch(st: &Stanza, arm: bool) -> Result<&Arg> {
-        ensure!(st.args.is_empty() && st.keys.len() == 2 && st.keys.iter().all(|(k, _)| k == "arm" || k == "intel") && st.keys[0].0 != st.keys[1].0, cant(format_args!("a `{}` line nami can't read", st.word)));
-        Ok(&st.keys.iter().find(|(k, _)| k == if arm { "arm" } else { "intel" }).expect("both").1)
+    // `arm: "…", intel: "…"`: this processor's. Linux's own (`x86_64_linux: "…"`) come first there.
+    fn by_arch<'a>(st: &'a Stanza, here: &super::Platform) -> Result<&'a Arg> {
+        const KEYS: &[&str] = &["arm", "intel", "arm64_linux", "x86_64_linux"];
+        let mut have: Vec<&str> = st.keys.iter().map(|(k, _)| k.as_str()).collect();
+        have.sort_unstable();
+        have.dedup();
+        ensure!(st.args.is_empty() && have.len() == st.keys.len() && have.len() >= 2 && have.iter().all(|k| KEYS.contains(k)), cant(format_args!("a `{}` line nami can't read", st.word)));
+        let any = if here.arm { "arm" } else { "intel" };
+        let own = here.tag().filter(|_| here.linux);
+        let own = own.as_deref().filter(|t| have.contains(t));
+        ensure!(own.is_some() || have.contains(&any), cant(format_args!("a `{}` line without one for this computer", st.word)));
+        let k = own.unwrap_or(any);
+        Ok(&st.keys.iter().find(|(x, _)| x == k).expect("found above").1)
     }
     let mut o = Map::new();
     o.insert("token".into(), json!(token));
@@ -656,7 +755,7 @@ fn read_for(list: &[&Stanza], token: &str, arm: bool) -> Result<Value> {
     let mut seen = std::collections::BTreeSet::new();
     for st in list {
         let w = st.word.as_str();
-        if ["version", "sha256", "url", "desc", "homepage", "arch"].contains(&w) && !seen.insert(w.to_string()) {
+        if ["version", "sha256", "url", "desc", "homepage", "arch", "os"].contains(&w) && !seen.insert(w.to_string()) {
             bail!(cant(format_args!("two `{w}` lines")));
         }
         let no_keys = || -> Result<()> {
@@ -676,12 +775,20 @@ fn read_for(list: &[&Stanza], token: &str, arm: bool) -> Result<Value> {
                 o.insert("version".into(), json!(v));
             }
             "arch" => {
-                let a = by_arch(st, arm)?;
+                let a = by_arch(st, here)?;
                 ensure!(matches!(a, Arg::Str(p) if p.iter().all(|p| matches!(p, Part::Lit(_)))), cant("an `arch` nami can't read"));
                 arch = Some(lit(a, &None, &None, w, false)?);
             }
+            // `os macos: "darwin", linux: "linux"`: this system's, for `#{os}`.
+            "os" => {
+                let of = if here.linux { "linux" } else { "macos" };
+                ensure!(st.args.is_empty() && st.keys.iter().all(|(k, _)| k == "macos" || k == "linux"), cant("an `os` line nami can't read"));
+                let (_, a) = st.keys.iter().find(|(k, _)| k == of).ok_or_else(|| cant("an `os` line without this system"))?;
+                let said = lit(a, &None, &None, w, false)?;
+                *os.borrow_mut() = Some(said);
+            }
             "sha256" => {
-                let a = if st.keys.is_empty() { one(st)? } else { by_arch(st, arm)? };
+                let a = if st.keys.is_empty() { one(st)? } else { by_arch(st, here)? };
                 let s = match a {
                     Arg::Sym(s) if s == "no_check" => "no_check".to_string(),
                     a @ Arg::Str(_) => lit(a, &version, &arch, w, false)?,
@@ -714,7 +821,7 @@ fn read_for(list: &[&Stanza], token: &str, arm: bool) -> Result<Value> {
                 no_keys()?;
                 o.insert(w.into(), json!(lit(one(st)?, &version, &arch, w, false)?));
             }
-            "app" | "binary" | "font" | "suite" => {
+            "app" | "binary" | "font" | "suite" | "app_image" => {
                 let source = lit(one(st)?, &version, &arch, w, w == "binary")?;
                 let mut args = vec![json!(source)];
                 for (k, v) in &st.keys {
@@ -805,6 +912,10 @@ fn read_for(list: &[&Stanza], token: &str, arm: bool) -> Result<Value> {
                     bail!(cant(format_args!("an uninstall `{k}:`, a program it runs")));
                 }
             }
+            // On Linux these come along, beside the program they're for.
+            "manpage" | "bash_completion" | "zsh_completion" | "fish_completion" if here.linux && st.keys.is_empty() => {
+                artifacts.push(json!({ w: [lit(one(st)?, &version, &arch, w, false)?] }));
+            }
             w if LEFT_ASIDE.contains(&w) => {}
             w if w.starts_with("on_") => bail!(cant(format_args!("`{w}`, which picks what to read by the Mac it's on"))),
             w if w.contains("flight") => bail!(cant(format_args!("a `{w}` block, steps run as it's installed"))),
@@ -861,6 +972,15 @@ end
 "#;
 
     #[test]
+    fn parts_of_a_version() {
+        for (how, v) in [("csv.first", "1.20.3"), ("csv.second", "b7"), ("csv.first.major_minor", "1.20"), ("major", "1"), ("patch", "3"), ("before_comma.dots_to_underscores", "1_20_3"), ("no_dots", "1203,b7")] {
+            assert_eq!(version_part("1.20.3,b7", how).as_deref(), Some(v), "{how}");
+        }
+        assert_eq!(version_part("1.2", "split(\",\")"), None);
+        assert_eq!(version_part("1.2", "csv"), None);
+    }
+
+    #[test]
     fn taps_by_their_address() {
         let t = parse("ada/tools/agy").unwrap();
         assert_eq!((t.owner.as_str(), t.tap.as_str(), t.repo.as_str(), t.token.as_str()), ("ada", "tools", "homebrew-tools", "agy"));
@@ -873,7 +993,7 @@ end
 
     #[test]
     fn a_plain_cask_read_as_homebrews_json() {
-        let v = read(PLAIN, "antigravity-cli").unwrap();
+        let v = read_mac(PLAIN, "antigravity-cli").unwrap();
         assert_eq!(v["version"], "1.4.2");
         assert_eq!(v["url"], "https://example.org/releases/v1.4.2/agy-1.4.2-darwin.tar.gz");
         assert_eq!(v["url_specs"], json!({ "verified": "example.org/releases/" }));
@@ -887,14 +1007,14 @@ end
         let old = super::super::Platform { arm: true, macos: (10, 15), linux: false };
         assert!(super::super::plan(&super::super::Cask::read(&v, &old).unwrap(), &old).unwrap_err().contains("needs macOS 11 or newer"));
         // :no_check, :latest, a macOS by its name.
-        let v = read("cask \"x\" do\n  version :latest\n  sha256 :no_check\n  url \"https://e.org/x.zip\"\n  depends_on macos: :sonoma\n  app \"X.app\"\nend\n", "x").unwrap();
+        let v = read_mac("cask \"x\" do\n  version :latest\n  sha256 :no_check\n  url \"https://e.org/x.zip\"\n  depends_on macos: :sonoma\n  app \"X.app\"\nend\n", "x").unwrap();
         assert_eq!((v["version"].as_str(), v["sha256"].as_str()), (Some("latest"), Some("no_check")));
         assert_eq!(v["depends_on"], json!({ "macos": { ">=": ["sonoma"] } }));
     }
 
     fn refused(body: &str) -> String {
         let text = format!("cask \"x\" do\n  version \"1.0\"\n  sha256 :no_check\n  url \"https://e.org/x.zip\"\n{body}\nend\n");
-        read(&text, "x").unwrap_err().to_string()
+        read_mac(&text, "x").unwrap_err().to_string()
     }
 
     #[test]
@@ -907,7 +1027,7 @@ end
             ("  app \"#{`id`}.app\"", "a command in backticks"),
             ("  app \"#{system('id')}.app\"", "`#{system('id')}` in a string"),
             ("  app \"#{ENV[\"HOME\"]}\"", "in a string"),
-            ("  app \"#{version.major}.app\"", "`#{version.major}` in a string"),
+            ("  app \"#{version.split(\",\")}.app\"", "in a string"),
             ("  app \"#@x.app\"", "Ruby's variables in a string"),
             ("  url %x(id)", "a `%` literal"),
             ("  on_sonoma :or_newer do\n    app \"X.app\"\n  end", "`on_sonoma`, which picks what to read by the Mac it's on"),
@@ -928,7 +1048,7 @@ end
             ("  uninstall quit: \"com.x\", script: \"x.sh\"", "an uninstall `script:`"),
             ("  pkg \"X.pkg\", choices: \"x\"", "`pkg` with `choices:`"),
             ("  installer script: \"x\"", "`installer`"),
-            ("  caveats <<~EOS\n    hi\n  EOS", "a heredoc"),
+            ("  desc <<~EOS\n    hi\n  EOS", "a heredoc"),
             ("  app \"X.app\"; system \"id\"", "a `;`"),
             ("  app \"X\" + \"Y.app\"", "a `+`"),
             ("  depends_on formula: \"wget\"", "`depends_on formula:`"),
@@ -947,7 +1067,7 @@ end
             let got = refused(body);
             assert!(got.contains(want), "{body:?}: {got}");
         }
-        let start = |t: &str| read(t, "x").unwrap_err().to_string();
+        let start = |t: &str| read_mac(t, "x").unwrap_err().to_string();
         assert!(start("system \"id\"\ncask \"x\" do\nend\n").contains("starts `cask"));
         assert!(start("cask \"x\" do\n  version \"1\"\nend\nsystem \"id\"\n").contains("more after"));
         assert!(start("cask \"x\" do\n  version \"1\"\n").contains("no `end`"));
@@ -964,15 +1084,15 @@ end
     #[test]
     fn deep_or_odd_inputs_end_quickly() {
         let deep = format!("cask \"x\" do\n  version \"1\"\n  zap trash: {}\"a\"{}\nend\n", "[".repeat(100), "]".repeat(100));
-        assert!(read(&deep, "x").unwrap_err().to_string().contains("lists inside lists"));
+        assert!(read_mac(&deep, "x").unwrap_err().to_string().contains("lists inside lists"));
         let long = format!("cask \"x\" do\n  version \"1\"\n  desc \"{}\"\nend\n", "a".repeat(300 << 10));
-        assert!(read(&long, "x").is_err());
-        assert!(read("", "x").is_err());
-        assert!(read("cask", "x").is_err());
-        assert!(read("cask \"x\" do", "x").is_err());
-        assert!(read("cask \"x\" do\n  version \"1\"\n  name [\"a\", [\"b\"\nend\n", "x").is_err());
-        assert!(read("cask \"x\" do\n  version \"", "x").is_err());
-        assert!(read("cask \"x\" do\n  version '1\\'", "x").is_err());
+        assert!(read_mac(&long, "x").is_err());
+        assert!(read_mac("", "x").is_err());
+        assert!(read_mac("cask", "x").is_err());
+        assert!(read_mac("cask \"x\" do", "x").is_err());
+        assert!(read_mac("cask \"x\" do\n  version \"1\"\n  name [\"a\", [\"b\"\nend\n", "x").is_err());
+        assert!(read_mac("cask \"x\" do\n  version \"", "x").is_err());
+        assert!(read_mac("cask \"x\" do\n  version '1\\'", "x").is_err());
     }
 
     fn tap_file(name: &str) -> String {
@@ -990,7 +1110,7 @@ end
     /// made by GoReleaser (on_macos, on_arm and on_intel, a manual page, completions).
     #[test]
     fn a_goreleaser_cask_read_for_each_processor() {
-        let v = read(&tap_file("goreleaser-goreleaser.rb"), "goreleaser").unwrap();
+        let v = read_mac(&tap_file("goreleaser-goreleaser.rb"), "goreleaser").unwrap();
         let arm = planned(&v, &ARM).unwrap();
         assert_eq!(arm.url, "https://github.com/goreleaser/goreleaser/releases/download/v2.20.6/goreleaser_Darwin_arm64.tar.gz");
         assert_eq!(arm.sha256.as_deref(), Some("461c96edf8f158459abb0bdcbdbb1ee68e63fd1fc211081c6a30cd9005bb3fe7"));
@@ -1007,7 +1127,7 @@ end
     /// steipete/tap's CodexBar: an app, and a program in it named with `#{appdir}`.
     #[test]
     fn a_program_in_its_app_by_appdir() {
-        let v = read(&tap_file("steipete-codexbar.rb"), "codexbar").unwrap();
+        let v = read_mac(&tap_file("steipete-codexbar.rb"), "codexbar").unwrap();
         assert!(v.get("variations").is_none(), "the same for both processors");
         let p = planned(&v, &ARM).unwrap();
         assert_eq!(p.apps[0].target, "CodexBar.app");
@@ -1018,7 +1138,7 @@ end
     /// macos-fuse-t/cask's fuse-t: an installer package, a `caveats do` block left unread.
     #[test]
     fn an_installer_package_from_a_tap() {
-        let v = read(&tap_file("macos-fuse-t-fuse-t.rb"), "fuse-t").unwrap();
+        let v = read_mac(&tap_file("macos-fuse-t-fuse-t.rb"), "fuse-t").unwrap();
         assert_eq!(planned(&v, &ARM).unwrap().pkgs, ["fuse-t-macos-installer-1.2.9.pkg"]);
     }
 
@@ -1027,13 +1147,13 @@ end
     #[test]
     fn arch_in_a_url_and_a_refusal_by_name() {
         let text = tap_file("hashicorp-hashicorp-vagrant.rb");
-        let e = format!("{:#}", read(&text, "hashicorp-vagrant").unwrap_err());
+        let e = format!("{:#}", read_mac(&text, "hashicorp-vagrant").unwrap_err());
         assert!(e.contains("a block in braces"), "{e}");
         // Without its uninstall line, the rest reads.
         let start = text.find("    uninstall script:").unwrap();
         let tail = "pkgutil: \"com.vagrant.vagrant\"\n";
         let end = text[start..].find(tail).unwrap() + start + tail.len();
-        let v = read(&format!("{}{}", &text[..start], &text[end..]), "hashicorp-vagrant").unwrap();
+        let v = read_mac(&format!("{}{}", &text[..start], &text[end..]), "hashicorp-vagrant").unwrap();
         assert_eq!(planned(&v, &ARM).unwrap().url, "https://releases.hashicorp.com/vagrant/2.4.9/vagrant_2.4.9_darwin_arm64.dmg");
         assert_eq!(planned(&v, &INTEL).unwrap().url, "https://releases.hashicorp.com/vagrant/2.4.9/vagrant_2.4.9_darwin_amd64.dmg");
     }
@@ -1042,21 +1162,21 @@ end
     /// by name: it's installed by running its file (ruby.rs), once that's said yes to.
     #[test]
     fn aerospace_refused_by_name() {
-        let refused = read(&tap_file("nikitabobko-aerospace.rb"), "aerospace").unwrap_err();
+        let refused = read_mac(&tap_file("nikitabobko-aerospace.rb"), "aerospace").unwrap_err();
         assert!(is_unread(&refused), "a file that runs, not another kind of error");
         let e = format!("{refused:#}");
         assert!(e.contains("Ruby's `Dir`"), "{e}");
         // Another cask, or no cask: not a file to run.
-        assert!(!is_unread(&read("cask \"x\" do\n  version \"1\"\nend\n", "aerospace").unwrap_err()));
-        assert!(!is_unread(&read("system \"id\"\n", "aerospace").unwrap_err()));
+        assert!(!is_unread(&read_mac("cask \"x\" do\n  version \"1\"\nend\n", "aerospace").unwrap_err()));
+        assert!(!is_unread(&read_mac("system \"id\"\n", "aerospace").unwrap_err()));
         // Without it, the steps it runs after it's installed are refused, by their name.
         let text = tap_file("nikitabobko-aerospace.rb").replace("  Dir[\"#{staged_path}/AeroSpace-v#{version}/manpage/*\"].each { |man| manpage man }\n", "");
-        let e = format!("{:#}", read(&text, "aerospace").unwrap_err());
+        let e = format!("{:#}", read_mac(&text, "aerospace").unwrap_err());
         assert!(e.contains("a `postflight_steps do` block, steps run as it's installed"), "{e}");
         // Without those, an app and its program; completions put in Homebrew's prefix aren't programs.
         let start = text.find("  postflight_steps do").unwrap();
         let end = text[start..].find("  end\n").unwrap() + start + "  end\n".len();
-        let v = read(&format!("{}{}", &text[..start], &text[end..]), "aerospace").unwrap();
+        let v = read_mac(&format!("{}{}", &text[..start], &text[end..]), "aerospace").unwrap();
         assert_eq!(v["version"], "0.22.1-Beta");
         let p = planned(&v, &ARM).unwrap();
         assert_eq!(p.apps[0].source, "AeroSpace-v0.22.1-Beta/AeroSpace.app");
@@ -1068,7 +1188,7 @@ end
     #[test]
     fn a_command_wrapper_and_what_it_depends_on() {
         let text = "cask \"agy\" do\n  version \"1.0\"\n  sha256 :no_check\n  url \"https://e.org/agy.tar.gz\"\n  depends_on :macos\n  depends_on arch: :arm64\n  command_wrapper \"agy\", executable: \"#{staged_path}/antigravity\", args: [\"--quiet\"]\nend\n";
-        let v = read(text, "agy").unwrap();
+        let v = read_mac(text, "agy").unwrap();
         assert_eq!(v["artifacts"], json!([{ "command_wrapper": ["agy", { "executable": "$HOMEBREW_PREFIX/Caskroom/agy/1.0/antigravity", "args": ["--quiet"] }] }]));
         assert_eq!(v["depends_on"], json!({ "arch": [{ "type": "arm", "bits": 64 }] }));
         assert!(planned(&v, &INTEL).unwrap_err().contains("is for Macs with Apple silicon"));

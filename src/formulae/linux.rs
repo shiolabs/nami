@@ -42,6 +42,10 @@ impl<'a> Linux<'a> {
         Linux { store, tools: OnceCell::new() }
     }
 
+    pub fn store(&self) -> &'a Store {
+        self.store
+    }
+
     fn tools(&self) -> Result<&Tools> {
         if let Some(t) = self.tools.get() {
             return Ok(t);
@@ -63,6 +67,59 @@ impl<'a> Linux<'a> {
     pub fn runtime(&self) -> Result<[String; 2]> {
         let t = self.tools()?;
         Ok([t.glibc.clone(), t.gcc.clone()])
+    }
+
+    /// A keg made from its maker's download (made.rs): its programs run with the loader and
+    /// libraries the bottles have, as they'd look in /lib and /usr/lib otherwise. A library that
+    /// is in none of those stops it, by name.
+    pub fn settle(&self, name: &str, dir: &Path, deps: &[String], px: &Prefix) -> Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        let mut elves = Vec::new();
+        let mut own = std::collections::BTreeSet::new();
+        let mut stack = vec![dir.to_path_buf()];
+        while let Some(d) = stack.pop() {
+            for e in std::fs::read_dir(&d)?.flatten() {
+                let (p, t) = (e.path(), e.file_type()?);
+                own.insert(e.file_name().to_string_lossy().into_owned());
+                if t.is_dir() {
+                    stack.push(p);
+                } else if t.is_file() && starts_as_elf(&p) {
+                    elves.push(p);
+                } else if t.is_file() && starts_as_mach_o(&p) && (d == dir.join("bin") || d == dir.join("sbin")) {
+                    anyhow::bail!("{name}'s download is for Macs");
+                }
+            }
+        }
+        let machine: [u8; 2] = if crate::arch::ARM { [183, 0] } else { [62, 0] };
+        for p in elves {
+            let data = std::fs::read(&p).with_context(|| format!("reading {}", p.display()))?;
+            let leaf = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let in_bin = p.parent().is_some_and(|d| d == dir.join("bin") || d == dir.join("sbin"));
+            if data.get(0x12..0x14) != Some(&machine[..]) {
+                ensure!(!in_bin, "{name}'s program {leaf} is for another kind of computer");
+                continue;
+            }
+            // (No loader: a program that needs nothing, as Go makes them, or a library.)
+            let interpreter = crate::elf::interpreter(&data);
+            let Some(l) = crate::elf::linking(&data).filter(|l| !l.needed.is_empty()) else { continue };
+            if l.needed.iter().any(|n| n.starts_with("libc.musl") || n.starts_with("ld-musl")) {
+                continue;
+            }
+            let rpath = made_rpath(&l, deps, px);
+            let dirs: Vec<&str> = rpath.split(':').filter(|d| !d.starts_with('$')).collect();
+            let missing: Vec<&str> = l.needed.iter().map(String::as_str).filter(|n| !own.contains(*n) && !crate::prefetch::is_glibc(n) && !dirs.iter().any(|d| Path::new(d).join(n).exists())).collect();
+            ensure!(missing.is_empty(), "{name}'s {leaf} needs {}, which none of the formulae it depends on has", crate::tell::and_list(&missing.iter().map(|m| m.to_string()).collect::<Vec<_>>()));
+            let mode = p.metadata()?.permissions().mode();
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(mode | 0o600))?;
+            let mut patchelf = Command::new(&self.tools()?.patchelf);
+            if interpreter.is_some() {
+                patchelf.arg("--set-interpreter").arg(loader(px));
+            }
+            let out = patchelf.arg("--set-rpath").arg(&rpath).arg(&p).stdin(Stdio::null()).output().context("running patchelf")?;
+            ensure!(out.status.success(), "patchelf couldn't change {}: {}", p.display(), String::from_utf8_lossy(&out.stderr).trim());
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(mode))?;
+        }
+        Ok(())
     }
 
     /// Every ELF file's loader and RPATH with their placeholders replaced.
@@ -96,6 +153,26 @@ impl<'a> Linux<'a> {
         }
         Ok(())
     }
+}
+
+/// Where a program's RPATH looks for the libraries it links, in a keg made from its maker's
+/// download: its own `$ORIGIN` ones first, then those of what it depends on, then the prefix's.
+fn made_rpath(l: &crate::elf::Linking, deps: &[String], px: &Prefix) -> String {
+    let own = l.runpath.as_deref().or(l.rpath.as_deref()).unwrap_or_default().split(':').filter(|d| d.starts_with("$ORIGIN") || d.starts_with("${ORIGIN}") || Path::new(d).starts_with(&px.root)).map(String::from);
+    let kegs = deps.iter().map(|d| px.opt().join(d.rsplit('/').next().unwrap_or(d)).join("lib").display().to_string());
+    let mut out: Vec<String> = Vec::new();
+    for d in own.chain(kegs).chain([px.root.join("lib").display().to_string()]) {
+        if !out.contains(&d) {
+            out.push(d);
+        }
+    }
+    out.join(":")
+}
+
+fn starts_as_mach_o(p: &Path) -> bool {
+    use std::io::Read;
+    let mut head = [0u8; 4];
+    std::fs::File::open(p).and_then(|mut f| f.read_exact(&mut head)).is_ok() && [[0xcf, 0xfa, 0xed, 0xfe], [0xca, 0xfe, 0xba, 0xbe]].contains(&head)
 }
 
 fn starts_as_elf(p: &Path) -> bool {
@@ -266,7 +343,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("nami-brew-lib-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let px = Prefix { root: root.clone(), repository: root.clone() };
-        let k = |keg_only| super::super::Keg { name: "luv".into(), version: "1.53".into(), url: String::new(), sha256: String::new(), cellar: String::new(), deps: Vec::new(), steps: Vec::new(), keg_only };
+        let k = |keg_only| super::super::Keg { name: "luv".into(), version: "1.53".into(), url: String::new(), sha256: String::new(), cellar: String::new(), deps: Vec::new(), steps: Vec::new(), keg_only, made: Vec::new(), build: None };
         let keg = px.keg(&k(false));
         std::fs::create_dir_all(keg.join("lib/lua")).unwrap();
         for f in ["libluv.so.1", "libluv.a", "libz.so.1"] {

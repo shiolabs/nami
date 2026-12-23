@@ -28,7 +28,7 @@ const PORTABLE_RUBY: &str = "https://ghcr.io/v2/homebrew/core/portable-ruby/blob
 const PORTABLE_RUBY_AUTH: &str = "Bearer QQ==";
 const RUBY_MAX: u64 = 128 << 20;
 /// nami's own Ruby, between nami and Homebrew's code: what it loads and runs (cask.rb).
-const DRIVER: &str = include_str!("cask.rb");
+pub const DRIVER: &str = concat!(include_str!("brew_env.rb"), include_str!("cask.rb"));
 const OUT_MAX: u64 = 16 << 20;
 const EVAL_FOR: Duration = Duration::from_secs(120);
 const FLIGHT_FOR: Duration = Duration::from_secs(600);
