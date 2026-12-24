@@ -104,6 +104,75 @@ pub fn tags(f: &Found) -> Vec<String> {
     out
 }
 
+/// The address of a community package, without a commit or branch it's kept at.
+pub fn address(entry: &str) -> &str {
+    let entry = entry.split_once("#approved=").map_or(entry, |(a, _)| a);
+    entry.split_once('@').map_or(entry, |(a, _)| a)
+}
+
+/// The program of a community package that's yours already, from another source.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Have {
+    pub from: &'static str,
+    /// The package sets up the very program you have (else its own is installed beside it).
+    pub same: bool,
+}
+
+impl Have {
+    /// On its card and page: "You have atuin from nixpkgs".
+    pub fn line(self, name: &str) -> String {
+        format!("You have {name} from {}", self.from)
+    }
+
+    /// In its question: what becomes of the one you have.
+    pub fn said(self, name: &str) -> String {
+        if self.same {
+            format!("You have {name} from {}. This keeps it and adds the setup below.", self.from)
+        } else {
+            format!("You have {name} from {}. Both stay installed, and this one is the one that starts.", self.from)
+        }
+    }
+}
+
+/// `name` among `listed`, from a source that isn't the community.
+pub fn have_in<'a>(name: &str, builds: bool, mut listed: impl Iterator<Item = &'a serde_json::Value>) -> Option<Have> {
+    listed.find_map(|e| {
+        let key = super::without_nixpkgs(super::entry_key(e));
+        let from = match key.split_once(':') {
+            None => Origin::Nixpkgs,
+            Some(("cask" | "formula", _)) => Origin::Homebrew,
+            Some(("aur", _)) => Origin::Aur,
+            _ => return None,
+        };
+        (key.split_once(':').map_or(key, |(_, n)| n) == name).then(|| Have { from: if from == Origin::Aur { "the AUR" } else { from.name() }, same: from == Origin::Nixpkgs && !builds })
+    })
+}
+
+/// The same for `f`, in your file, your folders' and the computer's; none once `f` is listed itself.
+pub fn have(g: &Shell, f: &Found) -> Option<Have> {
+    if !f.community() || Target::for_app(g, &f.attr).entry(&f.attr).is_some() {
+        return None;
+    }
+    let name = f.attr.rsplit('/').next().map(address)?;
+    let all: Vec<serde_json::Value> = [&g.user, &g.system].into_iter().chain(g.folders.iter().map(|x| &x.value)).flat_map(super::packages).collect();
+    have_in(name, f.community.as_ref().is_some_and(|c| c.builds), all.iter())
+}
+
+/// Said of each file of yours a package's takes the place of.
+pub fn replaces_line(files: &[String]) -> Option<String> {
+    (!files.is_empty()).then(|| {
+        let (are, come) = if files.len() == 1 { ("is", "comes") } else { ("are", "come") };
+        format!("Replaces your {}. Yours {are} kept with .nami-backup after the name, and {come} back when you remove this package.", and_list(files))
+    })
+}
+
+/// "You have atuin from nixpkgs", with a check, on a card and a page.
+fn have_line(h: Have, name: &str) -> Div {
+    div().flex().items_center().gap(px(6.)).min_w_0().text_size(px(text::META)).text_color(rgb(color::text()))
+        .child(crate::icons::glyph("check", 12., color::text()))
+        .child(div().min_w_0().truncate().child(h.line(name)))
+}
+
 /// A package newer than nixpkgs': its version, and nixpkgs' (each shown with its source's mark).
 pub fn newer(c: &CommunityInfo, version: &str) -> Option<(String, String)> {
     let was = c.catalog_version.clone().filter(|w| !w.is_empty() && w != version && c.kinds.iter().any(|k| k == "newer"))?;
@@ -155,6 +224,7 @@ fn card(g: &Shell, id: &str, n: usize, f: &Found, cx: &mut Context<Shell>) -> St
                 ),
         )
         .child(div().h(px(36.)).text_size(px(text::META)).line_height(px(18.)).text_color(rgb(color::muted())).line_clamp(2).text_ellipsis().child(f.line()))
+        .children(have(g, f).map(|h| have_line(h, &f.name())))
         // Its tags, and Get at the end of the same line, so the name and repo have the room.
         .child(
             div().flex().items_center().gap(px(8.))
@@ -230,10 +300,10 @@ fn short(commit: &str) -> String {
 }
 
 /// A quiet line with an info glyph.
-fn note(said: &'static str) -> Div {
+fn note(said: impl Into<gpui::SharedString>) -> Div {
     div().flex().items_start().gap(px(8.)).text_size(px(text::CALLOUT)).line_height(px(18.)).text_color(rgb(color::muted()))
         .child(div().pt(px(1.)).child(crate::icons::glyph("info", 15., color::muted())))
-        .child(div().flex_1().min_w_0().child(said))
+        .child(div().flex_1().min_w_0().child(said.into()))
 }
 
 /// Where it's from, with its source's mark: "Community · ada/nami-packages", "From nixpkgs".
@@ -399,9 +469,11 @@ fn asking_overlay(g: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
     use crate::look::button;
     let a = g.explore.asking.as_ref()?;
     let it = known_or_bare(g, &a.attr);
+    let have = have(g, &it);
+    let adds = have.is_some_and(|h| h.same);
     let mut card = div()
         .child(div().pb(px(4.)).child(app_icon(&it, 56.)))
-        .child(div().text_size(px(text::HEADLINE)).line_height(px(22.)).font_weight(FontWeight::SEMIBOLD).child(if a.update { format!("Update {}?", a.name) } else { title(&a.name) }))
+        .child(div().text_size(px(text::HEADLINE)).line_height(px(22.)).font_weight(FontWeight::SEMIBOLD).child(if a.update { format!("Update {}?", a.name) } else if adds { format!("Add setup to {}?", a.name) } else { title(&a.name) }))
         .child(from_line("ask", &it));
     let ready = matches!(a.shown, Some(Ok(_)));
     let listed = match &a.shown {
@@ -413,6 +485,14 @@ fn asking_overlay(g: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
     }
     if nami::is_aur(&a.attr) {
         card = card.child(div().pt(px(4.)).child(note(AUR_ASKED)));
+    }
+    if let Some(h) = have {
+        card = card.child(div().pt(px(4.)).child(note(h.said(&a.name))));
+    }
+    if let Some(Ok(s)) = &a.shown
+        && let Some(said) = replaces_line(&s.replaces)
+    {
+        card = card.child(div().pt(px(4.)).child(note(said)));
     }
     // A tap's cask whose file runs: what running it may do, and the file, whole.
     if let Some(Ok(s)) = &a.shown
@@ -443,7 +523,7 @@ fn asking_overlay(g: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
             g.explore.asking = None;
             cx.notify();
         })))
-        .child(button("package-install", if a.update { "Update" } else { "Install" }, !cancel_first, ready).when(ready, |b| b.on_click(cx.listener(|g, _, _, cx| install(g, cx)))));
+        .child(button("package-install", if a.update { "Update" } else if adds { "Add Setup" } else { "Install" }, !cancel_first, ready).when(ready, |b| b.on_click(cx.listener(|g, _, _, cx| install(g, cx)))));
     Some(super::uninstall_nami::dialog("package-ask", "Install a package", card.child(buttons), cx))
 }
 
@@ -733,7 +813,8 @@ pub fn page(g: &mut Shell, f: &Found, mut out: Div, install: Div, in_file: Div, 
                 .child(div().text_size(px(if narrow { 24. } else { 30. })).line_height(px(if narrow { 29. } else { 36. })).font_weight(FontWeight::BOLD).child(f.name()))
                 .child(div().text_size(px(15.)).line_height(px(21.)).text_color(rgb(color::text())).opacity(0.8).child(explore::line_of_app(g, "app-line".into(), f, false, cx)))
                 .child(by)
-                .child(div().flex().flex_wrap().gap(px(5.)).children(f.effect_tags.iter().map(|t| crate::ui::effect_tag(t.clone())))),
+                .child(div().flex().flex_wrap().gap(px(5.)).children(f.effect_tags.iter().map(|t| crate::ui::effect_tag(t.clone()))))
+                .children(have(g, f).map(|h| have_line(h, &f.name()))),
         );
     out = if narrow { out.child(head).child(install) } else { out.child(head.child(install)) };
 
@@ -791,6 +872,32 @@ mod tests {
         assert_eq!(effects_of(&None, &known), vec![("hammer", "built from source on this computer (go)".to_string())]);
         let shown = Shown::from_json(json!({ "effects": [{ "kind": "unit", "scope": "system", "name": "caddy.service", "enabled": true, "starts": "boot", "runs_as": "caddy" }] })).unwrap();
         assert_eq!(effects_of(&Some(Ok(shown)), &known)[0].1, "systemd system unit caddy.service — enabled, started at boot, runs as caddy");
+    }
+
+    #[test]
+    fn a_card_says_the_program_is_yours_already() {
+        let l = json!(["zsh", "npm:atuin", "github:ada/r/packages/atuin", { "nixpkgs:atuin": "18" }]);
+        let listed = l.as_array().unwrap();
+        let h = have_in("atuin", false, listed.iter()).unwrap();
+        assert_eq!((h.line("atuin").as_str(), h.same), ("You have atuin from nixpkgs", true));
+        assert!(h.said("atuin").contains("keeps it"));
+        let own = have_in("atuin", true, listed.iter()).unwrap();
+        assert!(!own.same && own.said("atuin").contains("Both stay installed"));
+        assert_eq!(have_in("atuin", false, listed[..3].iter()), None);
+        assert_eq!(have_in("atuin", false, [json!("formula:atuin")].iter()).unwrap(), Have { from: "Homebrew", same: false });
+        assert_eq!(address("github:ada/r/packages/atuin#approved=abc"), address("github:ada/r/packages/atuin@v2"));
+        assert_eq!(replaces_line(&[]), None);
+        assert!(replaces_line(&["~/.config/atuin/config.toml".into()]).unwrap().starts_with("Replaces your ~/.config/atuin/config.toml. Yours is kept"));
+    }
+
+    #[test]
+    fn a_community_package_is_listed_by_its_address() {
+        let t = |l: serde_json::Value| Target { file: None, pick: None, listed: l.as_array().unwrap().clone(), for_system: false, folder: None };
+        let a = "github:ada/r/packages/atuin";
+        assert!(t(json!([a])).entry(a).is_some());
+        assert!(t(json!([{ "github:ada/r/packages/atuin": { "env": {} } }])).entry(a).is_some());
+        assert!(t(json!(["atuin"])).entry(a).is_none(), "nixpkgs' is another");
+        assert!(t(json!(["github:bob/r/packages/atuin"])).entry(a).is_none());
     }
 
     #[test]

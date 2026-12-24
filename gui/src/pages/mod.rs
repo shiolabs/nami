@@ -225,6 +225,15 @@ pub fn entry_name(entry: &Value) -> String {
     name.rsplit('/').next().unwrap_or(name).to_string()
 }
 
+/// What a `packages:` entry lists, as it's written: `nixpkgs:gimp`, `github:ada/x/packages/fzf`.
+pub fn entry_key(entry: &Value) -> &str {
+    match entry {
+        Value::String(s) => s,
+        Value::Object(m) => m.keys().next().map(String::as_str).unwrap_or_default(),
+        _ => "",
+    }
+}
+
 /// `nixpkgs:gimp` is `gimp`, as nami reads it.
 pub fn without_nixpkgs(name: &str) -> &str {
     match name.strip_prefix(NIXPKGS) {

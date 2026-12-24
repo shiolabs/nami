@@ -287,6 +287,10 @@ impl Target {
 
     /// On a Mac a cask matches by either name, `cask:iterm2` or `iterm2`.
     pub fn entry(&self, attr: &str) -> Option<Value> {
+        // A community package is itself alone, by its address: its folder's name is a program's.
+        if attr.starts_with("github:") {
+            return self.listed.iter().find(|e| super::community::address(super::entry_key(e)) == super::community::address(attr)).cloned();
+        }
         let other = attr.strip_prefix("cask:").map(String::from).filter(|_| crate::look::MAC);
         // (`nixpkgs:iterm2` is nixpkgs' iterm2, never the cask.)
         let bare = |e: &Value| !matches!(e, Value::String(s) if s.starts_with(super::NIXPKGS)) && !e.as_object().is_some_and(|m| m.keys().any(|k| k.starts_with(super::NIXPKGS)));
@@ -486,6 +490,9 @@ impl Explorer for Shell {
     /// On a card, as a store has it: Get, and Installed for what's on the computer already.
     fn card_action(&self, f: &Found) -> Result<String, String> {
         match self.action(f) {
+            // Yours already, from another of its sources: its page switches to this one.
+            Ok(l) if l == "Install" && !f.community() && sources_of(f).iter().any(|s| *s != f.attr && source_listed(self, s)) => Err("Installed".into()),
+            Ok(l) if l == "Install" && super::community::have(self, f).is_some_and(|h| h.same) => Ok("Add Setup".into()),
             Ok(l) if l == "Install" => Ok("Get".into()),
             Err(why) if why == "On this computer" => Err("Installed".into()),
             other => other,
@@ -1070,12 +1077,7 @@ pub fn source_name(attr: &str) -> &'static str {
 fn source_listed(g: &Shell, source: &str) -> bool {
     let t = Target::for_app(g, source);
     t.listed.iter().any(|e| {
-        let key = match e {
-            Value::String(s) => s.as_str(),
-            Value::Object(m) => m.keys().next().map(String::as_str).unwrap_or_default(),
-            _ => "",
-        };
-        super::without_nixpkgs(key) == source
+        super::without_nixpkgs(super::entry_key(e)) == source
     })
 }
 
@@ -1293,6 +1295,7 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
             install = install.child(get_button("app-add", label, false)).child(offline_line(offline.clone().unwrap_or_default()));
         }
         (None, Ok(label)) => {
+            let label = if super::community::have(g, &f).is_some_and(|h| h.same) { "Add Setup".to_string() } else { label };
             let a = attr.clone();
             let version = g.explore.pick.clone();
             install = install.child(get_button("app-add", label, true).relative().child(crate::look::placed("app-add")).on_click(cx.listener(move |this, _, _, cx| {

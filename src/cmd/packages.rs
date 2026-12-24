@@ -432,10 +432,18 @@ pub(crate) fn info(root: &std::path::Path, packages: Vec<String>, json: bool, sc
     Ok(())
 }
 
-/// The files' packages, for "installed".
-fn listed_in_files(profiles: &Profiles) -> Vec<String> {
+/// The files' packages, for "installed": the computer's, and your own, which an administrator
+/// has too.
+pub(crate) fn listed_in_files(profiles: &Profiles) -> Vec<String> {
     let mut listed = Vec::new();
-    for f in profiles.managed_config().ok().flatten().into_iter().chain([system_config()]) {
+    let own = Profiles::personal(profiles.store()).and_then(|p| p.managed_config()).ok().flatten();
+    let mut files: Vec<PathBuf> = Vec::new();
+    for f in profiles.managed_config().ok().flatten().into_iter().chain(own).chain([system_config()]) {
+        if !files.contains(&f) {
+            files.push(f);
+        }
+    }
+    for f in files {
         listed.extend(config::listed_packages(&std::fs::read_to_string(&f).unwrap_or_default()).into_iter().map(|(n, _)| n));
     }
     listed
@@ -665,7 +673,7 @@ pub(crate) fn install(store: &Store, profiles: &Profiles, packages: Vec<String>)
         for (entry, version) in &lang_approved {
             crate::langs::pin_approved(&lock, entry, version)?;
         }
-        tell::set_intent(tell::Intent::Install { names: packages.clone(), file: said_file(&file, &profiles) });
+        tell::set_intent(tell::Intent::Install { names: packages.clone(), file: said_file(&file, &profiles), written: !ops.is_empty() });
         let applied = edit_and_apply(&store, &profiles, &file, &ops, false);
         if applied.is_err()
             && !aur_before.is_empty()
@@ -683,7 +691,7 @@ pub(crate) fn install(store: &Store, profiles: &Profiles, packages: Vec<String>)
     }
     let before = profiles.current_generation();
     let index = Index::load(&store)?;
-    tell::set_intent(tell::Intent::Install { names: packages.clone(), file: "your profile".into() });
+    tell::set_intent(tell::Intent::Install { names: packages.clone(), file: "your profile".into(), written: false });
     report(&profiles, before, ops::install(&store, &profiles, &index, &packages)?)?;
     finish(std::path::Path::new("your apps"), &profiles);
     Ok(())
@@ -1249,7 +1257,10 @@ pub(crate) fn confirm_packages(root: &std::path::Path, packages: &[String], syst
         // The commit that will be set up: the one said yes to, else the one its repo is pinned
         // at next to the file, else its newest.
         let pinned = carried.map(String::from).or_else(|| crate::layers::pinned_rev(&lock, p));
-        let shown = if community { community::show_at(&store, p, system, pinned.as_deref())? } else { community::show_catalog(&store, p, system)? };
+        let mut shown = if community { community::show_at(&store, p, system, pinned.as_deref())? } else { community::show_catalog(&store, p, system)? };
+        if community {
+            shown.have = community::have(&shown, &listed);
+        }
         out.push(if community { community::approved(p, &shown.commit) } else { given.clone() });
         eprint!("{}", community::said(&shown, style::err()));
         if !terminal {

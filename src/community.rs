@@ -388,11 +388,22 @@ pub fn all(list: &List) -> Vec<&Recipe> {
     out
 }
 
+/// The version it installs: one that only sets up the catalog's program has the catalog's here,
+/// not the one it had when the list was made.
+fn version_now(r: &Recipe, index: Option<&crate::index::Index>) -> String {
+    let catalogs = !r.builds && r.catalog_version.as_deref() == Some(r.version.as_str()) && !r.effects.iter().any(|e| matches!(e, crate::effects::Effect::Program { .. }));
+    catalogs
+        .then(|| index?.get(&r.name).ok().map(|p| crate::query::version_of(&p.name)))
+        .flatten()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| r.version.clone())
+}
+
 pub fn item(r: &Recipe, installed: bool, index: Option<&crate::index::Index>) -> crate::query::Item {
     crate::query::Item {
         attr: r.address.clone(),
         name: r.name.clone(),
-        version: r.version.clone(),
+        version: version_now(r, index),
         description: Some(r.description.clone()).filter(|d| !d.is_empty()),
         homepage: Some(r.page()),
         license: r.license.clone(),
@@ -435,7 +446,8 @@ pub fn item(r: &Recipe, installed: bool, index: Option<&crate::index::Index>) ->
             effect_tags: r.effect_tags.clone(),
         }),
         effects: r.effects.clone(),
-        effect_tags: r.effect_tags.clone(),
+        // (By this nami's own rules: the list may be made by an older one.)
+        effect_tags: crate::effects::tags(&r.effects),
         also: Vec::new(), same: Vec::new(),
     }
 }
@@ -513,6 +525,60 @@ pub struct Shown {
     /// for `nami install --yes`. Settings installs at it, so what's built is what was shown.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub approved: Option<String>,
+    /// The same program, already in your files from another source.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub have: Option<Have>,
+    /// Files of your own (or the computer's) that its files take the place of: each is kept
+    /// beside it as `<file>.nami-backup`, and comes back when the package goes.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub replaces: Vec<String>,
+}
+
+/// The program of a community package, listed already from another source.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct Have {
+    /// As your file has it: `atuin`, `nixpkgs:atuin`, `cask:atuin`.
+    pub entry: String,
+    /// "nixpkgs", "Homebrew" or "the AUR".
+    pub from: String,
+    /// It sets up the very program you have; false: its own, installed beside yours, is the one
+    /// that starts.
+    pub same: bool,
+}
+
+/// What of `listed` (a file's packages) is the program `s` installs, from another source.
+pub fn have(s: &Shown, listed: &[String]) -> Option<Have> {
+    let name = folder_name(&s.address)?;
+    listed.iter().find_map(|l| {
+        let entry = crate::index::split_version(l).0;
+        let (from, theirs) = match entry.split_once(':') {
+            None => ("nixpkgs", entry),
+            Some(("nixpkgs", n)) => ("nixpkgs", n),
+            Some(("cask" | "formula", n)) => ("Homebrew", n),
+            Some(("aur", n)) => ("the AUR", n),
+            _ => return None,
+        };
+        (theirs == name).then(|| Have { entry: entry.to_string(), from: from.to_string(), same: from == "nixpkgs" && !s.builds })
+    })
+}
+
+/// The files `effects` write that are somebody's own now: in your home, or for
+/// system.nami.yaml in /etc.
+fn replaces(store: &Store, effects: &[crate::effects::Effect], system: bool) -> Vec<String> {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let mut out: Vec<String> = Vec::new();
+    for e in effects {
+        // (`format`: a file its program reads, written only once your file sets something in it.)
+        let crate::effects::Effect::File { path, format: None, .. } = e else { continue };
+        let own = match path.strip_prefix("~/") {
+            Some(rel) => !system && home.as_deref().is_some_and(|h| crate::home::is_own(h, rel)),
+            None => system && crate::etc::is_own(store.root(), &store.var_dir(), path),
+        };
+        if own && !out.contains(path) {
+            out.push(path.clone());
+        }
+    }
+    out
 }
 
 /// A package another lists, and what it does here.
@@ -706,6 +772,7 @@ fn show_once(store: &Store, address: &str, system: bool, commit: Option<&str>, s
     shown.includes = included(&mut |entry| show_once(store, entry, system, None, seen).map(|s| (s.effects, s.includes)), &here, without_ref(address), &dir, &root, &text)?;
     let all: Vec<crate::effects::Effect> = shown.effects.iter().chain(shown.includes.iter().flat_map(|i| &i.effects)).cloned().collect();
     shown.effect_tags = crate::effects::tags(&all);
+    shown.replaces = replaces(store, &all, system);
     shown.file = if system { crate::config::SYSTEM_FILE.into() } else { crate::config::USER_FILE.into() };
     Ok(shown)
 }
@@ -843,6 +910,16 @@ pub fn said(s: &Shown, paint: crate::style::Paint) -> String {
                 out += &format!("    {}\n", crate::effects::line(e));
             }
         }
+    }
+    if let Some(h) = &s.have {
+        out += &if h.same {
+            format!("You have {folder} from {}. This keeps it and adds the setup above.\n", h.from)
+        } else {
+            format!("You have {folder} from {}. Both stay installed, and this one is the one that starts.\n", h.from)
+        };
+    }
+    for f in &s.replaces {
+        out += &format!("Replaces your {f}. Yours is kept as {f}.nami-backup and comes back when you remove this package.\n");
     }
     if !s.file.is_empty() {
         out += &format!("{}\n", p.dim(&format!("Goes into {}{}", s.file, if s.as_root { ", for everyone on this computer" } else { "" })));
@@ -1340,6 +1417,38 @@ mod tests {
         assert!(search(&list, "broken", 10).is_empty(), "a failed recipe isn't shown");
         assert!(search(&list, "", 10).is_empty());
         assert!(search(&list, "greeter", 10).iter().any(|r| r.name == "hello-service"));
+    }
+
+    #[test]
+    fn the_question_says_what_you_have_and_what_it_replaces() {
+        let s = |builds: bool| Shown { address: "github:ada/nami-packages/packages/atuin".into(), repo: "ada/nami-packages".into(), builds, ..Default::default() };
+        let l = |x: &[&str]| x.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(have(&s(false), &l(&["zsh", "atuin"])), Some(Have { entry: "atuin".into(), from: "nixpkgs".into(), same: true }));
+        assert_eq!(have(&s(false), &l(&["nixpkgs:atuin"])).unwrap().entry, "nixpkgs:atuin");
+        assert!(!have(&s(true), &l(&["atuin"])).unwrap().same, "its own build is another program");
+        assert_eq!(have(&s(false), &l(&["formula:atuin"])), Some(Have { entry: "formula:atuin".into(), from: "Homebrew".into(), same: false }));
+        assert_eq!(have(&s(false), &l(&["zsh", "npm:atuin", "github:ada/nami-packages/packages/atuin", "../packages/atuin"])), None);
+        let mut shown = Shown { replaces: vec!["~/.config/atuin/config.toml".into()], ..s(false) };
+        shown.have = have(&shown, &l(&["atuin"]));
+        let text = said(&shown, crate::style::Paint(false));
+        assert!(text.contains("You have atuin from nixpkgs. This keeps it and adds the setup above.\n"), "{text}");
+        assert!(text.contains("Replaces your ~/.config/atuin/config.toml. Yours is kept as ~/.config/atuin/config.toml.nami-backup"), "{text}");
+    }
+
+    #[test]
+    fn a_card_has_the_catalogs_version_only_when_it_installs_the_catalogs() {
+        let mut r = Recipe { name: "atuin".into(), version: "18.26.0".into(), catalog_version: Some("18.26.0".into()), ..Default::default() };
+        r.effects = vec![crate::effects::Effect::Setting { key: "packages".into(), text: "also installs: bash-preexec".into() }];
+        r.effect_tags = vec!["system settings".into()];
+        assert!(item(&r, false, None).effect_tags.is_empty(), "another package isn't a system setting");
+        let root = std::env::temp_dir().join(format!("nami-community-version-{}", std::process::id()));
+        let store = Store::open_direct(&root, false).unwrap();
+        let catalog = serde_json::json!({ "atuin": { "name": "atuin-18.28.0", "outputs": { "out": "/nix/store/00000000000000000000000000000000-atuin-18.28.0" } } });
+        let i = crate::index::Index::from_json(&store, catalog.to_string().as_bytes()).unwrap();
+        assert_eq!(item(&r, false, Some(&i)).version, "18.28.0");
+        r.builds = true;
+        assert_eq!(item(&r, false, Some(&i)).version, "18.26.0", "its own build stays at its own");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -259,6 +259,7 @@ pub fn key_of(e: &Effect) -> Option<&str> {
 }
 
 /// The compact tags for a result row: service, system files, shell init, builds.
+/// ("system settings" is only what changes the computer, never another package it lists.)
 pub fn tags(effects: &[Effect]) -> Vec<String> {
     let mut out = Vec::new();
     let mut add = |t: &str| {
@@ -275,6 +276,9 @@ pub fn tags(effects: &[Effect]) -> Vec<String> {
             Effect::Setting { key, .. } if key == "setuid" => add("setuid"),
             Effect::Setting { key, .. } if key == "login" => add("login rules"),
             Effect::Setting { key, .. } if key == "boot" || key == "drivers" => add("boot"),
+            // Your environment and aliases are your shell's; other packages are said in the effects.
+            Effect::Setting { key, .. } if key == "env" || key == "aliases" => add("shell init"),
+            Effect::Setting { key, .. } if key == "packages" => {}
             Effect::Setting { .. } => add("system settings"),
             _ => {}
         }
@@ -446,7 +450,7 @@ mod tests {
             assert!(l.iter().any(|x| x == want), "{want} not in {l:#?}");
         }
         let e = of_text(text, Scope::System, false);
-        assert_eq!(tags(&e), vec!["system files", "setuid", "login rules", "system settings", "boot"]);
+        assert_eq!(tags(&e), vec!["system files", "setuid", "login rules", "system settings", "shell init", "boot"]);
         // Each setup key is said by some effect.
         let (_, setup) = crate::build::split_package(text).unwrap();
         for k in setup.keys().filter_map(Value::as_str) {

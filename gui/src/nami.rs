@@ -787,6 +787,8 @@ pub struct Shown {
     /// An AUR package's yes to what's shown (`aur:x#approved=<commit>[-<digest>]`): Install
     /// installs at it, so what's built is what was shown.
     pub approved: Option<String>,
+    /// Your own files its files take the place of, each kept beside it (`~/.config/x.toml`).
+    pub replaces: Vec<String>,
 }
 
 impl Shown {

@@ -322,7 +322,7 @@ Install syncthing from ada/nami-packages? [y/N]
 +   - github:ada/nami-packages/packages/syncthing
 ```
 
-The effects list every key the package sets up: programs made setuid root (`setuid:`), login (PAM) rules word for word, units it keeps off, environment variables, boot and kernel options, drivers, other packages it installs, and the file each `source:` copies from. A key nami has no line for is still named. A package from a repo takes its files' `source:` from its own folder, never from elsewhere on the computer.
+The effects list every key the package sets up: programs made setuid root (`setuid:`), login (PAM) rules word for word, units it keeps off, environment variables, boot and kernel options, drivers, other packages it installs, and the file each `source:` copies from. A key nami has no line for is still named. When you already have the program from another source, the question says whether the package sets up that one or installs its own beside it. It also names each file of yours the package replaces: yours is kept as `<file>.nami-backup` and comes back when you remove the package. A package from a repo takes its files' `source:` from its own folder, never from elsewhere on the computer.
 
 nami installs the commit you were shown and pins it in `nami.lock` ([sets from a repo](config-repos.md#build-on-someone-elses-set) are pinned the same way). "Tested automatically" is said only of the commit the community list tested. `nami layers --update` moves the pin. When the new commit sets up something else, it lists what changes and asks first; outside a terminal, the pin stays.
 

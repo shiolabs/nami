@@ -662,6 +662,12 @@ pub fn undo(home_dir: &Path, link_base: &Path, rel: &str) -> Result<()> {
     write_atomic(&state_file, &serde_json::to_vec_pretty(&managed)?)
 }
 
+/// Whether ~/`rel` is there and not nami's: a package's file in its place moves it aside.
+pub fn is_own(home_dir: &Path, rel: &str) -> bool {
+    let managed: BTreeMap<String, Managed> = fs::read(home_dir.join(".local/state/nami/home-files.json")).ok().and_then(|d| serde_json::from_slice(&d).ok()).unwrap_or_default();
+    home_dir.join(rel).symlink_metadata().is_ok() && !managed.keys().any(|k| place(home_dir, k) == place(home_dir, rel))
+}
+
 /// Make ~ match `files`. Most are links into the active profile, so switching generations
 /// updates them all at once; `mutable` ones are editable copies. What the previous activation
 /// managed and this one doesn't is removed.

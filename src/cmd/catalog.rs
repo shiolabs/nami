@@ -242,7 +242,12 @@ pub(crate) fn recipe_show(root: &std::path::Path, address: &str, system: bool, j
         }
         return Ok(());
     }
-    let shown = if crate::community::is_recipe_address(address) { crate::community::show(&store, address, system)? } else { crate::community::show_catalog(&store, address, system)? };
+    let shown = if crate::community::is_recipe_address(address) {
+        let mut shown = crate::community::show(&store, address, system)?;
+        let listed = crate::profile::Profiles::for_current_user(&store).map(|p| crate::cmd::packages::listed_in_files(&p)).unwrap_or_default();
+        shown.have = crate::community::have(&shown, &listed);
+        shown
+    } else { crate::community::show_catalog(&store, address, system)? };
     if json {
         println!("{}", serde_json::to_string(&shown)?);
     } else {

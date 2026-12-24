@@ -322,6 +322,12 @@ pub fn state_file(var_dir: &Path) -> PathBuf {
     crate::layout::etc_files(var_dir)
 }
 
+/// Whether the file at `path` (/etc/...) is there and not nami's: a package's in its place
+/// moves it aside.
+pub fn is_own(root: &Path, var_dir: &Path, path: &str) -> bool {
+    path.starts_with("/etc/") && !load(&state_file(var_dir)).contains_key(path) && root.join(path.trim_start_matches('/')).symlink_metadata().is_ok()
+}
+
 pub fn describe(root: &Path, var_dir: &Path, new: Option<&EtcState>) -> Vec<String> {
     let old = load(&state_file(var_dir));
     let files = new.map(|n| n.files.as_slice()).unwrap_or(&[]);

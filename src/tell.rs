@@ -144,7 +144,8 @@ pub fn paired(added: &[String], removed: &[String]) -> Vec<String> {
 
 #[derive(Debug, Clone)]
 pub enum Intent {
-    Install { names: Vec<String>, file: String },
+    /// `written`: the file didn't list them before.
+    Install { names: Vec<String>, file: String, written: bool },
     Remove { names: Vec<String>, file: String },
     Upgrade,
 }
@@ -248,7 +249,7 @@ pub fn finish(file: &str, computer: bool) -> Vec<String> {
     let undo_cmd = undo_command(computer);
     let undo = format!("  Undo with {undo_cmd}");
     match (intent, outcome) {
-        (Some(Intent::Install { names, file }), o) => {
+        (Some(Intent::Install { names, file, written }), o) => {
             let o = o.unwrap_or_default();
             // A package's folder, /etc/nami/packages/nami-gui, by its name.
             let plain = |n: &String| if crate::build::Builder::is_recipe(n) { crate::config::entry_name(n).to_string() } else { n.clone() };
@@ -265,7 +266,11 @@ pub fn finish(file: &str, computer: bool) -> Vec<String> {
             let new = names.iter().any(|n| o.added.iter().any(|a| same(a, n)) || updated(n).is_some());
             if !new {
                 let be = if names.len() == 1 { "is" } else { "are" };
-                let mut out = vec![format!("✓ {} {be} already installed · in {file}", and_list(&came))];
+                // The program was there and its line wasn't: a package that sets up what you have.
+                let mut out = vec![match written && o.generation.is_some() {
+                    true => format!("✓ Added {} · in {file}", and_list(&came)),
+                    false => format!("✓ {} {be} already installed · in {file}", and_list(&came)),
+                }];
                 // What else the file had waiting came with it, said above.
                 out.extend(o.generation.map(|_| undo.clone()));
                 return out;
@@ -478,25 +483,28 @@ mod tests {
 
     #[test]
     fn the_last_line_says_what_happened() {
-        set_intent(Intent::Install { names: vec!["firefox".into()], file: "user.nami.yaml".into() });
+        set_intent(Intent::Install { names: vec!["firefox".into()], file: "user.nami.yaml".into(), written: true });
         set_outcome(Outcome { generation: Some(3), added: vec!["firefox-160.0".into()], opens: vec![("firefox".into(), Opens::Launcher)], ..Default::default() });
         assert_eq!(finish("~/user.nami.yaml", false), vec!["✓ Installed firefox 160.0 · in user.nami.yaml · opens from the launcher".to_string(), "  Undo with nami undo".into()]);
         // A package's folder that's listed already, its recipe changed: updated, by its name.
-        set_intent(Intent::Install { names: vec!["/etc/nami/packages/nami-gui".into()], file: "system.nami.yaml".into() });
+        set_intent(Intent::Install { names: vec!["/etc/nami/packages/nami-gui".into()], file: "system.nami.yaml".into(), written: true });
         set_outcome(Outcome { generation: Some(3), changed: 1, updated: vec![("nami-gui-0.18.6".into(), "nami-gui-0.18.10".into())], ..Default::default() });
         assert_eq!(finish("system.nami.yaml", true), vec!["✓ Updated nami-gui 0.18.6 → 0.18.10 · in system.nami.yaml".to_string(), "  Undo with sudo nami undo".into()]);
-        set_intent(Intent::Install { names: vec!["cask:o/tap/aero#approved=5fa4e4b787bdfaa9728e9d2c17cc844d4aa07532-a36e7722fe506966".into()], file: "user.nami.yaml".into() });
+        set_intent(Intent::Install { names: vec!["cask:o/tap/aero#approved=5fa4e4b787bdfaa9728e9d2c17cc844d4aa07532-a36e7722fe506966".into()], file: "user.nami.yaml".into(), written: true });
         set_outcome(Outcome { added: vec!["cask:o/tap/aero-0.22.2-Beta".into()], ..Default::default() });
         let said = finish("user.nami.yaml", false);
         assert_eq!(said[0], "✓ Installed cask:o/tap/aero 0.22.2-Beta · in user.nami.yaml");
-        set_intent(Intent::Install { names: vec!["firefox@150".into()], file: "user.nami.yaml".into() });
+        set_intent(Intent::Install { names: vec!["firefox@150".into()], file: "user.nami.yaml".into(), written: true });
         set_outcome(Outcome { generation: Some(3), added: vec!["firefox-150.0.1".into()], removed: vec!["firefox-160.0".into()], opens: vec![("firefox".into(), Opens::Launcher)], ..Default::default() });
         assert_eq!(finish("~/user.nami.yaml", false), vec!["✓ Updated firefox 160.0 → 150.0.1 · in user.nami.yaml".to_string(), "  Undo with nami undo".into()]);
-        set_intent(Intent::Install { names: vec!["htop".into(), "./packages/nami-gui".into()], file: "system.nami.yaml".into() });
+        set_intent(Intent::Install { names: vec!["htop".into(), "./packages/nami-gui".into()], file: "system.nami.yaml".into(), written: true });
         set_outcome(Outcome { generation: Some(3), added: vec!["htop-3.4.1".into()], updated: vec![("nami-gui-0.18.6".into(), "nami-gui-0.18.10".into())], ..Default::default() });
         assert_eq!(finish("system.nami.yaml", true)[0], "✓ Installed htop 3.4.1 · updated nami-gui 0.18.6 → 0.18.10 · in system.nami.yaml");
-        set_intent(Intent::Install { names: vec!["/etc/nami/packages/nami-gui".into()], file: "system.nami.yaml".into() });
+        set_intent(Intent::Install { names: vec!["/etc/nami/packages/nami-gui".into()], file: "system.nami.yaml".into(), written: true });
         assert_eq!(finish("system.nami.yaml", true), vec!["✓ nami-gui is already installed · in system.nami.yaml".to_string()]);
+        set_intent(Intent::Install { names: vec!["github:ada/nami-packages/packages/atuin".into()], file: "your user.nami.yaml".into(), written: true });
+        set_outcome(Outcome { generation: Some(4), ..Default::default() });
+        assert_eq!(finish("user.nami.yaml", false)[0], "✓ Added github:ada/nami-packages/packages/atuin · in your user.nami.yaml");
         set_outcome(Outcome { generation: Some(4), size_added: 104_400_000, ..Default::default() });
         assert_eq!(finish("~/user.nami.yaml", false), vec!["✓ Applied ~/user.nami.yaml · change 4 · 104 MB more on disk".to_string(), "  Undo with nami undo".into()]);
         assert_eq!(finish("~/user.nami.yaml", false), vec!["✓ Nothing to change · ~/user.nami.yaml is in effect".to_string()]);
