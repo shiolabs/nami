@@ -3,6 +3,10 @@
 What's new in each release of nami, newest first. Each version links to its
 full notes, the ones the nami app shows in Updates.
 
+## [0.39.2](docs/releases/0.39.2.md) · 2026-12-25
+
+namiOS: headphones a laptop hides behind its speakers are in the Output menu, and accounts have a switch for Mail.
+
 ## [0.39.1](docs/releases/0.39.1.md) · 2026-12-24
 
 Apps says when you already have a program from another source, and what a community package would change.
