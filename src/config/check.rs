@@ -110,6 +110,18 @@ pub struct Diagnostic {
     pub hint: Option<String>,
 }
 
+impl crate::lang::all::Said for Diagnostic {
+    fn line(&self) -> usize {
+        self.line
+    }
+    fn message(&self) -> &str {
+        &self.message
+    }
+    fn is_error(&self) -> bool {
+        self.severity == Severity::Error
+    }
+}
+
 impl Diagnostic {
     pub fn at(&self, file: &str) -> String {
         if self.line == 0 { file.to_string() } else { format!("{file}:{}", self.line) }

@@ -16,8 +16,8 @@ package oomd {
 			[Unit]
 			ConditionControlGroupController=
 			`
-		// Each person's apps: stopped when they wait for memory half the time, or
-		// when memory and swap are both all but gone (90%: the app with the most in
+		// Each person's apps: one is stopped when they wait for memory a fifth of the
+		// time for 20 seconds, or when memory and swap are both all but gone (90%: the app with the most in
 		// swap, as Ubuntu's ManagedOOMSwap on the whole computer, but only an app).
 		// Their apps, never their desktop: what's watched is app.slice in their own
 		// service manager, where every app runs (a scope each, as niri's
@@ -35,7 +35,20 @@ package oomd {
 			[Slice]
 			ManagedOOMSwap=kill
 			ManagedOOMMemoryPressure=kill
-			ManagedOOMMemoryPressureLimit=50%
+			ManagedOOMMemoryPressureLimit=20%
+			ManagedOOMMemoryPressureDurationSec=20s
+			`
+		// (20%, not Ubuntu's 50%: an app that takes it all waits only a third of the
+		// time itself, while the whole computer stands still two thirds of it. At 50% it
+		// went on for 2 to 5 minutes, until swap was full; at 20%, half a minute. Apps
+		// that have opened more than fits but use what does stay under 10%.)
+		// The kernel's own killer, when it's faster: what it stops in niri.service (a
+		// program a script started, before niri moved the script to a scope of its own)
+		// isn't the desktop's end. systemd's default stops all of the service, and the
+		// person is logged out.
+		/etc/systemd/user/niri.service.d/oomd.conf `
+			[Service]
+			OOMPolicy=continue
 			`
 	}
 }

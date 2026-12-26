@@ -29,7 +29,22 @@ fn check_file(file: &std::path::Path, base: Option<PathBuf>, index: Option<&Inde
     Ok((check_text(file, &text, base, index), text))
 }
 
+/// All that's wrong with `text`, at its line and column.
 pub(crate) fn check_text(file: &std::path::Path, text: &str, base: Option<PathBuf>, index: Option<&Index>) -> Vec<config::Diagnostic> {
+    if !crate::lang::is(text) {
+        return check_once(file, text, base, index);
+    }
+    let mut diags = crate::lang::all::mistakes(text, |t| check_once(file, t, base.clone(), index));
+    for d in &mut diags {
+        if let Some(row) = d.line.checked_sub(1).and_then(|l| text.lines().nth(l)) {
+            d.column = crate::lang::all::column(row, &d.message);
+        }
+    }
+    diags.sort_by_key(|d| d.line);
+    diags
+}
+
+fn check_once(file: &std::path::Path, text: &str, base: Option<PathBuf>, index: Option<&Index>) -> Vec<config::Diagnostic> {
     // What agents may do: a small file of its own (crate::agents).
     if file.file_name().is_some_and(|n| n == crate::agents::FILE) {
         return crate::agents::problems(text).into_iter().map(|(line, message)| config::Diagnostic { line, column: 0, severity: config::Severity::Error, message, hint: None }).collect();

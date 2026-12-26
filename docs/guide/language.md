@@ -50,7 +50,7 @@ The language has no variables, functions, conditions or loops, and no evaluation
 | Secret | `secret "..."`, a [sealed secret](secrets.md). |
 | GVariant | `gvariant "..."`, in `settings`: a value in GVariant text format, for types without a literal. |
 
-`nami check` validates syntax, names and types, and reports errors by line. `nami apply` runs the same checks first.
+`nami check` validates syntax, names and types. It reports every error in the file with its line; `--json` adds the column. `nami apply` runs the same checks first.
 
 ## Imports
 

@@ -7,6 +7,9 @@
 //! An import becomes the address nami reads that package by today.
 
 // (By its path, for nami's app, which has this file by its own.)
+#[path = "lang/all.rs"]
+#[allow(dead_code)] // (nami check's.)
+pub mod all;
 #[path = "lang/edit.rs"]
 mod edit;
 #[allow(unused_imports)] // (nami's apps use some of them.)
