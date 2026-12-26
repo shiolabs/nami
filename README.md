@@ -23,10 +23,6 @@
 
 <img src="docs/readme/sources.png" width="100%" alt="Package sources. A user.nami imports ripgrep from nixpkgs, Spotify from flathub, visual-studio-code from cask, blueutil from formula, xcode from appstore, syncthing from github.com/ada/nami-packages, google-chrome from aur, ruff from pypi and zed from ./packages. Threads join each line to nami, and nami to its sources: nixpkgs (154,875 packages), Flathub (3,425 apps), Homebrew on a Mac (7,111 Mac apps), the App Store on a Mac, community packages (tested in CI), the AUR on Linux (built locally), language registries (PyPI, npm, crates.io and more), GitHub releases on Linux (latest release) and downloads (.deb, .rpm, AppImage).">
 
-<p align="center">
-  <img src="docs/readme/try.gif" width="100%" alt="A terminal on Ubuntu 24.04. nami search firefox lists firefox and similar apps instantly. nami install firefox ripgrep downloads them and prints: Installed firefox 161.0.1 and ripgrep 16.0.0, in your user.nami. cat ~/.config/nami/user.nami shows the two lines nami wrote.">
-</p>
-
 ## Install
 
 ```sh
@@ -93,11 +89,7 @@ user ada {
 }
 ```
 
-An import binds each package name to its source. `packages` lists what to install. `nami install` writes both. Adding `nodejs 22` in an editor:
-
-<p align="center">
-  <img src="docs/readme/apply.gif" width="100%" alt="nano edits ~/.config/nami/user.nami: under firefox and ripgrep, Ada types - nodejs: 22 and saves. nami apply downloads 10 packages and prints: Applied your user.nami in 6.8 s, change 2. node --version prints v22.23.5.">
-</p>
+An import binds each package name to its source. `packages` lists what to install. `nami install` writes both.
 
 ```sh
 nami apply              # make the computer match user.nami
@@ -129,10 +121,6 @@ App Store apps require a signed-in App Store account. nami never asks for the Ap
 ## Atomic rollback
 
 Every install, removal, upgrade and apply creates a generation. A rollback switches a symlink, downloads nothing, and restores `user.nami` and `nami.lock` with it.
-
-<p align="center">
-  <img src="docs/readme/undo.gif" width="100%" alt="nami undo removes nodejs 22.23.5 and prints: Back at change 1, your user.nami and nami.lock are back to that change; go forward again with nami undo 2. cat ~/.config/nami/user.nami shows firefox and ripgrep again.">
-</p>
 
 ```sh
 nami undo               # the previous generation
@@ -167,10 +155,6 @@ Files in `home/`, next to `user.nami`, are symlinked to the same path in the hom
         └── zed/settings.json      # linked at ~/.config/zed/settings.json
 ```
 
-<p align="center">
-  <img src="docs/readme/dotfiles.gif" width="100%" alt="nami home adopt lists what's worth keeping: Helix's settings, ~/.bashrc, ~/.profile and ~/.gitconfig. nami home adopt ~/.gitconfig ~/.config/helix keeps both in ~/.config/nami/home, moves the originals to .nami-backup and prints: 2 files in your setup now, linked from ~/.config/nami/home. find lists the two files in home/, and readlink -f ~/.gitconfig prints /home/ada/.config/nami/home/.gitconfig.">
-</p>
-
 ```sh
 nami home adopt                    # list candidates on this computer
 nami home adopt ~/.config/helix    # add files or directories
@@ -182,10 +166,6 @@ When a program writes a new settings file, nami adds it to `home/`. `nami sync` 
 ## Project environments
 
 `project.nami` declares a directory's tools, tasks and services. `nami.lock` pins the versions. Nothing is installed outside the project.
-
-<p align="center">
-  <img src="docs/readme/project.gif" width="100%" alt="In ~/hello, cat project.nami shows nodejs 22 under packages and a task, test: node test.mjs. nami run test downloads the project's Node.js, writes nami.lock and runs the tests: 2 tests passed. nami shell opens a shell with nodejs 22.23.5, and node --version prints v22.23.5.">
-</p>
 
 ```hcl
 // project.nami
