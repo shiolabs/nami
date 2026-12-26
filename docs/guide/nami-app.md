@@ -1,32 +1,42 @@
 ---
 title: "The nami app"
-description: "Use nami without a terminal: find apps, keep your setup, run projects and go back to an earlier change."
+description: "The graphical interface to nami: packages, settings files, projects, history and sync."
 ---
 
-The nami app reads and edits the same files as the `nami` command, keeping your comments, so you can switch between the window, the terminal and your editor at any time. Each section below names the command the app runs.
+The nami app edits the same files as the `nami` command and preserves their comments. The app, the command line and an editor can be used interchangeably. Each section names the command the app runs.
 
 ![The nami app on Apps, at Get Apps](https://namios.dev/screens/app/discover.webp)
 
 ## Open the app
 
-On your distribution, open **nami** from the app menu, or start it from a terminal:
+On Linux, open **nami** from the app menu, or run:
 
 ```sh
 nami-gui                    # the app
 nami-gui --page installed   # straight to a page: get-apps, installed, setup, projects, history, sync
 ```
 
-On a Mac, open **nami** from Applications, Launchpad or Spotlight. It has Apps, Your Setup, Projects and History, and Get Apps has Mac apps from Homebrew's casks ([Install on a Mac](install.md#install-on-a-mac)).
+On macOS, open **nami** from Applications, Launchpad or Spotlight. It has Apps, Your Setup, Projects and History, and Get Apps includes Homebrew casks ([Install on a Mac](install.md#install-on-a-mac)).
 
-The installer adds the app when the computer has a desktop. [Install nami](install.md#install-nami) says how to leave it out, remove it or add it later.
+The installer adds the app if the computer has a desktop. [Install nami](install.md#install-nami) covers excluding, removing and adding it.
 
-There's no Apply button: what you change takes effect at once. A change for everyone on the computer asks for an administrator's password; your own changes don't.
+Changes apply immediately: there is no Apply button. A change for all users asks for an administrator's password. Changes to your own setup do not.
 
-## Find and install an app
+## Install an app
 
-**Apps** has two parts at its top: **Get Apps** finds new apps, and **Installed** lists the ones you have. Search **Get Apps** for apps and command-line tools, with apps from Flathub and the AUR below. **Get** installs an app at once (`nami install`).
+**Apps** has two parts: **Get Apps** searches for apps and command-line tools, with results from Flathub and the AUR below, and **Installed** lists installed ones. **Get** installs an app (`nami install`).
 
-On an app's page, choose **Just Me** or **Everyone**, and pick an older release under **Version** if you need one. **In Your File** shows the lines the install writes:
+An app's page has these controls:
+
+| Control | Function |
+|---|---|
+| **Just Me**, **Everyone** | The scope of the install. |
+| **Version** | Selects an older release. |
+| **In Your File** | Shows the lines the install writes, and the `nami install` command. |
+| **Source** | For an installed app that several sources have (nixpkgs, Flathub, Homebrew, the AUR). The current source is ticked. Select another, then **Switch**. |
+| **Package** | At the bottom of the page: the app's name with its source (`cask:visual-studio-code`), its **Version** and its **Source**. |
+
+The package fields and the `nami install` command have copy buttons.
 
 ```nami file="~/.config/nami/user.nami"
 from nixpkgs import gimp
@@ -38,65 +48,70 @@ user ada {
 }
 ```
 
-When the same app comes from more than one source (nixpkgs, Flathub, Homebrew, the AUR), an installed app's page has **Source**, with the one you have ticked. Pick another, then **Switch**: the file that lists it then imports the app from there (`from nixpkgs import firefox` becomes `from flathub import org.mozilla.firefox as firefox`), as one change you can undo in History.
+**Switch** rewrites the import in the file that lists the app: `from nixpkgs import firefox` becomes `from flathub import org.mozilla.firefox as firefox`. This is one generation (`change` in nami's output), which can be undone in History.
 
-At the bottom of the page, **Package** is the app's name with its source (`cask:visual-studio-code`), with its **Version** and **Source**. Each has a copy button, and so does the `nami install` command under **In Your File**.
+## Updates
 
-## Update your apps
+In **Apps**, **Installed** lists every installed app, with available updates at the top.
 
-In **Apps**, **Installed** lists everything you have, with the updates waiting at the top.
+![Installed, with installed apps and available updates](https://namios.dev/screens/app/installed.webp)
 
-![Installed, with the apps you have and the updates waiting](https://namios.dev/screens/app/installed.webp)
+It includes apps from the package folders that `user.nami` lists (`from . import dev`), directly or through other folders, each with its file: `in dev/go/package.nami`. Removing one deletes its line from that file.
 
-Apps from the package folders your user.nami lists (`from . import dev`), and from the folders those list, are there too, each with the file it's in: `in dev/go/package.nami`. Removing one takes its line out of that file.
+**Update All** runs `nami upgrade`, and on Linux also `nami self-update`. On macOS, updates include apps from Homebrew casks, except those that update themselves. **Check for Updates** runs `nami update --refresh`.
 
-**Update All** runs `nami upgrade`, and on Linux `nami self-update` too. On a Mac, apps from Homebrew's casks are among the updates, except apps that update themselves. **Check for Updates** runs `nami update --refresh`.
+## Storage
 
-## See how much space nami uses
+On **Installed**, **Storage** shows disk usage and nami's share of it: your apps, apps for all users, project tools, older generations and unused downloads (`nami storage`). **Largest Apps** lists the space that removing each app frees. Click an app to open its page, which has **Remove**.
 
-On **Installed**, **Storage** shows how full the disk is and what nami takes: your apps, apps for everyone, projects' tools, older changes kept for undo, and downloads nothing uses any more (`nami storage`). **Largest Apps** lists what removing each app frees; click one to open its page, where **Remove** is.
+**Clean Up…** shows the space it frees, then deletes your generations beyond what `cleanup` keeps (`nami gc --now --user`), then the system's and the unused downloads (`nami gc --now`). Deleted generations cannot be restored. On macOS, it asks for an administrator's password.
 
-**Clean Up…** says what it frees, then removes your older changes past what `cleanup` keeps (`nami gc --now --user`), then the computer's and the downloads nothing uses (`nami gc --now`). You can't undo back to the changes it removes. On a Mac it asks for an administrator's password.
+## Settings files
 
-## Keep your settings files
+**Your Setup** shows the parts of `user.nami` other than apps: each settings file as fields or **As Text**, and **Shell** for `environment` and `aliases`. A settings file from a package folder shows the file it is defined in, and **Save** edits that file. **Show user.nami** opens the file. **Show in Finder** (**Show in Files** on Linux) opens its folder, `~/.config/nami`.
 
-**Your Setup** is your user.nami apart from its apps: each settings file as fields, or **As Text**, and **Shell** for your `environment` and `aliases`. A settings file from one of your package folders says which file it's in, and **Save** changes that file. **Show user.nami** opens the file itself, and **Show in Finder** (**Show in Files** on Linux) shows it in its folder, `~/.config/nami`.
+![Your Setup, with settings files and their apps](https://namios.dev/screens/app/setup.webp)
 
-![Your Setup, with your settings files and the apps they're for](https://namios.dev/screens/app/setup.webp)
+To edit a file's text, click into it, edit, then click **Save** (Ctrl+S, ⌘S on macOS). **Revert** (or Esc) restores the last saved text. JSON, TOML, YAML, INI and git config files are validated first. If there is an error, it is shown at its line and nothing is saved.
 
-To change a file's text, click into it, edit, then click **Save** (Ctrl+S, ⌘S on a Mac). **Revert** (or Esc) puts back the text from the last save. JSON, TOML, YAML, INI and git config files are checked first: a mistake is shown at its line, and nothing is saved.
+| File | Save | Undo |
+|---|---|---|
+| Inline in `user.nami` | Edits `user.nami` and applies it, as one generation. | `nami undo` |
+| In `home/` | Writes the file immediately. | **Undo Save** restores the previous text. `nami undo` does not change files in `home/`. |
+| Sealed as a secret in `user.nami` | Read-only. Run `nami secret edit` on `user.nami`. | |
 
-- A file written in your user.nami is changed there and applied, as one change that `nami undo` takes back.
-- A file in `home/` is saved at once. `nami undo` doesn't change files in `home/`, so **Undo Save** puts back the text from before.
-- A file sealed as a secret in your user.nami is shown but not changed here: run `nami secret edit` on your user.nami instead.
+**Found in your home** lists adoptable settings files, such as `.bashrc`, and marks those that contain a secret. **Keep** adopts one (`nami home adopt`), and **Keep All** adopts all. When an app changes a managed file, choose **Keep** or **Undo** ([user.nami](user-nami.md#mutable-files)).
 
-Under **Found in your home** are the settings files worth keeping: **Keep** adopts one, such as `.bashrc` (`nami home adopt`), and **Keep All** adopts them all. A file with a secret in it says so. When an app changes a file nami keeps, choose **Keep** or **Undo** ([user.nami](user-nami.md)).
+## Projects
 
-## Work on a project
-
-**Projects** lists your folders with a `project.nami`, with their tools, services and tasks ([Projects](projects.md)).
+**Projects** lists folders with a `project.nami`, with their tools, services and tasks ([Projects](projects.md)).
 
 ![Projects, with a project's tools, tasks and services](https://namios.dev/screens/app/projects.webp)
 
-**Open in Terminal** runs `nami shell`, and **Open in** your editor (VS Code, Zed and others) opens the folder with the project's tools on its `PATH`. **Start**, **Stop** and **Logs** run `nami up -d`, `nami down` and `nami logs`. **New Project…** starts one from C, Go, Node.js, Python, Rust or an empty folder: give it a name, and it's made in the folder under **In Folder** (`nami new <folder> --from <starter>`).
+| Control | Function |
+|---|---|
+| **Open in Terminal** | Runs `nami shell`. |
+| **Open in** | Opens the folder in your editor (VS Code, Zed and others) with the project's tools on `PATH`. |
+| **Start**, **Stop**, **Logs** | Run `nami up -d`, `nami down` and `nami logs`. |
+| **New Project…** | Creates a named project for C, Go, Node.js, Python or Rust, or an empty one, in the folder under **In Folder** (`nami new <folder> --from <starter>`). |
 
-## Go back to an earlier change
+## History
 
-**History** lists every change, newest first ([Changes and undo](changes.md)).
+**History** lists every generation, newest first ([Generations and rollback](changes.md)).
 
-![History, with each change to go back to](https://namios.dev/screens/app/history.webp)
+![History, with the list of generations](https://namios.dev/screens/app/history.webp)
 
-Click a change to see what's different. **Go Back to Here** runs `nami undo <change>`.
+Click a generation to see its differences. **Go Back to Here** runs `nami undo <change>`.
 
-## Keep your setup on all your computers
+## Sync
 
-On **Sync**, **Keep This Setup on All Your Computers** puts your user.nami in a private git repository, and **Sync Folders** keeps folders the same with Syncthing ([Sync](sync.md)).
+On **Sync**, **Keep This Setup on All Your Computers** stores your `user.nami` in a private git repository, and **Sync Folders** synchronizes folders with Syncthing ([Sync](sync.md)).
 
 
 ## Report a problem
 
-**Report a Problem** sends what you describe with `nami report`. **Show Report Contents** shows exactly what goes along; values marked `secret` are always left out ([Troubleshooting](troubleshooting.md#tell-us)).
+**Report a Problem** sends your description with `nami report`. **Show Report Contents** shows the exact contents of the report. Values marked `secret` are always excluded ([Troubleshooting](troubleshooting.md#report-a-problem)).
 
 ## Uninstall nami
 
-Click **Apps**, then **Installed**, then **Uninstall nami…** at the bottom. On a Mac, it's also in the menu bar: **nami > Uninstall nami…**. The app tells you what it removes (including every app you installed with nami) and what stays, then asks for your password ([Uninstall nami](install.md#uninstall-nami)). On namiOS, nami is the system itself, so there's nothing to uninstall.
+Click **Apps**, then **Installed**, then **Uninstall nami…** at the bottom. On macOS, it is also in the menu bar: **nami > Uninstall nami…**. The app lists what it removes, including every app installed with nami, and what remains, then asks for your password ([Uninstall nami](install.md#uninstall-nami)). On namiOS, nami is part of the system and cannot be uninstalled.

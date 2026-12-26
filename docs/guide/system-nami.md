@@ -1,13 +1,13 @@
 ---
 title: "system.nami on your distribution"
-description: "As an administrator, install apps for everyone, run services and write files in /etc from one file, /etc/nami/system.nami."
+description: "Apps for all users, services and /etc files, defined in /etc/nami/system.nami."
 ---
 
-`/etc/nami/system.nami` is the computer's file: what everyone on it gets. On Ubuntu, Fedora or any other distribution it holds apps, services and `/etc` files, and those that the [packages it lists](packages.md#set-up-the-program-with-its-package) set up. The distribution keeps its own users, kernel and settings.
+`/etc/nami/system.nami` defines the configuration of the computer for all users. On Ubuntu, Fedora and other distributions, it contains apps, services and `/etc` files, including those configured by the [packages it lists](packages.md#set-up-the-program-with-its-package). Users, the kernel and system settings remain under the distribution's control.
 
-## Install an app for everyone
+## Install for all users
 
-Anyone in your distribution's admin group (`sudo`, `wheel` or `admin`) can change the computer's file. Run nami as yourself, not with `sudo`:
+Members of the distribution's administrator group (`sudo`, `wheel` or `admin`) can change `system.nami`. Run the command without `sudo`:
 
 ```sh
 nami install --system htop
@@ -23,11 +23,11 @@ nami install --system htop
   }
 ```
 
-nami's daemon asks for your password and makes the change as root. `nami status` tells you whether you're an admin.
+nami's daemon asks for your password and makes the change as root. `nami status` reports whether you are an administrator.
 
-## Edit the file, then apply
+## Edit and apply
 
-That command writes a line in the file and applies it. You can write the line yourself:
+`nami install --system` edits the file and applies it. The file can also be edited directly:
 
 ```nami file="/etc/nami/system.nami"
 from nixpkgs import htop
@@ -45,12 +45,12 @@ system {
 sudo nami apply
 ```
 
-Without `sudo`, `nami apply` is your own user.nami. Each apply is a [change](changes.md) you can undo, with `sudo nami undo`.
-What's for a whole system, such as `users`, `timezone` and a name after `system`, is skipped here with a warning: your distribution keeps its own.
+Without `sudo`, `nami apply` applies your `user.nami`. Each apply creates a [generation](changes.md) (`change` in nami's output), which `sudo nami undo` reverts.
+Keys that define a whole system, such as `users`, `timezone` and a name after `system`, are skipped with a warning: the distribution controls these.
 
-## Run a service
+## Services
 
-List a service under `services` and `sudo nami apply` turns it on:
+`sudo nami apply` enables and starts each service listed under `services`:
 
 ```nami file="/etc/nami/system.nami"
 system {
@@ -64,13 +64,13 @@ system {
 }
 ```
 
-nami installs each package with its unit and starts it with the computer. Take it out and apply, and the service stops and its unit goes. A change that makes a service fail [goes back](changes.md#when-a-change-breaks-a-service). Services need systemd, or launchd on a Mac ([On a Mac](#on-a-mac)); without either, nami sets up everything else and says so.
+nami installs each package with its unit and starts the unit at boot. Removing the entry and applying stops the service and removes its unit. If a change makes a service fail, nami [rolls back](changes.md#automatic-rollback). Services require systemd, or launchd on macOS ([macOS](#macos)). Without either, nami applies everything else and prints a message.
 
-The same entries in your user.nami run as your own services ([user.nami](user-nami.md#run-a-service-for-yourself)).
+The same entries in `user.nami` run as [user services](user-nami.md#user-services).
 
-### Change a package's service
+### Override a package's unit
 
-Settings under an entry go into a drop-in, and nami doesn't change the package's own unit:
+Settings under an entry are written to a drop-in. The package's unit is not modified:
 
 ```nami file="/etc/nami/system.nami"
 system {
@@ -88,11 +88,11 @@ system {
 }
 ```
 
-Other keys are `enable false`, `description`, `dir` and `user`. Every key is in [the options reference](https://namios.dev/docs/reference/options#services-package).
+Other keys are `enable false`, `description`, `dir` and `user`. All keys are in [the options reference](https://namios.dev/docs/reference/options#services-package).
 
-### Run your own program
+### Define a service
 
-Give an entry `run` and nami writes the unit for you:
+An entry with `run` generates a unit:
 
 ```nami file="/etc/nami/system.nami"
 system {
@@ -113,11 +113,11 @@ system {
 }
 ```
 
-It runs as a user made up for it, with `/var/lib/myapp` for its data, starts with the computer and restarts when it fails. Give `user` to run it as someone else.
+The service runs as a dynamically allocated user, stores its data in `/var/lib/myapp`, starts at boot and restarts on failure. `user` selects another account.
 
-### Run a script on a schedule
+### Scheduled scripts
 
-`script` runs several lines with `bash -e`, and `at` starts it on a schedule instead of with the computer:
+`script` runs several lines with `bash -e`. `at` starts the service on a schedule instead of at boot:
 
 ```nami file="/etc/nami/system.nami"
 system {
@@ -141,11 +141,11 @@ system {
 }
 ```
 
-A run missed while the computer was off happens when it's back on. `systemd` can set anything except `ExecStart`.
+A run missed while the computer was off starts at the next boot. `systemd` can set anything except `ExecStart`.
 
-### See what apply will do
+### Dry run
 
-`--dry-run` shows which units nami writes, starts and restarts, without changing anything:
+`--dry-run` lists the units nami would write, start and restart, without changing anything:
 
 ```sh
 sudo nami apply --dry-run
@@ -157,27 +157,34 @@ start myapp.service
 restart syncthing@ada.service (/etc/syncthing/config.xml changed)
 ```
 
-A service whose unit didn't change keeps running. Units go in `/etc/systemd/system`, so `systemctl status myapp` works. Change them in your file: nami puts its own copy back at the next apply.
+A service whose unit did not change keeps running. Units are written to `/etc/systemd/system`, so `systemctl status myapp` works. Edit services in `system.nami`: the next apply overwrites edits to the unit files.
 
-### On a Mac
+### macOS
 
-On a Mac, launchd runs the services. `sudo nami apply` makes each service in system.nami a LaunchDaemon, `/Library/LaunchDaemons/dev.namios.svc.<name>.plist`, and starts it, and it starts again with the Mac. The services in your user.nami are LaunchAgents in `~/Library/LaunchAgents`, and run while you're logged in. Changing, removing and undoing a service, and its own files in `/etc`, work the same on both.
+On macOS, launchd runs the services.
+
+| | `system.nami` | `user.nami` |
+|---|---|---|
+| Type | LaunchDaemon | LaunchAgent |
+| Location | `/Library/LaunchDaemons/dev.namios.svc.<name>.plist` | `~/Library/LaunchAgents` |
+| Runs | From boot | While you are logged in |
+| Log | `/Library/Logs/nami/<name>.log` | `~/Library/Logs/nami` |
+
+Changing, removing and undoing a service, and its files in `/etc`, work as on Linux. `nami status` reports whether each service is running.
 
 ```sh
 sudo launchctl print system/dev.namios.svc.myapp    # yours: launchctl print gui/$(id -u)/dev.namios.svc.myapp
 ```
 
-Each service's output is in `/Library/Logs/nami/<name>.log`, and yours in `~/Library/Logs/nami`. `nami status` shows whether each one is running.
+Differences from Linux:
 
-A few things are different on a Mac:
+- **User.** macOS cannot allocate a dynamic user, so a service without `user` runs as root. nami prints a message the first time it starts. `user` selects an existing account.
+- **Data.** The data folder is `/var/lib/<name>` on both systems, so the service's settings files are the same.
+- **Schedules.** `at` accepts `hourly`, `daily`, `weekly`, `monthly`, `yearly`, and times such as `Mon..Fri 18:00`, `*-*-* 04:00` or `*-*-01 03:30`. A run missed during sleep starts on wake. A run missed while the computer was off is skipped.
+- **Order.** `after` has no effect. launchd starts services together and restarts one that fails, so a service whose database is not ready retries.
+- **systemd settings.** Those with a launchd equivalent, such as `Type "oneshot"`, `Nice`, `UMask` and `StateDirectory`, apply. Sandboxing and limits do not. nami lists the settings it ignores.
 
-- A Mac can't make up a user for a service, so a service without `user` runs as root, and nami says so the first time it starts. `user` runs it as someone the Mac has.
-- A service's data folder is `/var/lib/<name>` on both, so its settings files are the same.
-- `at` takes the schedules launchd can follow: `hourly`, `daily`, `weekly`, `monthly`, `yearly`, and times like `Mon..Fri 18:00`, `*-*-* 04:00` or `*-*-01 03:30`. A run missed while the Mac was asleep happens when it wakes, but not one missed while it was off.
-- `after` doesn't apply. launchd starts services together, and starts one again when it fails, so a service whose database isn't ready yet tries again.
-- `systemd` settings that launchd has, such as `Type "oneshot"`, `Nice`, `UMask` and `StateDirectory`, apply. Sandboxing and limits don't, and nami names any other setting it leaves out.
-
-A package's own unit runs on a Mac when launchd can run it. A unit that a socket starts, that forks into the background, or that has its own command to stop it is left out, and `nami apply` says why. Most nixpkgs packages ship their units for Linux only. For those, give the service a command for Macs under `macos`:
+A package's own unit runs if launchd supports it. `nami apply` skips a unit that is socket-activated, forks into the background or has its own stop command, and prints the reason. Most nixpkgs packages include units for Linux only. For those, set a command under `macos`:
 
 ```nami file="~/.config/nami/user.nami"
 user ada {
@@ -191,11 +198,11 @@ user ada {
 }
 ```
 
-`macos` takes the same settings as the service. On a Mac they replace the service's own, except that `environment` and `systemd` add to them. Linux ignores them. A program that won't run as root, such as PostgreSQL, gets `user "nobody"` there.
+`macos` accepts the same settings as the service. On macOS they replace the service's own, except `environment` and `systemd`, which are merged. Linux ignores them. A program that refuses to run as root, such as PostgreSQL, needs `user "nobody"` there.
 
-## Write a file in /etc
+## Files in /etc
 
-Most programs read their settings from `/etc`. Write those files under `files`:
+`files` writes files in `/etc`:
 
 ```nami file="/etc/nami/system.nami"
 system {
@@ -221,6 +228,15 @@ system {
 }
 ```
 
-nami copies each file into place, owned by root unless you give `owner` and `group`, and moves a file that was already there to `<file>.nami-backup`. `reload` runs a command when a file changes. `source "./certs"` in a path's block copies a file or folder from next to your nami file. On a Mac, `restarts` restarts a service that nami runs there.
+| Key | Definition |
+|---|---|
+| `content` | The file's text. |
+| `source "./certs"` | Copies a file or folder from a path relative to the nami file. |
+| `owner`, `group` | Ownership. Default: root. |
+| `mode` | Permissions. |
+| `restarts` | Services to restart when the file changes. On macOS, services that nami runs. |
+| `reload` | A command to run when the file changes. |
 
-nami won't write `/etc/passwd`, `/etc/shadow`, `/etc/group`, `/etc/gshadow`, `/etc/sudoers`, `/etc/fstab`, `/etc/crypttab` or `/etc/nami`: a mistake there can lock everyone out or stop the computer from starting. Use a file under `/etc/sudoers.d/` instead. Units go under `services`, not in `/etc/systemd`. Every form is in [the options reference](https://namios.dev/docs/reference/options#files).
+Files are copied into place. An existing file is moved to `<file>.nami-backup`.
+
+nami refuses to write `/etc/passwd`, `/etc/shadow`, `/etc/group`, `/etc/gshadow`, `/etc/sudoers`, `/etc/fstab`, `/etc/crypttab` and `/etc/nami`, because an error there can prevent login or boot. For sudo rules, use a file under `/etc/sudoers.d/`. Define units under `services`, not in `/etc/systemd`. All forms are in [the options reference](https://namios.dev/docs/reference/options#files).

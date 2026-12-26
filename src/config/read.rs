@@ -178,7 +178,7 @@ fn serde_words(msg: &str) -> String {
         let word = msg[at + "invalid type: string \"".len()..].split('"').next().unwrap_or("");
         if ["yes", "no", "on", "off", "y", "n"].contains(&word.to_ascii_lowercase().as_str()) {
             let yes = ["yes", "on", "y"].contains(&word.to_ascii_lowercase().as_str());
-            return format!("{}true or false: write {yes} (in YAML, {word} is text)", &msg[..at]);
+            return format!("{}true or false: write {yes} ({word} is text)", &msg[..at]);
         }
     }
     let (head, tail) = match msg.find("invalid type: ").or_else(|| msg.find("unknown field `")).or_else(|| msg.find("unknown variant `")).or_else(|| msg.find("missing field `")).or_else(|| msg.find("invalid value: ")) {

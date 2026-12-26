@@ -1,13 +1,13 @@
 ---
 title: "Troubleshooting"
-description: "Find out what's wrong, fix the messages you're most likely to see, get back to a setup that worked, and tell us."
+description: "Diagnostic commands, common error messages and their fixes, rollback, logs and problem reports."
 ---
 
-Most of nami's messages say what to run. This page covers the common ones.
+Most of nami's messages include the command to run. This page covers the common ones.
 
-## Find out what's wrong
+## Diagnostics
 
-Three commands look without changing anything:
+These commands change nothing:
 
 ```sh
 nami status      # who you are to nami, your change, the catalog, services
@@ -15,7 +15,7 @@ nami doctor      # the store, graphics drivers, and whether services can run
 nami check       # problems in your file, line by line
 ```
 
-`nami status` marks each line with a `✓`, a `⚠` or a `✗`, and says what to run:
+`nami status` marks each line with `✓`, `⚠` or `✗` and names the command to run:
 
 ```text
 ada · only you
@@ -24,85 +24,85 @@ ada · only you
   ⚠ system.nami has changes not applied yet · sudo nami apply
 ```
 
-`✗ No catalog yet` means nami has nothing to install from: `nami update --refresh` fetches one. In `nami doctor`, `⚠ Graphics drivers aren't set up` means apps with a window may not start: run `nami apply`.
+`✗ No catalog yet` means there is no catalog to install from: `nami update --refresh` fetches one. In `nami doctor`, `⚠ Graphics drivers aren't set up` means apps with a window may not start: run `nami apply`.
 
-## Fix the daemon or the catalog
+## Daemon and catalog errors
 
-| What you see | What to do |
+| Message | Fix |
 |---|---|
-| `the nami daemon isn't running` | `sudo systemctl enable --now nami-daemon`. If it won't start, `journalctl -u nami-daemon` says why. |
+| `the nami daemon isn't running` | `sudo systemctl enable --now nami-daemon`. If it does not start, see `journalctl -u nami-daemon`. |
 | `the nami daemon closed the connection` | The daemon restarted. Run the command again. |
 | `no package catalog here yet` | Run the installer again. |
-| On a Mac: `Restart the Mac, then install nami again` | An empty `/nix` from an earlier Nix or nami install is still there until macOS starts again. Restart, then run the installer again. |
+| On a Mac: `Restart the Mac, then install nami again` | An empty `/nix` from an earlier Nix or nami installation remains until macOS restarts. Restart, then run the installer again. |
 | `... isn't signed` or `signed by "nami-1", which this computer doesn't trust` | Pass the key with `--trust`, or `--unsigned` for a catalog you built yourself. |
-| `the signature by "nami-1" doesn't match` | The catalog was changed after it was signed. Don't use it; fetch it again from nami's site. |
+| `the signature by "nami-1" doesn't match` | The catalog was changed after it was signed. Do not use it; fetch it again from nami's site. |
 
 Without systemd, start the daemon with `sudo rc-service nami-daemon start` (OpenRC) or `sudo ln -s /etc/sv/nami-daemon /var/service/` (runit).
 
-## Fix a mistake in your file
+## File errors
 
-`nami apply` checks the whole file first and changes nothing while something is wrong. Each message names the line:
+`nami apply` checks the whole file first and changes nothing if it has an error. Each message gives the line:
 
 ```text
 /home/ada/.config/nami/user.nami:7: error: settings: org.gnome.desktop.interface has no key colour-scheme (did you mean `color-scheme`?)
 ```
 
-| What you see | What to do |
+| Message | Fix |
 |---|---|
-| `` unknown key `pakages` (did you mean `packages`? or this file needs a newer nami (nami self-update)) `` | Fix the name. If it's right, your nami is too old: `nami self-update`. |
+| `` unknown key `pakages` (did you mean `packages`? or this file needs a newer nami (nami self-update)) `` | Correct the name. If it is correct, nami is too old: `nami self-update`. |
 | `true or false: write false (no is text)` | Write `true` or `false`, not `yes`, `no`, `on` or `off`. |
-| `` `users` only works on namiOS `` | A warning: your distribution keeps its own users, hostname and time zone. |
-| `home settings are each person's own` | Move `settings` and dotfiles into your user.nami. |
+| `` `users` only works on namiOS `` | A warning: the distribution manages its own users, hostname and time zone. |
+| `home settings are each person's own` | Move `settings` and dotfiles to user.nami. |
 | `~/user.nami and ~/.config/nami/user.nami are both there` | nami uses `~/user.nami`. Move what you want to keep into one file and delete the other. |
-| `files writes /etc, so it's only for system.nami` | Put `/etc` files in [system.nami](system-nami.md#write-a-file-in-etc). |
+| `files writes /etc, so it's only for system.nami` | Put `/etc` files in [system.nami](system-nami.md#files-in-etc). |
 | `... is a project's file` | Use `nami shell` and `nami run` in the project, not `nami apply` ([Projects](projects.md)). |
 
-## Fix an app that won't install
+## Installation errors
 
-nami leaves out what it can't install, sets up the rest, and names what's missing at the end.
+nami skips packages it cannot install, sets up the rest and lists the skipped ones at the end.
 
-| What you see | What to do |
+| Message | Fix |
 |---|---|
-| `` fierfox isn't in the catalog, so it's left out (did you mean `firefox`?) `` | `nami search <word>` finds what it's called now. |
-| `no binary cache has foo-1.2 (nixpkgs couldn't build it)` | nixpkgs' build failed this time. Run `nami update --refresh` later and apply again. |
+| `` fierfox isn't in the catalog, so it's left out (did you mean `firefox`?) `` | `nami search <word>` finds the current name. |
+| `no binary cache has foo-1.2 (nixpkgs couldn't build it)` | The build failed in nixpkgs. Run `nami update --refresh` later and apply again. |
 | `not a version the catalog has` | `nami versions <name>` lists every version. |
-| `Not changed: that needs an administrator's name and password.` | Install it for yourself, or ask an admin. To make ada one: `sudo usermod -aG sudo ada` (Ubuntu) or `sudo usermod -aG wheel ada` (Fedora, Arch). |
-| `steam isn't free software, and this file says unfree false` | Take out `unfree false`. Apps that aren't free are built on your computer, so they take longer. |
+| `Not changed: that needs an administrator's name and password.` | Install for your own user, or ask an admin. To make ada an admin: `sudo usermod -aG sudo ada` (Ubuntu) or `sudo usermod -aG wheel ada` (Fedora, Arch). |
+| `steam isn't free software, and this file says unfree false` | Remove `unfree false`. Unfree apps are built on the computer, which takes longer. |
 | `cache https://... isn't trusted on this machine` | Only an admin can add a cache, in system.nami's `caches` ([Share builds](share-builds.md)). |
 
-## Fix the lock
+## Lock file errors
 
-| What you see | What to do |
+| Message | Fix |
 |---|---|
 | `ripgrep isn't in nami.lock; apply without --locked` | Apply without `--locked`, then commit the new `nami.lock`. |
-| `... builds something different from what nami.lock says` | A package file changed. Apply without `--locked` to update the lock. |
-| `the pinned catalog isn't on this computer` | `nami apply --upgrade` moves the lock to today's catalog. |
+| `... builds something different from what nami.lock says` | A package file changed. Apply without `--locked` to update the lock file. |
+| `the pinned catalog isn't on this computer` | `nami apply --upgrade` moves the lock file to the current catalog. |
 
-## Fix a failed build
+## Build failures
 
-A failed build names its log:
+A failed build prints the path of its log:
 
 ```text
 error: build failed (exit status: 2); full log: /nami/cache/logs/abc123...-mytool-1.0.log
 ```
 
-Read the log, or keep the build folder to look inside with `nami build -K <folder>` ([Your own packages](packages.md)).
+`nami build -K <folder>` keeps the build folder for inspection ([Custom packages](packages.md)).
 
-## Fix something else
+## Other errors
 
-| What you see | What to do |
+| Message | Fix |
 |---|---|
 | `none of your keys can open it` | Run `nami secret key` and send the output to someone who can already open it ([Secrets](secrets.md)). |
-| `settings: skipped, no desktop session here` | Run `nami apply` from a terminal in your desktop, not over ssh. |
-| `couldn't edit this file's layout in place safely` | `nami config` can't change that part of the file. Edit it by hand. |
-| `couldn't update ~/.config/nami from the repo` | The pull clashes with edits you haven't committed. Sort it out with `git status` in `~/.config/nami`. |
-| `... (it was changed by hand)` | nami put its own copy back and moved yours aside. Make the change in your nami file. |
-| `nami's window couldn't open` | The app draws with Vulkan. `nami doctor` shows the graphics drivers, and the `nami` command does everything the app does. |
+| `settings: skipped, no desktop session here` | Run `nami apply` from a terminal in the desktop session, not over ssh. |
+| `couldn't edit this file's layout in place safely` | `nami config` cannot change that part of the file. Edit it by hand. |
+| `couldn't update ~/.config/nami from the repo` | The pull conflicts with uncommitted edits. Resolve it in `~/.config/nami`, starting with `git status`. |
+| `... (it was changed by hand)` | nami restored its own copy and moved the changed file aside. Make the change in your nami file. |
+| `nami's window couldn't open` | The app requires Vulkan. `nami doctor` shows the graphics drivers. The `nami` command does everything the app does. |
 | A device ignores a new udev rule | Run `sudo udevadm trigger` for devices already plugged in. |
 
-## Fix commands that aren't found on a Mac
+## Commands not found on a Mac
 
-A macOS update can replace /etc/zshrc, and with it the lines that put nami's programs on your PATH. nami adds them again when the Mac starts, and once a day. `nami doctor` says if they're missing. To add them now:
+A macOS update can replace /etc/zshrc and remove the lines that add nami's programs to PATH. nami restores them when the Mac starts and once a day. `nami doctor` reports if they are missing. To restore them now:
 
 ```sh
 sudo nami os-update --set-up
@@ -110,9 +110,9 @@ sudo nami os-update --set-up
 
 Then open a new terminal window.
 
-## Get back to a setup that worked
+## Rollback
 
-Every change can be undone:
+Each apply creates a generation (`change` in nami's output). `nami history` lists them; `nami undo` activates another:
 
 ```sh
 nami undo          # the change before this one
@@ -120,25 +120,25 @@ nami history       # all of them
 nami undo 7        # any change, back or forward
 ```
 
-`nami undo` also puts your file and its `nami.lock` back, so the next apply keeps it ([Changes and undo](changes.md#go-back)).
+`nami undo` also restores your file and its `nami.lock`, so the next apply keeps the restored generation ([Generations and rollback](changes.md#rollback)).
 
-## Read the logs
+## Logs
 
-| What | Where |
+| Log | Location |
 |---|---|
 | The daemon | `journalctl -u nami-daemon` |
-| Builds | `/nami/cache/logs/` |
-| The computer's services | `journalctl -u <name>` |
-| Your own services | `journalctl --user -u <name>` |
+| Builds | `/nami/cache/logs/` (on a Mac, `/nix/var/nami/cache/logs/`) |
+| System services | `journalctl -u <name>` |
+| User services | `journalctl --user -u <name>` |
 | A project's services | `nami logs` |
 
-## Tell us
+## Report a problem
 
-`nami report` asks what happened, then shows everything it will send before it sends it:
+`nami report` asks what happened and shows everything it will send before sending it:
 
 ```sh
 nami report
 nami report --show       # only show what would be sent
 ```
 
-It sends your text, nami's version, your distribution, `nami doctor`'s output, the last ten changes (yours and the computer's), your user.nami and system.nami. Values marked `secret` are left out, but a token written plainly in a file would go along, so add `--no-files` if you have one.
+A report contains your text, nami's version, the distribution, the output of `nami doctor`, the last ten changes (the user's and the system's), user.nami and system.nami. Values marked `secret` are left out. A token written in plain text in a file is included: use `--no-files` if a file has one.

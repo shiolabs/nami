@@ -1,11 +1,11 @@
 ---
-title: "Your first apps"
-description: "Find, install, update and remove apps with nami, next to your distribution's own."
+title: "Install and update packages"
+description: "Search, install, remove, pin and upgrade packages from nixpkgs, Flathub and nami bundles."
 ---
 
-## Install an app
+## Install a package
 
-nami installs apps from nixpkgs, over 140,000 packages, most of them ready-built. They sit next to apt's or dnf's, and each brings its own libraries, so it never clashes with your distribution's.
+`nami install` installs a package from nixpkgs, which has over 140,000 packages, most of them prebuilt. Packages are installed beside the distribution's own and include their own libraries, so they do not conflict with apt's or dnf's.
 
 ```sh
 nami install firefox
@@ -27,11 +27,11 @@ Downloaded 297 packages · 1.5 GB
   }
 ```
 
-Firefox is in your app menu right away. With your file, the same apps come back on another computer. On the command line, `nixpkgs:firefox` is the same as `firefox`.
+The app appears in the app menu immediately. Applying the same file on another computer installs the same apps. On the command line, `nixpkgs:firefox` is equivalent to `firefox`.
 
-## Find an app
+## Search
 
-Search works offline, from the catalog on your computer. A `✓` marks what you have, and the last column says where each result comes from.
+`nami search` works offline, from the local catalog. `✓` marks installed packages. The last column is the source.
 
 ```sh
 nami search photo
@@ -47,9 +47,9 @@ nami install gimp · nami info gimp
 100 command-line tools and libraries too: nami search --all photo
 ```
 
-Search shows apps first, and tools and libraries when no app matches or with `--all`. `nami update --refresh` gets the newest catalog.
+Results contain only apps. Tools and libraries are shown if no app matches, or with `--all`. `nami update --refresh` downloads the newest catalog.
 
-`nami info` tells you what an app is, whether you have it, and how many versions there are.
+`nami info` prints a package's description, its install state and its number of versions.
 
 ```sh
 nami info firefox
@@ -71,7 +71,7 @@ nami info firefox --all        # all of its description, and its screenshots
 nami list                      # what you have
 ```
 
-## Install several, or remove one
+## Install and remove packages
 
 ```sh
 nami install vlc gimp ripgrep
@@ -96,21 +96,21 @@ nami remove vlc
   }
 ```
 
-Removing an app takes its settings out of your file too. If an install fails, nami puts your file back. The [nami app](nami-app.md) does the same in **Apps**.
+Removing a package also removes its settings from the file. If an install fails, the file is restored. In the [nami app](nami-app.md), the same functions are in **Apps**.
 
-## Install for everyone
+## Install for all users
 
-An admin can install an app for everyone on the computer, without `sudo`. It goes in `/etc/nami/system.nami`, and `sudo nami undo` takes it back.
+An administrator can install a package for all users, without `sudo`. The package is listed in `/etc/nami/system.nami`. `sudo nami undo` reverts the install.
 
 ```sh
 nami install --system vlc
 ```
 
-Packages that set up the computer, like docker or tailscale, always go in that file. See [system.nami](system-nami.md).
+Packages that configure the computer, such as docker or tailscale, are always installed there. See [system.nami](system-nami.md).
 
-## Pin a version
+## Version constraints
 
-In your file, a name alone means the newest version. Add a version to stay on one.
+A name without a version selects the newest version. A version after the name constrains it.
 
 ```nami file="~/.config/nami/user.nami"
 from nixpkgs import {
@@ -128,7 +128,7 @@ user ada {
 }
 ```
 
-nami also looks in earlier nixpkgs releases, so old versions are ready-built too. `nami versions` lists them, newest first, with when each was current.
+Older versions come from earlier nixpkgs releases and are also prebuilt. `nami versions` lists them, newest first, with the dates each was current.
 
 ```sh
 nami versions firefox
@@ -145,11 +145,11 @@ firefox 315 versions, back to 2016
 Pick one: nami install firefox@159, or in a nami file: firefox 159
 ```
 
-`nami versions python3` groups by minor version (3.13, 3.12), and `--all` lists every release. `nami search firefox@150` says whether there's a firefox 150 and how to install it. The version is read as you wrote it, so `3.10` stays 3.10.
+`nami versions python3` groups by minor version (3.13, 3.12), and `--all` lists every release. `nami search firefox@150` reports whether version 150 exists and how to install it. Versions match by component: `3.10` does not match 3.1.
 
-## Python with its packages
+## Python packages
 
-List the Python packages you want under `with`. You get one Python that has them.
+`with` lists Python packages for the interpreter.
 
 ```nami file="~/.config/nami/user.nami"
 from nixpkgs import python3
@@ -168,22 +168,22 @@ user ada {
 }
 ```
 
-`python3 -c 'import numpy'` works, `pip list` lists the packages, and their commands, such as `django-admin`, are on your `PATH`. The packages come from the catalog's set for that Python (`python313Packages`), so they always match the interpreter. Find a package's name with `nami search <word> --all`: `python313Packages.numpy` is `numpy` here. It works the same in system.nami and in a project's project.nami.
+`python3 -c 'import numpy'` works, `pip list` lists the packages, and their commands, such as `django-admin`, are on `PATH`. The packages come from the catalog's set for that Python version (`python313Packages`), so they match the interpreter. To find a name, run `nami search <word> --all`: `python313Packages.numpy` is written as `numpy`. `with` works in `user.nami`, `system.nami` and `project.nami`.
 
-## Edit the file, then apply
+## Edit and apply
 
-You can also edit your user.nami yourself, in any editor:
+`user.nami` can also be edited in any editor:
 
 ```sh
 nami apply --dry-run   # show what would change
 nami apply
 ```
 
-Every apply is a change you can undo. More in [Changes and undo](changes.md).
+Each apply creates a generation (`change` in nami's output) that you can undo. See [Generations and rollback](changes.md).
 
-## Update your apps
+## Upgrade packages
 
-nami doesn't update your apps on its own. When you want newer versions:
+nami does not upgrade your packages automatically.
 
 ```sh
 nami update --refresh       # get the newest catalog
@@ -191,22 +191,22 @@ nami upgrade --dry-run      # see what would get newer
 nami upgrade
 ```
 
-Pinned versions stay within what you picked, and `nami undo` takes an upgrade back. `sudo nami upgrade` updates the apps for everyone; the daily update does that by itself. To update nami itself, see [Update nami](install.md#update-nami).
+Upgrades stay within version constraints, and `nami undo` reverts one. `sudo nami upgrade` upgrades the packages for all users. The daily update does this automatically. To update nami itself, see [Update nami](install.md#update-nami).
 
-## Install an app from Flathub
+## Flathub apps
 
-Some developers publish their apps on Flathub. Install one by its ID.
+A Flathub app is installed by its ID.
 
 ```sh
 nami search --flathub calculator
 nami install flathub:org.gnome.Calculator
 ```
 
-Flathub apps need your distribution's `flatpak` package, and they're always installed for you alone. `nami upgrade` updates them too.
+Flathub apps require the distribution's `flatpak` package and are always installed for your account only. `nami upgrade` updates them.
 
-## Install an app made with nami bundle
+## Bundles
 
-Some developers publish their app as one file made with [nami bundle](ship-your-app.md). Install it from where they publish it, or open a download of it.
+A bundle is an app published as one file, made with [nami bundle](ship-your-app.md). Install it from its repository or from a downloaded file.
 
 ```sh
 nami install bundle:github:ada/myapp
@@ -226,11 +226,11 @@ nami install ./myapp-x86_64
   }
 ```
 
-`key` is the key its developer signs it with, written the first time. On another computer, `nami apply` installs the app only if it's signed with that key. The app updates itself. It's installed for you alone.
+`key` is the developer's signing key, recorded at the first install. On another computer, `nami apply` installs the app only if it is signed with that key. A bundle updates itself and is installed for your account only.
 
-## Allow or refuse apps that aren't free
+## Unfree packages
 
-Steam, Spotify, VS Code and other apps that aren't free software are allowed unless your file says `unfree false`.
+Unfree software, such as Steam, Spotify and VS Code, is allowed unless the file contains `unfree false`.
 
 ```nami file="~/.config/nami/user.nami"
 user ada {
@@ -238,18 +238,18 @@ user ada {
 }
 ```
 
-These apps aren't in the public binary cache, so nami builds them on your computer, which takes a few minutes the first time. You can [share the build](share-builds.md) with your other computers.
+The public binary cache does not contain unfree packages, so nami builds them locally, which takes a few minutes the first time. The build can be [shared](share-builds.md) with your other computers.
 
-## When an app isn't in the catalog
+## Missing packages
 
-If nixpkgs renamed or dropped a package, `nami apply` leaves it out, says so, and sets up the rest.
+If nixpkgs renamed or removed a package, `nami apply` prints a warning, leaves it out and applies the rest.
 
 ```text
 /home/ada/.config/nami/user.nami:3: warning: oldtool isn't in the catalog, so it's left out (did you mean `newtool`?)
 ```
 
-For an app nixpkgs doesn't have, look in [the AUR](aur.md) or [language registries](language-tools.md), or write [your own package](packages.md). For apps that come only as a `.deb` or a download, see [Apps from other distributions](other-distributions.md).
+For software that nixpkgs does not have, see [the AUR](aur.md), [language registries](language-tools.md) or [your own package](packages.md). For a `.deb` or another download, see [Apps from other distributions](other-distributions.md).
 
-## When a graphical app shows nothing
+## Graphics drivers
 
-The first time you install an app that uses the graphics card, nami also sets up drivers, fonts and languages for it. If an app shows nothing or complains about OpenGL, run `nami doctor`. See [Troubleshooting](troubleshooting.md) for the rest.
+The first install of an app that uses the graphics card also configures drivers, fonts and locales. If an app opens no window or reports an OpenGL error, run `nami doctor`. See [Troubleshooting](troubleshooting.md).

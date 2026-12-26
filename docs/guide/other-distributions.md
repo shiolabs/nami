@@ -1,13 +1,13 @@
 ---
 title: "Apps from other distributions"
-description: "Put an AppImage in your app menu, and turn a .deb into a package on any distribution."
+description: "AppImages in the app menu, and conversion of a .deb to a package on any distribution."
 ---
 
 
 ## Put an AppImage in the launcher
 
 An AppImage runs without changes.
-To add it to your app menu with its own name and icon:
+`nami add-to-launcher` adds it to the app menu with its own name and icon:
 
 ```sh
 nami add-to-launcher ~/Downloads/Obsidian-1.7.7.AppImage
@@ -26,9 +26,9 @@ X-Nami-Program=/home/ada/Downloads/Obsidian-1.7.7.AppImage
 ```
 
 
-## Install an app that's only a .deb
+## Install a .deb
 
-Some apps are only in Ubuntu's archive or on their maker's site as a `.deb`. `nami package from-deb` turns one into a package you can install on any distribution.
+`nami package from-deb` converts a `.deb`, from Ubuntu's archive or a vendor's site, to a package that installs on any distribution.
 
 ```sh
 nami package from-deb dctrl-tools
@@ -48,5 +48,5 @@ nami install ./dctrl-tools
   }
 ```
 
-[Your own packages](packages.md#package-a-deb) explains what it writes and how to fix what it couldn't match.
+[Custom packages](packages.md#package-a-deb) describes the generated file and how to fix dependencies nami could not match.
 

@@ -1,11 +1,11 @@
 ---
 title: "Share builds"
-description: "Build something once, sign it, and let your other computers download it instead of building it again."
+description: "Signing keys, binary caches and catalogs: build a package once and download it on other computers."
 ---
 
 ## Make a signing key
 
-Almost everything nami installs comes ready-built from cache.nixos.org, but your own packages and apps that aren't free are built on each computer. To build them once, you first need a key to sign them with.
+nami downloads most packages ready-built from cache.nixos.org. Your own packages and unfree apps are built on each computer unless a signed binary cache has them.
 
 ```sh
 nami keygen ada-1
@@ -15,11 +15,11 @@ nami keygen ada-1
 ada-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
 ```
 
-The printed line is the public key, safe to share. The secret key stays in `~/.config/nami/keys/`. Back it up and keep it private: anyone with it can sign builds your computers trust.
+The printed line is the public key, which is safe to share. The secret key is stored in `~/.config/nami/keys/`. Back it up and keep it private: anyone with it can sign builds your computers trust.
 
 ## Push a build to a cache
 
-`nami push` writes what this computer built, with everything it needs, into a folder, compressed and signed.
+`nami push` writes this computer's builds and their dependencies to a folder, compressed and signed.
 
 ```sh
 nami push ~/cache ./packages/mytool     # a package of your own, built first if needed
@@ -30,19 +30,19 @@ nami push ~/cache                       # everything built for your current chan
 ✓ Pushed 1 path · to /home/ada/cache
 ```
 
-What came from cache.nixos.org is skipped: your other computers get it there too. The folder is a standard Nix binary cache. With more than one key, `--key <name>` picks the one to sign with.
+Paths from cache.nixos.org are skipped, since other computers download them from there. The folder is a standard Nix binary cache. `--key <name>` selects the signing key when there are several.
 
 ## Serve the cache
 
-The cache is plain files, so anything that serves files works.
+Any file server or static web host can serve the folder.
 
 ```sh
 rclone sync ~/cache r2:my-cache     # an object store, or any static web host
 ```
 
-A shared folder, such as an NFS mount or a USB disk, works without any setup. Nobody has to trust the host: every path is signed, and a computer refuses any path that doesn't match a key it lists.
+A shared folder, such as an NFS mount or a USB disk, needs no setup. The host need not be trusted: a computer refuses any path not signed by a key it lists.
 
-Before you serve an app that isn't free from a public host, check its licence. Many don't let anyone but their maker hand them out.
+Before serving an unfree app from a public host, check its licence. Many allow only the maker to distribute it.
 
 ## Use the cache on your other computers
 
@@ -72,24 +72,30 @@ system {
 mytool: downloading from cache instead of building
 ```
 
-A user.nami can only use caches the computer already lists, and a project.nami can't add one, so nobody can make the computer trust a key an admin didn't choose.
+Only an admin can make the computer trust a key: user.nami can use only caches the computer already lists, and project.nami cannot add one.
 
 ## Use another catalog
 
-The catalog of every package nami can install is signed, and a computer takes only one signed by a key it trusts. An admin can change where it comes from.
+The catalog lists every package nami can install. A computer accepts only a catalog signed by a key it trusts. An admin can change its source.
 
 ```sh
 sudo nami update --from https://example.org/menu/nixos-unstable --trust cat-1:...
 ```
 
-`--from` takes a channel or one index file, and `--trust` adds the key it's signed with. That key vouches for catalogs alone, never for nami itself. `--unsigned` takes a catalog you built yourself, with no signature. Without sudo, an admin gives their password for any of these.
+| Option | Effect |
+|---|---|
+| `--from` | Source: a channel or one index file. |
+| `--trust` | Adds the key the catalog is signed with. The key is valid for catalogs only, never for nami itself. |
+| `--unsigned` | Accepts a catalog without a signature, for one you built yourself. |
+
+Without sudo, each of these asks for an admin's password.
 
 ## Sign a catalog you built
 
-If you build a catalog yourself (`index/build-index.sh` in nami's repository), sign it with a key from `nami keygen`.
+A catalog built with `index/build-index.sh` in nami's repository is signed with a key from `nami keygen`.
 
 ```sh
 nami catalog sign out/ --key cat-1     # writes a .sig next to each index
 ```
 
-A signed catalog can name binary caches of its own, and nami trusts those along with it.
+A signed catalog can name binary caches of its own, which nami trusts with it.

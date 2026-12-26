@@ -1,11 +1,11 @@
 ---
 title: "Projects"
-description: "Give a project its own tools, tasks and services in a project.nami, so everyone who clones it gets the same setup."
+description: "Tools, tasks and services of a directory, defined in project.nami."
 ---
 
-## Start a project
+## Create a project
 
-A starter writes a project.nami with a language's compiler, tools and a first task.
+`nami new` writes a `project.nami` from a starter, with a language's compiler, tools and a first task.
 
 ```sh
 nami new shop --from node     # also: c, go, python, rust, empty
@@ -30,11 +30,11 @@ project shop {
 cd shop && nami shell
 ```
 
-It also writes an `AGENTS.md`, which tells coding agents how to use the project's tools. `nami new` with no `--from` lists the starters, and [Examples](https://namios.dev/docs/reference/examples) shows each in full. nami uses the `project.nami` in the folder you're in, or the nearest one above it.
+It also writes an `AGENTS.md` with instructions for coding agents. Without `--from`, `nami new` lists the starters. [Examples](https://namios.dev/docs/reference/examples) has each one in full. nami uses the `project.nami` in the current directory, or in the nearest parent directory.
 
-## Give a project its tools
+## Packages and environment
 
-List the tools under `packages`. They're there only inside the project, never among your apps. Names under `environment` are letters, digits and `_`, not starting with a digit.
+`packages` lists the project's tools. They are available only inside the project. Names under `environment` consist of letters, digits and `_`. They do not start with a digit.
 
 ```nami file="project.nami"
 from nixpkgs import {
@@ -53,7 +53,7 @@ project shop {
 }
 ```
 
-A Python with its packages is one entry, with them under `with` ([more](first-apps.md#python-with-its-packages)):
+A Python interpreter and its packages are one entry, with the packages under `with` ([more](first-apps.md#python-packages)):
 
 ```nami file="project.nami"
 from nixpkgs import python3
@@ -71,11 +71,11 @@ project shop {
 }
 ```
 
-Commit `project.nami` and the `nami.lock` next to it, so whoever clones the project gets exactly the same tools. Every key a project.nami takes is in [Options](https://namios.dev/docs/reference/options).
+Commit `project.nami` and `nami.lock`: every clone then gets the same builds. All keys are in [Options](https://namios.dev/docs/reference/options).
 
-## Work in the project
+## Project shell
 
-`nami shell` opens your shell with the project's tools first on `PATH`, plus its `environment` and what its services export.
+`nami shell` starts your shell with the project's tools first on `PATH`, its `environment` and the variables its services export.
 
 ```sh
 nami shell
@@ -85,30 +85,30 @@ nami shell
 nami shell · shop · nodejs 22.12.0, ripgrep 14.1.1 · exit to leave
 ```
 
-Type `exit` to leave. You can also open a project you haven't cloned, such as `nami shell github:acme/tools@v2`.
+`exit` leaves the shell. A remote project needs no clone: `nami shell github:acme/tools@v2`.
 
-## Load tools as you cd
+## Shell hook
 
-nami's shell hook loads a project's tools when you `cd` into it and puts everything back when you leave.
+The shell hook loads a project's tools when you `cd` into it and restores the environment when you leave.
 
 ```sh
 # ~/.bashrc or ~/.zshrc
 eval "$(nami hook bash)"     # zsh: nami hook zsh
 ```
 
-In fish, add `nami hook fish | source` to `config.fish`. With direnv instead, put `eval "$(nami env)"` in an `.envrc`.
+In fish, add `nami hook fish | source` to `config.fish`. For direnv, put `eval "$(nami env)"` in an `.envrc`.
 
-The hook loads only a project you allowed. A project you cloned could set anything in your shell, so the first time you `cd` into one, nami says so on one line and loads nothing:
+A project can set any variable in your shell, so the hook loads only allowed projects. In any other project it loads nothing and prints one line:
 
 ```text
 nami: /home/ada/code/shop has a project; `nami allow` loads it here
 ```
 
-Read its `project.nami`, then run `nami allow` in its folder. nami remembers the project at that moment: its file, its `nami.lock` and the local files and package folders it lists. If any of them changes, the hook stops loading it and asks again. Projects you make with `nami new` are allowed already. `nami allow --remove` takes the permission back. The hook skips a project file that belongs to someone else, or that sits in a folder anyone can write to, such as `/tmp`.
+Read the `project.nami`, then run `nami allow` in its folder. The permission covers the current contents of `project.nami`, `nami.lock` and the local files and package folders they list. If any of them changes, the hook stops loading the project and prompts again. `nami new` allows the projects it creates. `nami allow --remove` revokes the permission. The hook ignores a project file owned by another user, or in a world-writable folder such as `/tmp`.
 
-## Run a task
+## Tasks
 
-A task is a named command. In a block, it can also have a description and the tasks to run first.
+A task is a named command. The block form adds a description and dependencies.
 
 ```nami file="project.nami"
 from nixpkgs import {
@@ -146,11 +146,11 @@ nami run test --release     # extra arguments go to test alone
 nami run -- cargo fmt        # any command, with the project's tools
 ```
 
-If a task fails, the ones after it don't run, and `nami run` exits with its code, so it works in CI and git hooks.
+If a task fails, the tasks after it do not run, and `nami run` exits with its exit code. This makes it usable in CI and git hooks.
 
-## Build C code with the project's libraries
+## Compilers and libraries
 
-When a project lists a compiler, a build tool or a library such as `openssl`, nami sets it up for building: headers, libraries and `pkg-config` all work.
+If a project lists a compiler, a build tool or a library such as `openssl`, nami configures headers, libraries and `pkg-config` for building.
 
 ```nami file="project.nami"
 from nixpkgs import {
@@ -174,20 +174,20 @@ project shop {
 nami run -- sh -c 'cc app.c $(pkg-config --cflags --libs openssl zlib) -o app'
 ```
 
-Add `develop false` to turn this off, or `develop true` to turn it on for a project that lists none of these.
+`develop false` disables this. `develop true` enables it for a project that lists none of these.
 
-## Pin the project's tools
+## Lock file
 
-The first time you open a project, nami writes `nami.lock`, which pins every tool to an exact build ([more](changes.md#get-the-same-apps-on-another-computer)).
+The first use of a project writes `nami.lock`, which pins every tool to an exact build ([more](changes.md#lock-file)).
 
 ```sh
 nami run --locked test     # in CI: fail instead of changing the lock
 nami shell --upgrade       # move to today's catalog
 ```
 
-## Run a service for a project
+## Services
 
-A project's services are what it needs running while you work, like a database or a mail catcher. nami runs them itself, with no containers, root or systemd.
+A project's services are processes it needs during development, such as a database or a mail catcher. nami runs them directly, without containers, root or systemd.
 
 ```sh
 nami new . --from postgres
@@ -207,7 +207,7 @@ nami new . --from postgres
   }
 ```
 
-That copies the service file into `services/` and lists it. A service of the project's own goes in the same list:
+This copies the service file into `services/` and lists it. A service can also be defined inline:
 
 ```nami file="project.nami"
 from ./services import postgres
@@ -225,7 +225,7 @@ project shop {
 }
 ```
 
-The service file gives the project `DATABASE_URL` and the other `PG` variables, and listens only on this computer. Everything services keep is in the project's `.nami` folder, which git ignores.
+The postgres service exports `DATABASE_URL` and the `PG` variables, and listens only on this computer. Services store their data in the project's `.nami` folder, which git ignores.
 
 ## Start and stop services
 
@@ -237,11 +237,11 @@ nami project services   # each one's state
 nami down               # stop them
 ```
 
-Services start in the order they're listed, each once the one before is ready. One that ends is restarted, unless its `restart` says `on-failure` or `no`. To start over with an empty database, run `nami down` and delete its folder, such as `.nami/postgres`.
+Services start in the listed order, each after the previous one is ready. A service that exits is restarted, unless `restart` is `on-failure` or `no`. To reset a database, run `nami down` and delete its folder, such as `.nami/postgres`.
 
-## Write a service file
+## Service files
 
-nami has four service files to copy: `postgres`, `mysql`, `redis` and `mailpit`. `from nami import postgres` uses nami's own without a copy. A service file of your own needs `run`, a command that stays in the foreground.
+nami includes four service files: `postgres`, `mysql`, `redis` and `mailpit`. `from nami import postgres` uses one without copying it. A custom service file requires `run`, a command that stays in the foreground.
 
 ```nami file="services/redis.nami"
 from nixpkgs import redis
@@ -260,11 +260,19 @@ service redis {
 }
 ```
 
-nami fills in `{state}` (the service's folder in `.nami`), `{sockets}` (a folder for its sockets), `{port}`, `{project}` (the folder's name) and `{project.dir}`. To change a setting where you list it, write `port 6380` in a block after its name: `redis { ... }`. The rest of the keys are in [Options](https://namios.dev/docs/reference/options#services-project-your-own).
+| Placeholder | Value |
+|---|---|
+| `{state}` | The service's folder in `.nami`. |
+| `{sockets}` | A folder for its sockets. |
+| `{port}` | The port. |
+| `{project}` | The name of the project's folder. |
+| `{project.dir}` | The project's folder. |
 
-## Share a tool from a project
+To override a setting for one project, add a block to the entry, such as `port 6380` in `redis { ... }`. The other keys are in [Options](https://namios.dev/docs/reference/options#services-project-your-own).
 
-A project in a public repository can offer tools it builds, for anyone to install.
+## Provide packages
+
+`provides` in a public repository's `project.nami` lists packages that others can install.
 
 ```nami
 // project.nami in github.com/acme/tools
@@ -290,11 +298,11 @@ nami install github:acme/tools#greet
   }
 ```
 
-Any nami file can list it the same way. A repository with a `flake.nix` and no package file works too: an admin can install its package for everyone, as in `nami install github:numtide/treefmt`.
+Any nami file can list the package in this form. A repository with a `flake.nix` and no package file also works: an administrator can install its package for all users with `nami install github:numtide/treefmt`.
 
-## Share a base between projects
+## Shared sets
 
-A team can keep the tools, tasks and services all its projects share in one set, a `.nami` file of its own that starts `setup node-service {`, and each project lists it.
+A set is a `.nami` file with tools, tasks and services shared by several projects. It starts with `setup node-service {`. Each project lists it.
 
 ```nami file="project.nami"
 from nixpkgs import nodejs
@@ -307,6 +315,6 @@ project shop {
 }
 ```
 
-Where the set and the project both say something, the project wins. The set's commit is pinned in `nami.lock`, and `nami layers --update` moves it on. [Config repos and sets](config-repos.md) covers sets in full.
+On a conflict, the project's value wins. `nami.lock` pins the set's commit, and `nami layers --update` updates it. See [Config repos and sets](config-repos.md).
 
-A project.nami can't add a binary cache, so a repository you clone can't make your computer trust a new key; see [Share builds](share-builds.md). For tokens in `environment`, see [Secrets](secrets.md).
+A `project.nami` cannot add a binary cache, so a cloned repository cannot make your computer trust a new key ([Share builds](share-builds.md)). For tokens in `environment`, see [Secrets](secrets.md).

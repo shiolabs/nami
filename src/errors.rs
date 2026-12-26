@@ -313,7 +313,7 @@ pub const REASONS: &[(&str, Code, &str)] = &[
     ("unfree_blocked", Code::Denied, "A package that isn't free software, where the file says `unfree false`."),
     ("invalid_file", Code::InvalidFile, "A nami file has problems. `problems` lists each one in the shape of `nami check --json`. `fix` is the first one's."),
     ("invalid_value", Code::InvalidFile, "A nami file has a wrong value, a value of the wrong kind, or YAML that doesn't read."),
-    ("went_back", Code::Failed, "The change was made, then a service it started failed or the network went, so nami went back to the change before. `failed` names the services, `went_back_to` the change. The file is as written."),
+    ("went_back", Code::Failed, "The change was made, then a service it started failed or the network went, so nami went back to the change before. `failed` names the services, `went_back_to` the change. The file is unchanged."),
 ];
 
 /// The reason by the error's words, as one from the daemon is only text.

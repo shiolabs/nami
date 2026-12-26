@@ -1,9 +1,9 @@
 ---
 title: "Config repos and sets"
-description: "Keep the nami files for all your computers in one git repo, share what they have in common, and set up a new computer from it with one command."
+description: "One git repository for the nami files of several computers, with shared sets, pinned remote sets and validation."
 ---
 
-Your nami files are plain text, so they belong in git. One repo holds every computer: a folder for each, a folder inside it for each person, and `shared/` for what they have in common.
+A config repo is a git repository with the nami files of several computers: a folder per computer, a folder inside it per person, and `shared/` for common configuration.
 
 ```txt
 nami-config/
@@ -22,12 +22,12 @@ nami-config/
         └── home/        # your dotfiles on this computer alone
 ```
 
-Either file can be left out. On a distribution where nami doesn't manage the computer, `laptop/ada/user.nami` on its own is a fine repo.
+`system.nami` and `user.nami` are both optional. On a distribution where nami does not manage the computer, `laptop/ada/user.nami` alone is a valid repo.
 
-## Start a repo
+## Create a repo
 
 
-Make the repo in `~/.config/nami` (`git init` there), then move your user.nami into this computer's folder and link it back:
+Create the repo in `~/.config/nami` (run `git init` there), then move your `user.nami` into this computer's folder and link it:
 
 ```sh
 cd ~/.config/nami
@@ -36,15 +36,15 @@ mv user.nami $(hostname)/$USER/
 ln -s $(hostname)/$USER/user.nami user.nami
 ```
 
-If your file is `~/user.nami`, from an earlier nami, move that one instead: `mv ~/user.nami ~/.config/nami/$(hostname)/$USER/`.
+For a `~/user.nami` from an earlier nami, run `mv ~/user.nami ~/.config/nami/$(hostname)/$USER/` instead.
 
-nami keeps this computer's own files out of git, in `.git/info/exclude`: your secrets key `age.key`, and the link to your file at the top (`/user.nami*`). Back up `age.key` somewhere safe.
+nami excludes this computer's own files from git in `.git/info/exclude`: the secrets key `age.key`, and the link to your file (`/user.nami*`). Back up `age.key`.
 
-Your dotfiles go in `home/` next to your user.nami (`$(hostname)/$USER/home`), or in `shared/home/` for every computer.
+Dotfiles go in `home/` next to `user.nami` (`$(hostname)/$USER/home`), or in `shared/home/` for every computer.
 
 ## Share what your computers have in common
 
-A file builds on another by listing its path in `packages`. What it lists goes underneath, and the file itself wins:
+A file includes another by listing its path in `packages`. On a conflict, the including file wins:
 
 ```nami file="laptop/system.nami"
 from aur import google-chrome
@@ -73,11 +73,11 @@ user ada {
 }
 ```
 
-A file listed this way is a set. A set that isn't anyone's system.nami or user.nami can have any name, and starts `setup work {`. A set can list a set of its own, up to eight deep, but each file builds on one set at most, so it's always clear which one wins. Paths are read from the file they're written in.
+An included file is a set. A set that is not a `system.nami` or `user.nami` can have any name, and starts with `setup work {`. Sets nest up to eight levels. Each file includes at most one set, so precedence is unambiguous. Paths are relative to the file that contains them.
 
-## Share your dotfiles
+## Dotfiles
 
-Each nami file's `home/` folder mirrors your home, and every file in it is linked into place ([Keep a program's settings](program-settings.md)). A set's `home/` comes along with the set, so `shared/home/` is on every computer, and `laptop/ada/home/` on the laptop. When both have a file, the laptop's own is linked.
+Each nami file's `home/` folder mirrors your home, and every file in it is linked ([Dotfiles and program settings](program-settings.md)). A set includes its `home/`: `shared/home/` applies to every computer, `laptop/ada/home/` to the laptop. If both contain a file, the laptop's is linked.
 
 ```sh
 nami home adopt ~/.gitconfig                  # into shared/home/
@@ -86,21 +86,21 @@ nami home adopt --this-computer ~/.config/kitty/kitty.conf   # into laptop/ada/h
 
 A computer's `etc/` folder, next to its `system.nami`, mirrors `/etc`.
 
-Secrets in these files are sealed before git takes them in, and opened when git writes a file out ([Secrets in your settings files](program-settings.md#secrets-in-your-settings-files)). That setup is in each computer's `.git/`, so nothing about it is committed.
+Secrets in these files are sealed when git stages them and decrypted on checkout ([Secrets in settings files](program-settings.md#secrets-in-settings-files)). This is configured in each computer's `.git/` and is not committed.
 
-## See the whole file
+## Merged output
 
-`nami show --flat` prints a file merged with everything it lists, each line marked with the file it came from:
+`nami show --flat` prints a file merged with everything it includes, with the origin of each line:
 
 ```sh
 nami show --flat laptop/system.nami
 ```
 
-Lists are joined, blocks are merged key by key, and a single value such as `timezone` comes from the nearest file that sets it.
+Lists are joined, and blocks are merged by key. A single value such as `timezone` comes from the nearest file that sets it.
 
-## Build on someone else's set
+## Remote sets
 
-A set can live in anyone's git repo. List it by its address:
+A set can be included from any git repository:
 
 ```nami file="system.nami"
 from nixpkgs import htop
@@ -113,13 +113,13 @@ system laptop {
 }
 ```
 
-Every git address in nami has the form `repo[/path][@ref][#name]`, such as `github:alice/os/gaming.nami@v2` or `git+https://codeberg.org/bob/os.git#gaming.nami`. Private repos work over ssh or https, with git's own sign-in.
+A git address has the form `repo[/path][@ref][#name]`, such as `github:alice/os/gaming.nami@v2` or `git+https://codeberg.org/bob/os.git#gaming.nami`. Private repositories work over SSH or HTTPS, with git's own authentication.
 
-A set can change anything on the computer, so the first time nami reads one, it pins it to the commit it found, in `nami.lock`. Commit the lock with the file. Read a set before you use it.
+A set can change anything on the computer. Read it before you use it. On first use, nami pins it to its current commit in `nami.lock`. Commit the lock file with the nami file.
 
-## Move a layer to its newest commit
+## Update pinned commits
 
-`nami layers` lists the sets a file takes from git, each at its pinned commit:
+`nami layers` lists the remote sets of a file with their pinned commits:
 
 ```sh
 nami layers
@@ -129,7 +129,7 @@ nami layers
 github:alice/os/system.nami  1a2b3c4d5e6f  https://github.com/alice/os.git
 ```
 
-`nami layers --update` moves each pin to the newest commit:
+`nami layers --update` updates each pin to the newest commit:
 
 ```sh
 nami layers --update
@@ -145,37 +145,37 @@ nami layers --update
   }
 ```
 
-`nami apply --upgrade` moves them too, along with everything else. Nothing else moves a pin, so a pinned set also works offline.
+`nami apply --upgrade` updates them too, together with all packages. No other command moves a pin. A pinned set works offline.
 
 
 ## Set up a computer from the repo
 
-On a computer with nami, one command clones the repo into `~/.config/nami` and applies it:
+On a computer with nami, this clones the repo into `~/.config/nami` and applies it:
 
 ```sh
 nami apply github:ada/nami-config
 nami apply github:ada/nami-config/laptop@main    # a computer's folder, on a branch
 ```
 
-nami picks the folder named after this computer's hostname unless you name one. If you're an admin, that folder's `system.nami` becomes the computer's file. Your `<login>/user.nami` is linked as `~/.config/nami/user.nami` and applied. A user.nami of your own that's already there stays, and nami says so. To install nami and set up in one go, see [Install nami](install.md).
+Without a folder in the address, nami selects the one named after the computer's hostname. For an administrator, its `system.nami` becomes the computer's file. `<login>/user.nami` is linked as `~/.config/nami/user.nami` and applied. An existing `user.nami` is kept, and nami prints a message. To install nami and apply a repo in one step, see [Install nami](install.md).
 
-## Change and push
+## Commit and push
 
-From then on, nami goes by the files in the checkout, and `nami install` and `nami config` edit them there. Commit and push as usual:
+nami then uses the files in the checkout, and `nami install` and `nami config` edit them there. Commit and push:
 
 ```sh
 cd ~/.config/nami
 git add -A && git commit -m "laptop: add htop" && git push
 ```
 
-On your other computers, run `nami apply github:ada/nami-config` again to pull and apply what changed.
+On the other computers, `nami apply github:ada/nami-config` pulls and applies the changes.
 
-## Check the repo before you push
+## Validate the repo
 
-`nami check` reads every computer's and every person's file in the repo, and what they list:
+`nami check` validates every computer's and person's file in the repo, and the files they include:
 
 ```sh
 nami check ~/.config/nami
 ```
 
-It exits with 1 on an error, so CI can run it on each push. Passwords and tokens can go right in the files, sealed as `secret "..."` ([Secrets](secrets.md)).
+The exit code is `4` if there is an error, for use in CI. Passwords and tokens can be stored in the files, sealed as `secret "..."` ([Secrets](secrets.md)).

@@ -1,13 +1,13 @@
 ---
 title: "Agents"
-description: "Let an AI agent such as Claude install apps and change your setup, and ask before it changes the computer."
+description: "The nami skill, agent identification, permissions, required tries and change requests for AI agents."
 ---
 
-An agent works with nami the way you do: it runs `nami` as you. Your own setup, your user.nami, is yours to change, so the agent can change it too. The computer's file, `/etc/nami/system.nami`, takes an administrator's password, which stays with you. For that, the agent asks, and you decide.
+An AI agent runs `nami` as your account. It can change your `user.nami`. A change to `/etc/nami/system.nami` requires an administrator's password, so the agent submits a proposal for an administrator to approve.
 
-## Give your agent nami's skill
+## Install the skill
 
-nami's skill tells an agent how to use nami: look first, change only your user.nami, and propose changes to the computer instead of using `sudo`. It's an [Agent Skill](https://agentskills.io), a `SKILL.md` file that agents read when a task needs it.
+nami's skill is an [Agent Skill](https://agentskills.io): a `SKILL.md` file that agents read when a task needs it. It instructs the agent to inspect the setup first, change only your `user.nami` and propose changes to the computer instead of using `sudo`.
 
 ```sh
 nami skill install
@@ -17,54 +17,56 @@ nami skill install
 ✓ nami's skill installed: /home/ada/.claude/skills/nami/SKILL.md
 ```
 
-Claude Code reads it the next time it starts. Run the command again after you update nami to bring the skill up to date with it.
+Claude Code loads the skill at its next start. After an update of nami, run the command again to update the skill.
 
 
-For another agent, put the skill in that agent's skills folder, or give it the text:
+For other agents, write the skill to the agent's skills folder, or print its text:
 
 ```sh
 nami skill install --dir ~/.agents/skills   # writes ~/.agents/skills/nami/SKILL.md
 nami skill show                              # prints it
 ```
 
-## What the skill tells the agent
+## Commands in the skill
 
-| Task | What the agent runs |
+| Task | Commands |
 |---|---|
 | Find apps and tools | `nami search`, `nami info` |
-| Read your file or the computer's, find mistakes | `nami config get`, `nami show`, `nami check` |
-| See the whole computer at once | `nami state` |
-| Look back at changes | `nami history`, `nami diff`, `nami why` |
+| Read and validate your file or the computer's | `nami config get`, `nami show`, `nami check` |
+| Read the state of the whole computer | `nami state` |
+| Read the history | `nami history`, `nami diff`, `nami why` |
 | Install or remove your apps | `nami install --user`, `nami remove --user` |
-| Change your setup, apply it, go back | `nami config --user`, `nami apply --user`, `nami undo --user` |
+| Edit your setup, apply it, roll back | `nami config --user`, `nami apply --user`, `nami undo --user` |
 | Plan a change, try it, apply that plan | `nami apply --plan`, `nami apply --try`, `nami apply --plan-hash` |
-| Give a project its tools | `nami config --file project.nami`, `nami run` |
-| Ask to change `system.nami`, then see the decision | `nami propose`, `nami proposals show` |
+| Add tools to a project | `nami config --file project.nami`, `nami run` |
+| Propose a change to `system.nami`, then read the decision | `nami propose`, `nami proposals show` |
 
-The agent sets `NAMI_NONINTERACTIVE=1`, so nami never waits for an answer and no password box comes up. It sets `NAMI_AGENT` and `NAMI_AGENT_SESSION`, so each change says who made it. It reads nami's `--json` output and its [error codes](scripts-and-agents.md#handle-errors).
+The skill has the agent set `NAMI_NONINTERACTIVE=1`, which disables prompts and password dialogs, and `NAMI_AGENT` and `NAMI_AGENT_SESSION`, which record the author of each change. The agent reads nami's `--json` output and its [error codes](scripts-and-agents.md#handle-errors).
 
-Changes to your own file need no approval. Each apply is a [change](changes.md) you can undo. With `--user`, an install never reaches `system.nami`: what would go there, such as Docker, is refused with the `nami propose` command that asks for it.
+Changes to your own file need no approval. Each apply creates a [generation](changes.md) (`change` in nami's output) that you can undo. With `--user`, an install never changes `system.nami`: a package that belongs there, such as Docker, is refused with the `nami propose` command that requests it.
 
-## Say which agent it is
+## Agent identification
 
-nami treats a run as an agent's when its environment says so. The agent's harness sets these, and nami's skill tells the agent to set them:
+nami identifies an agent by environment variables, set by the agent's harness or by the agent as the skill instructs:
 
-| Variable | What it says |
+| Variable | Value |
 |---|---|
-| `NAMI_AGENT` | The agent's name, like `claude-code`. `NAMI_AGENT=none` says a person runs nami. |
-| `NAMI_AGENT_SESSION` | The conversation or session: an id or a URL. Optional. |
-| `NAMI_WHY` | Why, in a sentence. Optional. `--why "..."` on `nami apply`, `install` and `remove` says the same. |
+| `NAMI_AGENT` | The agent's name, such as `claude-code`. `none` marks the run as a person's. |
+| `NAMI_AGENT_SESSION` | The session's id or URL. Optional. |
+| `NAMI_WHY` | The reason, in one sentence. Optional. Equivalent to `--why "..."` on `nami apply`, `install` and `remove`. |
 
-Without `NAMI_AGENT`, nami knows two agents by what their harnesses document:
+Without `NAMI_AGENT`, nami detects two agents by the variables their harnesses document:
 
-- **Claude Code** sets `CLAUDE_CODE_CHILD_SESSION=1` in the commands it runs. nami reads it as `claude-code`. Its session id comes from `CLAUDE_CODE_BRIDGE_SESSION_ID` or `CLAUDE_CODE_REMOTE_SESSION_ID` when one is set. `CLAUDECODE=1` alone doesn't count: an editor's terminal sets it too, where a person types.
-- **Gemini CLI** sets `GEMINI_CLI=1`. nami reads it as `gemini-cli`.
+| Agent | Variable | Name |
+|---|---|---|
+| Claude Code | `CLAUDE_CODE_CHILD_SESSION=1`. The session id is read from `CLAUDE_CODE_BRIDGE_SESSION_ID` or `CLAUDE_CODE_REMOTE_SESSION_ID`, if set. | `claude-code` |
+| Gemini CLI | `GEMINI_CLI=1` | `gemini-cli` |
 
-Other agents set `NAMI_AGENT` themselves.
+`CLAUDECODE=1` alone is ignored, because an editor's terminal also sets it for a person. Other agents must set `NAMI_AGENT`.
 
 ## What an agent may change
 
-nami checks an agent's change before making it. What an agent may do without a person is in a file of its own:
+`agents.nami` defines what an agent may do without a person. nami checks each change against it before making the change.
 
 ```nami file="~/.config/nami/agents.nami"
 agents {
@@ -83,37 +85,37 @@ agents {
 }
 ```
 
-| Key | What it says | Without it |
+| Key | Definition | Default |
 |---|---|---|
-| `allow` | What an agent may do without a person. | `install`, `remove`, `settings`, `files` |
-| `sources` | Where an agent may install packages from. | `nixpkgs`, `flathub`, `cask`, `formula`, `appstore` |
-| `max-download` | The most one change may download from binary caches, unpacked. `none` for no limit. | `4 GB` |
-| `try-first` | An agent's apply needs a passing [try](scripts-and-agents.md#try-a-plan) of the same plan. | `false` |
+| `allow` | Permitted actions. | `install`, `remove`, `settings`, `files` |
+| `sources` | Permitted package sources. | `nixpkgs`, `flathub`, `cask`, `formula`, `appstore` |
+| `max-download` | The maximum download from binary caches per change, measured unpacked. `none` removes the limit. | `4 GB` |
+| `try-first` | Requires a passing [try](scripts-and-agents.md#try-a-plan) of the same plan before an agent's apply. | `false` |
 
-What `allow` can list:
+Values of `allow`:
 
-| Word | What it lets an agent do |
+| Value | Permits |
 |---|---|
-| `install` | Add packages. |
-| `remove` | Take packages out. |
-| `settings` | Change settings: environment, aliases, shell, desktop settings, a package's setup. |
-| `files` | Add or take out files nami links into place (`home/`, `files`). |
-| `services` | Add, change or take out services. |
-| `system` | Change `system.nami`, the computer's file. Only `/etc/nami/agents.nami` can allow it. |
-| `unfree` | Install software that isn't free software. |
-| `setuid` | Add a program that runs as root for whoever starts it. |
-| `login` | Change login (PAM) rules. |
+| `install` | Adding packages. |
+| `remove` | Removing packages. |
+| `settings` | Changing settings: environment, aliases, shell, desktop settings, a package's configuration. |
+| `files` | Adding or removing managed files (`home/`, `files`). |
+| `services` | Adding, changing or removing services. |
+| `system` | Changing `system.nami`. Only `/etc/nami/agents.nami` can permit it. |
+| `unfree` | Installing unfree software. |
+| `setuid` | Adding a program that runs as root for any user who starts it. |
+| `login` | Changing login (PAM) rules. |
 
-`sources` takes `nixpkgs`, `flathub`, `cask`, `formula`, `appstore`, `aur`, `github` (community packages), `folder` (a package folder on this computer), `bundle`, and each registry: `pypi`, `npm`, `crates` and the rest.
+Values of `sources`: `nixpkgs`, `flathub`, `cask`, `formula`, `appstore`, `aur`, `github` (community packages), `folder` (a local package folder), `bundle`, and each registry (`pypi`, `npm`, `crates` and the others).
 
-Two files hold the rules:
+| File | Owner | Applies to |
+|---|---|---|
+| `~/.config/nami/agents.nami` | You | Your `user.nami`. |
+| `/etc/nami/agents.nami` | Administrators | `system.nami`, and the `user.nami` of any account without its own `agents.nami`. |
 
-- `~/.config/nami/agents.nami` is yours. It decides for your own setup.
-- `/etc/nami/agents.nami` is an administrator's. It decides for the computer's file. It also decides for your setup while you have no file of your own.
+With neither file, the defaults apply: an agent may change `user.nami` from the five default sources. It may not change `system.nami` or add services, setuid programs, login rules or unfree software. `nami check ~/.config/nami/agents.nami` reports errors by line.
 
-With neither file, an agent may change your own setup from the five sources above. It never changes `system.nami` or adds services, a setuid program, login rules or software that isn't free. `nami check ~/.config/nami/agents.nami` finds mistakes in the file, by line.
-
-nami refuses a change the rules don't allow and changes nothing. The error's code is `needs_person`, and its hint says what to ask:
+A change that the rules do not permit is refused, and nothing changes. The error code is `needs_person`, and the hint states what to ask:
 
 ```sh
 NAMI_AGENT=claude-code nami install --user --json spotify
@@ -123,11 +125,11 @@ NAMI_AGENT=claude-code nami install --user --json spotify
 {"error": {"code": "needs_person", "message": "claude-code may not do this without a person: install software that isn't free (spotify). Nothing was changed", "hint": "Ask the person to make the change, or to allow it with `allow` or `sources` in /home/ada/.config/nami/agents.nami (there's none: nami's defaults)."}}
 ```
 
-The exit code is `77`. For the computer's file, the hint names `nami propose`: the agent asks, and an administrator decides.
+The exit code is `77`. For `system.nami`, the hint names `nami propose`.
 
-## Try before it applies
+## Required tries
 
-With `try-first true`, an agent applies only a plan it tried. `nami apply --try` builds the plan and runs its checks in a scratch profile and home. Your own profile, home, services and history stay the same. An apply without a passing try of that plan fails with `needs_try` and changes nothing:
+With `try-first true`, an agent can apply only a plan that passed a try. `nami apply --try` builds the plan and runs its checks in a scratch profile and home. Your profile, home, services and history are unchanged. An apply without a passing try fails with `needs_try` and changes nothing:
 
 ```sh
 NAMI_AGENT=test nami apply --plan-hash 0eae7dbf83ee --json
@@ -137,13 +139,13 @@ NAMI_AGENT=test nami apply --plan-hash 0eae7dbf83ee --json
 {"error": {"code": "denied", "fix": {"command": "nami apply --try --plan-hash 0eae7dbf83eee7c099881ee68d496f65e5312931f1ae0491130280e3de73fcaa --json", "description": "Try the plan; apply it if it passes"}, "hash": "0eae7dbf83eee7c099881ee68d496f65e5312931f1ae0491130280e3de73fcaa", "hint": "Try it: `nami apply --try --plan-hash 0eae7dbf83eee7c099881ee68d496f65e5312931f1ae0491130280e3de73fcaa`. If it passes, apply it again.", "message": "plan 0eae7dbf83ee hasn't been tried, and test's rules ask for one (try-first true in /home/ada/.config/nami/agents.nami); nothing was changed", "reason": "needs_try"}}
 ```
 
-The fix runs the try. When it passes, the same apply goes ahead. When a check fails, the apply fails with `try_failed`, and `failed` names the checks. An agent's `nami install` and `nami remove` need a try too: the agent makes the change with `nami config`, then plans it, tries it and applies the hash. `try-first` holds for agents only.
+`fix.command` runs the try. If it passes, repeat the apply. If a check fails, the apply fails with `try_failed`, and `failed` lists the checks. `nami install` and `nami remove` also need a try: the agent edits the file with `nami config`, then plans, tries and applies the hash. `try-first` applies to agents only.
 
-The rules hold for an agent that says who it is. An agent runs as you, with your rights, so they aren't a lock. `sudo` clears the environment: under `sudo`, nami sees a person.
+These rules are not a security boundary. They depend on the agent identifying itself, and an agent runs with your account's rights. `sudo` clears the environment, so a run under `sudo` counts as a person's.
 
-## Who made each change
+## Change records
 
-Each change records who made it: you, or the agent with its session and reason. `nami history` shows an agent's change on a line under it:
+Each generation records its author: you, or the agent with its session and reason. `nami history` prints an agent's record on a separate line:
 
 ```text
 ● 14  2 minutes ago  + ripgrep  · in use
@@ -151,9 +153,9 @@ Each change records who made it: you, or the agent with its session and reason. 
   13  yesterday      + htop
 ```
 
-`nami history --json` has the same in each change's `by`: `agent`, `person`, `session` and `why`. Changes from before nami kept this have no `by`.
+`nami history --json` has the same data in `by`: `agent`, `person`, `session` and `why`. Generations older than this feature have no `by`.
 
-`nami why` says what put a package, a file or a service there. It names the line in the file, the package folders and sets that list that file, and the change that added it:
+`nami why` prints the origin of a package, a file or a service: the line in the file, the package folders and sets that include that file and the generation that added it.
 
 ```sh
 nami why ripgrep
@@ -172,11 +174,11 @@ nami why docker.socket       # a service
 nami why ripgrep --json      # {"what", "found": [{"kind", "file", "line", "text", "via", "change"}]}
 ```
 
-It looks in your user.nami and the computer's system.nami. `--user` or `--system` looks in one.
+It searches your `user.nami` and `system.nami`. `--user` or `--system` limits it to one.
 
-## When the agent asks to change the computer
+## Propose a system change
 
-Apps for everyone, services, drivers, the firewall and the people on the computer are in `system.nami`. The agent proposes a change, with a reason:
+Apps for all users, services, drivers, the firewall and accounts are defined in `system.nami`. `nami propose` submits a change to it, with a reason:
 
 ```sh
 nami propose '[
@@ -196,11 +198,11 @@ Review it in Settings, or:
   nami proposals show 3f9c2a71
 ```
 
-`--by` is the name you see. In Claude Code, it's Claude without `--by`.
+`--by` sets the displayed name. In Claude Code, it defaults to Claude.
 
-nami checks the change first, as `nami check` does, and refuses one that leaves a mistake in the file. Nothing changes yet.
+nami validates the proposal with the checks of `nami check`, and refuses one that leaves an error in the file. A proposal does not change the file.
 
-`nami proposals show 3f9c2a71` gives the reason, the change in words, and the lines it changes:
+`nami proposals show 3f9c2a71` prints the reason, a description of the change and its diff:
 
 ```nami file="/etc/nami/system.nami" diff
 - from nixpkgs import firefox
@@ -220,9 +222,9 @@ nami checks the change first, as `nami check` does, and refuses one that leaves 
   }
 ```
 
-`nami proposals apply` asks for an administrator's password, then changes the file and applies it. `nami proposals reject` discards the request. Either way, the agent is told.
+`nami proposals apply` asks for an administrator's password, then changes the file and applies it. `nami proposals reject` discards the request. The agent receives the decision in both cases.
 
-## Decide in a terminal
+## Review proposals
 
 ```sh
 nami proposals list            # what's waiting
@@ -231,7 +233,7 @@ nami proposals apply 3f9c2a71  # asks for the password, then applies
 nami proposals reject 3f9c2a71
 ```
 
-An agent that wants the answer before going on adds `--wait`, and gets it as JSON:
+With `--wait`, `nami propose` waits for the decision and prints it as JSON:
 
 ```sh
 nami propose '{"add": {"path": ["packages"], "value": "docker"}}' \
@@ -242,12 +244,12 @@ nami propose '{"add": {"path": ["packages"], "value": "docker"}}' \
 {"id": "3f9c2a71", "status": "applied", "by": "Claude", "message": "system.nami was changed and applied."}
 ```
 
-The status is `applied`, `rejected`, `stale`, `failed`, or `pending` if `--timeout` ran out first.
+`status` is `applied`, `rejected`, `stale` or `failed`, or `pending` if `--timeout` expired first.
 
-## What keeps it safe
+## Proposal security
 
-- **Only you approve.** A request is only a note in your `~/.local/state/nami/proposals`. Applying it asks for an administrator's password.
-- **It's checked twice.** At apply time, nami checks the change again, against the file at that moment.
-- **Stale requests are refused.** If `system.nami` changed after the agent asked, Apply refuses: "system.nami changed since Claude asked: nothing was changed. Ask for the change again."
-- **No secrets.** A request can't carry a secret. Add one yourself, as in [Secrets](secrets.md).
-- **You apply what you saw.** If the request changes after you looked at it, nami refuses it.
+- **Approval.** A proposal is a file in `~/.local/state/nami/proposals`. Applying it requires an administrator's password.
+- **Validation.** nami validates the change again when it is applied, against the current file.
+- **Stale proposals.** If `system.nami` changed after the request, Apply refuses it: "system.nami changed since Claude asked: nothing was changed. Ask for the change again."
+- **Secrets.** A proposal cannot contain a secret. Add secrets yourself ([Secrets](secrets.md)).
+- **Integrity.** If the request changes after it was displayed, nami refuses it.

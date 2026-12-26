@@ -1,11 +1,11 @@
 ---
 title: "Scripts and agents"
-description: "Read nami's output as JSON, handle its errors by code, and run it with nobody to answer questions."
+description: "JSON output, plans, error codes, exit codes and non-interactive mode."
 ---
 
-## Get JSON
+## JSON output
 
-Add `--json` to any command whose output a program reads. It prints one JSON value on stdout, and nothing else there.
+`--json` prints one JSON value on stdout and nothing else.
 
 ```sh
 nami search ripgrep --json        # [{"attr": "ripgrep", "version": "16.0.0", ...}]
@@ -19,13 +19,13 @@ nami apply --plan --json          # what an apply would do, with the plan's hash
 nami apply --try --json           # the plan's checks, run in a scratch place
 ```
 
-Commands that only change something, such as `install`, `remove`, `apply`, `undo` and `update`, print `{"ok": true}` when they're done. What they say along the way goes to stderr.
+Commands that only make a change, such as `install`, `remove`, `apply`, `undo` and `update`, print `{"ok": true}` on success. Progress messages go to stderr.
 
-Most other commands take `--json` too: `nami <command> --help` says so.
+Most other commands accept `--json`. `nami <command> --help` lists it where supported.
 
-### The whole computer
+### System state
 
-`nami state --json` joins what the others say into one document: both setups, and what's installed from outside nami.
+`nami state --json` prints one document with both scopes and the programs installed outside nami.
 
 ```json
 {
@@ -55,24 +55,24 @@ Most other commands take `--json` too: `nami <command> --help` says so.
 }
 ```
 
-| Key | What it says |
+| Key | Value |
 |---|---|
-| `system`, `user` | A setup, or `null` when there's none. Run with `sudo`, there's no `user`. |
-| `pending` | The file has changes that aren't applied yet. |
-| `change`, `made`, `by` | The change in use, when it was made (seconds since 1970) and who made it. |
-| `services[].state` | As systemd says now: `active`, `failed`, `inactive`. |
-| `files[].changed` | An `/etc` file of nami's that was edited by hand since. |
-| `outside` | Programs installed without nami: by `apt`, `pip`, `pipx`, `uv`, `npm`, `cargo` or `brew`. `entries` is what installs each with nami, empty when nami's sources don't have it. [`nami adopt`](changes.md#bring-in-programs-installed-outside-nami) brings them in. |
+| `system`, `user` | The state of a scope, or `null` if it has none. Under `sudo`, `user` is absent. |
+| `pending` | The file has unapplied edits. |
+| `change`, `made`, `by` | The current generation (`change` in nami's output), its creation time in Unix seconds, and its author. |
+| `services[].state` | The current systemd state: `active`, `failed`, `inactive`. |
+| `files[].changed` | The managed `/etc` file was edited by hand. |
+| `outside` | Programs installed by `apt`, `pip`, `pipx`, `uv`, `npm`, `cargo` or `brew`. `entries` lists the nami packages that replace each one, and is empty if no source has it. [`nami adopt`](changes.md#adopt-programs-installed-outside-nami) installs them. |
 
-## Plan, then apply
+## Plans
 
-An agent changes a computer in five steps. Each step's output is data.
+A plan is the computed result of an apply, identified by a hash.
 
-1. `nami apply --plan --json` makes the plan. Nothing changes.
-2. Read it: `packages`, `effects` and `warnings`. Tell the person what it does.
-3. `nami apply --try --plan-hash <hash> --json` builds the plan and runs its checks in a scratch place. Nothing changes. See [Try a plan](#try-a-plan).
-4. `nami apply --plan-hash <hash> --tried --json` applies that plan, and only that plan. With `--tried`, only if its try passed.
-5. `nami history --json` shows the change it made. `nami why <package> --json` says what put it there. `nami undo` takes it back.
+1. `nami apply --plan --json` computes the plan. Nothing changes.
+2. Read `packages`, `effects` and `warnings`. Report them to the person.
+3. `nami apply --try --plan-hash <hash> --json` builds the plan and runs its checks in a scratch directory. Nothing changes. See [Try a plan](#try-a-plan).
+4. `nami apply --plan-hash <hash> --tried --json` applies only the plan with that hash. `--tried` also requires a passing try.
+5. `nami history --json` lists the new generation. `nami why <package> --json` prints the origin of a package. `nami undo` reverts the generation.
 
 ```sh
 export NAMI_NONINTERACTIVE=1
@@ -137,21 +137,21 @@ nami history --json
 }
 ```
 
-| Field | What it holds |
+| Field | Value |
 |---|---|
-| `file`, `scope` | The file it applies, and whose it is: `user` or `system`. |
-| `changes` | Whether applying it changes anything. |
-| `hash` | What `--plan-hash` takes. Its first 12 characters are enough. |
-| `packages` | `add`, `remove` and `change`. Each has its `entry` as the file lists it, its store `name`, its `version` (`from` and `to` for a change), its `source` and the `file` that lists it. |
-| `downloads` | How many store paths it downloads, and their size unpacked in `bytes`. |
-| `builds` | The store paths no binary cache has. They're built on this computer. |
-| `services` | Each step for the services: `start web.service`, `write /etc/systemd/system/web.service`. |
-| `files` | The files in /etc it writes or removes. |
-| `effects` | What the files and the new packages set up: units, files with their modes and owners, shell lines, groups, setuid programs, login rules. Each has its `kind`, the `file` and `package` it comes from, and nami's `text` for it. |
-| `warnings` | What it leaves out, each in the shape `nami check --json` uses. |
-| `inputs` | What the hash covers besides the steps: each file read, nami.lock, the catalog and what's installed now. |
+| `file`, `scope` | The file to apply, and its scope: `user` or `system`. |
+| `changes` | Whether applying the plan changes anything. |
+| `hash` | The argument of `--plan-hash`. The first 12 characters are enough. |
+| `packages` | `add`, `remove` and `change`. Each item has its `entry` in the file, its store `name`, its `version` (`from` and `to` for a change), its `source` and the `file` that lists it. |
+| `downloads` | The number of store paths to download, and their unpacked size in `bytes`. |
+| `builds` | Store paths that no binary cache has. They are built locally. |
+| `services` | Service steps: `start web.service`, `write /etc/systemd/system/web.service`. |
+| `files` | Files in `/etc` to write or remove. |
+| `effects` | What the files and the new packages configure: units, files with modes and owners, shell lines, groups, setuid programs, login rules. Each item has a `kind`, its `file` and `package` of origin, and a `text`. |
+| `warnings` | What the plan leaves out, in the format of `nami check --json`. |
+| `inputs` | The other inputs of the hash: each file read, `nami.lock`, the catalog and the installed packages. |
 
-The hash covers everything that decides the change: the files' text, nami.lock, the catalog, what's installed, the store paths it installs, the services' steps and the effects. Downloads and builds aren't in it. When any of the rest changes, `--plan-hash` changes nothing and fails with `plan_changed`:
+The hash covers the files' text, `nami.lock`, the catalog, the installed packages, the store paths to install, the service steps and the effects. It does not cover downloads and builds. If a covered input changes, `--plan-hash` changes nothing and fails with `plan_changed`:
 
 ```json
 {
@@ -173,27 +173,25 @@ The hash covers everything that decides the change: the files' text, nami.lock, 
 }
 ```
 
-For the computer's file, add `--system`: `nami apply --system --plan --json`, then `nami apply --system --plan-hash <hash>`. An administrator runs both through nami's daemon, without sudo. On namiOS, `--plan` covers each person's user.nami. The system's file there is the whole system: `--dry-run` shows what changes.
+For `system.nami`, add `--system`: `nami apply --system --plan --json`, then `nami apply --system --plan-hash <hash>`. An administrator runs both through nami's daemon, without `sudo`. On namiOS, `--plan` covers each person's `user.nami` only. `system.nami` defines the whole system there: use `--dry-run`.
 
 ## Try a plan
 
-`nami apply --try` proves a change works before it touches your setup. It makes the plan and fetches or builds its packages into nami's store. Store paths are named by their content, so having them changes nothing. Then it puts the result together in a scratch place in nami's cache:
+`nami apply --try` computes the plan and downloads or builds its packages into the store. Store paths are content-addressed, so adding them changes no profile. The result is assembled in a scratch directory in nami's cache:
 
-- a scratch profile, with the programs of every package the result has
-- a scratch home, with a copy of only the files the plan writes
+- a scratch profile with the programs of every package in the result
+- a scratch home with copies of only the files the plan writes
 
-It runs the plan's checks there, then deletes the scratch place. Your profile, home, services and history stay the same. With `--plan-hash`, it tries only the plan with that hash, and fails with `plan_changed` otherwise.
+The plan's checks run there, then the scratch directory is deleted. Your profile, home, services and history are unchanged. With `--plan-hash`, only the plan with that hash is tried. Any other plan fails with `plan_changed`.
 
-The checks:
-
-| Kind | What's checked |
+| Check | Condition |
 |---|---|
-| `program` | Each new or changed package's program starts with `--version`, then `--help`, without a missing library. Its main program, else the one of its name, else its first three. |
-| `package` | Each check in the package's `checks.nami`: its folder's, its community repo's, or nami's own for a catalog name. Its `run` output must match `expect`. |
-| `unit` | Each new or changed unit file passes `systemd-analyze verify` (`--user` for yours), where systemd-analyze is installed. |
-| `file` | Each file the plan writes reads in its format: JSON, TOML, YAML, KDL, or shell (`bash -n`). Files in /etc too. |
+| `program` | A program of each new or changed package starts with `--version`, else `--help`, without a missing library. The program is the package's main program, else the one with the package's name, else its first three. |
+| `package` | Each check in the package's `checks.nami` passes: the command's output matches `expect`. The file is read from the package's folder, its community repository or, for a catalog name, nami. |
+| `unit` | Each new or changed unit file passes `systemd-analyze verify` (`--user` for user units), if systemd-analyze is installed. |
+| `file` | Each file the plan writes, including in `/etc`, parses in its format: JSON, TOML, YAML, KDL, or shell (`bash -n`). |
 
-With bubblewrap, the checks run in its sandbox: no network, the store read-only, the scratch profile first on `PATH`, the scratch home as `HOME`. Where user namespaces are turned off, they run in the scratch place without it. `ran_in` says which: `sandbox` or `scratch`.
+With bubblewrap, checks run in a sandbox: no network, a read-only store, the scratch profile first on `PATH` and the scratch home as `HOME`. If user namespaces are disabled, they run in the scratch directory without a sandbox. `ran_in` is `sandbox` or `scratch`.
 
 ```sh
 nami apply --try --plan-hash 8a4f8e8623e0 --json
@@ -221,15 +219,15 @@ nami apply --try --plan-hash 8a4f8e8623e0 --json
 }
 ```
 
-| Field | What it holds |
+| Field | Value |
 |---|---|
-| `hash` | The plan it tried: what `--plan-hash` takes. |
-| `file`, `scope` | The file, and whose it is: `user` or `system`. |
-| `passed` | Every check passed. |
+| `hash` | The hash of the plan. |
+| `file`, `scope` | The file, and its scope: `user` or `system`. |
+| `passed` | Whether every check passed. |
 | `ran_in` | `sandbox` or `scratch`. |
-| `checks` | Each check: its `kind`, `name`, the `package` or `file` it's for, the `command` and `expect`, `passed`, and `output`: what it printed (at most 300 characters), or why it failed. |
-| `not_tried` | What the plan does that a try can't check, each with `what` and `why`. |
-| `at` | When it ran, in seconds since 1970. |
+| `checks` | Each check: `kind`, `name`, its `package` or `file`, `command`, `expect`, `passed` and `output` (the output, at most 300 characters, or the reason for failure). |
+| `not_tried` | Parts of the plan that a try cannot check, each with `what` and `why`. |
+| `at` | The time of the try, in Unix seconds. |
 
 A failed try exits with `1`:
 
@@ -259,22 +257,22 @@ nami apply --try --json
 }
 ```
 
-A try leaves out what it can't do without changing the computer. Each is in `not_tried`, never counted as passed:
+`not_tried` lists what cannot be checked without changing the computer. These items never count as passed:
 
 - starting, stopping or writing a service
-- writing a file in /etc (its content is still read in its format)
-- groups, and settings that take effect as the change applies
-- packages from Flathub, Homebrew casks and formulae, the App Store and bundles: they install only as the change applies
-- the checks of a package that sets up the computer (services, files, groups): they need a computer it has set up
-- a home file with a secret, and a file in a format nami doesn't read
+- writing a file in `/etc` (its format is still checked)
+- groups, and settings that take effect during the apply
+- packages from Flathub, Homebrew casks and formulae, the App Store and bundles, which install only during the apply
+- the checks of a package that configures the computer (services, files, groups), which need a configured computer
+- a home file with a secret, and a file in a format nami does not parse
 
-For the computer's file, add `--system`: `nami apply --system --try --json`. Its packages, their checks and its files' formats are tried the same way. Its services and /etc steps are in `not_tried`.
+For `system.nami`, use `nami apply --system --try --json`. Packages, package checks and file formats are tried in the same way. Service and `/etc` steps are listed in `not_tried`.
 
-Each try is kept beside the plans, by the plan's hash. `nami apply --plan-hash <hash> --tried` applies only if the try of that plan passed. Else nothing changes and it fails with `needs_try`, or with `try_failed` and the checks in `failed`. With `try-first true` in [agents.nami](agents.md#try-before-it-applies), every apply by an agent needs a passing try.
+The result of each try is stored by plan hash. `nami apply --plan-hash <hash> --tried` applies only if the try of that plan passed. Otherwise nothing changes and it fails with `needs_try`, or with `try_failed` and the failed checks in `failed`. With `try-first true` in [agents.nami](agents.md#required-tries), every apply by an agent needs a passing try.
 
 ## Handle errors
 
-With `--json`, a command that fails prints an error object on stdout. Its plain message goes to stderr:
+With `--json`, a failed command prints an error object on stdout and a plain message on stderr:
 
 ```json
 {
@@ -305,7 +303,7 @@ With `--json`, a command that fails prints an error object on stdout. Its plain 
 }
 ```
 
-When the rules for agents don't allow a change, the agent gets `needs_person`. The fix is what to ask the person:
+A change that the agent rules do not allow fails with `needs_person`. `fix.ask` is the question for the person:
 
 ```json
 {
@@ -322,21 +320,21 @@ When the rules for agents don't allow a change, the agent gets `needs_person`. T
 }
 ```
 
-| Field | What it holds |
+| Field | Value |
 |---|---|
-| `code` | The kind of failure. Match on it. |
-| `reason` | Which failure of that kind it is, when nami knows. |
-| `message` | For people. It may change. |
-| `hint` | What to do, when there's something to suggest. |
-| `file`, `line`, `pointer` | Where a problem in a nami file is. `pointer` is a JSON Pointer into the file: `/packages/3`. |
-| `fix` | A fix nami knows: `description`, and the `command` that makes it. A fix that edits a file also has the `file` and the `patch`, the edit `nami config json` takes. |
-| `choices` | More than one fix: pick one, or ask the person. `fix` is the first. |
+| `code` | The class of failure. Match on this field. |
+| `reason` | The specific failure, if known. |
+| `message` | Text for people. It may change between versions. |
+| `hint` | A suggested action, if there is one. |
+| `file`, `line`, `pointer` | The location of a problem in a nami file. `pointer` is a JSON Pointer: `/packages/3`. |
+| `fix` | A known fix: a `description` and its `command`. A fix that edits a file also has the `file` and the `patch`, in the format of `nami config json`. |
+| `choices` | Alternative fixes. Choose one, or ask the person. `fix` is the first. |
 | `problems` | Every problem in the file, for `invalid_file`. |
-| `changed` | What changed since the plan, for `plan_changed`. |
+| `changed` | The differences from the plan, for `plan_changed`. |
 | `hash` | The plan's hash, for `plan_changed`, `needs_try` and `try_failed`. |
-| `failed` | The checks that failed, for `try_failed`. |
+| `failed` | The failed checks, for `try_failed`. |
 
-The codes stay the same from one nami to the next:
+Codes are stable across versions:
 
 | Code | What happened |
 |---|---|
@@ -353,7 +351,7 @@ The codes stay the same from one nami to the next:
 | `unsupported` | Not on this computer: no hardware for it, or not namiOS. |
 | `failed` | Anything else. |
 
-The reasons stay the same too:
+Reasons are stable across versions:
 
 | Reason | Code | What happened | The fix |
 |---|---|---|---|
@@ -369,9 +367,9 @@ The reasons stay the same too:
 | `unfree_blocked` | `denied` | A package that isn't free software, where the file says `unfree false`. | The edit that takes it out, or the one that takes out `unfree false`. |
 | `invalid_file` | `invalid_file` | A nami file has problems. | The first problem's fix. |
 | `invalid_value` | `invalid_file` | A wrong value, a value of the wrong kind, or a file that doesn't read. | None. `hint` says what's expected. |
-| `went_back` | `failed` | The change was made, then a service it started failed or the network went, so nami went back to the change before. `failed` names the services, `went_back_to` the change. The file is as written. | None. Read the service's log, fix the file, apply again. |
+| `went_back` | `failed` | The change was made, then a service it started failed or the network went, so nami went back to the change before. `failed` names the services, `went_back_to` the change. The file is unchanged. | None. Read the service's log, fix the file, apply again. |
 
-The exit code says the same, with or without `--json`:
+The exit code corresponds to the error code, with or without `--json`:
 
 | Exit code | Code |
 |---|---|
@@ -390,7 +388,7 @@ The exit code says the same, with or without `--json`:
 
 ## Check a file
 
-`nami check --json` lists a file's problems. Each has the fields the app reads (`line`, `column`, `severity`, `message`, `hint`), and the `reason`, `file`, `pointer`, `fix` and `choices` an error has:
+`nami check --json <file>` prints an array of problems. Each has `line`, `column`, `severity`, `message` and `hint`, plus the `reason`, `file`, `pointer`, `fix` and `choices` of an error object:
 
 ```json
 [
@@ -465,11 +463,11 @@ The exit code says the same, with or without `--json`:
 ]
 ```
 
-The diagnostics' reasons are `unknown_package`, `unknown_key`, `unfree_blocked` and `invalid_value` for errors, `warning` and `note` for the rest. Run `fix.command`, or pass `fix.patch` to `nami config --file <file> json`. The edit keeps the file's comments.
+For errors, `reason` is `unknown_package`, `unknown_key`, `unfree_blocked` or `invalid_value`. For other severities, it is `warning` or `note`. To apply a fix, run `fix.command` or pass `fix.patch` to `nami config --file <file> json`. The edit preserves comments.
 
-## Run with nobody to answer
+## Non-interactive mode
 
-Set `NAMI_NONINTERACTIVE=1` and nothing waits for an answer, in the terminal or in a window. A command that would ask fails with `needs_input`, and its hint names the flag that answers it:
+`NAMI_NONINTERACTIVE=1` disables all prompts, in the terminal and in windows. A command that needs an answer fails with `needs_input`. Its hint names the flag that supplies the answer:
 
 ```sh
 export NAMI_NONINTERACTIVE=1
@@ -477,13 +475,11 @@ nami report                       # needs_input: pass --message "..."
 nami report --message "It froze"  # needs_input: pass --yes
 ```
 
-Without a terminal, nami asks no questions there either, but a change to the computer's file can still bring up a password box on the desktop. With `NAMI_NONINTERACTIVE` set, no box comes up: the command fails with `needs_admin`, unless an administrator's password was given in the last few minutes.
+Without a terminal, nami does not prompt on the command line, but a change to `system.nami` can open a password dialog on the desktop. `NAMI_NONINTERACTIVE` disables the dialog: the command fails with `needs_admin`, unless an administrator's password was entered in the last few minutes.
 
 
-## Tell your agent about nami
+## Agent instructions
 
-`nami skill install` gives Claude Code nami's skill, which tells it how to use nami as you and to ask before it changes the computer. See [Agents](agents.md).
-
-`nami new <folder> --from <starter>` writes an `AGENTS.md` next to `project.nami`. It tells coding agents how to run the project's tasks, add a tool, and read nami's JSON. A file that's already there is kept.
-
-For an overview of nami to give a language model, see [/llms.txt](https://namios.dev/llms.txt).
+- `nami skill install` installs nami's skill for Claude Code. The skill instructs the agent to run nami as your account and to request approval for changes to the computer. See [Agents](agents.md).
+- `nami new <folder> --from <starter>` writes an `AGENTS.md` next to `project.nami`. It describes how to run the project's tasks, add a tool and read nami's JSON. An existing `AGENTS.md` is kept.
+- [/llms.txt](https://namios.dev/llms.txt) is an overview of nami for language models.

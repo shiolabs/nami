@@ -1,11 +1,11 @@
 ---
-title: "Changes and undo"
-description: "Apply a file, look back at what changed, and go back to any earlier setup."
+title: "Generations and rollback"
+description: "Atomic applies, history, rollback, garbage collection, lock files, upgrades and drift detection."
 ---
 
-## Apply a change
+## Apply
 
-Each apply builds your whole new setup next to the one you have, then switches to it at once. That setup is a change, and it has a number.
+`nami apply` builds the complete new setup beside the current one, then switches to it atomically. Each apply creates a numbered generation (`change` in nami's output).
 
 ```sh
 nami apply
@@ -22,11 +22,11 @@ Files
   Undo with nami undo
 ```
 
-A change holds your packages, dotfiles, desktop settings, services and `/etc` files, and the file it came from. If the file has a mistake, nothing changes. A package that can't be found is left out and named.
+A generation contains packages, dotfiles, desktop settings, services, `/etc` files and the nami file it was built from. If the file has an error, nothing changes. A package that cannot be found is left out and named in the output.
 
-## See what would change
+## Dry run
 
-Add `--dry-run` to see the difference without changing anything.
+`--dry-run` prints the difference without applying it.
 
 ```sh
 nami apply --dry-run
@@ -40,11 +40,11 @@ Apps
 Dry run · 3 changes · nothing was changed yet · nami apply
 ```
 
-It still downloads what's needed, so the real apply is quick afterwards.
+It downloads the required packages, so the following apply does not download them again.
 
-## Look back
+## History
 
-`nami history` lists every change, newest first, with what it did to your apps; `●` marks the one in use.
+`nami history` lists every generation, newest first, with its package changes. `●` marks the current one.
 
 ```sh
 nami history
@@ -59,9 +59,9 @@ nami diff 11 13      # what differs between two changes
 What a change did: nami diff 13 · Go back one: nami undo
 ```
 
-## Go back
+## Rollback
 
-`nami undo` goes back to the change before this one, and puts your file and its `nami.lock` back, so the next `nami apply` doesn't redo what you undid:
+`nami undo` restores the previous generation, the nami file and its `nami.lock`. The next `nami apply` therefore does not repeat the undone change.
 
 ```sh
 nami undo
@@ -74,27 +74,29 @@ Apps
   Go forward again with nami undo 13
 ```
 
-Undo goes back to the change you made this one from. If you undo, install something and undo again, you're back where you were before the install. What you undid first stays undone. `nami undo 11` goes to any change, earlier or later.
+The previous generation is the one the current generation was created from. After an undo, an install and a second undo, the setup is the one from before the install: the generation undone first is not restored. `nami undo 11` switches to any generation, older or newer.
 
-Undo doesn't change the files in `home/`, or files you link with `source`. Keep those in git. With [Sync](sync.md#undo-a-sync), `nami sync undo` takes back what a sync changed in `home/`.
+Undo does not change files in `home/` or files linked with `source`. Keep those in git. With [Sync](sync.md#undo-a-sync), `nami sync undo` reverts what a sync changed in `home/`.
 
-### When a change breaks a service
+### Automatic rollback
 
-After a change, nami watches the services it started or restarted for a few seconds. If one fails or keeps restarting, nami asks whether to go back to the change before:
+After an apply, nami monitors the services it started or restarted for a few seconds. If one fails or keeps restarting, nami offers a rollback:
 
 ```text
 ✗ web.service failed after change 13 · its log: journalctl -u web.service
 Go back to change 12? [Y/n]
 ```
 
-When nobody can answer (a script, `--json`, the daily update, an agent), it goes back by itself and the command fails with the reason `went_back`. Your file stays as you wrote it: fix it and apply again. `nami apply --keep` keeps the change even so.
+When no prompt is possible (a script, `--json`, the daily update, an agent), nami rolls back automatically and the command fails with the reason `went_back`. The nami file is unchanged: fix it and apply again. `nami apply --keep` keeps the generation despite the failure.
 
-A change to system.nami that leaves the computer without a network goes back the same way. A service that had already failed before the change doesn't count. This needs systemd: a Mac's services aren't watched yet.
+- A change to `system.nami` that leaves the computer without a network is rolled back in the same way.
+- A service that had already failed before the apply is ignored.
+- systemd is required. Services on macOS are not monitored.
 
 
-## Old changes go by themselves
+## Garbage collection
 
-Old changes keep their packages, so `nami undo` is instant. To save disk space, a change goes by itself once it's 30 days old, with the packages nothing else uses. The current change and the 3 newest always stay. `cleanup` sets when:
+Old generations keep their packages in the store, so `nami undo` needs no download. A generation is deleted when it is 30 days old, with the packages no other generation uses. The current generation and the 3 newest are always kept. `cleanup` configures this:
 
 ```nami file="~/.config/nami/user.nami"
 user ada {
@@ -107,9 +109,9 @@ user ada {
 }
 ```
 
-It runs with the daily update, and when you next use nami. In `system.nami` it's for the computer's changes. When the disk gets full (less than 10% or 5 GB free), old changes go early, whatever their age. `history 10` keeps only the newest 10 changes, after every apply.
+Cleanup runs with the daily update and when you next use nami. In `system.nami`, `cleanup` applies to the system's generations. When free disk space is below 10% or 5 GB, old generations are deleted regardless of age. `history 10` keeps only the newest 10 generations, after every apply.
 
-Removing an app says what it left behind:
+Removing an app prints the space it still uses:
 
 ```text
 ✓ Removed brave 1.80 · from your user.nami
@@ -117,7 +119,7 @@ Removing an app says what it left behind:
   450 MB can be freed now with nami gc --old · or it goes by itself after 30 days
 ```
 
-`nami gc` frees space when you ask:
+`nami gc` deletes generations and unused packages on demand:
 
 ```sh
 nami gc --keep 5            # keep the newest 5
@@ -132,21 +134,21 @@ nami gc --dry-run --old     # say what would go, and how much it frees
 ✓ Freed 2.4 GB · 327 packages no longer used · changes 1, 2 and 3 removed
 ```
 
-These act on the computer's changes. Add `--user` for your own, without an administrator. `nami storage` shows what each part of nami takes and what cleaning up now frees. The nami app has the same in **Apps › Installed › Storage**.
+These commands act on the system's generations. `--user` selects your own and needs no administrator. `nami storage` prints the disk usage of each part of nami and what a cleanup would free. In the nami app, this is **Apps › Installed › Storage**.
 
-## Get the same apps on another computer
+## Lock file
 
-`nami apply` writes `nami.lock` next to your file: `~/.config/nami/nami.lock` for yours, `/etc/nami/nami.lock` for the computer's. It records the exact build of each package and the catalog it came from. Commit it with your file.
+`nami apply` writes `nami.lock` next to the nami file: `~/.config/nami/nami.lock` for `user.nami`, `/etc/nami/nami.lock` for `system.nami`. It records the exact build of each package and the catalog it came from. Commit it with the file.
 
 ```sh
 nami apply --locked     # install exactly what the lock says, or fail
 ```
 
-Use `--locked` in CI, or on a second computer that must match. To keep a copy of what comes from outside nixpkgs, see [Your exact setup, later](keep.md).
+Use `--locked` in CI, or on a second computer that must match. To archive packages from outside nixpkgs, see [Reproducible setups](keep.md).
 
 ## Upgrade
 
-A newer catalog changes nothing until you ask.
+Refreshing the catalog does not change installed packages. `nami upgrade` does.
 
 ```sh
 nami update --refresh     # get the newest catalog
@@ -167,11 +169,17 @@ nami upgrade              # move, and rewrite the lock
   …
 ```
 
-A name alone moves to the newest version, `firefox 150` to the newest 150.x, and `python3 3.12.4` stays put. `nami apply --upgrade` does the same while it applies. If you don't like the result, `nami undo`.
+| Entry | Upgrades to |
+|---|---|
+| `firefox` | The newest version. |
+| `firefox 150` | The newest 150.x. |
+| `python3 3.12.4` | Nothing: the version is fixed. |
 
-## Find edits made outside nami
+`nami apply --upgrade` upgrades and applies in one step. `nami undo` reverts an upgrade.
 
-`nami status` says when your file has edits you haven't applied, and when someone changed an `/etc` file of nami's by hand.
+## Drift detection
+
+`nami status` reports unapplied edits to the nami file and managed `/etc` files that were edited by hand.
 
 ```sh
 nami status
@@ -184,17 +192,17 @@ ada · only you
   ⚠ user.nami has changes not applied yet · nami apply
 ```
 
-nami never throws away a hand edit. When an apply puts its own copy of an `/etc` file back, the edited one is kept as `<file>.nami-backup`.
+When an apply restores a managed `/etc` file, it keeps the edited version as `<file>.nami-backup`.
 
-## Bring in programs installed outside nami
+## Adopt programs installed outside nami
 
-A program installed with `apt install`, `pip install --user`, `pipx`, `uv tool`, `npm install -g`, `cargo install` or, on a Mac, `brew install` isn't in your file, so another computer set up from the file won't have it. `nami status` says when there are some:
+A program installed with `apt install`, `pip install --user`, `pipx`, `uv tool`, `npm install -g`, `cargo install` or, on macOS, `brew install` is not in the nami file, so applying the file on another computer does not install it. `nami status` lists such programs:
 
 ```text
   ○ 3 programs from outside nami: htop (apt), ruff (pip) and prettier (npm) · nami adopt
 ```
 
-`nami adopt` installs each with nami from the matching source and lists it in your user.nami, as `nami install` does:
+`nami adopt` installs each one from the matching source and lists it in `user.nami`:
 
 ```sh
 nami adopt
@@ -213,4 +221,4 @@ The copies from outside are still there. To remove them:
   npm uninstall -g prettier
 ```
 
-`nami adopt htop` brings in only that one, and `nami undo` takes the change back. With `sudo`, they go into the system's system.nami. Of apt's packages, nami counts those you asked for by name, not the system as it was installed or what they pulled in. nami names any program its sources don't have and leaves it alone.
+`nami adopt htop` adopts one program. `nami undo` reverts the adoption. With `sudo`, programs are added to `system.nami`. For apt, only packages you installed by name count, not preinstalled packages or dependencies. Programs that no source has are listed and not changed.

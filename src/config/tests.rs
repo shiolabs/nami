@@ -652,7 +652,7 @@ fn messages_are_in_the_files_words() {
     assert_eq!(plain_message("history: invalid type: string \"ten\", expected usize"), "history: a whole number, not the text \"ten\"");
     assert_eq!(plain_message("unknown variant `sometimes`, expected one of `no`, `always`"), "sometimes isn't one of no, always");
     assert_eq!(plain_message("missing field `run`"), "run: is needed");
-    assert_eq!(plain_message("unfree: invalid type: string \"no\", expected a boolean"), "unfree: true or false: write false (in YAML, no is text)");
+    assert_eq!(plain_message("unfree: invalid type: string \"no\", expected a boolean"), "unfree: true or false: write false (no is text)");
     let d = check("unfree: no\n", "system.nami", Path::new("."), None);
     assert_eq!((d.len(), d[0].line), (1, 1), "{:?}", d.iter().map(|d| &d.message).collect::<Vec<_>>());
     assert!(d[0].message.contains("write false"), "{}", d[0].message);

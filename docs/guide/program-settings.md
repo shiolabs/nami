@@ -1,11 +1,11 @@
 ---
-title: "Keep a program's settings"
-description: "Keep your dotfiles in a home/ folder next to your nami file: linked into your home, merged setting by setting, synced, with their secrets sealed."
+title: "Dotfiles and program settings"
+description: "Dotfiles in a home/ folder: symlinks, automatic adoption, merging, sealed secrets and imports."
 ---
 
-## Manage your dotfiles
+## The home/ folder
 
-Your settings files stay whole, in each program's own format. Keep them in a `home/` folder next to your nami file. When you apply, nami symlinks each one to the same path in your home:
+`home/`, next to your nami file, contains dotfiles in each program's own format. `nami apply` symlinks each file to the same path in your home:
 
 ```txt
 ~/.config/nami/
@@ -18,11 +18,11 @@ Your settings files stay whole, in each program's own format. Keep them in a `ho
         └── zed/settings.json          # linked at ~/.config/zed/settings.json
 ```
 
-Your nami file doesn't list them. Put a file in `home/`, and the next apply links it. Take one out, and the next apply removes its link. Edit a file in the program or in `home/`: it's one file, ready to commit.
+The files are not listed in the nami file. The next apply links a file added to `home/` and removes the link of a deleted one. The link and the file in `home/` are the same file, so an edit to either is ready to commit.
 
-## Keep files you already have
+## Adopt existing files
 
-`nami home adopt` copies files, or whole folders, into `home/` and links them back:
+`nami home adopt` copies files or folders into `home/` and replaces the originals with links:
 
 ```sh
 nami home adopt ~/.gitconfig ~/.config/fish ~/.config/zed
@@ -37,15 +37,15 @@ left out ~/.config/fish/fish_history: an app's state (cache, history, logs)
 ✓ 4 files in your setup now, linked from ~/.config/nami/home
 ```
 
-From a folder, caches, history, logs, sockets, large files and files that aren't text are left out, and named.
+From a folder, it skips caches, history, logs, sockets, large files and non-text files. It lists each one.
 
-- `--dry-run` lists what would be kept, and changes nothing.
-- Your own file is kept as `<file>.nami-backup`.
-- `nami undo` takes it back: the links go, and your own files return.
+- `--dry-run` lists the files to adopt without changing anything.
+- The original is kept as `<file>.nami-backup`.
+- `nami undo` removes the links and restores the originals.
 
-## Find what's worth keeping
+## List adoptable files
 
-Without files, `nami home adopt` lists the files on this computer worth keeping: dotfiles like `~/.gitconfig` and `~/.zshrc`, and the settings files of programs you have.
+Without arguments, `nami home adopt` lists candidates: dotfiles such as `~/.gitconfig` and `~/.zshrc`, plus the settings files of installed programs.
 
 ```text
 Worth keeping in your setup:
@@ -57,25 +57,25 @@ Worth keeping in your setup:
 Keep one: nami home adopt <file> · Keep them all: nami home adopt --all
 ```
 
-`nami home adopt --all` keeps every one, once you say yes. In the [nami app](nami-app.md), **Your Setup** lists them under **Found in your home**, each with **Keep**, and **Keep All**.
+`nami home adopt --all` adopts every file after a confirmation. In the [nami app](nami-app.md), **Your Setup** lists them under **Found in your home**, with **Keep** for each and **Keep All**.
 
-## Settings a program writes, kept by themselves
+## Automatic adoption
 
-When a program nami knows writes its settings file, the next apply, or the daily update, moves the file into `home/` and links it back:
+When a program known to nami writes its settings file, the next apply or daily update moves the file into `home/` and links it:
 
 ```text
 kept zed-editor's ~/.config/zed/settings.json in ~/.config/nami/home/.config/zed/settings.json: it's linked from there now
 ```
 
-A program's settings file is linked while the program is in your setup or the computer's, or installed outside nami (git from your distribution). Take the program out of your setup, and the apply that removes it takes the file's link away too. The file stays in `home/`, linked again once the program is back. Apply names each file it leaves out:
+A program's settings file is linked while the program is in `user.nami` or `system.nami`, or is installed outside nami (such as git from your distribution). The apply that removes the program also removes the link. The file remains in `home/` and is linked again when the program returns. `nami apply` prints each file it skips:
 
 ```text
 ~/.config/nami/user.nami: leaving out ~/.config/zed/settings.json while zed-editor isn't installed
 ```
 
-`nami status` lists them too, and `nami home list` shows each file with the ones waiting for their program.
+`nami status` lists them too. `nami home list` prints every file, including those whose program is not installed.
 
-To keep them yourself instead:
+To disable automatic adoption:
 
 ```nami file="~/.config/nami/user.nami"
 user ada {
@@ -83,11 +83,11 @@ user ada {
 }
 ```
 
-## Apps that save their own settings
+## Files that programs overwrite
 
-Most apps save to their settings file through the link, so what they save lands in your `home/` file.
+Most programs save through the link, which writes to the file in `home/`.
 
-Some apps save by writing a new file in place of the link. `nami apply`, `nami status` and the daily update take that file's changes into your `home/` file and link it again. When you changed the `home/` file too, the two are merged setting by setting, and your `home/` file wins where both changed the same setting. The app's version is kept as `<file>.nami-backup`.
+Some replace the link with a new file. `nami apply`, `nami status` and the daily update copy that file's changes into `home/` and restore the link. If the `home/` file also changed, the two are merged by setting. On a conflict, the `home/` file wins. The program's version is kept as `<file>.nami-backup`.
 
 ```sh
 nami home diff
@@ -99,25 +99,25 @@ nami home diff
   ~ vim_mode: false -> true
 ```
 
-`nami home keep` takes it in now. `nami home undo <file>` links it again and keeps the app's version as `<file>.nami-backup`.
+`nami home keep` merges the changes immediately. `nami home undo <file>` restores the link and keeps the program's version as `<file>.nami-backup`.
 
-nami merges JSON (with comments), TOML, YAML, INI, gitconfig, `.env` and KDL files setting by setting. Any other file, like a `.vimrc` or an `init.lua`, is taken whole.
+JSON (with comments), TOML, YAML, INI, gitconfig, `.env` and KDL files are merged by setting. Any other file, such as a `.vimrc` or an `init.lua`, is copied whole.
 
 ### KDL files
 
-In a KDL file, such as niri's or zellij's `config.kdl`, each node is a setting: its arguments and properties are its value, and the nodes inside its `{ }` are settings of their own. nami matches the nodes of the two versions:
+In a KDL file, such as niri's or zellij's `config.kdl`, each node is a setting. Its arguments and properties are its value, and the nodes inside its `{ }` are separate settings. Nodes are matched:
 
 - By name: `layout`, `gaps`, niri's bind `Mod+T`, zellij's mode `normal`.
-- By name and first argument, where a name repeats: `spawn-at-startup "waybar"`, `output "eDP-1"`, zellij's `bind "Ctrl g"`.
-- Whole, where neither tells them apart, like niri's `window-rule` blocks. Nothing inside such a node is merged. When both versions changed the same one, the file gets both.
+- By name and first argument, if the name repeats: `spawn-at-startup "waybar"`, `output "eDP-1"`, zellij's `bind "Ctrl g"`.
+- As a whole, if neither is unique, such as niri's `window-rule` blocks. Their contents are not merged. If both versions changed the same node, the file gets both.
 
-The result is your `home/` file, with its comments and layout, and the app's changes written in.
+The result keeps the comments and layout of the `home/` file.
 
-## Secrets in your settings files
+## Secrets in settings files
 
-Settings files hold tokens and passwords: `~/.config/gh/hosts.yml`, `~/.npmrc`, an `export GITHUB_TOKEN=...` in `~/.zshrc`. The file in your home keeps them, so your programs work. Git only gets them sealed.
+Settings files can contain tokens and passwords: `~/.config/gh/hosts.yml`, `~/.npmrc`, an `export GITHUB_TOKEN=...` in `~/.zshrc`. The file in your home has them in plain text. Git receives them sealed.
 
-Before a `home/` file goes into git, nami seals each secret in it for the people in your repo's `.nami-recipients` ([Secrets](secrets.md)) and writes it as `nami-sealed:...`. On your other computers, it's opened again.
+Before a `home/` file enters git, nami encrypts each secret in it for the recipients in the repo's `.nami-recipients` ([Secrets](secrets.md)) and writes it as `nami-sealed:...`. Your other computers decrypt it on checkout.
 
 ```yaml file="what git has of home/.config/gh/hosts.yml"
 github.com:
@@ -125,40 +125,42 @@ github.com:
     user: ada
 ```
 
-nami finds a secret three ways:
+A value is detected as a secret if:
 
-- a setting whose name says so: `password`, `token`, `api_key`, `client_secret` and the like
-- a value in a known token's shape (`ghp_...`, `sk-...`, `xoxb-...`, `AKIA...`, `npm_...`), a private key, or a password in an address (`https://ada:...@host`)
-- a long value that looks random
+- its setting has a name such as `password`, `token`, `api_key` or `client_secret`
+- it matches a known token format (`ghp_...`, `sk-...`, `xoxb-...`, `AKIA...`, `npm_...`), is a private key, or is a password in a URL (`https://ada:...@host`)
+- it is long and appears random
 
-In a config repo, nami sets up git to seal them as a file goes in, and to check each commit. `nami sync` seals them before it sends anything. A file that isn't text and looks like it holds a secret isn't sent. When nami keeps a file with a secret in it, it says where the secret is.
+In a config repo, nami configures git to seal secrets when a file is staged and to check each commit. `nami sync` seals them before sending. A non-text file that appears to contain a secret is not sent. When nami adopts a file with a secret, it prints the secret's location.
 
-A computer that can't open a secret keeps its own file unchanged.
+A computer that cannot decrypt a secret keeps its own version of the file unchanged.
 
-## Files of a config repo
+## Config repos
 
-In a [config repo](config-repos.md#share-your-dotfiles), `shared/home/` is on every computer, and `<computer>/<login>/home/` on this computer alone. When both have a file, this computer's is linked. `nami home adopt` puts a file in `shared/home/`, or with `--this-computer`, in this computer's `home/`.
+In a [config repo](config-repos.md#dotfiles), `shared/home/` applies to every computer and `<computer>/<login>/home/` to one. If both contain a file, the computer's own is linked. `nami home adopt` writes to `shared/home/`, or with `--this-computer` to the computer's `home/`.
 
-An `etc/` folder next to `system.nami` mirrors `/etc`: `etc/ssh/sshd_config.d/10-mine.conf` is written to `/etc/ssh/sshd_config.d/10-mine.conf` by `sudo nami apply`.
+An `etc/` folder next to `system.nami` mirrors `/etc`: `sudo nami apply` writes `etc/ssh/sshd_config.d/10-mine.conf` to `/etc/ssh/sshd_config.d/10-mine.conf`.
 
-## Bring in a dotfiles repo
+## Import a dotfiles repo
 
-`nami import` takes an existing dotfiles repo, or a GNU Stow folder, into `home/`:
+`nami import` copies an existing dotfiles repo or GNU Stow folder into `home/`:
 
 ```sh
 nami import ~/dotfiles --dry-run
 nami import ~/dotfiles
 ```
 
-- A Stow folder has a folder per program, each laid out as a home: `zsh/.zshrc`, `nvim/.config/nvim/init.lua`.
-- A repo laid out as a home has `.zshrc` and `.config/` at its top.
-- In a repo without the dots, `zshrc` is `~/.zshrc` and `config/nvim` is `~/.config/nvim`, as rcm reads it.
+| Layout | Structure |
+|---|---|
+| GNU Stow | One folder per program, each laid out as a home: `zsh/.zshrc`, `nvim/.config/nvim/init.lua`. |
+| Home | `.zshrc` and `.config/` at the top level. |
+| Without dots (rcm) | `zshrc` is `~/.zshrc` and `config/nvim` is `~/.config/nvim`. |
 
-README, LICENSE, install scripts and git's own files stay out. Stow's links into the repo are replaced by nami's.
+README, LICENSE, install scripts and git's own files are skipped. nami's links replace Stow's links into the repo.
 
-## Bring in Home Manager's settings
+## Import Home Manager settings
 
-`nami import` writes the settings of a Home Manager module as the program's own file in `home/`, and lists the program:
+`nami import` writes the settings of a Home Manager module to `home/` as the program's own file, and adds the program to `packages`:
 
 ```nami file="~/.config/nami/user.nami" diff
 + from nixpkgs import go
@@ -174,11 +176,11 @@ README, LICENSE, install scripts and git's own files stay out. Stow's links into
 home/.config/go/env
 ```
 
-It does this for Zed's settings and keymap, Helix's config and languages, Go's env and telemetry, Git's config and ignores, Claude Code's settings, memory, rules, agents and commands, and AeroSpace's settings. `--dry-run` lists the files it would write. A file already in `home/` isn't changed.
+Supported: Zed's settings and keymap, Helix's config and languages, Go's env and telemetry, Git's config and ignores, Claude Code's settings, memory, rules, agents and commands, and AeroSpace's settings. `--dry-run` lists the files to write. Existing files in `home/` are not changed.
 
-## Link a file of another name, or to two places
+## Link with source
 
-`source` links a file of your repo to a place in your home, for a file whose name differs from its place, or one file in two places. A `source` line wins over `home/` for its path. A `{program.<command>}` in such a file stays in it unchanged: nami fills it in only in the text and settings it writes itself.
+`source` links a file from the repo to a path in your home. Use it when the file's name differs from its destination, or to link one file to two paths. A `source` line takes precedence over `home/` for its path. A `{program.<command>}` in the file is not expanded: nami expands it only in text and settings it writes itself.
 
 ```nami file="~/.config/nami/user.nami"
 from nixpkgs import neovim
@@ -197,9 +199,9 @@ user ada {
 }
 ```
 
-## Move files/ and source lines into home/
+## Migrate from files/ and settings
 
-nami 0.26.3 kept a program's file in `files/` and linked it with a `source` line. Those keep working. `nami home move` moves each one into `home/` and takes its line out:
+nami 0.26.3 stored a program's file in `files/` and linked it with a `source` line. This is still supported. `nami home move` moves each file into `home/` and removes its line:
 
 ```sh
 nami home move --dry-run
@@ -221,11 +223,11 @@ nami home move
   }
 ```
 
-nami 0.25 took a program's settings in your nami file, under `settings` beneath its package, and wrote the file from them. Those keep working too. `nami home adopt ~/.config/zed/settings.json` copies the file nami wrote into `home/` and takes `settings` out.
+nami 0.25 generated a program's file from a `settings` block under its package. This is still supported. `nami home adopt ~/.config/zed/settings.json` copies the generated file into `home/` and removes `settings`.
 
-## Say where a program's settings are
+## Declare a program's settings files
 
-A package file names the files its program reads with `settings-files`. That's how nami knows whose file it is, keeps it when the program writes it, and links it while the program is installed.
+`settings-files` in a package file declares the files the program reads. nami uses it to associate a file with its program, adopt the file when the program writes it and link it while the program is installed.
 
 ```nami file="packages/zed-editor/package.nami"
 from nixpkgs import zed-editor
@@ -252,8 +254,10 @@ package zed-editor {
 }
 ```
 
-- `path` is in a person's home (`~/...`) or in `/etc` (`/etc/...`), or `linux` and `mac` with a path each. A `*` in the file's name makes one file per name, like Claude Code's rules.
-- `format` is `json`, `toml`, `yaml`, `ini`, `gitconfig`, `env` (`NAME=value` lines, as `go env -w` writes them) or `lines` (the text word for word).
-- `import` maps Home Manager's options to files, optionally under a key path (`at`). `each true` turns a list's items into keys set to true (Zed's extensions). What import can't bring is listed at the end of the file it writes, under `not-converted`, with the reason.
+| Key | Definition |
+|---|---|
+| `path` | A path in the home (`~/...`) or in `/etc` (`/etc/...`), or `linux` and `mac` with a path each. A `*` in the filename makes one file per name, as for Claude Code's rules. |
+| `format` | `json`, `toml`, `yaml`, `ini`, `gitconfig`, `env` (`NAME=value` lines, as `go env -w` writes them) or `lines` (verbatim text). |
+| `import` | Maps Home Manager options to files, optionally under a key path (`at`). `each true` converts a list's items to keys set to true (Zed's extensions). Options that cannot be imported are listed with the reason under `not-converted`, at the end of the file that import writes. |
 
-nami's own package files are in [examples/packages](https://github.com/shiolabs/nami/tree/main/examples/packages). To add a program, add its folder there with a pull request.
+nami's package files are in [examples/packages](https://github.com/shiolabs/nami/tree/main/examples/packages). To add a program, open a pull request with its folder.
