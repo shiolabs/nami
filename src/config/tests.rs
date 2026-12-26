@@ -783,8 +783,9 @@ fn option_examples_are_valid() {
         if let Err(e) = load_text(o.example, name, &dir) {
             panic!("{}: {e}", o.key);
         }
-        // Off namiOS, an example of its desktop rightly says it does nothing here.
-        let d: Vec<_> = super::check(o.example, name, &dir, None).into_iter().filter(|d| !d.message.starts_with("namios: is namiOS's desktop;")).collect();
+        // Off namiOS, an example of its desktop rightly says it does nothing here; off x86_64 Linux,
+        // one from the AUR that it can't be installed.
+        let d: Vec<_> = super::check(o.example, name, &dir, None).into_iter().filter(|d| !d.message.starts_with("namios: is namiOS's desktop;") && !d.message.contains("AUR packages are Arch Linux's")).collect();
         assert!(d.is_empty(),
  "{}: {:?}", o.key, d.iter().map(|d| &d.message).collect::<Vec<_>>());
     }
