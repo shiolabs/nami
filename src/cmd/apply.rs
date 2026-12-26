@@ -1101,10 +1101,7 @@ pub(crate) fn edit_and_apply(store: &Store, profiles: &Profiles, file: &std::pat
     let mut changed = Vec::new();
     for f in &files {
         let original = std::fs::read_to_string(f).with_context(|| format!("reading {}", f.display()))?;
-        let mut text = original.clone();
-        for op in ops {
-            text = config_edit::apply(&text, op).with_context(|| format!("editing {}", f.display()))?;
-        }
+        let text = crate::convert::edited(f, &original, ops).with_context(|| format!("editing {}", f.display()))?;
         if text != original {
             // tray's computer.tray outside a repo becomes system.nami as it changes.
             let f = &oldnames::for_writing(f);

@@ -2067,3 +2067,16 @@ fn a_version_added_in_the_language() {
         assert!(names(&t).is_empty(), "{t}");
     }
 }
+
+/// `nami install` into a file with nothing in it yet: it's in the language from the first line.
+#[test]
+fn an_empty_file_is_edited_in_the_language() {
+    let file = Path::new("/home/ada/.config/nami/user.nami");
+    for empty in ["", "\n", "# Your apps\n"] {
+        let t = crate::convert::edited(file, empty, &add_package(empty, "formula:blueutil").unwrap()).unwrap();
+        assert!(crate::lang::is(&t) && t.contains("from formula import blueutil\n"), "{t}");
+        assert_eq!(crate::convert::edited(file, empty, &remove_package(empty, "jq")).unwrap(), empty);
+    }
+    let yaml = "packages:\n  - jq\n";
+    assert_eq!(crate::convert::edited(file, yaml, &add_package(yaml, "fd").unwrap()).unwrap(), "packages:\n  - jq\n  - fd\n", "YAML stays YAML");
+}

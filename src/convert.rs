@@ -65,6 +65,14 @@ pub fn started(file: &Path, text: &str) -> String {
     if empty { text_of(file, text).unwrap_or_else(|_| text.to_string()) } else { text.to_string() }
 }
 
+/// `text`, what `file` has, with the edits made: a file with nothing in it yet is [`started`] first,
+/// and left as it is when they change nothing.
+pub fn edited(file: &Path, text: &str, ops: &[crate::config_edit::Op]) -> Result<String> {
+    let start = started(file, text);
+    let new = ops.iter().try_fold(start.clone(), |t, op| crate::config_edit::apply(&t, op))?;
+    Ok(if new == start { text.to_string() } else { new })
+}
+
 /// A folder of someone's package, copied here: its files in the language. One that can't be said in
 /// it stays as it is, and is read so.
 pub fn folder(dir: &Path) {

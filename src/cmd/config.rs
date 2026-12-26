@@ -246,7 +246,7 @@ pub(crate) fn config_command(root: &std::path::Path, command: ConfigCommand, fil
         if let Some(r) = repo_system_file().filter(|_| is_system_config(&file)) {
             // Another admin's checkout may not be this person's to write: system.nami changed anyway,
             // and `nami apply` takes it there.
-            let edited = std::fs::read_to_string(&r).map_err(anyhow::Error::from).and_then(|theirs| config_edit::apply(&theirs, &op)).and_then(|theirs_new| {
+            let edited = std::fs::read_to_string(&r).map_err(anyhow::Error::from).and_then(|theirs| crate::convert::edited(&r, &theirs, std::slice::from_ref(&op))).and_then(|theirs_new| {
                 std::fs::write(&r, &theirs_new)?;
                 Ok(theirs_new)
             });

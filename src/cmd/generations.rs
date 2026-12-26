@@ -9,7 +9,7 @@ use crate::profile::Profiles;
 use crate::store::Store;
 use crate::cli::Command;
 use crate::cmd::files::personal_config;
-use crate::{cleanup, config, config_edit, file_diff, lock, log, migrate, ops, profile, store, style, tell};
+use crate::{cleanup, config, file_diff, lock, log, migrate, ops, profile, store, style, tell};
 
 /// The daily cleanup, as root: old changes as `cleanup:` says, the computer's and each
 /// person's, then the store's unused paths, at low priority. Returns a line saying what went.
@@ -298,14 +298,10 @@ pub(crate) fn rollback(profiles: &Profiles, generation: Option<u64>) -> Result<(
             let listed: Config = config::parse_config(&text, &snap.file).unwrap_or_default();
             let mut out = text.clone();
             for p in listed.packages.iter().filter(|p| !have.contains(p)) {
-                for op in config::remove_package(&out, p) {
-                    out = config_edit::apply(&out, &op)?;
-                }
+                out = crate::convert::edited(&file, &out, &config::remove_package(&out, p))?;
             }
             for p in have.iter().filter(|p| !listed.packages.contains(p)) {
-                for op in config::add_package(&out, p)? {
-                    out = config_edit::apply(&out, &op)?;
-                }
+                out = crate::convert::edited(&file, &out, &config::add_package(&out, p)?)?;
             }
             if out != text {
                 std::fs::write(&file, &out)?;
