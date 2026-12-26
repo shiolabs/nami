@@ -48,6 +48,10 @@ Open a new terminal after installing.
 | `nami list` | List installed packages |
 | `nami undo` | Roll back the last change |
 
+<p align="center">
+  <img src="docs/readme/readme.gif" width="100%" alt="nami install jq downloads 3 packages, 1.3 MB, and installs jq 1.8.2. cat ~/.config/nami/user.nami shows jq imported from nixpkgs and listed in packages. nami undo removes it and restores user.nami and nami.lock.">
+</p>
+
 Tools it replaces:
 
 <img src="docs/readme/replaces.png" width="100%" alt="Tools nami replaces. Package management: apt, dnf, pacman, Flatpak, Homebrew; nami install. Version pinning: PPAs, source builds; firefox 150. Toolchains: nvm, pyenv, rbenv, asdf, mise, devbox, direnv; project.nami. Development services: Docker Compose; nami up. Ephemeral tools: npx, pipx run, nix-shell -p; nami try. Dotfiles: chezmoi, GNU Stow, yadm; home/. Secrets: sops, agenix; secret. Provisioning: setup scripts, Ansible; nami sync. Distribution: AppImage, Snap, a package per distro; nami bundle.">
@@ -126,11 +130,13 @@ The file sets the scope. All three use the same language.
 
 <img src="docs/readme/files.png" width="100%" alt="File scopes. User: ~/.config/nami/user.nami, with firefox, ripgrep and an alias; nami apply. System: /etc/nami/system.nami, with htop from nixpkgs, google-chrome from the AUR and the service cups.socket; sudo nami apply. Project: project.nami, with nodejs 22 and the tasks dev and test; nami shell.">
 
-| File | Scope | Commands |
-|---|---|---|
-| `~/.config/nami/user.nami` | One account: packages, dotfiles, shell, services | `nami install`, `nami apply` (without sudo, or `--user`) |
-| `/etc/nami/system.nami` | The computer: packages, services, files in `/etc` | `sudo nami apply` (or `--system`) |
-| `project.nami` | A directory: tools, tasks and services, pinned in `nami.lock` | `nami shell`, `nami run`, `nami up`, inside the project |
+| File | Scope |
+|---|---|
+| `~/.config/nami/user.nami` | One account: packages, dotfiles, shell, services |
+| `/etc/nami/system.nami` | The computer: packages, services, `/etc` |
+| `project.nami` | A directory: tools, tasks, services |
+
+`nami apply` applies `user.nami`, `sudo nami apply` applies `system.nami`. `nami shell`, `nami run` and `nami up` read `project.nami`.
 
 See [Scopes](docs/guide/user-nami.md#scopes).
 
