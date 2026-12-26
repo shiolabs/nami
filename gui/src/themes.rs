@@ -302,10 +302,12 @@ mod tests {
     /// A person's own, as docs/desktop.md shows one; in YAML too, from before.
     #[test]
     fn a_theme_of_your_own() {
-        let guide = include_str!("../../docs/desktop.md");
-        let text = guide.split("```nami\ntheme").nth(1).unwrap().split("```").next().unwrap();
-        let t = from_text("mine", &format!("theme{text}")).unwrap();
-        assert_eq!((t.name.as_str(), t.light[0], t.own), ("My own", 0xfff8f0, true));
+        // (The page is in the private repo only; the public one skips this part.)
+        if let Ok(guide) = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../docs/desktop.md")) {
+            let text = guide.split("```nami\ntheme").nth(1).unwrap().split("```").next().unwrap();
+            let t = from_text("mine", &format!("theme{text}")).unwrap();
+            assert_eq!((t.name.as_str(), t.light[0], t.own), ("My own", 0xfff8f0, true));
+        }
         let row = |v: &str| ["panel", "ground", "soft", "line", "text", "muted", "fill", "on-text"].map(|k| format!("  {k}: \"{v}\"\n")).concat();
         assert_eq!(from_text("old", &format!("name: Old\nlight:\n{}dark:\n{}", row("#ffffff"), row("#000000"))).unwrap().name, "Old");
     }
