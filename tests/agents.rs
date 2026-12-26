@@ -16,13 +16,13 @@ impl Scratch {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("root/etc/nami")).unwrap();
         std::fs::create_dir_all(dir.join("home")).unwrap();
-        std::fs::write(dir.join("root/etc/nami/system.nami.yaml"), COMPUTER).unwrap();
-        std::fs::write(dir.join("home/user.nami.yaml"), "packages:\n  - ripgrep\n").unwrap();
+        std::fs::write(dir.join("root/etc/nami/system.nami"), COMPUTER).unwrap();
+        std::fs::write(dir.join("home/user.nami"), "packages:\n  - ripgrep\n").unwrap();
         Scratch(dir)
     }
 
     fn computer(&self) -> PathBuf {
-        self.0.join("root/etc/nami/system.nami.yaml")
+        self.0.join("root/etc/nami/system.nami")
     }
 
     fn spool(&self) -> PathBuf {
@@ -112,7 +112,7 @@ fn an_agent_reads_changes_its_own_file_and_proposes_the_computers() {
     // Their own file, changed with no one asked.
     let out = s.run(&["config", "--user", "set", "env.EDITOR", "hx"]);
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    assert!(std::fs::read_to_string(s.0.join("home/user.nami.yaml")).unwrap().contains("EDITOR: hx"));
+    assert!(std::fs::read_to_string(s.0.join("home/user.nami")).unwrap().contains("EDITOR: hx"));
 
     // What sets up the computer isn't theirs to install: refused before anything runs, with the proposal.
     let out = s.run(&["install", "--user", "--json", "docker"]);
@@ -194,7 +194,7 @@ fn a_stale_proposal_is_refused_with_a_clear_message() {
     let out = s.nami().args(["proposals", "apply", &id, "--expect", &fingerprint]).output().unwrap();
     assert!(!out.status.success());
     let said = String::from_utf8_lossy(&out.stderr);
-    assert!(said.contains("system.nami.yaml changed since Claude asked: nothing was changed. Ask for the change again."), "{said}");
+    assert!(said.contains("system.nami changed since Claude asked: nothing was changed. Ask for the change again."), "{said}");
     assert_eq!(std::fs::read_to_string(s.computer()).unwrap(), format!("{COMPUTER}  - gimp\n"));
     let shown = s.nami().args(["proposals", "show", &id, "--json"]).output().unwrap();
     let shown: Value = serde_json::from_slice(&shown.stdout).unwrap();

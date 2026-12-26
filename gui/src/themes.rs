@@ -48,7 +48,7 @@ pub const ACCENTS: &[(&str, &str, u32, u32)] = &[
 pub const DEFAULT_ACCENT: &str = "slate";
 
 /// namiOS's look when none's picked (`namios.appearance.look`): dark. (The system's GSettings
-/// say the same before anyone's picked: namios-look's `color-scheme: prefer-dark`.)
+/// say the same before anyone's picked: namios-shell's `color-scheme: prefer-dark`.)
 pub const DEFAULT_APPEARANCE: &str = "dark";
 
 /// The accent in use: the one picked, or slate.
@@ -69,7 +69,7 @@ fn eight(v: &serde_yaml::Value) -> Option<Eight> {
 }
 
 pub fn from_text(id: &str, text: &str) -> Option<Theme> {
-    let top: serde_yaml::Value = serde_yaml::from_str(text).ok()?;
+    let top: serde_yaml::Value = crate::nami::yaml(text).ok()?;
     Some(Theme { id: id.to_string(), name: top["name"].as_str().unwrap_or(id).to_string(), light: eight(&top["light"])?, dark: eight(&top["dark"])?, own: true })
 }
 
@@ -297,6 +297,17 @@ mod tests {
             assert!(ratio(0x13161d, *pale) >= 4.5, "dark words on {id}'s pale: {:.2}", ratio(0x13161d, *pale));
             assert!(ratio(*light, light_panel) >= 3.);
         }
+    }
+
+    /// A person's own, as docs/desktop.md shows one; in YAML too, from before.
+    #[test]
+    fn a_theme_of_your_own() {
+        let guide = include_str!("../../docs/desktop.md");
+        let text = guide.split("```nami\ntheme").nth(1).unwrap().split("```").next().unwrap();
+        let t = from_text("mine", &format!("theme{text}")).unwrap();
+        assert_eq!((t.name.as_str(), t.light[0], t.own), ("My own", 0xfff8f0, true));
+        let row = |v: &str| ["panel", "ground", "soft", "line", "text", "muted", "fill", "on-text"].map(|k| format!("  {k}: \"{v}\"\n")).concat();
+        assert_eq!(from_text("old", &format!("name: Old\nlight:\n{}dark:\n{}", row("#ffffff"), row("#000000"))).unwrap().name, "Old");
     }
 
     #[test]

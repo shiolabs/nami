@@ -3,7 +3,7 @@
 # - htop by `apt install`, ruff by `pip install --user`, prettier by an `npm install -g` (its
 #   record, as npm leaves it)
 # - `nami status` counts them, `nami state --json` lists each with what installs it with nami
-# - `nami adopt htop ruff` installs them with nami and lists them in user.nami.yaml; they are
+# - `nami adopt htop ruff` installs them with nami and lists them in user.nami; they are
 #   no longer from outside, and `nami undo` makes them so again
 # usage: tests/adopt.sh <index.json.xz or index.json>
 set -eu

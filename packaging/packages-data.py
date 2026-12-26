@@ -71,8 +71,8 @@ the search with the catalog's: a JSON list, the most starred first, of
 does besides installing its program (its services, files, shell lines,
 groups, builds, downloads), as the index works it out, and "effect_tags"
 its short tags (service, system files, shell init, builds). A package's
-own files (its package file, package.nami.yaml, and checks.nami.yaml as the
-index tested them, and the ones too big to carry) are in a file of their
+own files (its package file, package.nami, and checks.nami, or an older
+package's *.nami.yaml, as the index tested them, and the ones too big to carry) are in a file of their
 own beside it, "text": package-<hash>.json, {"files": {name: text},
 "files_left_out": [...]}, so the search's file stays small and only a
 package's page loads them. "icon" is the file in /apps/icons of the

@@ -104,7 +104,7 @@ impl Reader {
                 }
                 _ => self.found.skip(what, "refers to values only Nix knows"),
             },
-            ("zsh" | "bash" | "fish", _) => self.found.skip(what, format!("{name} set up for every user: put it in each person's user.nami.yaml, under shell.{name}")),
+            ("zsh" | "bash" | "fish", _) => self.found.skip(what, format!("{name} set up for every user: put it in each person's user.nami, under shell.{name}")),
             _ => return false,
         }
         true
@@ -309,7 +309,7 @@ impl Reader {
                         }
                     }
                 }
-                "packages" => self.found.skip("systemd.tmpfiles.packages", "tmpfiles.d rules from packages: copy the ones you need into a files: entry under /etc/tmpfiles.d"),
+                "packages" => self.found.skip("systemd.tmpfiles.packages", "tmpfiles.d rules from packages: copy the ones you need into a `files` entry under /etc/tmpfiles.d"),
                 _ => self.found.skip(format!("systemd.tmpfiles.{k}"), "no nami equivalent"),
             }
         }
@@ -330,7 +330,7 @@ impl Reader {
                 ("packages", _) => {
                     for item in self.ev.list(&v) {
                         if let Val::Pkg(p) = &item {
-                            self.found.warn(format!("services.udev.packages: {p} is installed, but udev only reads rules from /etc and /usr: copy its lib/udev/rules.d files into a files: entry under /etc/udev/rules.d"));
+                            self.found.warn(format!("services.udev.packages: {p} is installed, but udev only reads rules from /etc and /usr: copy its lib/udev/rules.d files into a `files` entry under /etc/udev/rules.d"));
                         }
                         self.package(item, "services.udev.packages", false);
                     }

@@ -11,7 +11,7 @@
 #                                           (with --no-app, when the release has the app)
 #   nami install ripgrep jq                 as themselves, through the daemon
 #   a project: nami shell -c, nami run <task>, nami env; one that builds with stdenv's gcc
-#   nami undo, user.nami.yaml: apply / history / diff / undo
+#   nami undo, user.nami: apply / history / diff / undo
 #   nami bundle jq                          a bundle for ARM computers, made and run here
 #   curl -fsSL <site>/install | sh          again, for nami's app (nami-gui): built from its
 #                                           recipe, opened on screens of its own (Xvfb, cage)
@@ -84,7 +84,7 @@ i=0; until curl -fsS "$base/releases/latest" >/dev/null 2>&1; do i=$((i + 1)); [
 sudo mkdir -p /usr/share/wayland-sessions
 [ -e /usr/share/wayland-sessions/nami-e2e.desktop ] || { printf '[Desktop Entry]\nName=Desktop\nExec=true\n' | sudo tee /usr/share/wayland-sessions/nami-e2e.desktop >/dev/null; desktop_file=1; }
 trap 'kill $server 2>/dev/null || true; [ -z "${desktop_file:-}" ] || sudo rm -f /usr/share/wayland-sessions/nami-e2e.desktop' EXIT
-gui_listed() { sudo grep -qE '^[[:space:]]*-[[:space:]]*(/etc/nami/packages/)?nami-gui[[:space:]]*$' /etc/nami/system.nami.yaml 2>/dev/null; }
+gui_listed() { sudo grep -qE '(^|[[:space:]])nami-gui([[:space:]]|$)' /etc/nami/system.nami 2>/dev/null; }
 
 if [ -n "$gui" ]; then
   step "curl -fsSL $base/install | sh -s -- --no-app"
@@ -150,12 +150,19 @@ step "a project: nami shell -c, run, env, hook"
 proj=$work/myapp
 mkdir -p "$proj"
 cat > "$proj/project.nami" <<'EOF'
-packages:
-  - nodejs
-env:
-  GREETING: hello from nami
-tasks:
-  hi: node -e 'console.log(process.env.GREETING)'
+from nixpkgs import nodejs
+
+project myapp {
+	packages {
+		nodejs
+	}
+	environment {
+		GREETING "hello from nami"
+	}
+	tasks {
+		hi "node -e 'console.log(process.env.GREETING)'"
+	}
+}
 EOF
 cd "$proj"
 nami shell -c 'node --version' | grep -q '^v' || fail "no node in the project's shell"
@@ -170,7 +177,7 @@ cd "$work"
 step "a project to build in: go turns on nixpkgs' build environment (stdenv, its gcc)"
 gproj=$work/gotool
 mkdir -p "$gproj/c"
-printf 'packages:\n  - go\n' > "$gproj/project.nami"
+printf 'from nixpkgs import go\n\nproject gotool {\n\tpackages {\n\t\tgo\n\t}\n}\n' > "$gproj/project.nami"
 cat > "$gproj/main.go" <<'EOF'
 package main
 
@@ -191,23 +198,35 @@ file hi
 file hi | grep -q 'ARM aarch64' || fail "cc didn't build for aarch64"
 cd "$work"
 
-step "user.nami.yaml: apply, history, diff, undo"
+step "user.nami: apply, history, diff, undo"
 # (In ~/.config/nami, where nami keeps a new one.)
-uf=$HOME/.config/nami/user.nami.yaml
+uf=$HOME/.config/nami/user.nami
 mkdir -p "$HOME/.config/nami"
 cat > "$uf" <<'EOF'
-packages:
-  - htop
-  - ripgrep
-env: { NAMI_E2E: "yes" }
-aliases: { ll: ls -la }
+from nixpkgs import {
+	htop
+	ripgrep
+}
+
+user ada {
+	packages {
+		htop
+		ripgrep
+	}
+	environment {
+		NAMI_E2E "yes"
+	}
+	aliases {
+		ll "ls -la"
+	}
+}
 EOF
 nami check "$uf" || true
 nami apply 2>&1 | tee "$work/apply.log"
 ours htop
 htop --version
-grep -q NAMI_E2E "$HOME/.config/nami/env.sh" || fail "env: isn't in ~/.config/nami/env.sh"
-bash -lc 'echo "$NAMI_E2E"' | grep -qx yes || fail "a new login bash doesn't have env:"
+grep -q NAMI_E2E "$HOME/.config/nami/env.sh" || fail "the environment isn't in ~/.config/nami/env.sh"
+bash -lc 'echo "$NAMI_E2E"' | grep -qx yes || fail "a new login bash doesn't have it"
 nami history
 nami diff
 nami undo
@@ -237,9 +256,9 @@ if [ -n "$gui" ]; then
   # yet. nami keeps a download by its sha256 and its file's name, so fetching the same file from
   # this site once, for a recipe of its own, is what the app's recipe finds (and checks) then.
   sum=$(sha256sum "$gui" | cut -d' ' -f1)
-  grep -q "sha256: $sum" "$repo/examples/packages/nami-gui/package.nami.yaml" || fail "the app's recipe doesn't have this nami-gui's checksum ($sum)"
+  grep -q "sha256 .*$sum" "$repo/examples/packages/nami-gui/package.nami" || fail "the app's recipe doesn't have this nami-gui's checksum ($sum)"
   mkdir -p "$work/fetch-gui"
-  printf 'name: fetch-nami-gui\nversion: "1"\nsource:\n  url: %s\n  sha256: %s\ninstall: mkdir -p $out && cp nami-gui.desktop $out/\n' \
+  printf 'package fetch-nami-gui {\n\tversion 1\n\tsource {\n\t\turl "%s"\n\t\tsha256 "%s"\n\t}\n\tinstall "mkdir -p $out && cp nami-gui.desktop $out/"\n}\n' \
     "$base/releases/$version/nami-gui-$version-$system.tar.gz" "$sum" > "$work/fetch-gui/package.nami"
   sudo "$V/bin/nami" build "$work/fetch-gui"
 
@@ -247,9 +266,9 @@ if [ -n "$gui" ]; then
   curl -fsSL "$base/install" | NAMI_TEST=1 sh 2>&1 | tee "$work/app.log"
   grep -q "nami's app is in your app menu" "$work/app.log" || fail "the installer didn't install nami's app"
   grep -q "Remove it with: sudo nami remove nami-gui" "$work/app.log" || fail "the installer didn't say how to remove the app"
-  gui_listed || fail "system.nami.yaml doesn't list nami-gui"
-  sudo cmp "$repo/examples/packages/nami-gui/package.nami.yaml" /etc/nami/packages/nami-gui/package.nami.yaml || fail "/etc/nami/packages/nami-gui isn't this nami's recipe"
-  sudo sed -n '/^source:/,/^build-deps:/p' /etc/nami/packages/nami-gui/package.nami.yaml
+  gui_listed || fail "system.nami doesn't list nami-gui"
+  sudo cmp "$repo/examples/packages/nami-gui/package.nami" /etc/nami/packages/nami-gui/package.nami || fail "/etc/nami/packages/nami-gui isn't this nami's recipe"
+  sudo sed -n '/^.version /,/^.requires /p' /etc/nami/packages/nami-gui/package.nami
   ours nami-gui
   prog=$(readlink -f "$(command -v nami-gui)")
   file "$prog"
@@ -286,13 +305,13 @@ if [ -n "$gui" ]; then
 
   step "sudo nami remove nami-gui"
   sudo "$V/bin/nami" remove nami-gui
-  ! gui_listed || fail "system.nami.yaml still lists nami-gui"
+  ! gui_listed || fail "system.nami still lists nami-gui"
   gone nami-gui "after sudo nami remove nami-gui"
 
   step "sudo nami install nami-gui"
   sudo "$V/bin/nami" install nami-gui
-  gui_listed || fail "system.nami.yaml doesn't list nami-gui again"
-  [ "$(sudo grep -c nami-gui /etc/nami/system.nami.yaml)" = 1 ] || fail "system.nami.yaml lists nami-gui more than once"
+  gui_listed || fail "system.nami doesn't list nami-gui again"
+  [ "$(sudo grep -c nami-gui /etc/nami/system.nami)" = 2 ] || fail "system.nami lists nami-gui more than once (its import and its line in packages)"
   ours nami-gui
   [ "$(nami-gui --version)" = "nami-gui $version" ] || fail "nami-gui --version says $(nami-gui --version)"
   sudo "$V/bin/nami" install nami-gui 2>&1 | grep -q 'already installed' || fail "installing it again isn't \"already installed\""

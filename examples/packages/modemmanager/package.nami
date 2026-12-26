@@ -1,0 +1,6 @@
+// modemmanager: mobile broadband modems.
+package modemmanager {
+	services {
+		ModemManager.service
+	}
+}

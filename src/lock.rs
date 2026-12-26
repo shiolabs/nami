@@ -1,6 +1,6 @@
 //! nami.lock: the exact result of a nami file, to reproduce it anywhere. Like Cargo.lock:
 //! applies keep the locked store paths, `--upgrade` re-resolves, `--locked` fails on
-//! anything unlocked. Next to a package.nami.yaml it holds each source URL's sha256 from its
+//! anything unlocked. Next to a package.nami it holds each source URL's sha256 from its
 //! first fetch ([`Pins`]), so a file that changes upstream afterwards is refused.
 
 use std::collections::BTreeMap;
@@ -93,7 +93,7 @@ pub struct Lock {
     pub layers: BTreeMap<String, crate::layers::Pin>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub sources: BTreeMap<String, SourcePin>,
-    /// Next to a package.nami.yaml with `version: latest`: the release it's at, for each kind of
+    /// Next to a package.nami with `version: latest`: the release it's at, for each kind of
     /// computer (crate::follow).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub latest: BTreeMap<String, crate::follow::Pin>,
@@ -192,8 +192,8 @@ pub struct SourcePin {
 }
 
 pub fn path_for(config: &Path) -> PathBuf {
-    // Your user.nami.yaml's lock goes next to the file it links to (a config repo's checkout), else
-    // next to it; ~/user.nami.yaml's in ~/.config/nami, not loose in your home.
+    // Your user.nami's lock goes next to the file it links to (a config repo's checkout), else
+    // next to it; ~/user.nami's in ~/.config/nami, not loose in your home.
     if let Some(home) = std::env::var_os("HOME").map(PathBuf::from).filter(|h| config.parent() == Some(h.as_path())) {
         return match fs::canonicalize(crate::oldnames::find_in(&home, crate::config::USER_FILE)) {
             Ok(real) if real.parent() != Some(home.as_path()) => crate::oldnames::find(&real.with_file_name("nami.lock")),
@@ -284,7 +284,7 @@ pub fn save(path: &Path, lock: &Lock) -> Result<()> {
     crate::store::write_atomic(path, &data)
 }
 
-/// A recipe's pins: the `sources` of the nami.lock next to its package.nami.yaml, and the
+/// A recipe's pins: the `sources` of the nami.lock next to its package.nami, and the
 /// release a `version: latest` is at (`latest`). Saving changes only those keys, so a project's
 /// packages in the same lock stay. The hashes are the same on every kind of computer, and
 /// releases are kept for each, so a lock of only pins has no `system`.

@@ -977,7 +977,7 @@ pub fn pick_by(steps: &[(u64, u64)], stay: &[u64], policy: &Prune, now: u64) -> 
 
 pub fn missing_change(g: u64, newest: Option<u64>) -> anyhow::Error {
     match newest {
-        Some(n) if g >= 1 && g < n => anyhow!("change {g} was cleaned up: old changes are removed after a while (`cleanup:` in your nami file says when). `nami history` lists the ones kept"),
+        Some(n) if g >= 1 && g < n => anyhow!("change {g} was cleaned up: old changes are removed after a while (`cleanup` in your nami file says when). `nami history` lists the ones kept"),
         _ => anyhow!("change {g} doesn't exist (`nami history` lists them)"),
     }
 }
@@ -1119,10 +1119,10 @@ pub fn admin_group() -> Option<u32> {
     }))
 }
 
-/// Whether a file is system.nami.yaml or a copy of it: it holds passwords and secrets, so only
+/// Whether a file is system.nami or a copy of it: it holds passwords and secrets, so only
 /// root and admins read it, and only root writes it.
 pub fn is_system_file(name: &str) -> bool {
-    // Each of its names: system.nami.yaml, system.nami, computer.nami until 0.19, tray's computer.tray.
+    // Each of its names: system.nami, system.nami, computer.nami until 0.19, tray's computer.tray.
     let rest = ["system.nami", "computer.nami", "computer.tray"].iter().find_map(|n| name.strip_prefix(n));
     rest.is_some_and(|r| r.is_empty() || r.starts_with('.')) || name == "computer.flat.nami" || name == "computer.flat.tray"
 }
@@ -1323,7 +1323,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("nami-profile-snapshot-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let store = Store::open_direct(&root, false).unwrap();
-        let snap = ConfigSnapshot { file: "/etc/nami/system.nami.yaml".into(), text: "users:\n  ann:\n    password: secret-hash\n".into(), lock: None };
+        let snap = ConfigSnapshot { file: "/etc/nami/system.nami".into(), text: "users:\n  ann:\n    password: secret-hash\n".into(), lock: None };
         let m = |config: Option<ConfigSnapshot>| Manifest { generation: 1, created: 0, packages: Vec::new(), runtime: Vec::new(), caches: Vec::new(), graphics: false, home: None, services: None, etc: None, config, start: false, from: None, by: None };
         let system = Profiles::system(&store);
         fs::create_dir_all(&system.dir).unwrap();
@@ -1342,7 +1342,7 @@ mod tests {
         assert_eq!(system.manifest(1).unwrap().config, None);
         let mine = Profiles::user(&store, "ann");
         fs::create_dir_all(&mine.dir).unwrap();
-        let theirs = ConfigSnapshot { file: "/home/ann/user.nami.yaml".into(), text: "env:\n  DIARY: private\n".into(), lock: None };
+        let theirs = ConfigSnapshot { file: "/home/ann/user.nami".into(), text: "env:\n  DIARY: private\n".into(), lock: None };
         mine.write_manifest(1, &m(Some(theirs.clone()))).unwrap();
         assert!(!fs::read_to_string(mine.dir.join("default-1.json")).unwrap().contains("DIARY"));
         assert_eq!(fs::metadata(mine.dir.join("default-1.config.json")).unwrap().permissions().mode() & 0o777, 0o600);
@@ -1473,10 +1473,10 @@ mod tests {
 
     #[test]
     fn system_files_by_name() {
-        for yes in ["system.nami.yaml", "system.nami", "system.nami.yml", "system.nami.yaml.before", "system.nami.before", "computer.nami", "computer.nami.before", "computer.tray", "computer.flat.nami"] {
+        for yes in ["system.nami", "system.nami", "system.nami.yml", "system.nami.before", "system.nami.before", "computer.nami", "computer.nami.before", "computer.tray", "computer.flat.nami"] {
             assert!(is_system_file(yes), "{yes}");
         }
-        for no in ["user.nami.yaml", "nami.lock", "package.nami.yaml", "system.namis", "computer.namis", ".nami-recipients"] {
+        for no in ["user.nami", "nami.lock", "package.nami", "system.namis", "computer.namis", ".nami-recipients"] {
             assert!(!is_system_file(no), "{no}");
         }
     }

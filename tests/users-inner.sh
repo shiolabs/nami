@@ -23,13 +23,24 @@ check "rollback prints what changed" "nami rollback | grep -- '+ hello'"
 
 echo "== root: caches belong to generations"
 mkdir -p /tmp/emptycache
-cat > /tmp/sys.yaml <<EOF
-caches:
-  - url: file:///tmp/emptycache
-    key: test-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
-packages: [hello, jq]
+cat > /tmp/sys.nami <<EOF
+from nami import hello
+from nixpkgs import jq
+
+system {
+	caches [
+		{
+			url "file:///tmp/emptycache"
+			key "test-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY="
+		}
+	]
+	packages {
+		hello
+		jq
+	}
+}
 EOF
-nami apply /tmp/sys.yaml >/dev/null 2>&1
+nami apply /tmp/sys.nami >/dev/null 2>&1
 check "caches.json has the cache" "grep -q emptycache /nix/var/nami/keys/caches.json"
 check "generations show the cache" "nami generations | tail -1 | grep '1 caches'"
 check "diff shows + cache" "nami diff | grep '+ cache file:///tmp/emptycache'"
@@ -43,8 +54,8 @@ n=$(nami generations | wc -l)
 check "--older-than 1h keeps everything recent" "nami gc --older-than 1h | grep -v 'removed generations'"
 check "--keep 2 leaves 2 generations" "nami gc --keep 2 >/dev/null && [ \$(nami generations | wc -l) -eq 2 ]"
 echo "     ($n generations before, $(nami generations | wc -l) after)"
-printf 'packages: [hello]\nhistory: 1\n' > /tmp/keep.yaml
-check "history in your nami file prunes on apply" "nami apply /tmp/keep.yaml && [ \$(nami generations | wc -l) -eq 1 ]"
+printf 'from nami import hello\n\nsystem {\n\tpackages {\n\t\thello\n\t}\n\thistory 1\n}\n' > /tmp/keep.nami
+check "history in your nami file prunes on apply" "nami apply /tmp/keep.nami && [ \$(nami generations | wc -l) -eq 1 ]"
 
 echo "== alice: own profile, no sudo"
 useradd -m alice
@@ -63,15 +74,15 @@ useradd -m bob
 as_bob() { su - bob -c "$1"; }
 as_bob 'nami install cowsay' >/dev/null 2>&1
 check "nami undo takes his first install back" "as_bob 'nami undo' && ! as_bob 'command -v cowsay'"
-check "and out of his user.nami" "! grep -q cowsay /home/bob/.config/nami/user.nami.yaml"
-check "nami undo 1 brings it back" "as_bob 'nami undo 1' && as_bob 'cowsay hej' && grep -q cowsay /home/bob/.config/nami/user.nami.yaml"
+check "and out of his user.nami" "! grep -q cowsay /home/bob/.config/nami/user.nami"
+check "nami undo 1 brings it back" "as_bob 'nami undo 1' && as_bob 'cowsay hej' && grep -q cowsay /home/bob/.config/nami/user.nami"
 check "past his first change: nothing to undo" "as_bob 'nami undo' && ! as_bob 'nami undo' && as_bob 'nami undo' 2>&1 | grep -q 'before your first change'"
 
 echo "== carol, an admin: sudo decides (plain apply and undo are hers, --system the computer's)"
 useradd -m -G sudo carol
 as_carol() { su - carol -c "$1"; }
 # (The computer keeping its changes again: above, it kept one.)
-printf 'packages:\n  - hello\n' > /etc/nami/system.nami.yaml && nami apply >/dev/null 2>&1
+printf 'from nami import hello\n\nsystem {\n\tpackages {\n\t\thello\n\t}\n}\n' > /etc/nami/system.nami && nami apply >/dev/null 2>&1
 M=/home/carol/.local/state/nami/profile/bin
 as_carol 'nami install cowsay' >/dev/null 2>&1
 check "for everyone: says sudo nami undo" "as_carol 'nami install --system figlet' 2>&1 | grep -q 'Undo with sudo nami undo'"
@@ -80,17 +91,17 @@ check "nami undo again: nothing of hers, and it says where the computer's are" "
 check "nami undo --user is hers too" "as_carol 'nami undo --user 1' && [ -e $M/cowsay ]"
 check "nami history is hers; --system the computer's" "as_carol 'nami history' | grep -q cowsay && as_carol 'nami history --system' | grep -q figlet && ! as_carol 'nami history' | grep -q figlet"
 check "nami undo --system: the computer's (figlet)" "as_carol 'nami undo --system' && ! as_carol 'command -v figlet' && [ -e $M/cowsay ]"
-printf 'packages:\n  - ripgrep\n' > /home/carol/.config/nami/user.nami.yaml && chown carol /home/carol/.config/nami/user.nami.yaml
-printf 'packages:\n  - hello\n  - jq\n' > /etc/nami/system.nami.yaml
+printf 'from nixpkgs import ripgrep\n\nuser carol {\n\tpackages {\n\t\tripgrep\n\t}\n}\n' > /home/carol/.config/nami/user.nami && chown carol /home/carol/.config/nami/user.nami
+printf 'from nami import hello\nfrom nixpkgs import jq\n\nsystem {\n\tpackages {\n\t\thello\n\t\tjq\n\t}\n}\n' > /etc/nami/system.nami
 check "nami apply: her file, and it says so" "as_carol 'nami apply' 2>&1 | grep -q 'Applied your user.nami' && [ -e $M/rg ] && ! test -e /nix/var/nami/profiles/default/bin/jq"
 check "nami apply --system: the system's, and it says so" "as_carol 'nami apply --system' 2>&1 | grep -q \"Applied system.nami\" && test -e /nix/var/nami/profiles/default/bin/jq"
-check "root's nami apply: the system's" "printf 'packages:\n  - hello\n' > /etc/nami/system.nami.yaml && nami apply 2>&1 | grep -q \"system.nami\" && ! test -e /nix/var/nami/profiles/default/bin/jq && [ -e $M/rg ]"
+check "root's nami apply: the system's" "printf 'from nami import hello\n\nsystem {\n\tpackages {\n\t\thello\n\t}\n}\n' > /etc/nami/system.nami && nami apply 2>&1 | grep -q \"system.nami\" && ! test -e /nix/var/nami/profiles/default/bin/jq && [ -e $M/rg ]"
 
 echo "== alice: boundaries"
 check_fails "can't write the store directly" "as_alice 'touch /nix/store/evil'"
 check_fails "can't update the index" "as_alice 'nami update --from /i.xz --unsigned'"
-check_fails "can't use a cache root doesn't trust" "as_alice 'printf \"caches:\\n  - url: https://evil.example\\n    key: evil-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=\\npackages: []\\n\" > y.yaml && nami apply y.yaml'"
-mkdir -p /tmp/leak && printf 'name: leak\nversion: "1"\nsource: { path: /root/secret }\ninstall: cp -r . $out\n' > /tmp/leak/package.nami
+check_fails "can't use a cache root doesn't trust" "as_alice 'printf \"user alice {\\n\\tcaches [\\n\\t\\t{\\n\\t\\t\\turl \\\"https://evil.example\\\"\\n\\t\\t\\tkey \\\"evil-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=\\\"\\n\\t\\t}\\n\\t]\\n}\\n\" > y.nami && nami apply y.nami'"
+mkdir -p /tmp/leak && printf 'package leak {\n\tversion 1\n\tsource {\n\t\tpath "/root/secret"\n\t}\n\tinstall "cp -r . $out"\n}\n' > /tmp/leak/package.nami
 echo "root-only" > /root/secret; chmod 700 /root
 check_fails "can't copy root-only files into the store" "as_alice 'nami build /tmp/leak'"
 

@@ -18,7 +18,7 @@ nami daemon 2>/tmp/daemon.log &
 sleep 1
 useradd -m -s /bin/bash alice
 as() { su - alice -c "$1"; }
-as "mkdir -p ~/.config/nami && : > ~/.config/nami/user.nami.yaml"
+as "mkdir -p ~/.config/nami && : > ~/.config/nami/user.nami"
 version=$(nami --version | awk '{print $2}')
 mkdir -p /out/claim /out/rows /out/logs
 
@@ -44,7 +44,7 @@ while read -r pkg; do
   fi
   python3 /classify.py "$pkg" "$code" "$secs" "$version" "$log" >/out/rows/"$pkg".json
   # The person's setup as before; what it built goes when the store's grown.
-  as ": > ~/.config/nami/user.nami.yaml; rm -f ~/.config/nami/nami.lock; nami apply >/dev/null 2>&1"
+  as ": > ~/.config/nami/user.nami; rm -f ~/.config/nami/nami.lock; nami apply >/dev/null 2>&1"
   rm -rf /nami/cache/logs/* /nami/cache/builds/* /tmp/nami-* 2>/dev/null
   used=$(du -sm /nix/store 2>/dev/null | cut -f1)
   if [ "${used:-0}" -gt "$store_mb" ]; then

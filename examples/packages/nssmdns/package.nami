@@ -1,0 +1,6 @@
+// .local names (computer.local) for every program, through avahi.
+package nssmdns {
+	name-lookup [
+		"mdns_minimal [NOTFOUND=return]"
+	]
+}

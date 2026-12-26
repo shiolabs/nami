@@ -20,10 +20,10 @@ fn walk(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
     }
 }
 
-/// A nami file as nami writes it: `.nami.yaml`, whichever ending the example has.
+/// A nami file as nami writes it: `.nami`, whichever ending the example has.
 fn current(rel: String) -> String {
-    match rel.strip_suffix(".nami") {
-        Some(stem) => format!("{stem}.nami.yaml"),
+    match rel.strip_suffix(".nami.yaml") {
+        Some(stem) => format!("{stem}.nami"),
         None => rel,
     }
 }

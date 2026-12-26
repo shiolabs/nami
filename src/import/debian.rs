@@ -282,7 +282,7 @@ pub fn read_with(root: &Path, person: Person, apps: &Apps, dump: Option<std::res
         m.system.include("namios");
         m.brought.push(format!("the desktop: namiOS's, in place of {was} (namios, copied from nami's examples)"));
     } else {
-        m.note("there was no desktop on the old computer, so the new one has none either (a text console); for namiOS's, `nami new <the computer's folder> --from namios` copies it next to it: then list `- namios` in system.nami.yaml's packages:");
+        m.note("there was no desktop on the old computer, so the new one has none either (a text console); for namiOS's, `nami new <the computer's folder> --from namios` copies it next to it: then list it in system.nami's `packages`");
         m.system.include("base");
     }
     if installed.contains_key("ubuntu-wsl") || root.join("etc/wsl.conf").is_file() {
@@ -648,7 +648,7 @@ fn shell(root: &Path, m: &mut Moved) {
                 }
             }
             if secret_text(t) {
-                m.user.skip(format!("a line in ~/{file}"), "it looks like it holds a secret: add it again with `env: { NAME: !secret ... }`");
+                m.user.skip(format!("a line in ~/{file}"), "it looks like it holds a secret: add it again with `NAME secret \"...\"` in `environment`");
                 continue;
             }
             kept.push(line.to_string());
@@ -899,6 +899,6 @@ mod tests {
         f.group_members.push(("docker".into(), "alice".into(), "group docker".into()));
         f.if_included.push(("docker".into(), vec!["docker".into(), "dns".into()], y("[1.1.1.1]")));
         crate::import::features(&mut f, true);
-        assert!(f.top.is_empty() && f.unconverted[0].why.contains("`- docker` in packages: (`nami new <the computer's folder> --from docker` copies it from nami's examples) and `- docker` in `groups:` under users.alice"), "{:?}", f.unconverted);
+        assert!(f.top.is_empty() && f.unconverted[0].why.contains("`docker` in `packages` (`nami new <the computer's folder> --from docker` copies it from nami's examples) and `docker` in `groups` under users.alice"), "{:?}", f.unconverted);
     }
 }

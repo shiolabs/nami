@@ -110,8 +110,8 @@ pub struct Item {
     pub attr: String,
     pub whose: Whose,
     pub kept: Option<String>,
-    /// The package folder's file that lists it, as said (`dev/go/package.nami.yaml`); None:
-    /// your user.nami.yaml, or the computer's file.
+    /// The package folder's file that lists it, as said (`dev/go/package.nami`); None:
+    /// your user.nami, or the computer's file.
     pub listed_in: Option<String>,
 }
 
@@ -518,20 +518,20 @@ mod tests {
         let folder = |file: &str, shown: &str, value: Value| Folder { file: file.into(), shown: shown.into(), value };
         let user = json!({ "packages": ["./apps", "./dev", "gimp", "./shared"] });
         let folders = [
-            folder("/h/cfg/apps/package.nami.yaml", "apps/package.nami.yaml", json!({ "packages": ["cask:zen", "gimp"] })),
-            folder("/h/cfg/dev/package.nami.yaml", "dev/package.nami.yaml", json!({ "packages": ["./go"] })),
-            folder("/h/cfg/dev/go/package.nami.yaml", "dev/go/package.nami.yaml", json!({ "packages": ["nixpkgs:go", { "nixpkgs:gopls": "0.20" }] })),
+            folder("/h/cfg/apps/package.nami", "apps/package.nami", json!({ "packages": ["cask:zen", "gimp"] })),
+            folder("/h/cfg/dev/package.nami", "dev/package.nami", json!({ "packages": ["./go"] })),
+            folder("/h/cfg/dev/go/package.nami", "dev/go/package.nami", json!({ "packages": ["nixpkgs:go", { "nixpkgs:gopls": "0.20" }] })),
             // Setup alone, no apps of its own: it's listed itself, as before.
-            folder("/h/cfg/shared/package.nami.yaml", "shared/package.nami.yaml", json!({ "files": { "~/.x": "y" } })),
+            folder("/h/cfg/shared/package.nami", "shared/package.nami", json!({ "files": { "~/.x": "y" } })),
         ];
         let got: Vec<(String, Option<String>, Option<String>)> = items(&user, Path::new("/h/cfg"), &folders, &json!({}), None, &[]).into_iter().map(|i| (i.attr, i.kept, i.listed_in)).collect();
         let at = |a: &str, k: Option<&str>, f: Option<&str>| (a.to_string(), k.map(String::from), f.map(String::from));
         assert_eq!(got, vec![
             at("gimp", None, None),
             at("shared", None, None),
-            at("cask:zen", None, Some("apps/package.nami.yaml")),
-            at("go", None, Some("dev/go/package.nami.yaml")),
-            at("gopls", Some("0.20"), Some("dev/go/package.nami.yaml")),
+            at("cask:zen", None, Some("apps/package.nami")),
+            at("go", None, Some("dev/go/package.nami")),
+            at("gopls", Some("0.20"), Some("dev/go/package.nami")),
         ]);
     }
 

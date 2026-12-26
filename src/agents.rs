@@ -6,8 +6,8 @@
 //! `GEMINI_CLI=1` (Gemini CLI's shell tool: gemini-cli). `NAMI_AGENT=none` says a person
 //! runs it.
 //!
-//! The rules are a small file of their own: `~/.config/nami/agents.nami.yaml` for the
-//! person's setup, `/etc/nami/agents.nami.yaml` (an administrator's) for the computer's.
+//! The rules are a small file of their own: `~/.config/nami/agents.nami` for the
+//! person's setup, `/etc/nami/agents.nami` (an administrator's) for the computer's.
 //!
 //! ```yaml
 //! allow: [install, remove, settings, files]
@@ -27,7 +27,7 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_yaml::Value;
 
-pub const FILE: &str = "agents.nami.yaml";
+pub const FILE: &str = "agents.nami";
 
 /// What a change does, as the rules name it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -47,10 +47,10 @@ pub enum Kind {
 pub const KINDS: &[(Kind, &str, &str)] = &[
     (Kind::Install, "install", "Add packages."),
     (Kind::Remove, "remove", "Take packages out."),
-    (Kind::Settings, "settings", "Change settings: env, aliases, shell, desktop settings, a package's setup."),
-    (Kind::Files, "files", "Add or take out files nami links into place (home/, files:)."),
+    (Kind::Settings, "settings", "Change settings: environment, aliases, shell, desktop settings, a package's setup."),
+    (Kind::Files, "files", "Add or take out files nami links into place (home/, `files`)."),
     (Kind::Services, "services", "Add, change or take out services."),
-    (Kind::System, "system", "Change system.nami.yaml, the computer's file (only /etc/nami/agents.nami.yaml can allow it)."),
+    (Kind::System, "system", "Change system.nami, the computer's file (only /etc/nami/agents.nami can allow it)."),
     (Kind::Unfree, "unfree", "Install software that isn't free software."),
     (Kind::Setuid, "setuid", "Add a program that runs as root for whoever starts it (setuid)."),
     (Kind::Login, "login", "Change login (PAM) rules."),
@@ -151,7 +151,7 @@ pub fn size_text(bytes: u64) -> String {
     format!("{} {unit}", shown.trim_end_matches(".0"))
 }
 
-/// The problems in an agents.nami.yaml, each with its line: `nami check` says them.
+/// The problems in an agents.nami, each with its line: `nami check` says them.
 pub fn problems(text: &str) -> Vec<(usize, String)> {
     match parse(text, None) {
         Ok(_) => Vec::new(),
@@ -159,7 +159,7 @@ pub fn problems(text: &str) -> Vec<(usize, String)> {
     }
 }
 
-/// Reads an agents.nami.yaml: what it leaves out is the default.
+/// Reads an agents.nami: what it leaves out is the default.
 pub fn parse(text: &str, from: Option<&Path>) -> Result<Policy, Vec<(usize, String)>> {
     let value: Value = match crate::yaml_text::from_str(text) {
         Ok(v) => v,
@@ -171,7 +171,7 @@ pub fn parse(text: &str, from: Option<&Path>) -> Result<Policy, Vec<(usize, Stri
     let map = match value {
         Value::Null => return Ok(policy),
         Value::Mapping(m) => m,
-        _ => return Err(vec![(1, "an agents.nami.yaml is keys: allow:, sources:, max-download:, try-first:".into())]),
+        _ => return Err(vec![(1, "an agents.nami is keys: allow:, sources:, max-download:, try-first:".into())]),
     };
     for (k, v) in &map {
         let key = k.as_str().unwrap_or_default();
@@ -211,19 +211,19 @@ pub fn parse(text: &str, from: Option<&Path>) -> Result<Policy, Vec<(usize, Stri
                 Some(b) => policy.try_first = b,
                 None => out.push((line(key), "try-first: true or false".into())),
             },
-            other => out.push((line(other), format!("{other}: isn't a key of agents.nami.yaml (allow:, sources:, max-download:, try-first:)"))),
+            other => out.push((line(other), format!("{other}: isn't a key of agents.nami (allow:, sources:, max-download:, try-first:)"))),
         }
     }
     if out.is_empty() { Ok(policy) } else { Err(out) }
 }
 
-/// The person's: `~/.config/nami/agents.nami.yaml`.
+/// The person's: `~/.config/nami/agents.nami`.
 pub fn person_file() -> PathBuf {
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
     crate::config::user_dir_with(&home, std::env::var_os("XDG_CONFIG_HOME").as_deref()).join(FILE)
 }
 
-/// The computer's: `/etc/nami/agents.nami.yaml`.
+/// The computer's: `/etc/nami/agents.nami`.
 pub fn computer_file() -> PathBuf {
     crate::config::system_file().with_file_name(FILE)
 }
@@ -241,7 +241,7 @@ fn read(file: &Path) -> anyhow::Result<Option<Policy>> {
 }
 
 /// The rules for a change to the computer's file (`system`) or the person's own. The computer's
-/// are /etc/nami/agents.nami.yaml's alone. The person's setup: their own file, else the
+/// are /etc/nami/agents.nami's alone. The person's setup: their own file, else the
 /// computer's, else the defaults.
 pub fn policy_for(system: bool) -> anyhow::Result<Policy> {
     if !system
@@ -453,7 +453,7 @@ pub fn change_of(old: Option<&Value>, new: &Value, old_files: &[String], new_fil
         c.add(Kind::Files, format!("~/{f}"));
     }
     if system && !c.what.is_empty() {
-        c.add(Kind::System, "system.nami.yaml");
+        c.add(Kind::System, "system.nami");
     }
     c
 }
@@ -482,7 +482,7 @@ pub fn change_in(profiles: &crate::profile::Profiles, file: &Path, text: &str, b
 /// Going back on the computer's file (`nami undo --system`).
 pub fn undoing_the_computer() -> Change {
     let mut c = Change::default();
-    c.add(Kind::System, "undo system.nami.yaml");
+    c.add(Kind::System, "undo system.nami");
     c
 }
 
@@ -511,7 +511,7 @@ fn said(kind: Kind, what: &[String]) -> String {
         Kind::Settings => format!("change settings ({list})"),
         Kind::Files => format!("link files ({list})"),
         Kind::Services => format!("change services ({list})"),
-        Kind::System => "change system.nami.yaml".to_string(),
+        Kind::System => "change system.nami".to_string(),
         Kind::Unfree => format!("install software that isn't free ({list})"),
         Kind::Setuid => format!("add a setuid program ({list})"),
         Kind::Login => format!("change login rules ({list})"),
@@ -532,7 +532,7 @@ pub fn needs_person(agent: &str, refused: &[String], policy: &Policy, system: bo
     let hint = if system {
         format!("Ask an administrator with `nami propose` (they approve it), or ask the person to make the change. The rules: {}.", rules_said(policy, system))
     } else {
-        format!("Ask the person to make the change, or to allow it with `allow:` or `sources:` in {}.", rules_said(policy, system))
+        format!("Ask the person to make the change, or to allow it with `allow` or `sources` in {}.", rules_said(policy, system))
     };
     crate::errors::coded_hint(crate::errors::Code::NeedsPerson, message, hint)
 }
@@ -585,14 +585,14 @@ pub fn download_limited() -> bool {
     LIMIT.lock().unwrap().is_some()
 }
 
-/// The schema of agents.nami.yaml, for editors.
+/// The schema of agents.nami, for editors.
 pub fn schema() -> serde_json::Value {
     let kinds: Vec<&str> = KINDS.iter().map(|(_, w, _)| *w).collect();
     let about: String = KINDS.iter().map(|(_, w, a)| format!("- `{w}`: {a}\n")).collect();
     serde_json::json!({
         "$schema": "http://json-schema.org/draft-07/schema#",
         "$id": crate::site::schema_url("agents"),
-        "title": "agents.nami.yaml: what agents may change without a person",
+        "title": "agents.nami: what agents may change without a person",
         "type": ["object", "null"],
         "properties": {
             "format": { "type": "integer" },
@@ -759,7 +759,7 @@ mod tests {
         assert_eq!((c.what[&Kind::Setuid].as_slice(), c.what[&Kind::Login].as_slice()), (&["sudo-rs".to_string()][..], &["sudo-rs".to_string()][..]));
         // Any change to the computer's file is `system`: by default, never.
         let c = change_of(Some(&base), &yaml("packages: [ripgrep, jq]\n"), &[], &[], true, &none);
-        assert_eq!(refused(&Policy::default(), &c), ["change system.nami.yaml"]);
+        assert_eq!(refused(&Policy::default(), &c), ["change system.nami"]);
         assert!(change_of(Some(&base), &base, &[], &[], true, &none).what.is_empty(), "nothing changes: nothing to allow");
         // A package's setup changing is a setting.
         let c = change_of(Some(&yaml("packages: [{fish: {login-shell: false}}]\n")), &yaml("packages: [{fish: {login-shell: true}}]\n"), &[], &[], false, &none);
@@ -792,11 +792,11 @@ mod tests {
 
     #[test]
     fn needs_person_says_what_to_ask() {
-        let e = needs_person("test", &["change system.nami.yaml".into()], &Policy::default(), true);
+        let e = needs_person("test", &["change system.nami".into()], &Policy::default(), true);
         let (code, hint) = crate::errors::classify(&e);
         assert_eq!(code, crate::errors::Code::NeedsPerson);
         assert!(hint.unwrap().contains("nami propose"));
-        assert!(e.to_string().starts_with("test may not do this without a person: change system.nami.yaml"), "{e}");
+        assert!(e.to_string().starts_with("test may not do this without a person: change system.nami"), "{e}");
         // Through the daemon only its words come back.
         assert_eq!(crate::errors::by_words(&e.to_string()), crate::errors::Code::NeedsPerson);
     }
@@ -818,8 +818,8 @@ mod merged_tests {
         let d = std::env::temp_dir().join(format!("nami-policy-merged-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("packages/dev")).unwrap();
-        std::fs::write(d.join("packages/dev/package.nami.yaml"), "packages:\n  - jq\n").unwrap();
-        let m = |t: &str| crate::config::merged(t, "user.nami.yaml", &d).unwrap();
+        std::fs::write(d.join("packages/dev/package.nami"), "packages:\n  - jq\n").unwrap();
+        let m = |t: &str| crate::config::merged(t, "user.nami", &d).unwrap();
         let old = "packages:\n  - ripgrep\nenv:\n  EDITOR: vi\n";
         for (new, want) in [
             ("packages:\n  - ripgrep\n  - htop\nenv:\n  EDITOR: vi\n", vec![Kind::Install]),

@@ -27,14 +27,22 @@ nami install luarocks:luacheck
 | `hackage:<name>` | Hackage | `cabal install` | cabal, GHC |
 | `luarocks:<name>` | LuaRocks | `luarocks install` | LuaRocks, Lua |
 
-Add `@<version>` for a version: `pypi:ruff@0.8.4`, `npm:@angular/cli@19.0.0`, `go:golang.org/x/tools/cmd/stringer@v0.28.0`, `hackage:ShellCheck@0.11.0`. A LuaRocks version ends in its rockspec's revision: `luarocks:luacheck@1.2.0-1`. In the file, `- pypi:ruff: 0.8.4` says the same. Without one, nami installs the newest.
+Add `@<version>` for a version: `pypi:ruff@0.8.4`, `npm:@angular/cli@19.0.0`, `go:golang.org/x/tools/cmd/stringer@v0.28.0`, `hackage:ShellCheck@0.11.0`. A LuaRocks version ends in its rockspec's revision: `luarocks:luacheck@1.2.0-1`. In the file, `ruff 0.8.4` in `packages` says the same. Without one, nami installs the newest.
 
-```yaml file="~/.config/nami/user.nami.yaml" diff
-  packages:
-    - ripgrep
-+   - pypi:ruff
-+   - npm:prettier
-+   - dotnet:csharpier: 1.4.2
+```nami file="~/.config/nami/user.nami" diff
+  from nixpkgs import ripgrep
++ from pypi import ruff
++ from npm import prettier
++ from dotnet import csharpier
+
+  user ada {
+  	packages {
+  		ripgrep
++ 		ruff
++ 		prettier
++ 		csharpier 1.4.2
+  	}
+  }
 ```
 
 Each tool gets its own copy of what it needs, so two tools never share or break each other's dependencies. Its programs go in your profile, and `nami remove` and `nami undo` work on it like on any package.
@@ -89,7 +97,7 @@ Built here from its source, not reviewed by nami.
 Effects
   compiles 59 crates with cargo in nami's build sandbox (no network): their build scripts (build.rs) and macros run there
   every file pinned by its sha256 in nami.lock
-Goes into user.nami.yaml
+Goes into user.nami
 Build and install ripgrep? [y/N]
 ```
 
@@ -105,7 +113,7 @@ Nothing is asked for PyPI, npm, Go and NuGet, or for a rock with LuaRocks' built
 
 ## Keep it
 
-With `keep:`, every file is kept by its sha256, so `nami apply --locked` builds the same versions again with the registries unreachable. See [Your exact setup, later](keep.md).
+With `keep`, every file is kept by its sha256, so `nami apply --locked` builds the same versions again with the registries unreachable. See [Your exact setup, later](keep.md).
 
 ## Update it
 

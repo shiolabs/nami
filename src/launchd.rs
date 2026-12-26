@@ -1,6 +1,6 @@
-//! `services:` on a Mac: each service is a launchd job. A person's (user.nami.yaml) are
+//! `services:` on a Mac: each service is a launchd job. A person's (user.nami) are
 //! LaunchAgents in ~/Library/LaunchAgents, run as them while they're logged in; the computer's
-//! (system.nami.yaml) are LaunchDaemons in /Library/LaunchDaemons, run as root, or as `user:`.
+//! (system.nami) are LaunchDaemons in /Library/LaunchDaemons, run as root, or as `user:`.
 //!
 //! A service is first the systemd unit Linux would get (services.rs: your own unit, or a
 //! package's with nami's drop-in), then that unit read the way launchd reads a job: ExecStart
@@ -627,7 +627,7 @@ pub fn translate(unit_name: &str, service: &str, texts: &[&str], timer: Option<&
 const WEEKDAYS: &[&str] = &["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
 fn not_launchd(expr: &str, why: &str) -> String {
-    format!("its schedule {expr:?} {why}; on a Mac `at:` takes minutely, hourly, daily, weekly, monthly, yearly, or times like \"Mon..Fri 18:00\", \"*-*-* 04:00\" or \"*-*-01 03:30\"")
+    format!("its schedule {expr:?} {why}; on a Mac `at` takes minutely, hourly, daily, weekly, monthly, yearly, or times like \"Mon..Fri 18:00\", \"*-*-* 04:00\" or \"*-*-01 03:30\"")
 }
 
 /// One field's values (`*` is None, any): numbers, lists `1,15`, ranges `1..5`, steps `0/15`.
@@ -935,7 +935,7 @@ pub fn build(store: &Store, services_list: &[Service], packages: &[Entry], user_
         let job = match job {
             Ok(j) => j,
             Err(why) => {
-                let hint = if s.is_custom() { "" } else { "; give it a command for Macs under it, as `macos: { run: ... }`" };
+                let hint = if s.is_custom() { "" } else { "; give it a command for Macs under it, as `macos { run ... }`" };
                 left_out.push(format!("services.{}: left out on this Mac: {why}{hint}", s.name));
                 continue;
             }

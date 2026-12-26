@@ -14,12 +14,21 @@ useradd -m -s /bin/bash alice
 as_alice() { su - alice -c "$1"; }
 in_app() { as_alice "cd ~/app && $1"; }
 
-as_alice 'mkdir -p ~/app && cd ~/app && cat > project.nami' <<'YAML'
-packages:
-  - python3:
-      version: 3.13
-      with: [numpy, requests]
-YAML
+as_alice 'mkdir -p ~/app && cd ~/app && cat > project.nami' <<'NAMI'
+from nixpkgs import python3
+
+project app {
+	packages {
+		python3 {
+			version "3.13"
+			with {
+				numpy
+				requests
+			}
+		}
+	}
+}
+NAMI
 
 echo "== in a project"
 check "nami run: its Python imports them" "in_app \"nami run -- python3 -c 'import numpy, requests; print(numpy.__version__, requests.__version__)'\" | grep -Eq '^[0-9.]+ [0-9.]+$'"
@@ -42,27 +51,36 @@ for p in $env_paths; do chmod -R u+w "$p" 2>/dev/null; rm -rf "$p" "/nix/var/nam
 check "where they're gone, --locked makes the same two again from what the lock says" "in_app \"nami run --locked -- python3 -c 'import numpy'\" && for p in $env_paths; do test -e \$p || exit 1; done"
 
 echo "== a package its Python's set doesn't have"
-as_alice 'mkdir -p ~/typo && cd ~/typo && printf "packages:\n  - python3:\n      version: 3.13\n      with: [numpyy]\n" > project.nami'
+as_alice 'mkdir -p ~/typo && cd ~/typo && printf "from nixpkgs import python3\n\nproject typo {\n\tpackages {\n\t\tpython3 {\n\t\t\tversion \"3.13\"\n\t\t\twith {\n\t\t\t\tnumpyy\n\t\t\t}\n\t\t}\n\t}\n}\n" > project.nami'
 check "says which, and what it might be" "as_alice 'cd ~/typo && nami run -- true' 2>&1 | grep -q \"numpyy isn't in python313Packages.*did you mean .numpy.\""
-as_alice 'printf "packages:\n  - python3: { with: [requets] }\n" > ~/typo/user.nami'
+as_alice 'printf "from nixpkgs import python3\n\nuser alice {\n\tpackages {\n\t\tpython3 {\n\t\t\twith {\n\t\t\t\trequets\n\t\t\t}\n\t\t}\n\t}\n}\n" > ~/typo/user.nami'
 check "apply --json: a coded error, with what it might be" "as_alice 'nami apply ~/typo/user.nami --json' > /tmp/j 2>&1; grep -Eq '\"code\":\"(invalid_file|not_found)\"' /tmp/j && grep -q 'did you mean .requests.' /tmp/j"
-check "nami check says so too, at its line" "as_alice 'nami check ~/typo/project.nami' 2>&1 | grep -q 'project.nami:2.*numpyy'"
-as_alice 'mkdir -p ~/old && cd ~/old && printf "packages:\n  - python3:\n      version: 3.9\n      with: [numpy]\n" > project.nami'
+check "nami check says so too, at its line" "as_alice 'nami check ~/typo/project.nami' 2>&1 | grep -q 'project.nami:[1-9][0-9]*:.*numpyy'"
+as_alice 'mkdir -p ~/old && cd ~/old && printf "from nixpkgs import python3\n\nproject old {\n\tpackages {\n\t\tpython3 {\n\t\t\tversion \"3.9\"\n\t\t\twith {\n\t\t\t\tnumpy\n\t\t\t}\n\t\t}\n\t}\n}\n" > project.nami'
 check "a Python the catalog has no packages for: which it has" "as_alice 'cd ~/old && nami run -- true' 2>&1 | grep -q 'the catalog has packages for python3'"
 
 echo "== in a person's apps"
-as_alice 'mkdir -p ~/.config/nami && cat > ~/.config/nami/user.nami' <<'YAML'
-packages:
-  - hello
-  - python3:
-      with: [requests]
-YAML
+as_alice 'mkdir -p ~/.config/nami && cat > ~/.config/nami/user.nami' <<'NAMI'
+from nami import hello
+from nixpkgs import python3
+
+user alice {
+	packages {
+		hello
+		python3 {
+			with {
+				requests
+			}
+		}
+	}
+}
+NAMI
 check "nami apply installs it" "as_alice 'nami apply' >/dev/null 2>&1 && as_alice \"python3 -c 'import requests'\""
 check "pip is theirs too" "as_alice 'pip list' | grep -Eq '^requests '"
 check "nami list names it" "as_alice 'nami list' | grep -q 'python3 with requests'"
 check "and --json" "as_alice 'nami list --json' | grep -q '\"attr\":\"python3 with requests\"'"
 check "nami info says what it is" "as_alice \"nami info 'python3 with requests'\" | grep -q 'with requests (and pip), from python3Packages'"
-as_alice 'mkdir -p ~/.config/nami && printf "packages:\n  - hello\n" > ~/.config/nami/user.nami'
+as_alice 'mkdir -p ~/.config/nami && printf "from nami import hello\n\nuser alice {\n\tpackages {\n\t\thello\n\t}\n}\n" > ~/.config/nami/user.nami'
 check "taking it off takes it away" "as_alice 'nami apply' >/dev/null 2>&1 && ! as_alice 'command -v python3'"
 check "nami undo brings it back" "as_alice 'nami undo' >/dev/null 2>&1 && as_alice \"python3 -c 'import requests'\""
 

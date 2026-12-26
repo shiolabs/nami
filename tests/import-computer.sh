@@ -37,8 +37,10 @@ EOF
 chmod +x "$W/run.sh"
 R=$W/run.sh
 REPO=$W/repo
-S=$REPO/oldlaptop/system.nami.yaml
-U=$REPO/oldlaptop/alice/user.nami.yaml
+# (A package in the file's list, or the one there is.)
+printf '%s\n' '#!/bin/sh' 'grep -qP "^\t+(packages )?\Q$1\E( .*)?\$" "$2"' > "$W/listed" && chmod +x "$W/listed"
+S=$REPO/oldlaptop/system.nami
+U=$REPO/oldlaptop/alice/user.nami
 has_catalog() { test -s "$CATALOG/nix/var/nami/state/catalog/index.json" || test -s "$CATALOG/nix/var/nami/index.json"; }
 # The fixture's secrets (fake ones), which must never be in the repo plain.
 PLAIN="-e 'correct horse battery' -e not-a-real-token -e fake-token-for-tests -e not-a-real-password -e garden-pass-123"
@@ -57,33 +59,33 @@ check "the Wi-Fi password opens with the key" "[ \"\$($R secret show $S wifi.Hom
 check "and the work network's (PEAP), with its identity" "[ \"\$($R secret show $S wifi.Campus.password)\" = not-a-real-password-2 ] && grep -A4 'Campus:' $S | grep -q 'security: enterprise' && grep -A4 'Campus:' $S | grep -q 'identity: alice'"
 check "and the token from ~/.bashrc" "[ \"\$($R secret show $U GITHUB_TOKEN)\" = not-a-real-token-0000000000 ]"
 check "~/.npmrc (with a token) is sealed whole" "$R secret show $U | grep -q '.npmrc'"
-check "Wi-Fi as wifi: entries; the open network says so" "grep -q '^wifi:' $S && grep -A1 'Cafe Wifi:' $S | grep -q 'security: open' && ! grep -q nmconnection $S"
+check "Wi-Fi in wifi; the open network says so" "grep -qP '^\twifi {' $S && grep -A1 'Cafe Wifi' $S | grep -q 'security .*open' && ! grep -q nmconnection $S"
 check "this computer's Wi-Fi card stays behind" "! grep -q -e mac-address -e interface-name -e seen-bssids $S"
 check "the certificate network and the wired one: listed, not brought" "grep -q 'Wi-Fi network Corp' $S && ! grep -q 'Wired' $S"
-check "the computer: namiOS, name, zone, language, keyboard, you" "grep -A1 '^packages:' $S | grep -q namios && grep -q 'hostname: oldlaptop' $S && grep -q 'timezone: Europe/Copenhagen' $S && grep -q 'language: da_DK.UTF-8' $S && grep -q 'keyboard: dk' $S && grep -A3 'alice:' $S | grep -q 'admin: true'"
-check "apps from the table (code is vscode, fd-find is fd)" "grep -qx '  - vscode' $S && grep -qx '  - fd' $S && grep -qx '  - google-chrome' $S"
-check "what the system brought stays out (bash, gnome-shell)" "! grep -qx -e '  - bash' -e '  - gnome-shell' -e '  - nautilus' $S"
+check "the computer: namiOS, name, zone, language, keyboard, you" "$W/listed namios $S && grep -q '^system oldlaptop {' $S && grep -q 'timezone .*Europe/Copenhagen' $S && grep -q 'language .*da_DK.UTF-8' $S && grep -q 'keyboard .*dk' $S && grep -A3 'alice {' $S | grep -q 'admin true'"
+check "apps from the table (code is vscode, fd-find is fd)" "$W/listed vscode $S && $W/listed fd $S && $W/listed google-chrome $S"
+check "what the system brought stays out (bash, gnome-shell)" "! $W/listed bash $S && ! $W/listed gnome-shell $S && ! $W/listed nautilus $S"
 check "libraries, the kernel, language packs: listed" "grep -q 'libssl-dev' $S && grep -q 'linux-generic' $S && grep -q 'language-pack-da' $S"
 check "an apt package with no match: listed, with --recipes as the way" "grep -q 'apt package acme-vpn: not in the catalog (.--recipes' $S"
 check "snaps: Ubuntu's own left out, acme-notes listed" "! grep -q -e core22 -e snap-store $S && grep -q 'snap acme-notes' $S"
 if has_catalog; then
-  check "apps checked against the catalog: btop, qemu, gimp (its menu entry), spotify (snap), gnome-boxes (flatpak)" "grep -qx '  - btop' $S && grep -qx '  - qemu' $S && grep -qx '  - gimp' $S && grep -qx '  - spotify' $S && grep -qx '  - gnome-boxes' $S"
-  check "toolchains: rustup, nvm's node, pyenv's python, cargo-installed ripgrep" "grep -qx '  - rustup' $U && grep -qx '  - nodejs_22' $U && grep -qx '  - python312' $U && grep -qx '  - ripgrep' $U"
+  check "apps checked against the catalog: btop, qemu, gimp (its menu entry), spotify (snap), gnome-boxes (flatpak)" "$W/listed btop $S && $W/listed qemu $S && $W/listed gimp $S && $W/listed spotify $S && $W/listed gnome-boxes $S"
+  check "toolchains: rustup, nvm's node, pyenv's python, cargo-installed ripgrep" "$W/listed rustup $U && $W/listed nodejs_22 $U && $W/listed python312 $U && $W/listed ripgrep $U"
 else
   echo "  (no catalog at \$NAMI_ROOT: the apps are matched by nami's table only)"
 fi
-check "GNOME: dark mode, keyboard layouts as GVariant, night light, a custom key" "grep -q 'color-scheme: prefer-dark' $U && grep -q \"sources: !gvariant\" $U && grep -q 'night-light-enabled: true' $U && grep -q 'custom-keybindings/custom0/' $U"
-check "favourite apps in the dock, as nami names them" "grep -A6 'pinned:' $U | grep -q 'code' && ! grep -q -e snap-store -e firefox_firefox $U"
+check "GNOME: dark mode, keyboard layouts as GVariant, night light, a custom key" "grep -q 'color-scheme .*prefer-dark' $U && grep -q 'sources gvariant' $U && grep -q 'night-light-enabled true' $U && grep -q 'custom-keybindings/custom0/' $U"
+check "favourite apps in the dock, as nami names them" "grep -A6 'pinned \[' $U | grep -q 'code' && ! grep -q -e snap-store -e firefox_firefox $U"
 check "GNOME Shell's extensions and app state stay behind" "! grep -q -e enabled-extensions -e dash-to-dock -e window-state -e last-panel -e command-history $U"
-check "the shell: variables, aliases, the rest as lines; not the secret one" "grep -q 'EDITOR: vim' $U && grep -q 'll: ls -alF --color' $U && grep -q 'starship init bash' $U && ! grep -q 'example.org/deploy' $U"
-check "dotfiles: .gitconfig and .ssh/config, never a key" "grep -q '.gitconfig:' $U && grep -q '.ssh/config:' $U && ! grep -q 'id_ed25519:' $U"
+check "the shell: variables, aliases, the rest as lines; not the secret one" "grep -q 'EDITOR .*vim' $U && grep -q 'll .*ls -alF --color' $U && grep -q 'starship init bash' $U && ! grep -q 'example.org/deploy' $U"
+check "dotfiles: .gitconfig and .ssh/config, never a key" "grep -q '\.gitconfig ' $U && grep -q '\.ssh/config ' $U && ! grep -qP '^\t\t\S*id_ed25519' $U"
 
 echo "== again"
 cp "$S" "$W/s1"; cp "$U" "$W/u1"
 check "a second run changes nothing" "$R import $W/ubuntu --user alice --out $REPO > $W/again.out 2>&1 && cmp $S $W/s1 && cmp $U $W/u1 && grep -q 'nothing new' $W/again.out"
-sed -i 's/^timezone: Europe\/Copenhagen/timezone: Europe\/Berlin   # moved/' "$S"
-printf '# my own note\n' >> "$U"
-check "what you changed stays, after another run" "$R import $W/ubuntu --user alice --out $REPO >/dev/null 2>&1 && grep -q 'timezone: Europe/Berlin   # moved' $S && ! grep -q 'Europe/Copenhagen' $S && grep -q '^# my own note' $U"
+sed -i 's/^\ttimezone .*/\ttimezone Europe\/Berlin  \/\/ moved/' "$S"
+printf '// my own note\n' >> "$U"
+check "what you changed stays, after another run" "$R import $W/ubuntu --user alice --out $REPO >/dev/null 2>&1 && grep -q 'timezone Europe/Berlin  // moved' $S && ! grep -q 'Europe/Copenhagen' $S && grep -q '^// my own note' $U"
 check "and the repo still checks" "$R check $S && $R check $U"
 
 echo "== root only"
@@ -105,14 +107,14 @@ fi
 
 echo "== Windows"
 WREPO=$W/wrepo
-check "import from Windows' disk" "$R import $W/windows --out $WREPO > $W/win.out 2>&1 && test -s $WREPO/*/system.nami.yaml"
-WS=$(echo $WREPO/*/system.nami.yaml)
-check "its programs as Linux apps" "grep -qx '  - google-chrome' $WS && grep -qx '  - vscode' $WS && grep -qx '  - spotify' $WS && grep -qx '  - steam' $WS"
+check "import from Windows' disk" "$R import $W/windows --out $WREPO > $W/win.out 2>&1 && test -s $WREPO/*/system.nami"
+WS=$(echo $WREPO/*/system.nami)
+check "its programs as Linux apps" "$W/listed google-chrome $WS && $W/listed vscode $WS && $W/listed spotify $WS && $W/listed steam $WS"
 check "Rhino (no Linux version) and an unknown one: listed" "grep -q 'Windows program Rhino 8' $WS && grep -q 'Windows program Frobnicator Pro' $WS"
-check "Wi-Fi: the exported copy's password, sealed; the open one; the work one listed" "grep -q 'Home & Garden:' $WS && [ \"\$($R secret show $WS password)\" = garden-pass-123 ] && grep -q 'Library' $WS && grep -q 'Wi-Fi network Corp' $WS"
+check "Wi-Fi: the exported copy's password, sealed; the open one; the work one listed" "grep -q 'Home & Garden' $WS && [ \"\$($R secret show $WS password)\" = garden-pass-123 ] && grep -q 'Library' $WS && grep -q 'Wi-Fi network Corp' $WS"
 check "no secret in plain text" "! grep -rq $PLAIN $WREPO $W/win.out"
-check "nami check passes" "$R check $WS && $R check $WREPO/*/*/user.nami.yaml"
-check "you, as an admin, on namiOS" "grep -A1 '^packages:' $WS | grep -q namios && grep -A2 ' alice:' $WS | grep -q 'admin: true'"
+check "nami check passes" "$R check $WS && $R check $WREPO/*/*/user.nami"
+check "you, as an admin, on namiOS" "$W/listed namios $WS && grep -A2 '\balice {' $WS | grep -q 'admin true'"
 check "--home: a command per folder" "$R import $W/windows --home > $W/whome.out && grep -q 'Documents/ ~/Documents/' $W/whome.out && grep -q 'OneDrive/Pictures/ ~/Pictures/' $W/whome.out"
 if command -v rsync >/dev/null; then
   check "--home <folder>: the folders copied" "$R import $W/windows --home $W/winhome >/dev/null 2>&1 && test -s $W/winhome/Documents/report.txt"

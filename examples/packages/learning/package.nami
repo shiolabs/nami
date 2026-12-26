@@ -1,0 +1,17 @@
+// Learning: flash cards, maths, the stars, and games for children.
+// Others: tuxpaint.
+from nixpkgs import {
+	anki
+	geogebra6
+	stellarium
+	gcompris
+}
+
+package learning {
+	packages {
+		anki
+		geogebra6
+		stellarium
+		gcompris
+	}
+}

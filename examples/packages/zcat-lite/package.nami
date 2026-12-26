@@ -1,0 +1,17 @@
+// Local source, CMake, and a library from nixpkgs (zlib).
+from nixpkgs import {
+	cmake
+	zlib
+}
+
+package zcat-lite {
+	version 0.1.0
+	source ./src
+	requires {
+		cmake
+		zlib
+	}
+	cmake-flags [
+		"-DGREETING=nami"
+	]
+}

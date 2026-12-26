@@ -17,12 +17,12 @@ nami update --from /i.xz --unsigned >/dev/null
 
 if [ "$1" = none ]; then
   echo "== no systemd: services wait, the rest is set up"
-  printf 'packages: [hello]\nservices:\n  - web:\n      run: /bin/sleep infinity\n' > /tmp/s.yaml
-  check "the rest still applies" "nami apply /tmp/s.yaml && test -x /nix/var/nami/profiles/default/bin/hello"
+  printf 'from nami import hello\n\nsystem {\n\tpackages {\n\t\thello\n\t}\n\tservices {\n\t\tweb {\n\t\t\trun "/bin/sleep infinity"\n\t\t}\n\t}\n}\n' > /tmp/s.nami
+  check "the rest still applies" "nami apply /tmp/s.nami && test -x /nix/var/nami/profiles/default/bin/hello"
   check "and says the services need systemd" "grep 'services need systemd' /tmp/out && grep 'leaving out the services (web)' /tmp/out"
   mkdir -p /etc/nami
-  printf 'files:\n  /etc/demo.conf: |\n    hello\n' > /etc/nami/system.nami
-  check "files: still work" "nami apply && grep -x hello /etc/demo.conf"
+  printf 'system {\n\tfiles {\n\t\t/etc/demo.conf `\n\t\t\thello\n\t\t\t`\n\t}\n}\n' > /etc/nami/system.nami
+  check "files still work" "nami apply && grep -x hello /etc/demo.conf"
   check "nami doctor says so" "nami doctor | grep -E 'Services · .*not supported yet'"
   finish
   exit
@@ -35,17 +35,32 @@ echo "== a service of your own, and a file it serves"
 mkdir -p /etc/demo /etc/nami
 echo original > /etc/demo/index.html
 cat > /etc/nami/system.nami <<'EOF'
-packages: [busybox]
-services:
-  - web:
-      run: busybox httpd -f -p 8080 -h /etc/demo
-      env: { GREETING: hi }
-      after: [network.target]
-files:
-  /etc/demo/index.html: |
-    served by nami
-  /etc/demo/settings.json:
-    port: 8080
+from nixpkgs import busybox
+
+system {
+	packages {
+		busybox
+	}
+	services {
+		web {
+			run "busybox httpd -f -p 8080 -h /etc/demo"
+			environment {
+				GREETING "hi"
+			}
+			after {
+				network.target
+			}
+		}
+	}
+	files {
+		/etc/demo/index.html `
+			served by nami
+			`
+		/etc/demo/settings.json {
+			port 8080
+		}
+	}
+}
 EOF
 check "apply --dry-run lists the actions" "nami apply --dry-run | grep -x '  start web.service'"
 check "and changes nothing" "! test -e /etc/systemd/system/web.service && grep -x original /etc/demo/index.html"
@@ -102,27 +117,42 @@ check "and the spec's version is there" "grep -x 'served by nami, v2' /etc/demo/
 
 echo "== its own file: restarted when it changes"
 cat > /etc/nami/system.nami <<'EOF'
-packages: [busybox]
-services:
-  - web:
-      run: busybox httpd -f -p 8080 -h /etc/demo
-      env: { GREETING: hi }
-      after: [network.target]
-      /etc/demo/settings.json:
-        port: 8080
-files:
-  /etc/demo/index.html: |
-    served by nami, v2
+from nixpkgs import busybox
+
+system {
+	packages {
+		busybox
+	}
+	services {
+		web {
+			run "busybox httpd -f -p 8080 -h /etc/demo"
+			environment {
+				GREETING "hi"
+			}
+			after {
+				network.target
+			}
+			/etc/demo/settings.json {
+				port 8080
+			}
+		}
+	}
+	files {
+		/etc/demo/index.html `
+			served by nami, v2
+			`
+	}
+}
 EOF
 check "apply (the file is as it was: no restart)" "nami apply >/tmp/apply.out 2>&1 && ! grep 'restarted web.service' /tmp/apply.out"
 pid=$(systemctl show -p MainPID --value web.service)
-sed -i 's/port: 8080/port: 8082/' /etc/nami/system.nami
+sed -i 's/port 8080/port 8082/' /etc/nami/system.nami
 check "dry run says why" "nami apply --dry-run | grep -x '  restart web.service (/etc/demo/settings.json changed)'"
 check "apply the new settings" "nami apply"
 check "restarted for them" "grep 'restarted web.service' /tmp/out && [ \"\$(systemctl show -p MainPID --value web.service)\" != $pid ]"
 
 echo "== remove it all: stopped, gone, restored"
-printf 'packages: [busybox]\n' > /etc/nami/system.nami
+printf 'from nixpkgs import busybox\n\nsystem {\n\tpackages {\n\t\tbusybox\n\t}\n}\n' > /etc/nami/system.nami
 check "apply" "nami apply"
 check "says it stopped" "grep 'stopped web.service' /tmp/out"
 check "inactive" "! systemctl is-active web.service"
@@ -141,11 +171,19 @@ loginctl enable-linger alice
 for _ in $(seq 20); do [ -S /run/user/$(id -u alice)/systemd/private ] && break; sleep 0.5; done
 as_alice() { su - alice -c "export XDG_RUNTIME_DIR=/run/user/\$(id -u); $1"; }
 as_alice 'mkdir -p ~/.config/nami && cat > ~/.config/nami/user.nami' <<'EOF'
-packages: [busybox]
-services:
-  - syncthing
-  - mine:
-      run: busybox httpd -f -p 9090 -h /etc/demo
+from nixpkgs import busybox
+
+user alice {
+	packages {
+		busybox
+	}
+	services {
+		syncthing
+		mine {
+			run "busybox httpd -f -p 9090 -h /etc/demo"
+		}
+	}
+}
 EOF
 check "apply as alice" "as_alice 'nami apply'"
 grep -E 'service' /tmp/out | sed 's/^/       /'
@@ -155,21 +193,34 @@ check "her own service active" "as_alice 'systemctl --user is-active mine.servic
 check "running as alice" "[ \"\$(ps -o user= -p \$(as_alice 'systemctl --user show -p MainPID --value mine.service'))\" = alice ]"
 check "her status shows them" "as_alice 'nami status' | grep 'mine.service is running'"
 check "not in the system's units" "! test -e /etc/systemd/system/mine.service"
-as_alice "mkdir -p ~/bad ~/bad2 && printf 'services:\n  - mine:\n      run: busybox true\n      user: root\n' > ~/bad/user.nami"
-check_fails "user: is for system services" "as_alice 'nami check ~/bad/user.nami && nami apply ~/bad/user.nami'"
-as_alice "printf 'files:\n  /etc/evil.conf: x\n' > ~/bad2/user.nami"
-check_fails "files: aren't hers to write" "as_alice 'nami apply ~/bad2/user.nami'"
+as_alice "mkdir -p ~/bad ~/bad2 && printf 'user alice {\n\tservices {\n\t\tmine {\n\t\t\trun \"busybox true\"\n\t\t\tuser \"root\"\n\t\t}\n\t}\n}\n' > ~/bad/user.nami"
+check_fails "user is for system services" "as_alice 'nami check ~/bad/user.nami && nami apply ~/bad/user.nami'"
+as_alice "printf 'user alice {\n\tfiles {\n\t\t/etc/evil.conf \"x\"\n\t}\n}\n' > ~/bad2/user.nami"
+check_fails "files in /etc aren't hers to write" "as_alice 'nami apply ~/bad2/user.nami'"
 check "and nothing was written" "! test -e /etc/evil.conf"
-as_alice "mkdir -p ~/.config/nami && printf 'packages: [busybox]\n' > ~/.config/nami/user.nami"
+as_alice "mkdir -p ~/.config/nami && printf 'from nixpkgs import busybox\n\nuser alice {\n\tpackages {\n\t\tbusybox\n\t}\n}\n' > ~/.config/nami/user.nami"
 check "removing hers stops them" "as_alice 'nami apply' && ! as_alice 'systemctl --user is-active mine.service' && ! as_alice 'test -e ~/.config/systemd/user/mine.service'"
 check "her undo starts them again" "as_alice 'nami undo' && as_alice 'systemctl --user is-active mine.service'"
 
 echo "== Tailscale on another distro: its daemon, as nixpkgs ships it"
 # (In userspace here: a container has no tun device of its own.)
 cat > /etc/nami/system.nami <<'EOF2'
-packages: [tailscale]
-services:
-  - tailscaled: { package: tailscale, env: { PORT: "41641", FLAGS: "--tun=userspace-networking" } }
+from nixpkgs import tailscale
+
+system {
+	packages {
+		tailscale
+	}
+	services {
+		tailscaled {
+			package "tailscale"
+			environment {
+				PORT "41641"
+				FLAGS "--tun=userspace-networking"
+			}
+		}
+	}
+}
 EOF2
 check "apply" "nami apply"
 check "tailscaled active" "systemctl is-active tailscaled.service"

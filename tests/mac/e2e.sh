@@ -30,7 +30,7 @@
 #                                           refused without a yes to it, and as root; then
 #                                           installed, its program run, removed; one
 #                                           Gatekeeper doesn't accept said; --system; user.nami
-#                                           with cask:maccy and a plain `rectangle`; with keep:,
+#                                           with cask:maccy and a plain `rectangle`; with keep,
 #                                           a cask kept as it's installed, then gone (store,
 #                                           cache, website) and back from the keep by
 #                                           apply --locked
@@ -40,7 +40,7 @@
 #   formula:, appstore:                     Homebrew's formulae poured and run, the App Store's apps
 #                                           found and refused without a sign-in (sources.sh)
 #   the daily update                        launchd's dev.namios.update: sudo nami os-update, the
-#                                           job kickstarted, `updates: manual` takes it away; casks
+#                                           job kickstarted, `updates manual` takes it away; casks
 #                                           served here: one at its newer version, as the person,
 #                                           not one that updates itself, nor one open till it's quit
 #   sudo nami self-uninstall --yes         and nothing of it left (after what mustn't uninstall:
@@ -426,10 +426,12 @@ cask_whole() {
 grep -q "Downloading Rectangle " "$work/casks.log" || fail "nami didn't say it downloaded Rectangle"
 grep -qx "Added Rectangle to Applications." "$work/casks.log" || fail "nami didn't say it added Rectangle"
 # The person's file: a new one is in ~/.config/nami, not loose in the home folder.
-uf=$HOME/.config/nami/user.nami.yaml
-[ -f "$uf" ] && [ ! -e "$HOME/user.nami" ] && [ ! -e "$HOME/.config/nami/user.nami" ] || fail "the first install didn't write ~/.config/nami/user.nami.yaml (and only it)"
+uf=$HOME/.config/nami/user.nami
+# Whether it lists a package, by its source and name.
+lists() { nami config get packages --json --file "$uf" | grep -q "\"$1\""; }
+[ -f "$uf" ] && [ ! -e "$HOME/user.nami" ] && [ ! -e "$HOME/.config/nami/user.nami.yaml" ] || fail "the first install didn't write ~/.config/nami/user.nami (and only it)"
 [ "$(cd / && nami config path)" = "$uf" ] || fail "nami config path isn't $uf"
-grep -q "cask:rectangle" "$uf" || fail "$uf doesn't list cask:rectangle"
+lists cask:rectangle || fail "$uf doesn't list cask:rectangle"
 ls -la "$apps"
 cat "$apps/.nami-apps"
 du -sh "$apps/Rectangle.app"
@@ -556,7 +558,7 @@ zoom=$(sed -n 's/.*nami install --yes \(cask:zoom#approved=[0-9a-f]\{40\}-[0-9a-
 cmp "$uf" "$work/user.before" || fail "Zoom, refused, changed user.nami"
 /usr/bin/time -p nami install --yes "$zoom" 2>&1 | tee "$work/casks.log" || fail "nami didn't install Zoom"
 [ -d /Applications/zoom.us.app ] || fail "no zoom.us.app in /Applications"
-grep -q "cask:zoom" "$uf" || fail "$uf doesn't list Zoom"
+lists cask:zoom || fail "$uf doesn't list Zoom"
 grep -q "#approved" "$uf" && fail "$uf has the approval in it"
 grep -q "cask-steps:" "$HOME/.config/nami/nami.lock" || fail "nami.lock doesn't keep Zoom's steps"
 # (Its installer may open Zoom after a while, past the quit: said, not checked.)
@@ -678,7 +680,7 @@ grep -q "nami install --yes cask:ada/tools/nami-tap-evil#approved=$tap_commit-[0
 cmp "$uf" "$work/user.before" || fail "a refused tap's cask changed user.nami"
 tap install --yes "cask:ada/tools/nami-tap-test#approved=$tap_commit" 2>&1 | tee "$work/casks.log" || fail "nami didn't install the tap's cask"
 ours nami-tap
-grep -q "cask:ada/tools/nami-tap-test" "$uf" || fail "$uf doesn't list the tap's cask"
+lists cask:ada/tools/nami-tap-test || fail "$uf doesn't list the tap's cask"
 grep -q "#approved" "$uf" && fail "$uf has the approval in it"
 grep -q "$tap_commit" "$HOME/.config/nami/nami.lock" || fail "nami.lock doesn't pin the tap's commit"
 tap remove cask:ada/tools/nami-tap-test
@@ -705,7 +707,7 @@ grep -q "only as you" "$work/casks.log" || fail "nami didn't say it runs a cask'
 /usr/bin/time -p nami install --yes "$aero" 2>&1 | tee "$work/casks.log" || fail "nami didn't install AeroSpace"
 grep -q "runs its postflight steps" "$work/casks.log" || fail "nami didn't say AeroSpace's postflight steps run"
 grep -q "✓ Installed cask:nikitabobko/tap/aerospace 0" "$work/casks.log" || fail "nami's last line doesn't say AeroSpace was installed"
-grep -q "cask:nikitabobko/tap/aerospace" "$uf" || fail "$uf doesn't list AeroSpace"
+lists cask:nikitabobko/tap/aerospace || fail "$uf doesn't list AeroSpace"
 grep -q "#approved" "$uf" && fail "$uf has the approval in it"
 grep -q "cask-file:" "$HOME/.config/nami/nami.lock" || fail "nami.lock doesn't keep AeroSpace's cask file"
 [ -f "$apps/AeroSpace.app/Contents/Info.plist" ] || fail "no AeroSpace.app in $apps"
@@ -771,12 +773,19 @@ step "a project: nami shell -c, run, env, hook"
 proj=$work/myapp
 mkdir -p "$proj"
 cat > "$proj/project.nami" <<'EOF'
-packages:
-  - nodejs
-env:
-  GREETING: hello from nami
-tasks:
-  hi: node -e 'console.log(process.env.GREETING)'
+from nixpkgs import nodejs
+
+project myapp {
+	packages {
+		nodejs
+	}
+	environment {
+		GREETING "hello from nami"
+	}
+	tasks {
+		hi "node -e 'console.log(process.env.GREETING)'"
+	}
+}
 EOF
 cd "$proj"
 nami shell -c 'node --version'
@@ -792,7 +801,7 @@ cd "$work"
 step "a project to build in: go turns on nixpkgs' build environment (stdenv, its clang, nixpkgs' bash)"
 gproj=$work/gotool
 mkdir -p "$gproj"
-printf 'packages:\n  - go\n' > "$gproj/project.nami"
+printf 'from nixpkgs import go\n\nproject gotool {\n\tpackages {\n\t\tgo\n\t}\n}\n' > "$gproj/project.nami"
 cat > "$gproj/main.go" <<'EOF'
 package main
 
@@ -837,21 +846,37 @@ fi
 
 step "user.nami: apply, history, diff, undo"
 cat > "$uf" <<'EOF'
-packages:
-  - htop
-  - ripgrep
-  - cask:maccy
-  - rectangle
-env: { NAMI_E2E: "yes" }
-aliases: { ll: ls -la }
-settings:
-  org.gnome.desktop.interface:
-    color-scheme: prefer-dark
+from nixpkgs import {
+	htop
+	ripgrep
+	rectangle
+}
+from cask import maccy
+
+user ada {
+	packages {
+		htop
+		ripgrep
+		maccy
+		rectangle
+	}
+	environment {
+		NAMI_E2E "yes"
+	}
+	aliases {
+		ll "ls -la"
+	}
+	settings {
+		org.gnome.desktop.interface {
+			color-scheme "prefer-dark"
+		}
+	}
+}
 EOF
 nami check "$uf" 2>&1 | tee "$work/check.log" || true
 grep -q "rectangle: Rectangle from Homebrew's casks" "$work/check.log" || fail "nami check doesn't say rectangle is Homebrew's cask"
 nami apply 2>&1 | tee "$work/apply.log"
-grep -q "Linux's, not on a Mac" "$work/apply.log" || fail "settings: wasn't said to be left out"
+grep -q "Linux's, not on a Mac" "$work/apply.log" || fail "settings wasn't said to be left out"
 # (A plain name the Mac's catalog hasn't got: the cask of that name, as nami check said; nami.lock
 # has it already, as cask:rectangle, so it isn't downloaded again. Maccy, new for this person, is.)
 ! grep -q "Downloading Rectangle" "$work/apply.log" || fail "apply downloaded Rectangle again (nami.lock has it, as cask:rectangle)"
@@ -864,8 +889,8 @@ cask_whole Maccy "$apps" maccy
 cask_whole Rectangle "$apps" rectangle
 ours htop
 htop --version
-grep -q NAMI_E2E "$HOME/.config/nami/env.sh" || fail "env: isn't in ~/.config/nami/env.sh"
-zsh -ic 'echo "$NAMI_E2E"' | grep -qx yes || fail "a new zsh doesn't have env:"
+grep -q NAMI_E2E "$HOME/.config/nami/env.sh" || fail "the environment isn't in ~/.config/nami/env.sh"
+zsh -ic 'echo "$NAMI_E2E"' | grep -qx yes || fail "a new zsh doesn't have it"
 nami history
 nami diff
 # Undone: back to what apply was made from, the packages before it, and Applications with
@@ -883,11 +908,18 @@ cask_whole Rectangle "$apps" rectangle
 step "a program's settings under its package: Go's, where the go command looks on a Mac"
 cp "$uf" "$work/user.before"
 cat > "$uf" <<'EOF'
-packages:
-  - go:
-      env:
-        GOPATH: ~/Developer/.go
-      telemetry: off
+from nixpkgs import go
+
+user ada {
+	packages {
+		go {
+			env {
+				GOPATH "~/Developer/.go"
+			}
+			telemetry "off"
+		}
+	}
+}
 EOF
 nami check "$uf"
 nami apply 2>&1 | tee "$work/apply.log"
@@ -927,9 +959,9 @@ ls -la "$casks"
 chrome=$(ls -d "$casks/google-chrome-"* 2>/dev/null | head -1)
 [ -n "$chrome" ] || fail "Google Chrome isn't kept before gc (earlier changes have it)"
 rect=$(readlink "$(source_of Rectangle "$apps")")
-# (Only the newest change of this person's: history: 1. A kept app new in the last hour is
+# (Only the newest change of this person's: `history 1`. A kept app new in the last hour is
 # spared, as an install may not have its store path yet: Chrome's made older by hand.)
-printf 'history: 1\npackages:\n  - cask:rectangle\n' > "$uf"
+printf 'from cask import rectangle\n\nuser ada {\n\thistory 1\n\tpackages {\n\t\trectangle\n\t}\n}\n' > "$uf"
 nami apply 2>&1 | tail -4
 sudo touch -t 202601010000 "$chrome"
 # (What nothing uses goes from the store as an administrator says: sudo nami gc.)
@@ -944,8 +976,8 @@ step "keep: a cask kept as it's installed; gone from the Mac and its website, ap
 keepdir=$work/keep lock=$HOME/.config/nami/nami.lock
 mkdir -p "$keepdir"
 rm -f "$lock"
-printf 'keep: %s\npackages:\n  - cask:nami-cli-test\n' "$keepdir" > "$uf"
-cli apply 2>&1 | tee "$work/keep.log" || fail "an apply with keep: didn't install the cask"
+printf 'from cask import nami-cli-test\n\nuser ada {\n\tkeep "%s"\n\tpackages {\n\t\tnami-cli-test\n\t}\n}\n' "$keepdir" > "$uf"
+cli apply 2>&1 | tee "$work/keep.log" || fail "an apply with keep didn't install the cask"
 ours nami-cli
 cat "$keepdir/index.json"
 grep -q '"kind": "cask"' "$keepdir/index.json" || fail "the keep hasn't the cask's download"
@@ -954,15 +986,15 @@ cli keep --check || fail "nami keep --check: the cask isn't all kept"
 cp "$lock" "$work/keep.lock"
 # Gone: from the person's changes, the store, nami's casks folder, the cache, and the website
 # (its download, and Homebrew's API).
-printf 'history: 1\npackages: []\n' > "$uf"
+printf 'user ada {\n\thistory 1\n}\n' > "$uf"
 cli apply 2>&1 | tail -3
-gone nami-cli "after it was taken out of user.nami.yaml"
+gone nami-cli "after it was taken out of user.nami"
 sudo /nix/var/nami/bin/nami gc 2>&1 | tail -3
 sudo rm -rf "$casks/nami-cli-test-"*
 ! ls /nix/store | grep -q -- '-cask-nami-cli-test-' || fail "the cask is still in the store after gc: $(ls /nix/store | grep -- '-cask-nami-cli-test-')"
 rm -rf "$work/fakecache2"
 mv "$site/nami-cli-test.tar.gz" "$site/api2" "$work/"
-printf 'keep: %s\npackages:\n  - cask:nami-cli-test\n' "$keepdir" > "$uf"
+printf 'from cask import nami-cli-test\n\nuser ada {\n\tkeep "%s"\n\tpackages {\n\t\tnami-cli-test\n\t}\n}\n' "$keepdir" > "$uf"
 cp "$work/keep.lock" "$lock"
 cli apply --locked 2>&1 | tee "$work/keep.log" || fail "apply --locked didn't put the cask back from the keep"
 grep -q "nami CLI Test 1.0, from your keep" "$work/keep.log" || fail "the cask's download didn't come from the keep"
@@ -971,7 +1003,7 @@ ours nami-cli
 [ -f "$HOME/Library/Fonts/NamiTest Mono.ttf" ] || fail "apply --locked didn't put the cask's font back"
 cmp "$lock" "$work/keep.lock" || fail "apply --locked changed nami.lock"
 mv "$work/nami-cli-test.tar.gz" "$work/api2" "$site/"
-printf 'packages: []\n' > "$uf"
+printf 'user ada {\n}\n' > "$uf"
 cli apply 2>&1 | tail -3
 gone nami-cli "after the keep's check"
 rm -f "$uf" "$lock"
@@ -1052,7 +1084,7 @@ at() { [ "$(version_of "$1")" = "$2" ] || fail "$1 is at $(version_of "$1"), not
 casks_at 1.0
 # (In ~/user.nami, as a home from before nami kept it in ~/.config/nami: it keeps being used.)
 rm -f "$uf"
-printf 'packages:\n  - cask:nami-steady\n  - cask:nami-selfish\n  - cask:nami-busy\n' > "$HOME/user.nami"
+printf 'from cask import {\n\tnami-steady\n\tnami-selfish\n\tnami-busy\n}\n\nuser ada {\n\tpackages {\n\t\tnami-steady\n\t\tnami-selfish\n\t\tnami-busy\n\t}\n}\n' > "$HOME/user.nami"
 [ "$(cd / && nami config path)" = "$HOME/user.nami" ] || fail "an existing ~/user.nami isn't the one nami uses"
 NAMI_CASKS_API=$capi nami update --refresh
 NAMI_CASKS_API=$capi nami apply 2>&1 | tee "$work/casks.log"
@@ -1098,21 +1130,21 @@ rm -f "$HOME/user.nami"
 nami update --refresh
 sudo /nix/var/nami/bin/nami update --refresh
 
-step "updates: manual in system.nami, and sudo nami apply: no daily update"
+step "updates manual in system.nami, and sudo nami apply: no daily update"
 # (system.nami as the Mac has it: written from everyone's apps when there's none yet.)
 sudo /nix/var/nami/bin/nami apply
-sf=/etc/nami/system.nami.yaml
+sf=/etc/nami/system.nami
 sudo cp "$sf" "$work/system.nami.was"
-printf 'updates: manual\n' | sudo tee -a "$sf" >/dev/null
+{ sudo sed '$d' "$work/system.nami.was"; printf '\tupdates manual\n}\n'; } | sudo tee "$sf" >/dev/null
 sudo /nix/var/nami/bin/nami apply
-[ ! -e "$upd" ] || fail "updates: manual left $upd"
-! job || { cat "$work/job.txt"; fail "updates: manual left dev.namios.update loaded"; }
-sudo /nix/var/nami/bin/nami os-update --set-up | grep -q "off (updates: manual)" || fail "--set-up doesn't say updates are off"
-[ ! -e "$upd" ] || fail "--set-up put $upd back with updates: manual"
+[ ! -e "$upd" ] || fail "updates manual left $upd"
+! job || { cat "$work/job.txt"; fail "updates manual left dev.namios.update loaded"; }
+sudo /nix/var/nami/bin/nami os-update --set-up | grep -q "off (updates:* manual)" || fail "--set-up doesn't say updates are off"
+[ ! -e "$upd" ] || fail "--set-up put $upd back with updates manual"
 # And on again: the line out, applied.
 sudo cp "$work/system.nami.was" "$sf"
 sudo /nix/var/nami/bin/nami apply
-[ -f "$upd" ] || fail "without updates: manual, sudo nami apply didn't put $upd back"
+[ -f "$upd" ] || fail "without updates manual, sudo nami apply didn't put $upd back"
 job || { cat "$work/job.txt"; fail "dev.namios.update isn't loaded again"; }
 
 step "services: launchd jobs, yours and the computer's (tests/mac/services.sh)"
@@ -1135,7 +1167,7 @@ rc=0; printf 'yes\n' | sudo nami self-uninstall > "$work/said.log" 2>&1 || rc=$?
 cat "$work/said.log"
 [ "$rc" = 1 ] && tail -1 "$work/said.log" | grep -q 'Nothing was removed.' || fail "'yes' typed didn't cancel (exit $rc)"
 if [ "$layout" = folder ]; then store_said="its store (/nix, the folder $folder)"; else store_said='the Nix Store volume, /nix'; fi
-grep -q 'This uninstalls nami itself from this Mac, not a package' "$work/said.log" && grep -qF "$store_said" "$work/said.log" && grep -q 'your nami files: your user.nami.yaml and ~/.config/nami' "$work/said.log" || fail "the warning didn't say what goes and what stays"
+grep -q 'This uninstalls nami itself from this Mac, not a package' "$work/said.log" && grep -qF "$store_said" "$work/said.log" && grep -q 'your nami files: your user.nami and ~/.config/nami' "$work/said.log" || fail "the warning didn't say what goes and what stays"
 still "'yes' typed"
 said sh -c "curl -fsSL '$base/uninstall' | sh -s -- firefox"
 [ "$rc" = 2 ] && grep -q 'To remove firefox, run: nami remove firefox' "$work/said.log" || fail "the web uninstaller took firefox for nami (exit $rc)"

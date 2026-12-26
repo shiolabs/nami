@@ -148,7 +148,7 @@ fi
 # the window's version that goes with it, not only the command's. Once it's
 # taken out (`sudo nami remove nami-gui`), an update leaves it out.
 if [ -d /etc/nami/packages/nami-gui ] &&
-   grep -qE '^[[:space:]]*-[[:space:]]*["'"'"']?(\./packages/|/etc/nami/packages/)?nami-gui["'"'"']?[[:space:]]*(#.*)?$' /etc/nami/system.nami.yaml /etc/nami/system.nami 2>/dev/null; then
+   grep -qE '^[[:space:]]*(-[[:space:]]*["'"'"']?(\./packages/|/etc/nami/packages/)?nami-gui["'"'"']?[[:space:]]*(#.*)?|(packages[[:space:]]+)?nami-gui([[:space:]]+(//|\{).*)?)$' /etc/nami/system.nami /etc/nami/system.nami.yaml 2>/dev/null; then
   "$T" install nami-gui >/dev/null 2>&1 && echo "nami's window updated" || echo "nami's window: not updated (sudo nami install nami-gui tries again)"
 fi
 

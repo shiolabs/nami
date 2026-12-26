@@ -84,21 +84,37 @@ G init -q --bare "$W/gh/acme/dev.git"
 G clone -q "$W/gh/acme/dev.git" "$W/acme" 2>/dev/null
 mkdir -p "$W/acme/scripts"
 cat > "$W/acme/node-service.nami" <<'EOF'
-packages: [./base.nami, hello]
-env:
-  GREETING: from-the-layer
-  LAYER_ONLY: "yes"
-tasks:
-  lint: hello -g "lint v1 $GREETING"
-  test: echo layer-test
-services:
-  - worker:
-      run: echo "worker $WHO"; exec sleep 600
-      env: { WHO: layer }
+from nami import hello
+
+setup node-service {
+	packages {
+		./base.nami
+		hello
+	}
+	environment {
+		GREETING "from-the-layer"
+		LAYER_ONLY "yes"
+	}
+	tasks {
+		lint `hello -g "lint v1 $GREETING"`
+		test "echo layer-test"
+	}
+	services {
+		worker {
+			run `echo "worker $WHO"; exec sleep 600`
+			environment {
+				WHO "layer"
+			}
+		}
+	}
+}
 EOF
 cat > "$W/acme/base.nami" <<'EOF'
-env:
-  BASE: "1"
+setup base {
+	environment {
+		BASE "1"
+	}
+}
 EOF
 G -C "$W/acme" add -A
 G -C "$W/acme" commit -qm one
@@ -110,19 +126,34 @@ P=$W/app
 mkdir -p "$P/nami"
 G init -q "$P"
 cat > "$P/project.nami" <<'EOF'
-packages: [./nami/common.nami]
-env:
-  GREETING: from-the-project
-tasks:
-  test: echo own-test
-services:
-  - worker:
-      env: { WHO: project }
+project app {
+	packages {
+		./nami/common.nami
+	}
+	environment {
+		GREETING "from-the-project"
+	}
+	tasks {
+		test "echo own-test"
+	}
+	services {
+		worker {
+			environment {
+				WHO "project"
+			}
+		}
+	}
+}
 EOF
 cat > "$P/nami/common.nami" <<'EOF'
-packages: [github:acme/dev/node-service.nami]
-env:
-  COMMON: "1"
+setup common {
+	packages {
+		github:acme/dev/node-service.nami
+	}
+	environment {
+		COMMON "1"
+	}
+}
 EOF
 cd "$P"
 
@@ -149,7 +180,7 @@ cd "$W/clone"
 check "the clone gets the pinned commit" "$R run lint 2>&1 | grep -q '^lint v1 from-the-project\$' && grep -q '\"rev\": \"$ONE\"' nami.lock"
 check "--locked: the pinned one is fine" "$R run --locked lint 2>&1 | grep -q '^lint v1'"
 cp nami/common.nami common.nami.orig
-sed -i 's|node-service.nami\]|node-service.nami@main]|' nami/common.nami
+sed -i 's|node-service.nami$|node-service.nami@main|' nami/common.nami
 check "--locked refuses a layer that isn't pinned" "! $R run --locked lint > $W/locked 2>&1 && grep -q \"github:acme/dev@main isn't pinned in\" $W/locked && grep -q 'nami layers. (or .nami shell.)' $W/locked"
 mv common.nami.orig nami/common.nami
 mv "$W/gh/acme/dev.git" "$W/gh/acme/dev.away"
@@ -165,13 +196,13 @@ rm -rf "$LAYERS"
 check "pinned, not fetched here: it says how, and fetches nothing" "$R hook-env > $W/hook2 2> $W/hook2.err; grep -q \"isn't fetched here yet: .nami layers. (or .nami shell.) in that folder fetches it\" $W/hook2.err && ! test -e $LAYERS/github.com_acme_dev-$(short $ONE)"
 check "nami layers fetches it" "$R layers >/dev/null 2>&1 && test -f $LAYERS/github.com_acme_dev-$(short $ONE)/node-service.nami"
 mkdir -p "$W/fresh"
-printf 'packages: [github:acme/dev/node-service.nami]\n' > "$W/fresh/project.nami"
+printf 'project fresh {\n\tpackages {\n\t\tgithub:acme/dev/node-service.nami\n\t}\n}\n' > "$W/fresh/project.nami"
 check "not pinned yet: it says how, and pins nothing" "cd $W/fresh && $R hook-env > $W/hook3 2> $W/hook3.err; grep -q \"isn't pinned in .* yet: .nami layers. (or .nami shell.)\" $W/hook3.err && ! test -e $W/fresh/nami.lock"
 
 echo "== mistakes say what to do"
 # namiOS barebones; niri where namiOS's own packages aren't (nami's public repo).
-COMPUTER=namios-bare; [ -d examples/packages/$COMPUTER ] || COMPUTER=niri
-printf 'packages: [%s/examples/packages/%s]\n' "$PWD" "$COMPUTER" > "$W/fresh/project.nami"
+EX=$PWD/examples/packages; COMPUTER=namios-bare; [ -d "$EX/$COMPUTER" ] || COMPUTER=niri
+printf 'project fresh {\n\tpackages {\n\t\t%s/%s\n\t}\n}\n' "$EX" "$COMPUTER" > "$W/fresh/project.nami"
 check "a computer's package isn't a project's" "cd $W/fresh && ! $R check project.nami > $W/e1 2>&1 && grep -q '$COMPUTER: a package for a computer' $W/e1"
 
 if [ "$fails" -eq 0 ]; then echo "project-include: all passed"; else echo "project-include: $fails failed"; exit 1; fi

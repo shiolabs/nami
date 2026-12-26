@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# A Python with its packages (`- python3: { version: 3.13, with: [numpy, requests] }`,
+# A Python with its packages (`python3 {` with `version "3.13"` and `with { ... }` in it,
 # python_env.rs): in a project (nami run, the lock, made again from it), in a person's
 # profile (apply, undo), and a package its set doesn't have.
 # usage: tests/python.sh <index.json.xz>

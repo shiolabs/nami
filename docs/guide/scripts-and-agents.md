@@ -14,7 +14,7 @@ nami status --json                # who you are to nami, your change, the catalo
 nami state --json                 # the whole computer, in one document
 nami history --json               # every change, to go back to, and who made it
 nami why ripgrep --json           # the line that installs it, and the change that added it
-nami check user.nami.yaml --json  # problems in a file, by line, each with its fix
+nami check user.nami --json  # problems in a file, by line, each with its fix
 nami apply --plan --json          # what an apply would do, with the plan's hash
 nami apply --try --json           # the plan's checks, run in a scratch place
 ```
@@ -32,7 +32,7 @@ Most other commands take `--json` too: `nami <command> --help` says so.
   "nami": "0.38.0",
   "os": { "name": "Ubuntu 24.04.1 LTS", "system": "x86_64-linux", "nami_os": false },
   "system": {
-    "file": "/etc/nami/system.nami.yaml",
+    "file": "/etc/nami/system.nami",
     "pending": false,
     "change": 14,
     "made": 1766300000,
@@ -42,7 +42,7 @@ Most other commands take `--json` too: `nami <command> --help` says so.
   },
   "user": {
     "name": "ada",
-    "file": "/home/ada/.config/nami/user.nami.yaml",
+    "file": "/home/ada/.config/nami/user.nami",
     "pending": true,
     "change": 31,
     "made": 1766386400,
@@ -85,7 +85,7 @@ nami history --json
 
 ```json
 {
-  "file": "/home/ada/.config/nami/user.nami.yaml",
+  "file": "/home/ada/.config/nami/user.nami",
   "scope": "user",
   "changes": true,
   "hash": "1143d33f4103f173bdea4c7350be0f1e3aded012961bbdde65f9a6a59991e735",
@@ -96,7 +96,7 @@ nami history --json
         "name": "jq-1.8.2",
         "version": "1.8.2",
         "source": "nixpkgs",
-        "file": "/home/ada/.config/nami/user.nami.yaml",
+        "file": "/home/ada/.config/nami/user.nami",
         "paths": [
           "/nix/store/0vvpq4547vfdln9nqsxvk8fmhvjl72np-jq-1.8.2-bin"
         ]
@@ -114,7 +114,7 @@ nami history --json
   "files": [],
   "effects": [
     {
-      "file": "/home/ada/.config/nami/user.nami.yaml",
+      "file": "/home/ada/.config/nami/user.nami",
       "text": "shell init (bash): alias ll='ls -l'",
       "kind": "shell",
       "shells": [
@@ -128,7 +128,7 @@ nami history --json
   "warnings": [],
   "inputs": {
     "files": {
-      "/home/ada/.config/nami/user.nami.yaml": "8d02cd5100c3a53bc91040d70f150423850a65f4b5df9b31523953d16957a677"
+      "/home/ada/.config/nami/user.nami": "8d02cd5100c3a53bc91040d70f150423850a65f4b5df9b31523953d16957a677"
     },
     "lock": "",
     "catalog": "/i.xz f791a1a1a84d986e0aeecad573d2ca6f3e1d6f056952bc59a420002e10d67bd4",
@@ -157,7 +157,7 @@ The hash covers everything that decides the change: the files' text, nami.lock, 
 {
   "error": {
     "changed": [
-      "user.nami.yaml changed",
+      "user.nami changed",
       "now also adds tree"
     ],
     "code": "conflict",
@@ -167,13 +167,13 @@ The hash covers everything that decides the change: the files' text, nami.lock, 
     },
     "hash": "2c3d8f2145553b0608e3d86ae67749e1ef555cf151052749c04254f82007681c",
     "hint": "Look at the plan again (`nami apply --plan --json`), then apply its hash: 2c3d8f2145553b0608e3d86ae67749e1ef555cf151052749c04254f82007681c",
-    "message": "the plan changed since you looked: user.nami.yaml changed; now also adds tree; nothing was changed",
+    "message": "the plan changed since you looked: user.nami changed; now also adds tree; nothing was changed",
     "reason": "plan_changed"
   }
 }
 ```
 
-For the computer's file, add `--system`: `nami apply --system --plan --json`, then `nami apply --system --plan-hash <hash>`. An administrator runs both through nami's daemon, without sudo. On namiOS, `--plan` covers each person's user.nami.yaml. The system's file there is the whole system: `--dry-run` shows what changes.
+For the computer's file, add `--system`: `nami apply --system --plan --json`, then `nami apply --system --plan-hash <hash>`. An administrator runs both through nami's daemon, without sudo. On namiOS, `--plan` covers each person's user.nami. The system's file there is the whole system: `--dry-run` shows what changes.
 
 ## Try a plan
 
@@ -189,7 +189,7 @@ The checks:
 | Kind | What's checked |
 |---|---|
 | `program` | Each new or changed package's program starts with `--version`, then `--help`, without a missing library. Its main program, else the one of its name, else its first three. |
-| `package` | Each check in the package's `checks.nami.yaml`: its folder's, its community repo's, or nami's own for a catalog name. Its `run` output must match `expect`. |
+| `package` | Each check in the package's `checks.nami`: its folder's, its community repo's, or nami's own for a catalog name. Its `run` output must match `expect`. |
 | `unit` | Each new or changed unit file passes `systemd-analyze verify` (`--user` for yours), where systemd-analyze is installed. |
 | `file` | Each file the plan writes reads in its format: JSON, TOML, YAML, KDL, or shell (`bash -n`). Files in /etc too. |
 
@@ -202,7 +202,7 @@ nami apply --try --plan-hash 8a4f8e8623e0 --json
 ```json
 {
   "hash": "8a4f8e8623e04f4b2a471324d6ff0ec507e8be103c1fd328efc53468bd059963",
-  "file": "/home/ada/.config/nami/user.nami.yaml",
+  "file": "/home/ada/.config/nami/user.nami",
   "scope": "user",
   "passed": true,
   "ran_in": "sandbox",
@@ -240,7 +240,7 @@ nami apply --try --json
 ```json
 {
   "hash": "a093e9f358fc59580dd9bd4e825abbd62d6a2c8323bb40278f7695de3c90321d",
-  "file": "/home/ada/.config/nami/user.nami.yaml",
+  "file": "/home/ada/.config/nami/user.nami",
   "scope": "user",
   "passed": false,
   "ran_in": "sandbox",
@@ -270,7 +270,7 @@ A try leaves out what it can't do without changing the computer. Each is in `not
 
 For the computer's file, add `--system`: `nami apply --system --try --json`. Its packages, their checks and its files' formats are tried the same way. Its services and /etc steps are in `not_tried`.
 
-Each try is kept beside the plans, by the plan's hash. `nami apply --plan-hash <hash> --tried` applies only if the try of that plan passed. Else nothing changes and it fails with `needs_try`, or with `try_failed` and the checks in `failed`. With `try-first: true` in [agents.nami.yaml](agents.md#try-before-it-applies), every apply by an agent needs a passing try.
+Each try is kept beside the plans, by the plan's hash. `nami apply --plan-hash <hash> --tried` applies only if the try of that plan passed. Else nothing changes and it fails with `needs_try`, or with `try_failed` and the checks in `failed`. With `try-first true` in [agents.nami](agents.md#try-before-it-applies), every apply by an agent needs a passing try.
 
 ## Handle errors
 
@@ -313,9 +313,9 @@ An agent the rules for agents don't allow gets `needs_person`. Its fix is what t
     "code": "needs_person",
     "fix": {
       "ask": "May I install hello?",
-      "description": "Ask the person to make the change, or to allow it in their agents.nami.yaml"
+      "description": "Ask the person to make the change, or to allow it in their agents.nami"
     },
-    "hint": "Ask the person to make the change, or to allow it with `allow:` or `sources:` in /home/ada/.config/nami/agents.nami.yaml.",
+    "hint": "Ask the person to make the change, or to allow it with `allow` or `sources` in /home/ada/.config/nami/agents.nami.",
     "message": "claude-code may not do this without a person: install hello. Nothing was changed",
     "reason": "agent_not_allowed"
   }
@@ -345,7 +345,7 @@ The codes stay the same from one nami to the next:
 | `invalid_file` | A nami file has an error in it. `nami check` lists them by line. |
 | `needs_admin` | It changes the computer for everyone: an administrator's password is needed. |
 | `needs_input` | It would ask a question and nobody can answer. Pass the answer as a flag. |
-| `needs_person` | An agent may not make this change without a person ([agents.nami.yaml](agents.md#what-an-agent-may-change)). Nothing was changed. Propose it, or ask the person. |
+| `needs_person` | An agent may not make this change without a person ([agents.nami](agents.md#what-an-agent-may-change)). Nothing was changed. Propose it, or ask the person. |
 | `network` | No connection, or a download failed. Trying again later may work. |
 | `conflict` | Something else is changing it, it changed meanwhile, or it already exists. |
 | `denied` | Refused: a wrong password, or not allowed. |
@@ -360,15 +360,15 @@ The reasons stay the same too:
 | `unknown_package` | `not_found` | A package name the catalog doesn't have. | The command again with the closest name. `choices` has the others. |
 | `ambiguous_name` | `invalid_args` | A name that is more than one package. | One choice for each package. |
 | `needs_approval` | `needs_input` | A community package, an AUR package, a tap's cask or a package built from a registry's code. It asks before it's installed. | The install of the commit or version shown, with `--yes`. Read what it does on stderr first. |
-| `needs_try` | `denied` | `--tried`, or `try-first: true` for an agent, and that plan wasn't tried. | The try of that plan. For an agent's install or removal, the plan to make after `nami config` makes the change. |
-| `try_failed` | `denied` | `--tried`, or `try-first: true` for an agent, and that plan's try failed. `failed` names the checks. | None. Change the setup, then plan and try again. |
+| `needs_try` | `denied` | `--tried`, or `try-first true` for an agent, and that plan wasn't tried. | The try of that plan. For an agent's install or removal, the plan to make after `nami config` makes the change. |
+| `try_failed` | `denied` | `--tried`, or `try-first true` for an agent, and that plan's try failed. `failed` names the checks. | None. Change the setup, then plan and try again. |
 | `plan_changed` | `conflict` | The plan isn't the one with that hash any more. | `--plan-hash` with the new hash. Read the new plan first. |
-| `not_admin` | `needs_admin` | It changes system.nami.yaml, which only an administrator changes. | The `nami propose` that asks an administrator for it. |
-| `agent_not_allowed` | `needs_person` | The rules for agents don't allow this change without a person. | For system.nami.yaml, the `nami propose` that asks an administrator. Else `ask`: what to ask the person. Never run it alone. |
+| `not_admin` | `needs_admin` | It changes system.nami, which only an administrator changes. | The `nami propose` that asks an administrator for it. |
+| `agent_not_allowed` | `needs_person` | The rules for agents don't allow this change without a person. | For system.nami, the `nami propose` that asks an administrator. Else `ask`: what to ask the person. Never run it alone. |
 | `unknown_key` | `invalid_file` | A key nami doesn't know. | The edit that renames it to the closest key. |
-| `unfree_blocked` | `denied` | A package that isn't free software, where the file says `unfree: false`. | The edit that takes it out, or the one that takes out `unfree: false`. |
+| `unfree_blocked` | `denied` | A package that isn't free software, where the file says `unfree false`. | The edit that takes it out, or the one that takes out `unfree false`. |
 | `invalid_file` | `invalid_file` | A nami file has problems. | The first problem's fix. |
-| `invalid_value` | `invalid_file` | A wrong value, a value of the wrong kind, or YAML that doesn't read. | None. `hint` says what's expected. |
+| `invalid_value` | `invalid_file` | A wrong value, a value of the wrong kind, or a file that doesn't read. | None. `hint` says what's expected. |
 | `went_back` | `failed` | The change was made, then a service it started failed or the network went, so nami went back to the change before. `failed` names the services, `went_back_to` the change. The file is as written. | None. Read the service's log, fix the file, apply again. |
 
 The exit code says the same, with or without `--json`:
@@ -399,7 +399,7 @@ The exit code says the same, with or without `--json`:
       {
         "command": "nami config --user json '{\"replace\":{\"path\":[\"packages\"],\"value\":\"treee\",\"with\":\"tree\"}}'",
         "description": "Replace treee with tree",
-        "file": "/home/ada/.config/nami/user.nami.yaml",
+        "file": "/home/ada/.config/nami/user.nami",
         "patch": {
           "replace": {
             "path": [
@@ -413,7 +413,7 @@ The exit code says the same, with or without `--json`:
       {
         "command": "nami config --user json '{\"replace\":{\"path\":[\"packages\"],\"value\":\"treee\",\"with\":\"creek\"}}'",
         "description": "Replace treee with creek",
-        "file": "/home/ada/.config/nami/user.nami.yaml",
+        "file": "/home/ada/.config/nami/user.nami",
         "patch": {
           "replace": {
             "path": [
@@ -427,7 +427,7 @@ The exit code says the same, with or without `--json`:
       {
         "command": "nami config --user json '{\"replace\":{\"path\":[\"packages\"],\"value\":\"treee\",\"with\":\"creep\"}}'",
         "description": "Replace treee with creep",
-        "file": "/home/ada/.config/nami/user.nami.yaml",
+        "file": "/home/ada/.config/nami/user.nami",
         "patch": {
           "replace": {
             "path": [
@@ -440,11 +440,11 @@ The exit code says the same, with or without `--json`:
       }
     ],
     "column": 0,
-    "file": "/home/ada/.config/nami/user.nami.yaml",
+    "file": "/home/ada/.config/nami/user.nami",
     "fix": {
       "command": "nami config --user json '{\"replace\":{\"path\":[\"packages\"],\"value\":\"treee\",\"with\":\"tree\"}}'",
       "description": "Replace treee with tree",
-      "file": "/home/ada/.config/nami/user.nami.yaml",
+      "file": "/home/ada/.config/nami/user.nami",
       "patch": {
         "replace": {
           "path": [
@@ -484,6 +484,6 @@ Without a terminal, nami asks nothing in one either, but a change to the compute
 
 `nami skill install` gives Claude Code nami's skill, which tells it how to use nami as you and to ask before it changes the computer. See [Agents](agents.md).
 
-`nami new <folder> --from <starter>` writes an `AGENTS.md` next to `project.nami.yaml`. It tells coding agents how to run the project's tasks, add a tool, and read nami's JSON. A file that's already there is kept.
+`nami new <folder> --from <starter>` writes an `AGENTS.md` next to `project.nami`. It tells coding agents how to run the project's tasks, add a tool, and read nami's JSON. A file that's already there is kept.
 
 For an overview of nami to give a language model, see [/llms.txt](https://namios.dev/llms.txt).

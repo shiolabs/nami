@@ -102,18 +102,18 @@ pub fn problem(recipe: &Recipe) -> Option<String> {
     for s in &all {
         match (&s.github, &s.asset) {
             (Some(repo), _) if !valid_repo(repo) => return Some(format!("source: github: {repo:?} isn't a repo: write it owner/repo")),
-            (Some(_), _) if !follows => return Some("source: github: follows the repo's releases, with `version: latest`; for one version, write its url: and sha256:".into()),
-            (Some(_), None) => return Some("source: github: needs `asset:`, the file of each release to take (`*-linux-x86_64.tar.gz`)".into()),
+            (Some(_), _) if !follows => return Some("source: `github` follows the repo's releases, with `version latest`; for one version, write its `url` and `sha256`".into()),
+            (Some(_), None) => return Some("source: `github` needs `asset`, the file of each release to take (`*-linux-x86_64.tar.gz`)".into()),
             (Some(_), Some(a)) if a.is_empty() || a.contains('/') => return Some(format!("source: asset: {a:?} is a file name of the release's, or a pattern of one with *")),
             (Some(_), _) if s.url.is_some() || s.path.is_some() || s.sha256.is_some() => {
-                return Some("source: github: takes asset: (and name: or type:), not url:, path: or sha256: (nami pins those in nami.lock)".into())
+                return Some("source: `github` takes `asset` (and `name` or `type`), not `url`, `path` or `sha256` (nami pins those in nami.lock)".into())
             }
-            (None, Some(_)) => return Some("source: asset: goes with github: owner/repo".into()),
+            (None, Some(_)) => return Some("source: `asset` goes with `github` owner/repo".into()),
             _ => {}
         }
     }
     if recipe.bundle.iter().any(|b| b.github.is_some() || b.asset.is_some()) {
-        return Some("bundle: takes url: or path:, not github:".into());
+        return Some("`bundle` takes `url` or `path`, not `github`".into());
     }
     if follows {
         let one_each = match &recipe.source {
@@ -122,10 +122,10 @@ pub fn problem(recipe: &Recipe) -> Option<String> {
             _ => false,
         };
         if !one_each {
-            return Some("version: latest follows a GitHub repo's releases: it needs `source: { github: owner/repo, asset: \"...\" }` (or one for each kind of computer)".into());
+            return Some("`version latest` follows a GitHub repo's releases: it needs `source { github owner/repo asset ... }` (or one for each kind of computer)".into());
         }
     } else if recipe.prerelease {
-        return Some("prerelease: goes with `version: latest`".into());
+        return Some("`prerelease` goes with `version latest`".into());
     }
     None
 }
@@ -174,7 +174,7 @@ fn pin_of(name: &str, want: &Wanted, rel: &Release) -> Result<Pin> {
         rel.tag
     );
     let digest = digest.as_ref().filter(|d| d.len() == 64 && d.bytes().all(|b| b.is_ascii_hexdigit())).ok_or_else(|| {
-        anyhow!("{name}: GitHub doesn't give the checksum of {file} (release {}), so its download can't be checked: write its url: and sha256: in source: instead", rel.tag)
+        anyhow!("{name}: GitHub doesn't give the checksum of {file} (release {}), so its download can't be checked: write its `url` and `sha256` in `source` instead", rel.tag)
     })?;
     let version = gh::tag_version(&rel.tag);
     ensure!(valid_version(version), "{name}: release {} of github.com/{repo} has a version nami can't use in a name ({version:?})", rel.tag);
@@ -487,14 +487,14 @@ mod tests {
         let per = "name: fd\nversion: latest\nprerelease: true\nsource:\n  x86_64-linux: { github: sharkdp/fd, asset: \"*x86_64*musl*\" }\n  aarch64-darwin: { github: sharkdp/fd, asset: \"*aarch64-apple-darwin*\" }\n";
         assert_eq!(problem(&recipe(per)), None);
         for (yaml, says) in [
-            ("name: fd\nversion: \"1.0\"\nsource: { github: sharkdp/fd, asset: x }\n", "with `version: latest`"),
-            ("name: fd\nversion: latest\nsource: { github: sharkdp/fd }\n", "needs `asset:`"),
+            ("name: fd\nversion: \"1.0\"\nsource: { github: sharkdp/fd, asset: x }\n", "with `version latest`"),
+            ("name: fd\nversion: latest\nsource: { github: sharkdp/fd }\n", "needs `asset`"),
             ("name: fd\nversion: latest\nsource: { github: ../fd, asset: x }\n", "isn't a repo"),
-            ("name: fd\nversion: latest\nsource: { github: sharkdp/fd, asset: x, sha256: abc }\n", "not url:, path: or sha256:"),
-            ("name: fd\nversion: latest\nsource: { url: \"https://x/fd.tar.gz\" }\n", "it needs `source: { github: owner/repo"),
-            ("name: fd\nversion: latest\nsource: [{ github: a/b, asset: x }, { github: a/b, asset: y }]\n", "it needs `source: { github: owner/repo"),
-            ("name: fd\nversion: \"1\"\nprerelease: true\nsource: { url: \"https://x/fd.tar.gz\" }\n", "prerelease: goes with"),
-            ("name: fd\nversion: \"1\"\nsource: { url: \"https://x/fd.tar.gz\", asset: x }\n", "asset: goes with github:"),
+            ("name: fd\nversion: latest\nsource: { github: sharkdp/fd, asset: x, sha256: abc }\n", "not `url`, `path` or `sha256`"),
+            ("name: fd\nversion: latest\nsource: { url: \"https://x/fd.tar.gz\" }\n", "it needs `source { github owner/repo"),
+            ("name: fd\nversion: latest\nsource: [{ github: a/b, asset: x }, { github: a/b, asset: y }]\n", "it needs `source { github owner/repo"),
+            ("name: fd\nversion: \"1\"\nprerelease: true\nsource: { url: \"https://x/fd.tar.gz\" }\n", "`prerelease` goes with"),
+            ("name: fd\nversion: \"1\"\nsource: { url: \"https://x/fd.tar.gz\", asset: x }\n", "`asset` goes with `github`"),
         ] {
             let p = problem(&recipe(yaml)).unwrap_or_default();
             assert!(p.contains(says), "{yaml}: {p}");

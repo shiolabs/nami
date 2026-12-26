@@ -1,4 +1,4 @@
-//! Your Setup: your settings files (home/ beside your user.nami.yaml, linked into your home, and a
+//! Your Setup: your settings files (home/ beside your user.nami, linked into your home, and a
 //! package's `~/…` entries or `files:`), what apps changed in them (`nami home keep` / `undo`), files
 //! nami could keep (`nami home adopt`, Keep and Keep All), and your shell's variables and aliases.
 
@@ -53,7 +53,7 @@ pub struct SetupFile {
     pub mutable: bool,
     pub source: Option<String>,
     /// From a package folder your file lists: its file, and that file as said
-    /// (`dev/go/package.nami.yaml`); `at` is in it. None: your user.nami.yaml.
+    /// (`dev/go/package.nami`); `at` is in it. None: your user.nami.
     pub folder: Option<(PathBuf, String)>,
 }
 
@@ -266,10 +266,10 @@ pub enum Editable {
 const MOST: u64 = 512 * 1024;
 
 /// What the file's panel shows and where Save writes. `nami_file`: the file its entry is in
-/// (your user.nami.yaml, or a package folder's).
+/// (your user.nami, or a package folder's).
 pub fn editable(f: &SetupFile, nami_file: &Path, home: &Path) -> Editable {
     let in_home = home.join(f.path.trim_start_matches("~/"));
-    let file_name = nami_file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "user.nami.yaml".into());
+    let file_name = nami_file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "user.nami".into());
     if is_secret(&f.content) {
         return Editable::No {
             text: None,
@@ -861,7 +861,7 @@ fn found_detail(g: &Shell, rel: &str, cx: &mut Context<Shell>) -> Div {
     sheet().flex_1().min_w_0().flex().flex_col().gap(px(14.)).px(px(20.)).py(px(18.))
         .child(div().flex().items_center().gap(px(10.)).child(div().flex_1().min_w_0().child(div().text_size(px(text::HEADLINE)).font_weight(FontWeight::SEMIBOLD).child(path.clone())).child(div().text_size(px(text::META)).text_color(rgb(color::muted())).child("Not kept by nami yet"))).child(grey("keep-found-detail", "Keep").when(!g.busy(), |b| b.on_click(cx.listener(move |g, _, _, cx| home_cmd(g, format!("Keeping {p}"), &["adopt", &p], cx))))))
         // A Mac has no Sync yet.
-        .child(quiet(if crate::look::MAC { "Keep moves it into your setup, next to your user.nami.yaml. A link to it stays in its place. Every change can be undone." } else { "Keep moves it into your setup, next to your user.nami.yaml. A link to it stays in its place. Every change can be undone. Sync brings it to your other computers." }))
+        .child(quiet(if crate::look::MAC { "Keep moves it into your setup, next to your user.nami. A link to it stays in its place. Every change can be undone." } else { "Keep moves it into your setup, next to your user.nami. A link to it stays in its place. Every change can be undone. Sync brings it to your other computers." }))
         .when(!secrets.is_empty(), |d| d.child(quiet(format!("It has a secret in it ({}). The file in your home keeps it; it's sealed before it goes anywhere else.", secrets.join("; "))).text_size(px(text::META))))
         .child(div().p(px(14.)).rounded(px(11.)).bg(ink(0x0a)).font_family("Geist Mono").text_size(px(text::META)).line_height(px(19.)).child(text))
 }
@@ -869,14 +869,14 @@ fn found_detail(g: &Shell, rel: &str, cx: &mut Context<Shell>) -> Div {
 /// The line under the title: where your file is.
 fn intro(file: &str, mac: bool) -> String {
     if mac {
-        format!("Your settings files, shell and apps, all in your user.nami.yaml ({file}). Every change can be undone.")
+        format!("Your settings files, shell and apps, all in your user.nami ({file}). Every change can be undone.")
     } else {
-        format!("Your settings files, shell and apps, all in your user.nami.yaml ({file}). Every change can be undone. Sync brings it to your other computers.")
+        format!("Your settings files, shell and apps, all in your user.nami ({file}). Every change can be undone. Sync brings it to your other computers.")
     }
 }
 
-/// Where your file really is, with ~: the file a link leads to (~/user.nami.yaml linked to
-/// ~/.config/nami/user.nami.yaml is the second), in a home that may itself be a link.
+/// Where your file really is, with ~: the file a link leads to (~/user.nami linked to
+/// ~/.config/nami/user.nami is the second), in a home that may itself be a link.
 fn real_path(file: &Path, home: &Path) -> String {
     let tilde = |p: &Path, h: &Path| match p.strip_prefix(h) {
         Ok(rest) if !h.as_os_str().is_empty() && h != Path::new("/") => Some(format!("~/{}", rest.display())),
@@ -897,7 +897,7 @@ fn loose_line(shown: &str) -> Option<String> {
 fn rename_line(file: &std::path::Path) -> Option<String> {
     let new = crate::nami::renamed(file)?;
     let old = file.file_name()?.to_string_lossy().into_owned();
-    Some(format!("Rename {old} to {new} so editors can check it (nami migrate renames it)."))
+    Some(format!("{old} is in YAML. To have it in nami's own language, as {new}, run nami migrate in a terminal."))
 }
 
 pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
@@ -913,15 +913,15 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
         .children(rename_line(&file).map(|l| div().mt(px(2.)).text_size(px(text::META)).child(l)))
         .children(loose_line(&shown).map(|l| div().mt(px(2.)).text_size(px(text::META)).child(l)));
     let reveal = user.clone();
-    let show = grey("show-user-nami", "Show user.nami.yaml").on_click(cx.listener(move |g, _, _, cx| {
+    let show = grey("show-user-nami", "Show user.nami").on_click(cx.listener(move |g, _, _, cx| {
         if let Some(u) = user.clone() {
-            g.problem = crate::launch::open_text_file(&u, None).err().map(crate::Problem::under("Couldn't open user.nami.yaml."));
+            g.problem = crate::launch::open_text_file(&u, None).err().map(crate::Problem::under("Couldn't open user.nami."));
             cx.notify();
         }
     }));
     let in_files = grey("reveal-user-nami", crate::launch::show_in_files_label()).on_click(cx.listener(move |g, _, _, cx| {
         if let Some(u) = reveal.clone() {
-            g.problem = crate::launch::show_in_files(&u).err().map(crate::Problem::under("Couldn't show user.nami.yaml."));
+            g.problem = crate::launch::show_in_files(&u).err().map(crate::Problem::under("Couldn't show user.nami."));
             cx.notify();
         }
     }));
@@ -1134,16 +1134,15 @@ mod tests {
 
     #[test]
     fn a_file_with_its_old_name_is_said_once() {
-        assert_eq!(super::rename_line(std::path::Path::new("/home/ada/.config/nami/user.nami")).as_deref(), Some("Rename user.nami to user.nami.yaml so editors can check it (nami migrate renames it)."));
-        assert_eq!(super::rename_line(std::path::Path::new("/home/ada/user.tray")).as_deref(), Some("Rename user.tray to user.nami.yaml so editors can check it (nami migrate renames it)."));
-        assert!(super::rename_line(std::path::Path::new("/home/ada/.config/nami/user.nami.yaml")).is_none());
-        assert!(super::rename_line(std::path::Path::new("/home/ada/.config/nami/user.nami.yml")).is_none());
+        assert_eq!(super::rename_line(std::path::Path::new("/home/ada/.config/nami/user.nami.yaml")).as_deref(), Some("user.nami.yaml is in YAML. To have it in nami's own language, as user.nami, run nami migrate in a terminal."));
+        assert_eq!(super::rename_line(std::path::Path::new("/home/ada/user.tray")).as_deref(), Some("user.tray is in YAML. To have it in nami's own language, as user.nami, run nami migrate in a terminal."));
+        assert!(super::rename_line(std::path::Path::new("/home/ada/.config/nami/user.nami")).is_none());
     }
 
     #[test]
     fn the_page_says_where_your_file_is() {
-        assert_eq!(super::intro("~/.config/nami/user.nami.yaml", true), "Your settings files, shell and apps, all in your user.nami.yaml (~/.config/nami/user.nami.yaml). Every change can be undone.");
-        assert!(super::intro("~/user.nami.yaml", false).contains("(~/user.nami.yaml)") && super::intro("~/user.nami.yaml", false).ends_with("Sync brings it to your other computers."));
+        assert_eq!(super::intro("~/.config/nami/user.nami", true), "Your settings files, shell and apps, all in your user.nami (~/.config/nami/user.nami). Every change can be undone.");
+        assert!(super::intro("~/user.nami", false).contains("(~/user.nami)") && super::intro("~/user.nami", false).ends_with("Sync brings it to your other computers."));
     }
 
     #[test]
@@ -1184,7 +1183,7 @@ mod tests {
 
     #[test]
     fn text_in_your_file_is_saved_there_as_one_change() {
-        let user = Path::new("/home/ada/.config/nami/user.nami.yaml");
+        let user = Path::new("/home/ada/.config/nami/user.nami");
         let files = files_of(&user_value());
         let ssh = files.iter().find(|f| f.path == "~/.ssh/config").unwrap();
         let Editable::Yes { target, text, format } = editable(ssh, user, Path::new("/home/ada")) else { panic!() };
@@ -1196,7 +1195,7 @@ mod tests {
         // it's one change in History, and nami undo puts the file back.
         let yaml = "# mine\nfiles:\n  ~/.ssh/config: |\n    Host work\n";
         assert_eq!(edited(yaml, &s), "# mine\nfiles:\n  ~/.ssh/config: |\n    Host work\n      User ada\n");
-        assert!(undo_line(&target, "user.nami.yaml").contains("one change you can undo in History"));
+        assert!(undo_line(&target, "user.nami").contains("one change you can undo in History"));
         // The command line the app runs for it is nami's.
         crate::cli_check::accepts(&["config".into(), "json".into(), "-".into(), "--file".into(), user.display().to_string()]).unwrap();
     }
@@ -1207,7 +1206,7 @@ mod tests {
         let code = home.join(".config/Code/User/settings.json");
         std::fs::create_dir_all(code.parent().unwrap()).unwrap();
         std::fs::write(&code, "{\n  \"editor.fontSize\": 14\n}\n").unwrap();
-        let user = home.join(".config/nami/user.nami.yaml");
+        let user = home.join(".config/nami/user.nami");
         let files = files_of(&user_value());
         let f = files.iter().find(|f| f.path == "~/.config/Code/User/settings.json").unwrap();
         let Editable::Yes { target, format, .. } = editable(f, &user, &home) else { panic!() };
@@ -1235,12 +1234,12 @@ mod tests {
 
     #[test]
     fn a_sealed_secret_is_shown_with_why() {
-        let user = Path::new("/home/ada/.config/nami/user.nami.yaml");
+        let user = Path::new("/home/ada/.config/nami/user.nami");
         let files = files_of(&user_value());
         let netrc = files.iter().find(|f| f.path == "~/.netrc").unwrap();
         let Editable::No { text, why } = editable(netrc, user, Path::new("/home/ada")) else { panic!() };
-        assert!(text.is_none() && why.contains("run nami secret edit ") && why.ends_with("user.nami.yaml in Terminal."), "{why}");
-        assert!(why.starts_with("This file holds a secret, so it's sealed in your user.nami.yaml"));
+        assert!(text.is_none() && why.contains("run nami secret edit ") && why.ends_with("user.nami in Terminal."), "{why}");
+        assert!(why.starts_with("This file holds a secret, so it's sealed in your user.nami"));
     }
 
     #[test]
@@ -1252,7 +1251,7 @@ mod tests {
         std::fs::set_permissions(&kept, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
         std::fs::create_dir_all(home.join(".config/zed")).unwrap();
         std::os::unix::fs::symlink(&kept, home.join(".config/zed/settings.json")).unwrap();
-        let user = home.join(".config/nami/user.nami.yaml");
+        let user = home.join(".config/nami/user.nami");
         let list = vec![HomeFile { file: ".config/zed/settings.json".into(), from: kept.display().to_string(), package: Some("zed-editor".into()), shared: false, waiting: None, secrets: vec![] }];
         let f = &home_files_of(&list, &[], &home)[0];
         let Editable::Yes { target, text, format } = editable(f, &user, &home) else { panic!() };
@@ -1268,7 +1267,7 @@ mod tests {
         assert!(home.join(".config/zed/settings.json").symlink_metadata().unwrap().file_type().is_symlink());
         assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&kept).unwrap().permissions()) & 0o777, 0o600);
         assert!(!kept.with_file_name("settings.json.nami-tmp").exists());
-        assert!(undo_line(&target, "user.nami.yaml").contains("Undo Save puts back the text from before."));
+        assert!(undo_line(&target, "user.nami").contains("Undo Save puts back the text from before."));
         // Sealed secrets this computer can't open: shown, not changed.
         std::fs::write(&kept, "{ \"token\": \"nami-sealed:abc\" }\n").unwrap();
         assert!(matches!(editable(f, &user, &home), Editable::No { .. }));
@@ -1278,24 +1277,24 @@ mod tests {
     #[test]
     fn the_header_says_where_your_file_really_is() {
         let home = scratch("header");
-        let inside = home.join(".config/nami/user.nami.yaml");
+        let inside = home.join(".config/nami/user.nami");
         std::fs::create_dir_all(inside.parent().unwrap()).unwrap();
         std::fs::write(&inside, "packages:\n").unwrap();
-        assert_eq!(real_path(&inside, &home), "~/.config/nami/user.nami.yaml");
-        assert_eq!(loose_line("~/.config/nami/user.nami.yaml"), None);
-        // ~/user.nami.yaml as a link to it: the file it leads to.
-        std::os::unix::fs::symlink(&inside, home.join("user.nami.yaml")).unwrap();
-        assert_eq!(real_path(&home.join("user.nami.yaml"), &home), "~/.config/nami/user.nami.yaml");
+        assert_eq!(real_path(&inside, &home), "~/.config/nami/user.nami");
+        assert_eq!(loose_line("~/.config/nami/user.nami"), None);
+        // ~/user.nami as a link to it: the file it leads to.
+        std::os::unix::fs::symlink(&inside, home.join("user.nami")).unwrap();
+        assert_eq!(real_path(&home.join("user.nami"), &home), "~/.config/nami/user.nami");
         // A file of its own right in your home: that one, said so.
-        std::fs::remove_file(home.join("user.nami.yaml")).unwrap();
-        std::fs::write(home.join("user.nami.yaml"), "packages:\n").unwrap();
-        assert_eq!(real_path(&home.join("user.nami.yaml"), &home), "~/user.nami.yaml");
-        assert!(loose_line("~/user.nami.yaml").unwrap().starts_with("nami uses ~/user.nami.yaml because it's right in your home folder."));
+        std::fs::remove_file(home.join("user.nami")).unwrap();
+        std::fs::write(home.join("user.nami"), "packages:\n").unwrap();
+        assert_eq!(real_path(&home.join("user.nami"), &home), "~/user.nami");
+        assert!(loose_line("~/user.nami").unwrap().starts_with("nami uses ~/user.nami because it's right in your home folder."));
         // A home reached by a link.
         let link = home.with_file_name(format!("{}-link", home.file_name().unwrap().to_string_lossy()));
         let _ = std::fs::remove_file(&link);
         std::os::unix::fs::symlink(&home, &link).unwrap();
-        assert_eq!(real_path(&link.join(".config/nami/user.nami.yaml"), &link), "~/.config/nami/user.nami.yaml");
+        assert_eq!(real_path(&link.join(".config/nami/user.nami"), &link), "~/.config/nami/user.nami");
         std::fs::remove_file(&link).unwrap();
         std::fs::remove_dir_all(&home).unwrap();
     }

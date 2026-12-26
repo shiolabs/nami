@@ -12,7 +12,7 @@ nami daemon 2>/tmp/daemon.log &
 sleep 1
 useradd -m -s /bin/bash alice
 as() { su - alice -c "$1"; }
-FILE=/home/alice/.config/nami/user.nami.yaml
+FILE=/home/alice/.config/nami/user.nami
 outside() { as 'nami state --json' | jq -e "$1"; }
 
 # From outside nami: htop by apt (tests/adopt.sh), ruff by pip, prettier as npm -g leaves it.
@@ -39,7 +39,7 @@ echo "== adopted"
 check "a name that isn't from outside is refused, as data" "! as 'nami adopt nothere --json' > /tmp/e 2>/dev/null && jq -e '.error.code == \"not_found\"' /tmp/e"
 check "nami adopt htop ruff installs both with nami" "as 'nami adopt htop ruff --yes' > /tmp/a 2>&1 && grep -q 'htop .* apt → htop' /tmp/a && grep -q 'ruff .* pip → pypi:ruff' /tmp/a"
 check "and then says how to remove the copies from outside" "tail -3 /tmp/a | head -1 | grep -q 'still there' && tail -2 /tmp/a | grep -qx '  sudo apt remove htop' && tail -1 /tmp/a | grep -qx '  pip uninstall ruff' && ! grep -q prettier /tmp/a"
-check "user.nami.yaml lists them" "grep -qx '  - htop' $FILE && grep -qx '  - pypi:ruff' $FILE"
+check "user.nami lists them" "grep -q '^from nixpkgs import.*htop' $FILE && grep -q '^from pypi import ruff' $FILE && grep -qP '^\t\thtop\$' $FILE && grep -qP '^\t\truff\$' $FILE"
 check "nami list has them, from their sources" "as 'nami list --json' > /tmp/l && jq -e 'any(.attr == \"htop\") and any(.attr == \"pypi:ruff\")' /tmp/l"
 check "nami's htop and ruff run" "as '~/.local/state/nami/profile/bin/htop --version' | grep -q htop && as '~/.local/state/nami/profile/bin/ruff --version' | grep -q '^ruff '"
 check "they aren't from outside any more; prettier still is" "outside '.outside | all(.name != \"htop\" and .name != \"ruff\") and any(.name == \"prettier\")'"
@@ -53,7 +53,7 @@ check "a package apt installs later is seen (dpkg's records changed)" "DEBIAN_FR
 check "ruff is from outside again" "outside '.outside | any(.name == \"ruff\" and .by == \"pip\")'"
 
 echo "== with sudo, for everyone"
-check "as root, nami adopt jq lists it in system.nami.yaml" "nami adopt jq --yes --json > /tmp/r 2>/tmp/r.err && grep -qx '  - jq' /etc/nami/system.nami.yaml"
+check "as root, nami adopt jq lists it in system.nami" "nami adopt jq --yes --json > /tmp/r 2>/tmp/r.err && grep -q '^from nixpkgs import.*jq' /etc/nami/system.nami && grep -qP '^\t+(packages )?jq\$' /etc/nami/system.nami"
 check "with --json, stdout is the JSON alone; the rest is on stderr" "[ \"\$(cat /tmp/r)\" = '{\"ok\":true}' ] && grep -q 'Installed jq' /tmp/r.err && grep -q 'sudo apt remove jq' /tmp/r.err"
 check "the same for nami install and nami remove" "as 'nami install tree --json 2>/tmp/i.err' > /tmp/i && [ \"\$(cat /tmp/i)\" = '{\"ok\":true}' ] && grep -q 'Installed tree' /tmp/i.err && as 'nami remove tree --json 2>/dev/null' > /tmp/i && [ \"\$(cat /tmp/i)\" = '{\"ok\":true}' ]"
 check "a failure is the error alone" "! as 'nami install no-such-package-here --json 2>/dev/null' > /tmp/i && jq -e '.error.code' /tmp/i && [ \"\$(wc -l < /tmp/i)\" = 1 ]"

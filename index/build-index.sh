@@ -7,7 +7,7 @@
 #
 # Output:
 #   index-x86_64-linux.json(.xz)   attr -> {name, outputs}
-#   drvs/<attr>.json               build definition, for `extends:` recipes
+#   drvs/<attr>.json               build definition, for packages that `extends` one
 #   drvs/<attr>.closure.json       how to build one the binary cache hasn't
 #   defs/<shard>.json.xz           all of drvs/ but the closures in one piece, in
 #                                  4096 shards by sha256, as published (index/defs.py)

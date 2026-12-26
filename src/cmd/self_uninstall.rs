@@ -81,9 +81,9 @@ pub(crate) fn warning(p: style::Paint, here: Here) -> String {
     }
     s += "It keeps:\n";
     if here.mac {
-        s += "  - your nami files: your user.nami.yaml and ~/.config/nami\n";
+        s += "  - your nami files: your user.nami and ~/.config/nami\n";
     } else {
-        s += "  - your nami files: your user.nami.yaml, ~/.config/nami, and the system's in /etc/nami\n";
+        s += "  - your nami files: your user.nami, ~/.config/nami, and the system's in /etc/nami\n";
     }
     s += "  - your home folder and everything in it\n";
     if !here.all_of_nix() {
@@ -208,7 +208,7 @@ mod tests {
     fn it_says_its_nami_itself_and_what_stays() {
         let linux = plain(Here { mac: false, store: Layout::Other });
         assert!(linux.starts_with("warning: This uninstalls nami itself from this computer, not a package: nami, every app and tool installed with it, and its store (/nix/store)."), "{linux}");
-        assert!(linux.contains("your user.nami.yaml, ~/.config/nami, and the system's in /etc/nami"));
+        assert!(linux.contains("your user.nami, ~/.config/nami, and the system's in /etc/nami"));
         assert!(linux.contains("your home folder and everything in it"));
         assert!(linux.contains("To remove one app instead, use nami remove <name>."));
         assert!(linux.contains("the services and /etc files nami set up"));

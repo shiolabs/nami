@@ -130,7 +130,7 @@ pub fn build(store: &Store, home: &Home, base: &Path, settings: crate::settings:
         let keys = crate::secrets::Keys::mine();
         let home_dir = std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
         for (key, value) in &home.files {
-            let rel = key.as_str().ok_or_else(|| anyhow!("files: each is a path, like ~/.config/app/settings.toml"))?;
+            let rel = key.as_str().ok_or_else(|| anyhow!("`files`: each is a path, like ~/.config/app/settings.toml"))?;
             let rel = check_rel(rel)?;
             if crate::secrets::contains(value) {
                 let sf = secret_file(&rel, value).with_context(|| format!("files: ~/{rel}"))?;
@@ -146,8 +146,8 @@ pub fn build(store: &Store, home: &Home, base: &Path, settings: crate::settings:
                 // A file with its own mode is written in place, like one with a secret.
                 let content = match value {
                     Value::Mapping(m) if m.contains_key("source") => {
-                        let src = m["source"].as_str().ok_or_else(|| anyhow!("files: ~/{rel}: source: a path"))?;
-                        let text = fs::read_to_string(base.join(src)).map_err(|e| anyhow!("files: ~/{rel}: mode: needs a text file from source: ({src}: {e})"))?;
+                        let src = m["source"].as_str().ok_or_else(|| anyhow!("files: ~/{rel}: `source` is a path"))?;
+                        let text = fs::read_to_string(base.join(src)).map_err(|e| anyhow!("files: ~/{rel}: `mode` needs a text file in `source` ({src}: {e})"))?;
                         Value::String(text)
                     }
                     v => v.clone(),
@@ -172,7 +172,7 @@ pub fn build(store: &Store, home: &Home, base: &Path, settings: crate::settings:
             files.push(rel);
         }
         for (rel, text) in env_files(home) {
-            ensure!(!files.contains(&rel), "files: ~/{rel} clashes with what `env:`/`aliases:`/`shell:` generate");
+            ensure!(!files.contains(&rel), "files: ~/{rel} clashes with what `environment`, `aliases` and `shell` generate");
             fs::create_dir_all(dir.join(&rel).parent().unwrap())?;
             fs::write(dir.join(&rel), text)?;
             files.push(rel);
@@ -237,7 +237,7 @@ pub fn write_entry(dest: &Path, rel: &str, value: &Value, base: &Path) -> Result
         }
         Value::Mapping(_) | Value::Sequence(_) => Ok(fs::write(dest, render(rel, value)?)?),
         Value::Tagged(t) => write_entry(dest, rel, &t.value, base),
-        other => bail!("text, settings or source:, not {}", crate::yaml_text::scalar_text(other).unwrap_or_else(|| "this".into())),
+        other => bail!("text, settings or `source`, not {}", crate::yaml_text::scalar_text(other).unwrap_or_else(|| "this".into())),
     }
 }
 
@@ -326,11 +326,11 @@ pub fn copy_tree(src: &Path, dest: &Path) -> Result<()> {
 pub fn settings_only(rel: &str) -> bool {
     let name = rel.rsplit('/').next().unwrap_or(rel);
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
-    name == ".gitconfig" || name == "gitconfig" || rel.ends_with("git/config") || matches!(ext.as_str(), "json" | "toml" | "yaml" | "yml" | "ini")
+    name == ".gitconfig" || name == "gitconfig" || rel.ends_with("git/config") || matches!(ext.as_str(), "json" | "toml" | "yaml" | "yml" | "ini" | "nami")
 }
 
 pub fn as_settings_hint(rel: &str) -> String {
-    format!("{rel} is a format nami writes itself: give its settings as YAML (nested keys), or keep the file in your repo and point at it with {{ source: ./... }}")
+    format!("{rel} is a format nami writes itself: give its settings in `{{ }}`, or keep the file in your repo and point at it with `source ./...`")
 }
 
 pub fn render(rel: &str, value: &Value) -> Result<String> {
@@ -344,7 +344,19 @@ pub fn render(rel: &str, value: &Value) -> Result<String> {
         "yaml" | "yml" => Ok(serde_yaml::to_string(value)?),
         "ini" | "conf" | "cfg" | "nmconnection" => ini(value, false),
         "env" => env_file(value),
-        _ => bail!("can't tell which format {rel} uses from its name; write its contents as text (`|`) instead"),
+        // One of nami's own (a plugin's plugin.nami, a theme), in its language.
+        "nami" => {
+            let stem = name.trim_end_matches(".nami");
+            let folder = rel.rsplit('/').nth(1).unwrap_or(stem);
+            let (kind, title) = match stem {
+                "plugin" | "package" | "project" => (stem, folder),
+                "system" | "user" => (stem, ""),
+                _ if folder == "themes" => ("theme", stem),
+                _ => ("setup", stem),
+            };
+            crate::convert::convert_in(&serde_yaml::to_string(value)?, kind, title, None)
+        }
+        _ => bail!("can't tell which format {rel} uses from its name; give its contents as text in backticks instead"),
     }
 }
 

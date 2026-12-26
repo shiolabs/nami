@@ -15,7 +15,7 @@ P=/nix/var/nami/profiles/default/bin
 nami update --from /index.json.xz --unsigned >/dev/null
 cd /src/examples
 for r in hello zcat-lite greeting bat-bin; do echo "$r: $(nami build ./$r 2>/tmp/$r.log || { tail -30 /tmp/$r.log; exit 1; })"; done
-printf "packages:\n  - ./hello\n  - ./greeting\n  - ./bat-bin\n  - jq\n" > user.nami
+printf "from . import {\n\thello\n\tgreeting\n\tbat-bin\n}\nfrom nixpkgs import jq\n\nuser root {\n\tpackages {\n\t\thello\n\t\tgreeting\n\t\tbat-bin\n\t\tjq\n\t}\n}\n" > user.nami
 nami apply user.nami 2>&1 | grep -E "^\+|generation"
 $P/hello --version | head -1
 $P/greeting

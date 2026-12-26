@@ -22,7 +22,7 @@ pub(crate) fn install_split(packages: Vec<String>, system: bool) -> (Vec<String>
 }
 
 /// `nami install --user` and `nami remove --user`, as an agent runs them: only the person's own
-/// user.nami.yaml changes, never the system's file through the daemon (where an admin's
+/// user.nami changes, never the system's file through the daemon (where an admin's
 /// install of docker would go, with no one asked). What's the system's is refused before
 /// anything runs, with the `nami propose` that asks an administrator for it.
 pub(crate) fn only_yours(root: &std::path::Path, command: &crate::cli::Command) -> Result<()> {
@@ -51,14 +51,14 @@ fn refused_for_user(theirs: &[String], op: &str) -> anyhow::Error {
     let edit = if edits.len() == 1 { edits[0].to_string() } else { serde_json::Value::Array(edits).to_string() };
     let (names, one) = (crate::cmd::files::and_list(theirs), theirs.len() == 1);
     let message = if op == "add" {
-        format!("{names} {} installed for everyone, in system.nami.yaml, which an administrator changes: {} up the computer (a service, files in /etc, a driver)", if one { "is" } else { "are" }, if one { "it sets" } else { "they set" })
+        format!("{names} {} installed for everyone, in system.nami, which an administrator changes: {} up the computer (a service, files in /etc, a driver)", if one { "is" } else { "are" }, if one { "it sets" } else { "they set" })
     } else {
-        format!("{names} {} in your user.nami.yaml: {} the system's, for everyone, in system.nami.yaml, which an administrator changes", if one { "isn't" } else { "aren't" }, if one { "it's one of" } else { "they're" })
+        format!("{names} {} in your user.nami: {} the system's, for everyone, in system.nami, which an administrator changes", if one { "isn't" } else { "aren't" }, if one { "it's one of" } else { "they're" })
     };
     errors::coded_hint(errors::Code::NeedsAdmin, message, format!("Ask an administrator for it: nami propose '{edit}' --reason \"<why, in a sentence>\""))
 }
 
-/// Splits a removal into (everyone's, yours): yours when your user.nami.yaml lists it or it's from Flathub.
+/// Splits a removal into (everyone's, yours): yours when your user.nami lists it or it's from Flathub.
 pub(crate) fn remove_split(packages: Vec<String>, mine: &str, dir: &std::path::Path) -> (Vec<String>, Vec<String>) {
     packages.into_iter().partition(|p| !flathub::is_flathub(p) && !crate::appstore::is_appstore(p) && config::remove_package_in(mine, &config_name(p, dir), dir).is_empty() && !cask_listed(mine, p, dir))
 }
@@ -123,7 +123,7 @@ pub(crate) fn upgrade_flathub(store: &Store) -> Result<()> {
 }
 
 /// What you have and what everyone has, to say where something's installed. On namiOS the
-/// system's apps are system.nami.yaml's, not a profile's.
+/// system's apps are system.nami's, not a profile's.
 /// What `installed` means in search's and info's JSON, as in their text: installed for whoever
 /// asks or for everyone, theirs first. An admin's own apps are theirs too.
 fn installed_here(store: &Store, root: &std::path::Path, index: &Index) -> Vec<profile::Entry> {
@@ -236,7 +236,7 @@ mod only_yours_tests {
         let e = super::only_yours(root, &install(&["ripgrep", "docker"])).unwrap_err();
         let (code, hint) = crate::errors::classify(&e);
         assert_eq!(code, crate::errors::Code::NeedsAdmin);
-        assert!(e.to_string().starts_with("docker is installed for everyone, in system.nami.yaml"), "{e}");
+        assert!(e.to_string().starts_with("docker is installed for everyone, in system.nami"), "{e}");
         assert_eq!(hint.unwrap(), r#"Ask an administrator for it: nami propose '{"add":{"path":["packages"],"value":"docker"}}' --reason "<why, in a sentence>""#);
         let e = super::only_yours(root, &install(&["docker", "tailscale"])).unwrap_err();
         assert!(crate::errors::classify(&e).1.unwrap().contains(r#"nami propose '[{"add":{"path":["packages"],"value":"docker"}},{"add":"#), "{e}");
@@ -596,7 +596,7 @@ pub(crate) fn install(store: &Store, profiles: &Profiles, packages: Vec<String>)
         None if !profiles.is_system() => Some(ensure_user_config(&profiles)?),
         m => m,
     };
-    // system.nami.yaml by the name `nami apply` says, not its config repo folder.
+    // system.nami by the name `nami apply` says, not its config repo folder.
     let managed = managed.map(|f| if is_system_config(&f) { system_config() } else { f });
     if let Some(file) = managed {
         let dir = base_of(&file);
@@ -621,7 +621,7 @@ pub(crate) fn install(store: &Store, profiles: &Profiles, packages: Vec<String>)
                 }
             }
         }
-        let text = std::fs::read_to_string(&file).unwrap_or_default();
+        let text = crate::convert::started(&file, &std::fs::read_to_string(&file).unwrap_or_default());
         let listed = config::listed_packages(&text);
         let mut ops = Vec::new();
         for p in &written {
@@ -800,7 +800,7 @@ pub(crate) fn upgrade(store: &Store, profiles: &Profiles, dry_run: bool, json: b
     Ok(())
 }
 
-/// What system.nami.yaml lists, where the computer has no profile of its own (namiOS, whose
+/// What system.nami lists, where the computer has no profile of its own (namiOS, whose
 /// whole system the file is).
 fn listed_for_everyone(store: &Store, index: Option<&Index>) -> Vec<query::Item> {
     let file = Profiles::system(store).managed_config().ok().flatten().or_else(|| Some(system_config()).filter(|f| f.exists()));
@@ -852,7 +852,7 @@ pub(crate) fn list(store: &Store, profiles: &Profiles, json: bool) -> Result<()>
         flathub.extend(fl.iter().map(row));
         rest.iter().map(row).collect()
     };
-    let mine_title = format!("Yours · {}", personal_config().file_name().map_or("user.nami.yaml".into(), |n| n.to_string_lossy().into_owned()));
+    let mine_title = format!("Yours · {}", personal_config().file_name().map_or("user.nami".into(), |n| n.to_string_lossy().into_owned()));
     let computer = Profiles::system(&store);
     let (everyone_items, mine_items) = if profiles.is_system() {
         (items, if profile::is_root() { Vec::new() } else { query::list(index.as_ref(), &Profiles::personal(&store)?)? })
@@ -864,7 +864,7 @@ pub(crate) fn list(store: &Store, profiles: &Profiles, json: bool) -> Result<()>
         if everyone.is_empty() {
             everyone.extend(listed_for_everyone(store, index.as_ref()).iter().map(row));
         }
-        groups.push(("System · system.nami.yaml".into(), everyone));
+        groups.push(("System · system.nami".into(), everyone));
         if !profile::is_root() {
             let mine = split(mine_items);
             groups.push((mine_title, mine));

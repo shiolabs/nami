@@ -8,39 +8,55 @@ their machine.
 
 ## 1. The recipe
 
-`packaging/apps/<name>/package.nami.yaml`. `<name>` is what people type, so
+`packaging/apps/<name>/package.nami`. `<name>` is what people type, so
 lowercase, and not a name nixpkgs already has. A prebuilt Linux release is
 the easiest:
 
-```yaml
-name: myapp
-version: 1.2.0
-source:
-  url: https://github.com/me/myapp/releases/download/v1.2.0/myapp-1.2.0-linux-x86_64.tar.gz
-  sha256: <sha256sum of that file>
-build-deps: [autoPatchelfHook]   # points your binaries at nixpkgs' libraries
-deps: [libgcc.lib]               # what they link to (the build tells you what's missing)
-runtime-deps: [libglvnd, wayland, libxkbcommon]   # what they dlopen at runtime
-install: |
-  mkdir -p $out
-  cp -r bin share $out/
+```
+from nixpkgs import {
+	autoPatchelfHook
+	libgcc.lib
+	libglvnd
+	wayland
+	libxkbcommon
+}
+
+package myapp {
+	version 1.2.0
+	source {
+		url "https://github.com/me/myapp/releases/download/v1.2.0/myapp-1.2.0-linux-x86_64.tar.gz"
+		sha256 "<sha256sum of that file>"
+	}
+	requires {
+		autoPatchelfHook  // points your binaries at nixpkgs' libraries
+		libgcc.lib  // what they link to (the build tells you what's missing)
+		// What they open only while they run.
+		libglvnd
+		wayland
+		libxkbcommon
+	}
+	install `
+		mkdir -p $out
+		cp -r bin share $out/
+		`
+}
 ```
 
-Building from source works too (`build-deps: [cmake]`, `cargo`, ...; see
-the [recipes](../../docs/guide/recipes.md) and [examples](../../examples/)).
+Building from source works too (`requires cmake`, `cargo`, ...; see
+the [packages guide](../../docs/guide/packages.md) and [examples](../../examples/)).
 
 Only a `.deb`? Then the source can be the `.deb` itself: nami unpacks it,
 lays it out like a nixpkgs package and points its programs at nixpkgs'
-libraries, so no `install:` is needed. `nami recipe from-deb <url>` (or an
+libraries, so no `install` is needed. `nami recipe from-deb <url>` (or an
 Ubuntu package's name) writes the recipe, with the libraries it found, the
 app's other packages (its data) and the Ubuntu libraries it bundles (in
-`bundle:`, when nixpkgs has no fitting version); check what it marks
+`bundle`, when nixpkgs has no fitting version); check what it marks
 **NOT FOUND**, and rename it if nixpkgs has that name.
-See [Package a .deb](../../docs/guide/recipes.md#package-a-deb).
+See [Package a .deb](../../docs/guide/packages.md#package-a-deb).
 
 Just for you, or not for everyone? A recipe works in your own config repo
-too: list its folder by path, `packages: [./packages/myapp]` (see
-[Keep your recipes](../../docs/guide/recipes.md#keep-your-recipes)).
+too: `from ./packages import myapp`, and `myapp` in `packages` (see
+[Keep your packages](../../docs/guide/packages.md#keep-your-packages)).
 
 ## 2. What people see
 

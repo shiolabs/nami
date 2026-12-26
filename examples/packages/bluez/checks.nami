@@ -1,0 +1,5 @@
+// How to tell bluez works, on a computer nami made (tests/usb.sh runs these).
+test "Bluetooth starts with an adapter" {
+	command "systemctl is-enabled bluetooth"
+	expect "enabled"
+}

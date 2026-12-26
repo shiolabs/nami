@@ -46,7 +46,7 @@ check "Nix verifies its contents" "$N/nix-store --verify-path $B"
 check "it runs" "$B/bin/hello"
 
 echo "== a project"
-mkdir -p /tmp/app && printf 'packages:\n  - tree\n' > /tmp/app/project.nami
+mkdir -p /tmp/app && printf 'from nixpkgs import tree\n\nproject app {\n\tpackages {\n\t\ttree\n\t}\n}\n' > /tmp/app/project.nami
 check "nami run in a project" "cd /tmp/app && nami run -- tree --version"
 
 echo "== a user without root, while Nix's daemon runs too"

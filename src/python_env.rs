@@ -69,7 +69,7 @@ pub fn parse(attr: &str) -> Option<Spec> {
 /// `None` when `with` is empty: the Python alone, as `python3: 3.13` is.
 pub fn entry(file: &str, pkg: &str, version: Option<&str>, with: &[String]) -> Result<Option<String>> {
     let shown = |w: &str| format!("{file}: packages: {pkg}: {w}");
-    ensure!(is_python(pkg), "{}", shown("with: is for a Python and its packages (`with:` next to `version:` under `- python3:`); other packages are each a line of their own"));
+    ensure!(is_python(pkg), "{}", shown("`with` is for a Python and its packages (`python3 {{ version 3.13 with {{ ... }} }}`); other packages are each a line of their own"));
     let python = match version {
         None => pkg.to_string(),
         Some(v) => {
@@ -79,7 +79,7 @@ pub fn entry(file: &str, pkg: &str, version: Option<&str>, with: &[String]) -> R
                 None if v == "3" => "python3".to_string(),
                 None => bail!("{}", shown(&format!("version: {v}: with packages, a Python's version is its line, like 3.13: they're the catalog's packages for it (python313Packages), made for the catalog's 3.13"))),
             };
-            ensure!(pkg == "python3" || pkg == python, "{}", shown(&format!("version: {v} isn't {pkg}'s; write `version: {v}` and `with:` under `- python3:`")));
+            ensure!(pkg == "python3" || pkg == python, "{}", shown(&format!("version: {v} isn't {pkg}'s; write `python3 {{ version {v} with {{ ... }} }}`")));
             python
         }
     };
@@ -133,7 +133,7 @@ pub fn problems(index: &Index, spec: &Spec) -> Vec<(String, String)> {
             let hint = if !close.is_empty() {
                 format!("did you mean {}?", close.iter().map(|c| format!("`{c}`")).collect::<Vec<_>>().join(" or "))
             } else if index.get(w).is_ok() {
-                format!("{w} is a program, not a Python package: list it in packages: on its own")
+                format!("{w} is a program, not a Python package: list it in `packages` on its own")
             } else {
                 format!("`nami search {w} --all` finds packages; a Python package is {set}.<name> there")
             };
@@ -423,7 +423,7 @@ mod tests {
         let err = |pkg, v, w: &[&str]| entry("f", pkg, v, &with(w)).unwrap_err().to_string();
         assert!(err("python3", Some("3.13.2"), &["numpy"]).contains("its line, like 3.13"));
         assert!(err("python313", Some("3.12"), &["numpy"]).contains("isn't python313's"));
-        assert!(err("nodejs", None, &["typescript"]).contains("with: is for a Python"));
+        assert!(err("nodejs", None, &["typescript"]).contains("`with` is for a Python"));
         assert!(err("python3", None, &["numpy, requests"]).contains("each is a package's name"));
     }
 

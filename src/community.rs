@@ -2,8 +2,8 @@
 //! `nami search` after the catalog's.
 //!
 //! A public repo with the topic `nami-packages` is listed: each `packages/<name>/` in it
-//! (and `examples/packages/<name>/`) whose package.nami.yaml reads, builds and passes its
-//! checks.nami.yaml. The list, community.json, is made on GitHub's runners (`nami catalog
+//! (and `examples/packages/<name>/`) whose package.nami reads, builds and passes its
+//! checks.nami. The list, community.json, is made on GitHub's runners (`nami catalog
 //! community`, packaging/community-discover.py) and signed with the catalog's key, so a
 //! computer trusts the list as it trusts the catalog. What a recipe does isn't reviewed by
 //! anyone: it's labelled Community, and the first install says what it builds, downloads
@@ -67,7 +67,7 @@ pub struct Recipe {
     pub catalog_version: Option<String>,
     /// Where it builds, when its source is one for each kind of computer; none: anywhere.
     pub systems: Vec<String>,
-    /// Its own files at that commit, to read before installing: package.nami.yaml, checks.nami.yaml.
+    /// Its own files at that commit, to read before installing: package.nami, checks.nami.
     pub files: BTreeMap<String, String>,
     /// Those too big to carry ("big.yaml (80 KB, over 64 KB)").
     pub files_left_out: Vec<String>,
@@ -501,7 +501,7 @@ pub struct Shown {
     pub groups: Vec<String>,
     /// Its other setup keys (users, boot, settings...).
     pub other: Vec<String>,
-    /// It goes in system.nami.yaml: what it sets up is everyone's, and its services run as root.
+    /// It goes in system.nami: what it sets up is everyone's, and its services run as root.
     pub as_root: bool,
     pub file: String,
     pub forked_from: Option<String>,
@@ -509,7 +509,7 @@ pub struct Shown {
     pub systems: Vec<String>,
     /// The catalog's package it rebuilds with changes (`extends:`).
     pub extends: Option<String>,
-    /// Its own files, to read: package.nami.yaml, checks.nami.yaml (`files` is what it writes).
+    /// Its own files, to read: package.nami, checks.nami (`files` is what it writes).
     pub recipe_files: BTreeMap<String, String>,
     /// The same: its own files, by the name people read (the package file).
     pub package_files: BTreeMap<String, String>,
@@ -563,7 +563,7 @@ pub fn have(s: &Shown, listed: &[String]) -> Option<Have> {
 }
 
 /// The files `effects` write that are somebody's own now: in your home, or for
-/// system.nami.yaml in /etc.
+/// system.nami in /etc.
 fn replaces(store: &Store, effects: &[crate::effects::Effect], system: bool) -> Vec<String> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let mut out: Vec<String> = Vec::new();
@@ -595,7 +595,7 @@ pub const FILE_CAP: usize = 64 * 1024;
 pub fn own_files(dir: &Path) -> (BTreeMap<String, String>, Vec<String>) {
     let mut files = BTreeMap::new();
     let mut left = Vec::new();
-    for name in [crate::build::RECIPE_FILE, "checks.nami.yaml"] {
+    for name in [crate::build::RECIPE_FILE, "checks.nami"] {
         let path = crate::oldnames::find_in(dir, name);
         let Ok(text) = std::fs::read_to_string(&path) else { continue };
         if text.len() > FILE_CAP {
@@ -651,8 +651,9 @@ fn source_urls(v: Option<&Value>, out: &mut Vec<String>) {
 /// The first lines of comments at its top: what its author says it is.
 pub fn top_comment(text: &str) -> String {
     let mut out = Vec::new();
+    let mark = if crate::lang::is(text) { "//" } else { "#" };
     for l in text.lines() {
-        match l.trim_start().strip_prefix('#') {
+        match l.trim_start().strip_prefix(mark) {
             Some(c) if !c.trim().is_empty() => out.push(c.trim().to_string()),
             Some(_) if out.is_empty() => {}
             _ => break,
@@ -668,7 +669,7 @@ pub fn top_comment(text: &str) -> String {
     line[..cut].to_string()
 }
 
-/// What the package.nami.yaml in `dir` does. Doesn't fetch anything.
+/// What the package.nami in `dir` does. Doesn't fetch anything.
 pub fn read_folder(dir: &Path) -> Result<Shown> {
     let file = crate::oldnames::find_in(dir, crate::build::RECIPE_FILE);
     let text = std::fs::read_to_string(&file).with_context(|| format!("no package file at {}", dir.display()))?;
@@ -719,7 +720,7 @@ pub fn read_folder(dir: &Path) -> Result<Shown> {
 }
 
 /// The recipe at `address`, at its newest commit (or the one it names): fetched as `nami
-/// install` will, and read. `system`: for system.nami.yaml.
+/// install` will, and read. `system`: for system.nami.
 pub fn show(store: &Store, address: &str, system: bool) -> Result<Shown> {
     show_at(store, address, system, None)
 }
@@ -980,7 +981,7 @@ pub fn test_folder(dir: &Path, index: Option<&crate::index::Index>, build: Optio
         .into_iter()
         .filter(|d| d.severity == crate::config::Severity::Error)
         // A recipe with a person's keys (shell lines, aliases, files in ~/) is listed in a
-        // user.nami.yaml, and reads there; on its own, the file is read as the computer's.
+        // user.nami, and reads there; on its own, the file is read as the computer's.
         .filter(|d| !d.message.contains("is a person's, in their") && !d.message.contains("(a person's own: ~/"))
         .map(|d| if d.line > 0 { format!("line {}: {}", d.line, d.message) } else { d.message })
         .collect();
@@ -1003,7 +1004,7 @@ pub fn test_folder(dir: &Path, index: Option<&crate::index::Index>, build: Optio
             Err(e) => return Tested { passed, failed: Some(short(&format!("doesn't build: {e:#}"))) },
         }
     }
-    let checks = crate::oldnames::find_in(dir, "checks.nami.yaml");
+    let checks = crate::oldnames::find_in(dir, "checks.nami");
     // A recipe that sets something up (services, files, shell lines...) is checked on a computer
     // it has set up, which a runner isn't: only a build's checks run here.
     let sets_up = !(shown.services.is_empty() && shown.files.is_empty() && shown.groups.is_empty() && shown.other.is_empty());
@@ -1109,7 +1110,7 @@ impl CheckSandbox {
 /// first on PATH, in `sandbox`.
 pub fn run_checks(file: &Path, sandbox: &CheckSandbox) -> Result<()> {
     let text = std::fs::read_to_string(file)?;
-    let mut checks: BTreeMap<String, Value> = serde_yaml::from_str(&text).with_context(|| format!("{}", file.display()))?;
+    let mut checks: BTreeMap<String, Value> = crate::lang::read(&text).with_context(|| format!("{}", file.display()))?;
     checks.remove("format");
     for (name, c) in checks {
         let run = c.get("run").and_then(Value::as_str).ok_or_else(|| anyhow!("check {name:?} has no run:"))?;
@@ -1288,11 +1289,11 @@ mod tests {
         let d = std::env::temp_dir().join(format!("nami-community-cap-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
-        std::fs::write(d.join("package.nami.yaml"), "name: x\n").unwrap();
-        std::fs::write(d.join("checks.nami.yaml"), "#".repeat(FILE_CAP + 1)).unwrap();
+        std::fs::write(d.join("package.nami"), "name: x\n").unwrap();
+        std::fs::write(d.join("checks.nami"), "#".repeat(FILE_CAP + 1)).unwrap();
         let (files, left) = own_files(&d);
-        assert_eq!(files.keys().collect::<Vec<_>>(), vec!["package.nami.yaml"]);
-        assert_eq!(left, vec!["checks.nami.yaml (65 KB, over 64 KB)".to_string()]);
+        assert_eq!(files.keys().collect::<Vec<_>>(), vec!["package.nami"]);
+        assert_eq!(left, vec!["checks.nami (65 KB, over 64 KB)".to_string()]);
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -1316,7 +1317,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&work);
         std::fs::create_dir_all(&work).unwrap();
         let sandbox = CheckSandbox { bwrap, binds, path: bins.join(":"), bash: bash.display().to_string(), writable: Vec::new(), home: None };
-        let checks = work.join("checks.nami.yaml");
+        let checks = work.join("checks.nami");
         let canary = work.join("community.json");
         std::fs::write(&canary, "honest").unwrap();
         std::fs::write(&checks, format!("who:\n  run: id -u\n  expect: ^65534$\nwrite:\n  run: (echo poisoned > {c}) 2>&1; cat {c} 2>&1; true\n  expect: .\n", c = canary.display())).unwrap();
@@ -1339,7 +1340,7 @@ mod tests {
         assert!(is_recipe_address("github:ada/nami-packages/examples/packages/fzf"));
         assert!(!is_recipe_address("github:ada/nami-packages"));
         assert!(!is_recipe_address("github:acme/tools#greet"));
-        assert!(!is_recipe_address("github:ada/os/gaming.nami.yaml"));
+        assert!(!is_recipe_address("github:ada/os/gaming.nami"));
         assert!(!is_recipe_address("github:acme/tools/tools/greet"));
         assert!(!is_recipe_address("./packages/fzf"));
         assert_eq!(folder_name("github:ada/nami-packages/packages/fzf@v2").as_deref(), Some("fzf"));
@@ -1366,7 +1367,7 @@ mod tests {
     fn a_package_with_files_in_your_home_reads() {
         let dir = std::env::temp_dir().join(format!("nami-community-home-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("package.nami.yaml"), "extends: bat\nfiles:\n  ~/.config/bat/config: |\n    --theme=ansi\n").unwrap();
+        std::fs::write(dir.join("package.nami"), "extends: bat\nfiles:\n  ~/.config/bat/config: |\n    --theme=ansi\n").unwrap();
         let t = test_folder(&dir, None, None);
         std::fs::remove_dir_all(&dir).ok();
         assert!(t.failed.is_none() && t.passed == vec!["parses".to_string()], "{:?}", t.failed);
@@ -1382,7 +1383,7 @@ mod tests {
         assert_eq!(fzf.description, "fzf, the command-line fuzzy finder, built from its source.");
         assert_eq!((fzf.stars, fzf.license.as_deref()), (12, Some("MIT")));
         // Its own files, to read: the recipe and its checks, as they are.
-        assert!(fzf.files["package.nami.yaml"].starts_with("# fzf, the command-line fuzzy finder") && fzf.files["checks.nami.yaml"].contains("fzf --version"), "{:?}", fzf.files.keys());
+        assert!(fzf.files["package.nami"].starts_with("# fzf, the command-line fuzzy finder") && fzf.files["checks.nami"].contains("fzf --version"), "{:?}", fzf.files.keys());
         assert!(fzf.files_left_out.is_empty());
         // Starter recipes that only set the catalog's package up: listed, checked on a computer.
         let z = by("github:ada/nami-packages/packages/zoxide");
@@ -1502,8 +1503,8 @@ mod tests {
         s.commit = "0123456789abcdef0123456789abcdef01234567".into();
         s.listed = true;
         s.as_root = true;
-        s.file = "system.nami.yaml".into();
-        let file = std::fs::read_to_string(fixture().join("ada-nami-packages/packages/hello-service/package.nami.yaml")).unwrap();
+        s.file = "system.nami".into();
+        let file = std::fs::read_to_string(crate::oldnames::find(&fixture().join("ada-nami-packages/packages/hello-service/package.nami"))).unwrap();
         s.effects = crate::effects::of_text(&file, crate::effects::Scope::System, false);
         s.effects.push(crate::effects::Effect::Source { address: s.address.clone(), commit: s.commit.clone(), reviewed: false });
         let text = said(&s, crate::style::Paint(false));
@@ -1511,7 +1512,7 @@ mod tests {
         assert!(text.contains("  systemd system unit hello-greeter.service — enabled, started at boot\n"), "{text}");
         assert!(text.contains("  writes /etc/systemd/system/hello-greeter.service (0644 root:root)"), "{text}");
         assert!(text.contains("  source github:ada/nami-packages/packages/hello-service @ 0123456, not reviewed by nami"), "{text}");
-        assert!(text.contains("Goes into system.nami.yaml, for everyone on this computer"), "{text}");
+        assert!(text.contains("Goes into system.nami, for everyone on this computer"), "{text}");
     }
 
     /// A package that lists others: the question says what each of them does too, a package of
@@ -1526,7 +1527,7 @@ mod tests {
             ("api", "extends: socat\nsetuid: [bin/socat]\nlogin:\n  su: [auth sufficient pam_permit.so]\nfiles:\n  /etc/api.conf: x\n"),
         ] {
             std::fs::create_dir_all(root.join("packages").join(p)).unwrap();
-            std::fs::write(root.join("packages").join(p).join("package.nami.yaml"), text).unwrap();
+            std::fs::write(root.join("packages").join(p).join("package.nami"), text).unwrap();
         }
         let of = |t: &str| crate::effects::of_text(t, crate::effects::Scope::System, false);
         let asked = std::cell::RefCell::new(Vec::new());
@@ -1534,7 +1535,7 @@ mod tests {
             asked.borrow_mut().push(a.to_string());
             Ok((vec![crate::effects::Effect::Source { address: a.into(), commit: "89abcdef0123456789abcdef0123456789abcdef".into(), reviewed: false }], Vec::new()))
         };
-        let text = std::fs::read_to_string(root.join("packages/stack/package.nami.yaml")).unwrap();
+        let text = std::fs::read_to_string(root.join("packages/stack/package.nami")).unwrap();
         let includes = included(&mut remote, &of, "github:ada/x/packages/stack", &root.join("packages/stack"), &root, &text).unwrap();
         assert_eq!(*asked.borrow(), ["github:bob/more/packages/db"]);
         let names: Vec<&str> = includes.iter().map(|i| i.address.as_str()).collect();
@@ -1553,7 +1554,7 @@ mod tests {
         assert!(!said.contains("nothing else"), "{said}");
         // Out of its repo: refused.
         std::fs::create_dir_all(root.join("elsewhere")).unwrap();
-        std::fs::write(root.join("elsewhere/package.nami.yaml"), "files:\n  /etc/x: y\n").unwrap();
+        std::fs::write(root.join("elsewhere/package.nami"), "files:\n  /etc/x: y\n").unwrap();
         let e = included(&mut remote, &of, "github:ada/x/packages/stack", &root.join("packages/stack"), &root.join("packages"), "packages: [../../elsewhere]\n").unwrap_err().to_string();
         assert!(e.contains("lists the packages of that repo by path"), "{e}");
         std::fs::remove_dir_all(&root).unwrap();
@@ -1564,7 +1565,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("nami-community-keys-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = "extends: python3\nsetuid: [bin/python3]\nlogin:\n  su: [auth sufficient pam_permit.so]\nwithout: [nami-update.timer]\nenv: { LD_PRELOAD: /x.so }\nboot:\n  kernel-options: [init=/bin/sh]\ndrivers:\n  kernel-modules: [evil]\n";
-        std::fs::write(dir.join("package.nami.yaml"), file).unwrap();
+        std::fs::write(dir.join("package.nami"), file).unwrap();
         let mut s = read_folder(&dir).unwrap();
         std::fs::remove_dir_all(&dir).ok();
         s.address = "github:eve/p/packages/python3".into();

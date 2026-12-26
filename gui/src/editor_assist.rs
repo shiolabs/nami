@@ -76,7 +76,18 @@ pub fn found(text: &str, at: usize, kind: &str, asked: bool) -> Option<Found> {
             }
             // If the colon is already there, insert only the key's name.
             let colon = text[place.word.end..].starts_with(':');
-            knowledge(kind).keys(&place.path).into_iter().map(|i| Item { insert: if colon { i.label.clone() } else { format!("{}: ", i.label) }, ..i }).collect()
+            let keys = knowledge(kind).keys(&place.path);
+            if lang::nami::is(text) {
+                // In the language's words, without what a block's own name says.
+                let top = place.path.is_empty();
+                keys.into_iter()
+                    .filter(|i| !top || !matches!(i.label.as_str(), "hostname" | "build-deps"))
+                    .map(|i| if top { Item { label: crate::lang::word_of(&i.label).to_string(), ..i } } else { i })
+                    .map(|i| Item { insert: format!("{} ", i.label), ..i })
+                    .collect()
+            } else {
+                keys.into_iter().map(|i| Item { insert: if colon { i.label.clone() } else { format!("{}: ", i.label) }, ..i }).collect()
+            }
         }
         What::Value(key) => knowledge(kind).values(&place.path, key),
         What::Package => {

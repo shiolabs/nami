@@ -1,0 +1,9 @@
+// su: becoming another user.
+package shadow.su {
+	setuid {
+		bin/su
+	}
+	authentication {
+		su "su"
+	}
+}

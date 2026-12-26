@@ -1,0 +1,59 @@
+// Logging in to this computer from another, over SSH. With a key, never a password: a person's is
+// their `ssh-key` in system.nami (the line of their ~/.ssh/id_ed25519.pub), or in their own
+// ~/.ssh/authorized_keys. Not as root: an administrator uses sudo. Port 22, let in by the firewall
+// when there is one.
+//
+// More settings go in a file of your own, which comes first and wins:
+//
+//   files {
+//   	/etc/ssh/sshd_config.d/10-mine.conf `
+//   		PasswordAuthentication yes
+//   		`
+//   }
+from nixpkgs import openssh
+
+package ssh-server {
+	packages {
+		openssh
+	}
+	services {
+		sshd.service
+	}
+	files {
+		/etc/ssh/sshd_config `
+			Include /etc/ssh/sshd_config.d/*.conf
+			PermitRootLogin no
+			PasswordAuthentication no
+			KbdInteractiveAuthentication no
+			AuthorizedKeysFile .ssh/authorized_keys /etc/ssh/authorized_keys.d/%u
+			UsePAM yes
+			PrintMotd no
+			Subsystem sftp internal-sftp
+			`
+		/etc/sysusers.d/sshd.conf `
+			u sshd - "SSH server" /var/empty
+			`
+		/etc/firewall/allow.d/ssh.conf `
+			[allow]
+			SSH = tcp 22
+			`
+		/etc/systemd/system/sshd.service `
+			[Unit]
+			Description=SSH: logging in from another computer
+			After=network.target systemd-sysusers.service
+			[Service]
+			# This computer's own keys, made once: how another knows it's the same computer.
+			ExecStartPre=/run/current-system/sw/bin/mkdir -p /var/empty /etc/ssh
+			ExecStartPre=/run/current-system/sw/bin/ssh-keygen -A
+			ExecStartPre=/run/current-system/sw/bin/sshd -t
+			ExecStart=/run/current-system/sw/bin/sshd -D
+			ExecReload=/run/current-system/sw/bin/kill -HUP $MAINPID
+			# Those logged in stay when it starts again (an update).
+			KillMode=process
+			Restart=always
+			RestartSec=5
+			[Install]
+			WantedBy=multi-user.target
+			`
+	}
+}

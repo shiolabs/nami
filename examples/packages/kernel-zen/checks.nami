@@ -1,0 +1,5 @@
+// How to tell it's the zen kernel, on a computer nami made (tests/usb.sh runs these).
+test "the zen kernel is running" {
+	command "uname -r"
+	expect "-zen"
+}

@@ -1,6 +1,6 @@
 //! `nami import`: a Nix setup as nami files. A flake's dev shell becomes
-//! project.nami.yaml, a home-manager configuration user.nami.yaml, a NixOS
-//! configuration system.nami.yaml.
+//! project.nami, a home-manager configuration user.nami, a NixOS
+//! configuration system.nami.
 //!
 //! Services come over only where nixpkgs' package ships the unit, or the
 //! unit is one command: nami runs a package's unit, while a NixOS module
@@ -101,7 +101,7 @@ pub struct Found {
     pub files: BTreeMap<String, Value>,
     pub settings: BTreeMap<String, BTreeMap<String, Value>>,
     /// A program's settings, as its package file declares them: package -> setting -> value.
-    /// For your user.nami.yaml they become [`ProgramFile`]s.
+    /// For your user.nami they become [`ProgramFile`]s.
     pub package_settings: BTreeMap<String, BTreeMap<String, Value>>,
     /// Programs' own settings files, written into home/ next to the nami file and linked
     /// from there: package -> its files.
@@ -115,10 +115,10 @@ pub struct Found {
     pub etc_files: BTreeMap<String, Value>,
     pub unfree: Option<bool>,
     /// Files home-manager generated that the mappings don't cover, copied to
-    /// `home/<path>` next to a user.nami.yaml (`files/<path>` next to another nami file).
+    /// `home/<path>` next to a user.nami (`files/<path>` next to another nami file).
     pub generated: BTreeMap<String, generated::Generated>,
     pub top: Vec<(Vec<String>, Value)>,
-    /// Nami files added to system.nami.yaml's `include:` (`ubuntu`, `docker`).
+    /// Nami files added to system.nami's `include:` (`ubuntu`, `docker`).
     pub includes: Vec<String>,
     /// People in a group that's a nami file's `users:`: (group, login, where it was said).
     pub group_members: Vec<(String, String, String)>,
@@ -211,8 +211,8 @@ pub(crate) fn features(found: &mut Found, packages: bool) {
                         g.push(Value::String(group));
                     }
             }
-            _ if included => found.skip(what, format!("the {group} group: `- {group}` in `groups:` under users.{login}, on a computer nami made; elsewhere `sudo usermod -aG {group} {login}`")),
-            _ => found.skip(what, format!("the {group} group: `- {file}` in packages: (`nami new <the computer's folder> --from {file}` copies it from nami's examples) and `- {group}` in `groups:` under users.{login} set it up on a computer nami made ({file} wasn't installed here)")),
+            _ if included => found.skip(what, format!("the {group} group: `{group}` in `groups` under users.{login}, on a computer nami made; elsewhere `sudo usermod -aG {group} {login}`")),
+            _ => found.skip(what, format!("the {group} group: `{file}` in `packages` (`nami new <the computer's folder> --from {file}` copies it from nami's examples) and `{group}` in `groups` under users.{login} set it up on a computer nami made ({file} wasn't installed here)")),
         }
     }
     for (file, path, v) in std::mem::take(&mut found.if_included) {
@@ -392,7 +392,7 @@ impl Reader {
         if kind == Kind::Nixos && self.want == Some(Tier::User) {
             self.found.skip(
                 "the rest of the NixOS configuration",
-                format!("the computer's: packages, services and /etc files go in system.nami.yaml (`sudo nami import {} --to system`)", file.display()),
+                format!("the computer's: packages, services and /etc files go in system.nami (`sudo nami import {} --to system`)", file.display()),
             );
         }
     }
@@ -737,7 +737,7 @@ impl Reader {
                             let hm = self.force(&t);
                             self.module(hm, Kind::HomeManager, depth + 1);
                         } else {
-                            self.found.skip(format!("home-manager.users.{user}"), format!("{user}'s home-manager settings: import them into your user.nami.yaml with `nami import <file> --to user`"));
+                            self.found.skip(format!("home-manager.users.{user}"), format!("{user}'s home-manager settings: import them into your user.nami with `nami import <file> --to user`"));
                         }
                     }
                 }
@@ -996,11 +996,11 @@ impl Reader {
                     self.package(item, &format!("users.users.{user}.packages"), false);
                 }
             } else if !self.ev.list(&pkgs).is_empty() {
-                self.found.skip(format!("users.users.{user}.packages"), format!("{user}'s own apps: import them into their user.nami.yaml with `nami import <file> --to user`"));
+                self.found.skip(format!("users.users.{user}.packages"), format!("{user}'s own apps: import them into their user.nami with `nami import <file> --to user`"));
             }
         }
         if !user_only {
-            self.found.skip("users", "accounts are the distro's; on a computer nami made, the people are users: (`nami usb` asks for their passwords), the rest (service accounts, uids, passwords) is NixOS-only");
+            self.found.skip("users", "accounts are the distro's; on a computer nami made, the people are in `users` (`nami usb` asks for their passwords), the rest (service accounts, uids, passwords) is NixOS-only");
         }
     }
 
@@ -1025,9 +1025,9 @@ impl Reader {
             return;
         }
         self.found.include("docker");
-        self.found.warn("virtualisation.docker: `- docker` (nami's docker example, copied next to the computer's folder) runs Docker on a computer nami made (`nami usb`); on another distro install its own (docker.io), and its settings are that one's /etc/docker/daemon.json all the same");
+        self.found.warn("virtualisation.docker: `docker` (nami's docker example, copied next to the computer's folder) runs Docker on a computer nami made (`nami usb`); on another distro install its own (docker.io), and its settings are that one's /etc/docker/daemon.json all the same");
         if rootless_on {
-            self.found.skip("virtualisation.docker.rootless", "rootless Docker isn't set up on nami's computer: dockerd runs as root, as on Ubuntu, and the docker group's people (`- docker` in a person's `groups:`) use it without sudo");
+            self.found.skip("virtualisation.docker.rootless", "rootless Docker isn't set up on nami's computer: dockerd runs as root, as on Ubuntu, and the docker group's people (`docker` in a person's `groups`) use it without sudo");
         }
         let mut settings = Mapping::new();
         for (opt, key) in [("storageDriver", "storage-driver"), ("logDriver", "log-driver"), ("liveRestore", "live-restore")] {
@@ -1054,8 +1054,8 @@ impl Reader {
         let why = |s: &str| s.to_string();
         let notes: [(&str, String); 6] = [
             ("enableOnBoot", why("dockerd starts with the computer and through its socket, as on Ubuntu")),
-            ("autoPrune", why("no timer prunes images: `docker system prune` (or a service with `at:` in system.nami.yaml)")),
-            ("extraOptions", why("dockerd's flags: give their daemon.json keys instead (`files: /etc/docker/daemon.json: content:`)")),
+            ("autoPrune", why("no timer prunes images: `docker system prune` (or a service with `at` in system.nami)")),
+            ("extraOptions", why("dockerd's flags: give their daemon.json keys instead (`/etc/docker/daemon.json` in `files`)")),
             ("listenOptions", why("dockerd listens on /run/docker.sock: its \"hosts\" key in daemon.json for more")),
             ("extraPackages", why("dockerd's PATH is nixpkgs' docker's own")),
             ("enableNvidia", why("NVIDIA's container toolkit isn't set up by nami")),
@@ -1088,7 +1088,7 @@ impl Reader {
         }
         self.found.package("podman", "virtualisation.podman");
         if matches!(get(self, "dockerCompat"), Some(Val::Bool(true))) {
-            self.found.skip("virtualisation.podman.dockerCompat", "a `docker` command that's podman: `alias docker=podman` in your user.nami.yaml's aliases:");
+            self.found.skip("virtualisation.podman.dockerCompat", "a `docker` command that's podman: `alias docker=podman` in your user.nami's aliases:");
         }
         for (k, _) in m.iter().filter(|(k, _)| !matches!(k.as_str(), "enable" | "dockerCompat" | "package")) {
             let set = match get(self, k) {
@@ -1492,7 +1492,7 @@ impl Reader {
                 match get(self, "user") {
                     // The package's template unit, run as that user.
                     Some(Val::Str(u, true)) => self.add_service(&format!("syncthing@{u}"), Value::Bool(true), &what, false),
-                    None => self.found.skip(&what, "NixOS runs it as a `syncthing` user it creates, and nami doesn't create users: add `- syncthing@<user>` under services: for the user it should run as"),
+                    None => self.found.skip(&what, "NixOS runs it as a `syncthing` user it creates, and nami doesn't create users: add `syncthing@<user>` under `services` for the user it should run as"),
                     Some(_) => self.found.skip(format!("{what}.user"), "refers to values only Nix knows"),
                 }
             }
@@ -1505,9 +1505,9 @@ impl Reader {
             }
             _ if enabled => {
                 let why = if nixos {
-                    format!("a NixOS module: it writes the unit from settings nami can't reproduce. If a package ships a unit for it, `- <unit>` in `services:` runs that (`nami apply` says if the package has none), e.g. `- {name}`")
+                    format!("a NixOS module: it writes the unit from settings nami can't reproduce. If a package ships a unit for it, `<unit>` in `services` runs that (`nami apply` says if the package has none), e.g. `{name}`")
                 } else {
-                    format!("a home-manager module: it writes the unit from settings nami can't reproduce. If a package ships a user unit for it, `- <unit>` in `services:` in your user.nami.yaml runs that, e.g. `- {name}`")
+                    format!("a home-manager module: it writes the unit from settings nami can't reproduce. If a package ships a user unit for it, `<unit>` in `services` in your user.nami runs that, e.g. `{name}`")
                 };
                 return self.found.skip(what, why);
             }
@@ -1681,7 +1681,7 @@ impl Reader {
                     }
                 }
                 (true, _) if self.want == Some(Tier::User) => {}
-                (true, "user") => self.found.skip("systemd.user", "user units for everyone: put services: in each person's user.nami.yaml instead (`nami import <file> --to user` converts them)"),
+                (true, "user") => self.found.skip("systemd.user", "user units for everyone: put services: in each person's user.nami instead (`nami import <file> --to user` converts them)"),
                 (true, "tmpfiles") => self.tmpfiles(&sv),
                 (false, "user") => {
                     for (k, t) in self.attrs(&sv) {
@@ -2200,18 +2200,18 @@ fn check_packages(found: &mut Found, catalog: Option<&Catalog>) {
 /// paths relative to the target.
 fn retarget(found: &mut Found, tier: Tier, target_dir: &Path) {
     let elsewhere = |what: &str| match tier {
-        Tier::System => format!("system.nami.yaml holds the system's apps; {what} go in your user.nami.yaml (--to user)"),
-        Tier::Project => format!("a project file has no {what}; they go in your user.nami.yaml (--to user)"),
-        Tier::User => format!("{what} belong in a project's project.nami.yaml (--to project)"),
+        Tier::System => format!("system.nami holds the system's apps; {what} go in your user.nami (--to user)"),
+        Tier::Project => format!("a project file has no {what}; they go in your user.nami (--to user)"),
+        Tier::User => format!("{what} belong in a project's project.nami (--to project)"),
     };
     let mut moved = Vec::new();
     if tier == Tier::System {
         features(found, false);
     } else {
-        let why = "the computer's: it goes in system.nami.yaml, /etc/nami/system.nami.yaml (--to system)";
+        let why = "the computer's: it goes in system.nami, /etc/nami/system.nami (--to system)";
         moved.extend(std::mem::take(&mut found.includes).into_iter().map(|f| (format!("- {f}"), why.to_string())));
         for (group, login, what) in std::mem::take(&mut found.group_members) {
-            moved.push((what, format!("the {group} group: the computer's (`sudo usermod -aG {group} {login}`, or `- {group}` in `groups:` under users.{login} in system.nami.yaml)")));
+            moved.push((what, format!("the {group} group: the computer's (`sudo usermod -aG {group} {login}`, or `{group}` in `groups` under users.{login} in system.nami)")));
         }
         found.if_included.clear();
     }
@@ -2232,19 +2232,19 @@ fn retarget(found: &mut Found, tier: Tier, target_dir: &Path) {
             found.etc_files.entry(path.into()).or_insert(Value::String(text));
         }
     } else {
-        let why = "the computer's environment: it goes in system.nami.yaml as /etc/environment.d and /etc/profile.d files (--to system)";
+        let why = "the computer's environment: it goes in system.nami as /etc/environment.d and /etc/profile.d files (--to system)";
         moved.extend(system_env.into_keys().map(|k| (format!("env {k}"), why.to_string())));
     }
     if tier != Tier::Project {
         moved.extend(std::mem::take(&mut found.tasks).into_keys().map(|k| (format!("task {k}"), elsewhere("tasks"))));
         found.develop = false;
     }
-    // Services: the computer's (NixOS) go in system.nami.yaml, yours
-    // (home-manager) in the user file; /etc files in system.nami.yaml.
+    // Services: the computer's (NixOS) go in system.nami, yours
+    // (home-manager) in the user file; /etc files in system.nami.
     let system_services = std::mem::take(&mut found.services);
     let user_services = std::mem::take(&mut found.user_services);
     let etc_files = std::mem::take(&mut found.etc_files);
-    let to_system = |what: &str| format!("{what} go in system.nami.yaml, /etc/nami/system.nami.yaml (--to system)");
+    let to_system = |what: &str| format!("{what} go in system.nami, /etc/nami/system.nami (--to system)");
     let (keep, other, other_why) = match tier {
         Tier::System => (system_services, user_services, elsewhere("your own services")),
         Tier::User => (user_services, system_services, to_system("the computer's services")),
@@ -2322,7 +2322,7 @@ fn lookup<'v>(v: &'v Value, path: &[String]) -> Option<&'v Value> {
 /// the new text, what was added, and what was kept as the file had it.
 pub fn merge(text: &str, found: &Found, tier: Tier, source_name: &str) -> Result<(String, Vec<String>, Vec<String>)> {
     let mut text = if text.trim().is_empty() { format!("# Imported from {source_name} by `nami import`.\n") } else { text.to_string() };
-    let existing: Value = serde_yaml::from_str(&text).unwrap_or(Value::Null);
+    let existing: Value = crate::lang::read(&text).unwrap_or(Value::Null);
     let (mut added, mut kept) = (Vec::new(), Vec::new());
     let mut ops: Vec<Op> = Vec::new();
     let listed: Vec<String> = crate::config::listed_packages(&text).into_iter().map(|(n, _)| crate::index::split_version(&n).0.to_string()).collect();
@@ -2470,7 +2470,8 @@ pub fn merge(text: &str, found: &Found, tier: Tier, source_name: &str) -> Result
     // Trailing comments (an earlier import's notes) stay at the end rather
     // than joining the last key's block.
     let lines: Vec<&str> = text.lines().collect();
-    let body_end = lines.iter().rposition(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#')).map_or(lines.len(), |i| i + 1);
+    let mark = if crate::lang::is(&text) { "//" } else { "#" };
+    let body_end = lines.iter().rposition(|l| !l.trim().is_empty() && !l.trim_start().starts_with(mark)).map_or(lines.len(), |i| i + 1);
     let mut tail = lines[body_end..].join("\n").trim().to_string();
     text = lines[..body_end].join("\n") + "\n";
     // The computer's own keys first (its name, its people), then its packages.
@@ -2483,9 +2484,9 @@ pub fn merge(text: &str, found: &Found, tier: Tier, source_name: &str) -> Result
         text = config_edit::apply(&text, op).with_context(|| format!("adding {:?} to the file", op_label(op)))?;
     }
     if !found.unconverted.is_empty() {
-        let mut block = format!("# Not converted from {source_name} (nami import):\n");
+        let mut block = format!("{mark} Not converted from {source_name} (nami import):\n");
         for u in &found.unconverted {
-            block += &format!("#   {}: {}\n", u.what.replace('\n', " "), u.why);
+            block += &format!("{mark}   {}: {}\n", u.what.replace('\n', " "), u.why);
         }
         if !tail.contains(block.trim_end()) {
             tail = format!("{tail}\n\n{block}").trim().to_string();
@@ -2605,14 +2606,14 @@ pub fn plan(opts: &Options, catalog: Option<&Catalog>) -> Result<Plan> {
     retarget(&mut found, tier, &crate::cmd::files::base_of(&target));
     let text = std::fs::read_to_string(&target).unwrap_or_default();
     let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let (yaml, added, kept) = merge(&text, &found, tier, &name)?;
+    let (yaml, added, kept) = merge(&crate::convert::started(&target, &text), &found, tier, &name)?;
     let writes = writes(&text, &found);
     Ok(Plan { kind, tier, target, found, yaml, added, kept, writes })
 }
 
 /// The program files `merge` links that the nami file didn't have yet.
 fn writes(text: &str, found: &Found) -> Vec<(String, Vec<u8>)> {
-    let existing: Value = serde_yaml::from_str(text).unwrap_or(Value::Null);
+    let existing: Value = crate::lang::read(text).unwrap_or(Value::Null);
     let mut out = Vec::new();
     for (pkg, files) in &found.program_files {
         let own = crate::config::listed_packages(text).into_iter().find(|(n, _)| crate::index::split_version(n).0 == pkg).and_then(|(_, w)| w.get(pkg.as_str()).cloned());
@@ -2698,7 +2699,7 @@ fn write(target: &Path, yaml: &str) -> Result<()> {
     }
     std::fs::write(target, yaml).map_err(|e| {
         let hint = if e.kind() == std::io::ErrorKind::PermissionDenied && *target == crate::config::system_file() {
-            " (admins can edit system.nami.yaml once it exists: run `sudo nami apply` once, or import with --file)"
+            " (admins can edit system.nami once it exists: run `sudo nami apply` once, or import with --file)"
         } else {
             ""
         };
@@ -3243,8 +3244,8 @@ mod tests {
         assert_eq!(read("home/.config/helix/languages.toml"), "[language-server.gopls.config]\ngofumpt = true\n");
         assert!(read("home/.claude/rules/go.md").ends_with("- GOPATH is `~/Developer/.go`.\n"));
         // It reads as nami reads it: the files linked from home/.
-        std::fs::write(repo.join("user.nami.yaml"), &text).unwrap();
-        let config = crate::config::load(&repo.join("user.nami.yaml")).unwrap();
+        std::fs::write(repo.join("user.nami"), &text).unwrap();
+        let config = crate::config::load(&repo.join("user.nami")).unwrap();
         let files = &config.home.unwrap().files;
         assert_eq!(files[".config/zed/settings.json"], yv("source: ./home/.config/zed/settings.json"));
         // Again, into the same folder: nothing new, nothing written twice.

@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 
-/// Text size multiplier (`namios:` in user.nami.yaml).
+/// Text size multiplier (`namios:` in user.nami).
 static SCALE: AtomicU32 = AtomicU32::new(0x3f80_0000);
 
 pub fn scale() -> f32 {
@@ -1386,7 +1386,7 @@ pub fn windows_float() -> bool {
 /// Whether our window floats, as niri last said: 0 unknown, 1 no, 2 yes.
 static FLOATING: AtomicU8 = AtomicU8::new(0);
 
-/// Until niri says, assume floating: namios-look opens Settings and System Monitor floating,
+/// Until niri says, assume floating: namios-shell opens Settings and System Monitor floating,
 /// and other desktops float windows (so all three buttons show).
 #[allow(dead_code)]
 pub fn window_floats() -> bool {
@@ -1543,7 +1543,7 @@ pub fn app_id() -> &'static str {
     if own_frame() { "nami" } else { "nami-gui" }
 }
 
-/// As round as niri rounds namiOS's windows (namios-look: 12).
+/// As round as niri rounds namiOS's windows (namios-shell: 12).
 pub const FRAME_ROUND: f32 = 12.;
 /// The room around a framed window for its shadow, and to take hold of its edges.
 pub const FRAME_INSET: f32 = 26.;

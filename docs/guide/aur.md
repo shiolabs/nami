@@ -25,16 +25,22 @@ Effects
   builds with cmake
   if nixpkgs' libraries don't build it: builds it with makepkg on Arch Linux (from its archive), from the same sources and with no network, with Arch's packages as its libraries, which go in with it
   source https://aur.archlinux.org/packages/tmatrix @ 91930db, not reviewed by nami
-Goes into user.nami.yaml
+Goes into user.nami
 Build and install tmatrix from the AUR? [y/N]
 ```
 
 Anyone can upload a PKGBUILD, and nobody reviews them, so nami asks first. The answer is No unless you type yes. Without a terminal, nami installs nothing and prints the `nami install --yes aur:tmatrix#approved=<commit>` that installs the commit you were shown. `--yes` needs that commit: `nami install --yes aur:tmatrix` alone shows the same and installs nothing, unless your file already has tmatrix at a commit in nami.lock. The question also lists each AUR package it needs and each git source, at their commits: a yes covers those commits and no others. A build that needs anything else asks again, or without a terminal stops and prints the command. `nami info` shows the same, without the question. In nami's app, Install shows the same and installs the commits it showed. `nami search <word> --source aur` finds packages.
 
-```yaml file="~/.config/nami/user.nami.yaml" diff
-  packages:
-    - ripgrep
-+   - aur:tmatrix
+```nami file="~/.config/nami/user.nami" diff
+  from nixpkgs import ripgrep
++ from aur import tmatrix
+
+  user ada {
+  	packages {
+  		ripgrep
++ 		tmatrix
+  	}
+  }
 ```
 
 ## How it's built
@@ -70,7 +76,7 @@ aur:rstudio-desktop-bin: built with makepkg on Arch Linux (archive of 2026-12-10
 
 ## Keep it
 
-With `keep:`, the AUR commit, each source, each Arch package and Arch's bootstrap system are kept by their sha256. `nami apply --locked` then builds the package again from the same files, offline, after the AUR, Arch's archive or the source's site have moved on. If anything else is needed, it stops and says what. A build that writes the date into a file can differ in that file. See [Your exact setup, later](keep.md).
+With `keep`, the AUR commit, each source, each Arch package and Arch's bootstrap system are kept by their sha256. `nami apply --locked` then builds the package again from the same files, offline, after the AUR, Arch's archive or the source's site have moved on. If anything else is needed, it stops and says what. A build that writes the date into a file can differ in that file. See [Your exact setup, later](keep.md).
 
 ## Which ones build
 

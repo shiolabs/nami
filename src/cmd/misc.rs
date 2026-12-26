@@ -25,16 +25,16 @@ pub(crate) fn migrate_files(root: &std::path::Path, files: Vec<PathBuf>) -> Resu
         std::iter::once(crate::config::user_file()).chain(here).collect()
     };
     let starts: Vec<PathBuf> = starts.into_iter().filter(|f| f.symlink_metadata().is_ok()).collect();
-    let said = crate::migrate::rename_files(&starts, root);
+    let said = crate::bring::bring(&starts, root)?;
     for line in &said {
         println!("{line}");
     }
     if said.is_empty() {
-        println!("nothing to rename: {}", if starts.is_empty() { "no nami files here".to_string() } else { "the files have their names".to_string() });
+        println!("{}", if starts.is_empty() { "no nami files here" } else { "your nami files are in nami's own language already" });
     }
     let system = crate::config::system_file();
-    if !root_runs && crate::oldnames::rename_note(&system).is_some() && system.exists() {
-        println!("the system's {} is an admin's to rename: sudo nami migrate", system.display());
+    if !root_runs && system.exists() && !crate::oldnames::in_the_language(&system) {
+        println!("the system's {} is an administrator's to change: sudo nami migrate", system.display());
     }
     Ok(())
 }
@@ -260,7 +260,7 @@ pub(crate) fn doctor(store: &Store, profiles: &Profiles, json: bool) -> Result<(
             } else if !s.listed {
                 let folder = file.as_deref().and_then(std::path::Path::parent).map_or("<computer's folder>".into(), |p| p.display().to_string());
                 say(&format!("⚠ This computer has {} · the {} package is for it", s.hardware, s.package));
-                println!("    {}{}{}", paint.accent(&format!("nami new {folder} --from {}", s.package)), paint.dim(", then list "), paint.dim(&format!("- {} in its system.nami.yaml", s.package)));
+                println!("    {}{}{}", paint.accent(&format!("nami new {folder} --from {}", s.package)), paint.dim(", then list "), paint.dim(&format!("- {} in its system.nami", s.package)));
             }
         }
         // Devices no driver took, each with what to do.
@@ -274,10 +274,10 @@ pub(crate) fn doctor(store: &Store, profiles: &Profiles, json: bool) -> Result<(
             }
         }
     }
-    // system.nami.yaml is the admins' alone, so its packages' checks are too.
+    // system.nami is the admins' alone, so its packages' checks are too.
     if crate::nami_os::here() && std::fs::File::open(system_config()).is_err() {
         if !json {
-            println!("\n{}", paint.dim("What this computer's packages set up is an administrator's to check (system.nami.yaml is theirs)."));
+            println!("\n{}", paint.dim("What this computer's packages set up is an administrator's to check (system.nami is theirs)."));
         }
     } else if crate::nami_os::here() {
         let file = system_config();

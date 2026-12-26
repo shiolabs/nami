@@ -560,7 +560,7 @@ pub fn file_texts(f: &SettingsFile, value: &Value, what: &str, base: &Path) -> R
         };
         let text = match &content {
             Value::Mapping(m) if m.len() == 1 && m.contains_key("source") => {
-                let src = m["source"].as_str().ok_or_else(|| anyhow!("{what}: source: a path"))?;
+                let src = m["source"].as_str().ok_or_else(|| anyhow!("{what}: `source` is a path"))?;
                 std::fs::read(base.join(src)).map_err(|e| anyhow!("{what}: can't read {src}: {e}"))?
             }
             Value::String(s) => s.clone().into_bytes(),
@@ -588,16 +588,16 @@ pub fn expand(value: &mut Value, name: &str, base: &Path) -> Result<()> {
             let key = k.as_str().unwrap_or_default();
             let what = format!("{name}: packages: {shown}: {key}");
             let Some(decl) = &decl else {
-                bail!("{what}: under a package go its files (~/... or /etc/...), its desktop settings (by schema, like org.gnome.TextEditor), login-shell:, version:, replace: or a Python's with:");
+                bail!("{what}: under a package go its files (~/... or /etc/...), its desktop settings (by schema, like org.gnome.TextEditor), `login-shell`, `version`, `replace` or a Python's `with`");
             };
             let Some(f) = decl.file(key) else {
                 let names: Vec<&str> = decl.files.iter().map(|f| f.name.as_str()).collect();
                 bail!("{what}: isn't one of {shown}'s settings ({})", if names.is_empty() { "it has none on this computer".to_string() } else { names.join(", ") });
             };
             if person {
-                ensure!(f.path.starts_with("~/"), "{what}: writes {}, the computer's: give it in system.nami.yaml", f.path);
+                ensure!(f.path.starts_with("~/"), "{what}: writes {}, the computer's: give it in system.nami", f.path);
             } else {
-                ensure!(f.path.starts_with('/'), "{what}: writes {}, in a person's home: give it in their user.nami.yaml", f.path);
+                ensure!(f.path.starts_with('/'), "{what}: writes {}, in a person's home: give it in their user.nami", f.path);
             }
             for (path, content) in files_for(f, &v, &what)? {
                 made.push((path, content, what.clone()));
@@ -608,7 +608,7 @@ pub fn expand(value: &mut Value, name: &str, base: &Path) -> Result<()> {
     let files = files.as_mapping_mut().ok_or_else(|| anyhow!("{name}: files: should be a map"))?;
     for (path, content, what) in made {
         let k = Value::String(path.clone());
-        ensure!(!files.contains_key(&k), "{what}: {path} is in files: too; give it in one place");
+        ensure!(!files.contains_key(&k), "{what}: {path} is in `files` too; give it in one place");
         files.insert(k, content);
     }
     if files.is_empty() {

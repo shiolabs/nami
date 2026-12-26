@@ -62,7 +62,7 @@ pub struct Task {
     pub depends: Vec<String>,
 }
 
-pub const TASK_FORM: &str = "a task is a command (`test: cargo test`), or `run:`, `description:` and `depends:` under its name";
+pub const TASK_FORM: &str = "a task is a command (`test \"cargo test\"`), or `run`, `description` and `depends` in its own `{ }`";
 
 impl Task {
     pub fn from_value(v: &serde_yaml::Value) -> std::result::Result<Task, String> {
@@ -91,7 +91,7 @@ impl Task {
                         }
                         Some(other) => {
                             let hint = crate::config::closest(other, &["run", "description", "depends"]).map(|c| format!(" (did you mean `{c}`?)")).unwrap_or_default();
-                            return Err(format!("`{other}` isn't part of a task{hint}. A task has run:, description: and depends:"));
+                            return Err(format!("`{other}` isn't part of a task{hint}. A task has `run`, `description` and `depends`"));
                         }
                         None => return Err(TASK_FORM.into()),
                     }
@@ -130,7 +130,7 @@ pub fn task_order(tasks: &BTreeMap<String, Task>, name: &str) -> Result<Vec<Stri
         if let Some(at) = path.iter().position(|p| p == name) {
             let mut cycle = path[at..].to_vec();
             cycle.push(name.to_string());
-            bail!("tasks: {} depend on each other in a circle ({}). Take one of them out of depends:", path[at], cycle.join(" -> "));
+            bail!("tasks: {} depend on each other in a circle ({}). Take one of them out of `depends`", path[at], cycle.join(" -> "));
         }
         let task = tasks.get(name).ok_or_else(|| match path.last() {
             Some(by) => anyhow!("tasks: {by}: depends on {name}, which isn't a task here"),
@@ -182,14 +182,14 @@ pub fn lock_for(file: &Path) -> PathBuf {
     crate::oldnames::find(&file.with_file_name("nami.lock"))
 }
 
-/// A project.nami.yaml always is. Another nami file isn't when it's the system or
+/// A project.nami always is. Another nami file isn't when it's the system or
 /// user file, or reads like one. Unreadable YAML counts as a project's, so
 /// its errors get shown.
 pub fn is_project(file: &Path) -> bool {
     if file.file_name().is_some_and(|n| crate::oldnames::is_named(n, FILE)) {
         return true;
     }
-    if file.file_name().is_some_and(|n| [crate::config::SYSTEM_FILE, crate::config::USER_FILE, "package.nami.yaml"].iter().any(|f| crate::oldnames::is_named(n, f))) {
+    if file.file_name().is_some_and(|n| [crate::config::SYSTEM_FILE, crate::config::USER_FILE, "package.nami"].iter().any(|f| crate::oldnames::is_named(n, f))) {
         return false;
     }
     let canon = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
@@ -211,7 +211,7 @@ pub fn has_project_keys(text: &str) -> bool {
 
 /// (has keys only system/user files have, has keys only projects have). None: not YAML.
 fn key_kinds(text: &str) -> Option<(bool, bool)> {
-    let value = serde_yaml::from_str::<serde_yaml::Value>(text).ok()?;
+    let value = crate::lang::read::<serde_yaml::Value>(text).ok()?;
     let keys: Vec<&str> = value.as_mapping().map(|m| m.keys().filter_map(|k| k.as_str()).collect()).unwrap_or_default();
     let top: Vec<&str> = [crate::config::TOP_KEYS, crate::config::COMPUTER_KEYS, crate::config::USER_KEYS].concat();
     Some((keys.iter().any(|k| top.contains(k) && !KEYS.contains(k)), keys.iter().any(|k| KEYS.contains(k) && !top.contains(k))))
@@ -246,7 +246,7 @@ pub fn read_with_layers(file: &Path) -> Result<(Project, Vec<crate::layers::Used
 /// Each env: name is one a shell can export, since they're written into shell code.
 fn check_env_names(file: &Path, project: &Project) -> Result<()> {
     if let Some(bad) = project.env.keys().find(|k| !crate::up::valid_var(k)) {
-        bail!("{}: env: {bad:?} isn't a variable name (letters, digits and _, not starting with a digit)", file.display());
+        bail!("{}: environment: {bad:?} isn't a variable name (letters, digits and _, not starting with a digit)", file.display());
     }
     Ok(())
 }
@@ -335,7 +335,7 @@ fn no_cache_has(store: &Store, index: &Index, name: &str, pinned: Option<&[Strin
         return Ok(());
     }
     let why = if pkg.unfree { "it isn't free software, so no binary cache has it" } else { "no binary cache has nixpkgs' build of it (nixpkgs couldn't build it)" };
-    ensure!(pkg.closure.is_some(), "{name}: {why}, and this catalog has no way to build it here; a later catalog may have it, or a recipe of your own (package.nami.yaml) can make it");
+    ensure!(pkg.closure.is_some(), "{name}: {why}, and this catalog has no way to build it here; a later catalog may have it, or a recipe of your own (package.nami) can make it");
     crate::say!("building {name} on this computer ({why}): a few minutes or more");
     Ok(())
 }
@@ -480,7 +480,7 @@ pub fn prepare(store: &Store, profiles: &Profiles, file: &Path, locked: bool, up
     for s in &services {
         for (k, v) in &s.exports {
             if env.insert(k.clone(), v.clone()).is_some_and(|old| &old != v) && !project.env.contains_key(k) {
-                eprintln!("{k}: {} and {} both set it; {}'s is used (`{k}:` under `env:` in {file_name} picks one)", from[k], s.name, s.name);
+                eprintln!("{k}: {} and {} both set it; {}'s is used (`{k}` in `environment` in {file_name} picks one)", from[k], s.name, s.name);
             }
             from.insert(k.clone(), &s.name);
         }
@@ -499,7 +499,7 @@ pub fn prepare(store: &Store, profiles: &Profiles, file: &Path, locked: bool, up
     }
     let reason = develop_reason(&project, index.as_ref());
     if let Some(r) = reason.as_ref().filter(|_| project.develop.is_none()) {
-        eprintln!("build environment on ({r}); `develop: false` in {file_name} turns it off");
+        eprintln!("build environment on ({r}); `develop false` in {file_name} turns it off");
     }
     let rc = if reason.is_some() {
         let index = index.as_ref().ok_or_else(|| anyhow!("no package catalog here yet; run `sudo nami update --from ...`"))?;
@@ -591,7 +591,7 @@ fn develop_rc(store: &Store, index: &Index, dir: &Path, project: &Project, env: 
     // The project is outside the store: the compiler mustn't skip its paths (-I ~/code/x).
     rc += "export NIX_ENFORCE_PURITY=0\n";
     for (k, v) in env {
-        ensure!(crate::up::valid_var(k), "env: {k:?} isn't a variable name (letters, digits and _)");
+        ensure!(crate::up::valid_var(k), "environment: {k:?} isn't a variable name (letters, digits and _)");
         rc += &format!("export {k}={}\n", quote(v));
     }
     rc += &format!("export NAMI_PROJECT={}\n", quote(&dir.display().to_string()));
@@ -826,7 +826,7 @@ fn canonical(file: &Path) -> Result<PathBuf> {
 }
 
 /// A SHA-256 over the project's file, its nami.lock, and the local files and package
-/// folders it names (`./tools`, `../shared.nami.yaml`), and what those name in turn.
+/// folders it names (`./tools`, `../shared.nami`), and what those name in turn.
 pub fn digest(file: &Path) -> Result<String> {
     let mut h = Sha256::new();
     let mut seen = std::collections::BTreeSet::new();
@@ -842,7 +842,7 @@ pub fn digest(file: &Path) -> Result<String> {
         h.update(&data);
         // What it names by a local path, wherever in it.
         let Ok(text) = std::str::from_utf8(&data) else { return };
-        let Ok(value) = serde_yaml::from_str::<serde_yaml::Value>(text) else { return };
+        let Ok(value) = crate::lang::read::<serde_yaml::Value>(text) else { return };
         let base = path.parent().unwrap_or(Path::new("/")).to_path_buf();
         let mut named = Vec::new();
         fn strings(v: &serde_yaml::Value, out: &mut Vec<String>) {
@@ -858,10 +858,14 @@ pub fn digest(file: &Path) -> Result<String> {
             }
         }
         strings(&value, &mut named);
+        // (nami's own services change with nami.)
+        for text in named.iter().filter_map(|s| crate::new::service_text(s.strip_prefix(crate::config::OWN_PREFIX)?)) {
+            h.update(text.as_bytes());
+        }
         for s in named.iter().filter(|s| s.starts_with("./") || s.starts_with("../")) {
             let p = base.join(s);
             if p.is_dir() {
-                for name in [crate::build::RECIPE_FILE, "checks.nami.yaml", "default.nami.yaml"] {
+                for name in [crate::build::RECIPE_FILE, "checks.nami", "default.nami"] {
                     add(h, &crate::oldnames::find_in(&p, name), seen, depth + 1);
                 }
             } else if crate::oldnames::has_nami_extension(&p) || p.extension().is_some_and(|e| e == "yaml" || e == "yml") {
@@ -1060,7 +1064,7 @@ mod tests {
         let store = Store::open_direct_readonly(&root).unwrap();
         let index = Index::load(&store).unwrap();
         let e = no_cache_has(&store, &index, "firecracker", None).unwrap_err().to_string();
-        assert_eq!(e, "firecracker: no binary cache has nixpkgs' build of it (nixpkgs couldn't build it), and this catalog has no way to build it here; a later catalog may have it, or a recipe of your own (package.nami.yaml) can make it");
+        assert_eq!(e, "firecracker: no binary cache has nixpkgs' build of it (nixpkgs couldn't build it), and this catalog has no way to build it here; a later catalog may have it, or a recipe of your own (package.nami) can make it");
         // Built here (said), from the cache, a recipe, or pinned elsewhere: nothing to say.
         no_cache_has(&store, &index, "buildable", None).unwrap();
         no_cache_has(&store, &index, "shellcheck", None).unwrap();
@@ -1101,14 +1105,14 @@ mod tests {
         let dir = tree("find");
         let deep = dir.join("a/b");
         assert_eq!(find(&deep), None);
-        fs::write(dir.join("a/user.nami.yaml"), "packages: [git]\naliases: { gs: git status }\n").unwrap();
+        fs::write(dir.join("a/user.nami"), "packages: [git]\naliases: { gs: git status }\n").unwrap();
         assert_eq!(find(&deep), None);
-        fs::write(dir.join("project.nami.yaml"), "packages: [ripgrep]\ntasks: { t: rg --version }\n").unwrap();
-        assert_eq!(find(&deep), Some(dir.join("project.nami.yaml")));
-        assert_eq!(lock_for(&dir.join("project.nami.yaml")), dir.join("nami.lock"));
-        assert_eq!(summary(&dir, None).unwrap().file, dir.join("project.nami.yaml").display().to_string());
-        fs::write(dir.join("a/b/project.nami.yaml"), "packages: []\n").unwrap();
-        assert_eq!(find(&deep), Some(deep.join("project.nami.yaml")));
+        fs::write(dir.join("project.nami"), "packages: [ripgrep]\ntasks: { t: rg --version }\n").unwrap();
+        assert_eq!(find(&deep), Some(dir.join("project.nami")));
+        assert_eq!(lock_for(&dir.join("project.nami")), dir.join("nami.lock"));
+        assert_eq!(summary(&dir, None).unwrap().file, dir.join("project.nami").display().to_string());
+        fs::write(dir.join("a/b/project.nami"), "packages: []\n").unwrap();
+        assert_eq!(find(&deep), Some(deep.join("project.nami")));
         fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -1140,10 +1144,10 @@ mod tests {
     #[test]
     fn an_env_name_is_one_a_shell_can_export() {
         let p: Project = serde_yaml::from_str("env:\n  'X;touch /tmp/pwned;Y': v\n").unwrap();
-        let e = check_env_names(Path::new("project.nami.yaml"), &p).unwrap_err().to_string();
+        let e = check_env_names(Path::new("project.nami"), &p).unwrap_err().to_string();
         assert!(e.contains("isn't a variable name"), "{e}");
         let p: Project = serde_yaml::from_str("env:\n  RUST_LOG: debug\n  _X1: y\n").unwrap();
-        assert!(check_env_names(Path::new("project.nami.yaml"), &p).is_ok());
+        assert!(check_env_names(Path::new("project.nami"), &p).is_ok());
         for bad in ["1X", "A-B", "$(id)", "A B", ""] {
             assert!(!crate::up::valid_var(bad), "{bad}");
         }
@@ -1156,10 +1160,10 @@ mod tests {
     fn the_hook_loads_only_a_project_you_allowed_as_it_was() {
         let dir = tree("allow");
         let trust = dir.join("data/allowed-projects.json");
-        let file = dir.join("a/project.nami.yaml");
+        let file = dir.join("a/project.nami");
         fs::write(&file, "packages: [./tool]\nenv: { A: b }\n").unwrap();
         fs::create_dir_all(dir.join("a/tool")).unwrap();
-        fs::write(dir.join("a/tool/package.nami.yaml"), "name: tool\n").unwrap();
+        fs::write(dir.join("a/tool/package.nami"), "name: tool\n").unwrap();
         let deep = dir.join("a/b");
         let ran = std::cell::Cell::new(0);
         let run = |trust: &Path| {
@@ -1177,7 +1181,7 @@ mod tests {
         assert!(allowed(&trust, &file));
         assert!(run(&trust).contains("export A='b'"));
         // A changed file, lock or package folder it lists: asked again.
-        fs::write(dir.join("a/tool/package.nami.yaml"), "name: tool\nshell: evil\n").unwrap();
+        fs::write(dir.join("a/tool/package.nami"), "name: tool\nshell: evil\n").unwrap();
         assert!(!allowed(&trust, &file));
         allow(&trust, &file, true).unwrap();
         fs::write(dir.join("a/nami.lock"), "{}\n").unwrap();
@@ -1195,7 +1199,7 @@ mod tests {
     fn a_project_in_a_folder_anyone_can_write_to_is_passed_by() {
         use std::os::unix::fs::PermissionsExt;
         let dir = tree("planted");
-        let file = dir.join("a/project.nami.yaml");
+        let file = dir.join("a/project.nami");
         fs::write(&file, "packages: []\n").unwrap();
         assert!(!planted(&file));
         fs::set_permissions(dir.join("a"), fs::Permissions::from_mode(0o1777)).unwrap();

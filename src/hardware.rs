@@ -1,4 +1,4 @@
-//! What hardware a package is for (`hardware:` in its package.nami.yaml, PCI and
+//! What hardware a package is for (`hardware:` in its package.nami, PCI and
 //! USB `vendor:device` ids, `*` for any of a vendor's), and which packages
 //! this computer's devices are for: `nami doctor` suggests them, `nami check`
 //! notes a listed one with nothing to drive.
@@ -327,7 +327,7 @@ fn packages(base: Option<&Path>) -> Vec<(String, String)> {
     if let Some(dir) = base.and_then(crate::config::packages_dir) {
         for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
-            if let Ok(text) = std::fs::read_to_string(crate::oldnames::find_in(&e.path(), "package.nami.yaml")) {
+            if let Ok(text) = std::fs::read_to_string(crate::oldnames::find_in(&e.path(), "package.nami")) {
                 all.retain(|(n, _)| *n != name);
                 all.push((name, text));
             }
@@ -341,7 +341,7 @@ fn wanting(base: Option<&Path>) -> Vec<(String, Wants)> {
     packages(base)
         .into_iter()
         .filter_map(|(name, text)| {
-            let v: Value = serde_yaml::from_str(&text).ok()?;
+            let v: Value = crate::lang::read(&text).ok()?;
             Some((name.clone(), parse(v.get("hardware")?, &name).ok()?))
         })
         .collect()
@@ -349,7 +349,7 @@ fn wanting(base: Option<&Path>) -> Vec<(String, Wants)> {
 
 /// A flat view names each folder a line came from.
 fn uses(flat: &str, name: &str) -> bool {
-    let file = format!("packages/{name}/package.nami.yaml");
+    let file = format!("packages/{name}/package.nami");
     flat.contains(&format!("# {file}")) || flat.contains(&format!("/{file}"))
 }
 
@@ -402,7 +402,7 @@ pub fn drivers(sys: &Path) -> Vec<Driver> {
     let devs = devices(sys);
     let mut out: Vec<Driver> = Vec::new();
     for name in AUTOMATIC {
-        let Some(wants) = crate::new::package_text(name).and_then(|t| serde_yaml::from_str::<Value>(t).ok()).and_then(|v| parse(v.get("hardware")?, name).ok()) else { continue };
+        let Some(wants) = crate::new::package_text(name).and_then(|t| crate::lang::read::<Value>(t).ok()).and_then(|v| parse(v.get("hardware")?, name).ok()) else { continue };
         let nvidia = name.starts_with("nvidia");
         let Some(d) = devs.iter().find(|d| wants.matches(d) && (!nvidia || is_display(d))) else { continue };
         if *name == "nvidia-legacy" && out.iter().any(|o| o.package == "nvidia") {
@@ -429,7 +429,7 @@ pub fn undriven(sys: &Path, kernel: Option<&str>) -> Vec<Undriven> {
     let read = |p: PathBuf| std::fs::read_to_string(p).ok().map(|s| s.trim().trim_start_matches("0x").to_string()).filter(|s| !s.is_empty());
     let hex16 = |p: PathBuf| read(p).and_then(|s| u16::from_str_radix(&s, 16).ok());
     let bound = |p: &Path| p.join("driver").exists();
-    let automatic: Vec<(String, Wants)> = AUTOMATIC.iter().filter_map(|n| Some((n.to_string(), parse(serde_yaml::from_str::<Value>(crate::new::package_text(n)?).ok()?.get("hardware")?, n).ok()?))).collect();
+    let automatic: Vec<(String, Wants)> = AUTOMATIC.iter().filter_map(|n| Some((n.to_string(), parse(crate::lang::read::<Value>(crate::new::package_text(n)?).ok()?.get("hardware")?, n).ok()?))).collect();
     let linux = kernel.map_or("Linux".to_string(), |k| format!("Linux {k}"));
     let mut out = Vec::new();
     let mut pci: Vec<PathBuf> = std::fs::read_dir(sys.join("bus/pci/devices")).into_iter().flatten().flatten().map(|e| e.path()).collect();
@@ -443,7 +443,7 @@ pub fn undriven(sys: &Path, kernel: Option<&str>) -> Vec<Undriven> {
         }
         let d = Device { bus: "pci", id: Id { vendor, device }, class };
         let what_to_do = match automatic.iter().find(|(n, w)| w.matches(&d) && (!n.starts_with("nvidia") || is_display(&d))) {
-            Some((n, _)) => format!("The {n} package drives it: Settings › Updates offers it, or add `- {n}` to system.nami.yaml."),
+            Some((n, _)) => format!("The {n} package drives it: Settings › Updates offers it, or add `{n}` to system.nami."),
             None if vendor == 0x10de && is_display(&d) => format!("It's too old for NVIDIA's drivers, and {linux}'s own (nouveau) doesn't drive it here."),
             None => format!("{linux} has no driver for it. A newer kernel may have one (the kernel-zen package)."),
         };

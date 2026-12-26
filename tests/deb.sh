@@ -58,14 +58,14 @@ mkdir -p "$W/work"
 cd "$W/work"
 
 echo "== recipes from Debian packages"
-check "from-deb dctrl-tools (Ubuntu's archive)" 'nami recipe from-deb dctrl-tools && grep -q "^name: dctrl-tools" dctrl-tools/package.nami.yaml && grep -q "url: https://archive.ubuntu.com/ubuntu/pool/.*dctrl-tools_.*_amd64.deb" dctrl-tools/package.nami.yaml && grep -q "^  sha256: [0-9a-f]\{64\}" dctrl-tools/package.nami.yaml'
-check "from-deb jq: its libraries as nixpkgs packages" 'nami recipe from-deb jq && grep -q "^  - jq .*libjq.so.1" jq/package.nami.yaml && grep -q "^  - oniguruma.*libonig.so.5" jq/package.nami.yaml && ! grep -q "NOT FOUND" jq/package.nami.yaml'
-check "from-deb a URL (git-delta)" 'nami recipe from-deb $DELTA && grep -q "^  - zlib .*libz.so.1" git-delta/package.nami.yaml && grep -q "^  - libgcc.lib .*libgcc_s.so.1" git-delta/package.nami.yaml'
-check "from-deb a .deb file" 'curl -sfLo delta.deb $DELTA && nami recipe from-deb ./delta.deb --out delta-file && grep -q "^  path: ../delta.deb" delta-file/package.nami.yaml'
-check "from-deb an app in /opt (sublime-text)" 'nami recipe from-deb $SUBLIME && grep -q "^runtime-deps:" sublime-text/package.nami.yaml && grep -q "^  - gtk3 .*libgtk-3.so.0" sublime-text/package.nami.yaml && grep -q "# App: share/applications/sublime_text.desktop, icon sublime-text" sublime-text/package.nami.yaml'
+check "from-deb dctrl-tools (Ubuntu's archive)" 'nami recipe from-deb dctrl-tools && grep -q "^package dctrl-tools {" dctrl-tools/package.nami && grep -q "url .*https://archive.ubuntu.com/ubuntu/pool/.*dctrl-tools_.*_amd64.deb" dctrl-tools/package.nami && grep -q "sha256 .*[0-9a-f]\{64\}" dctrl-tools/package.nami'
+check "from-deb jq: its libraries as nixpkgs packages" 'nami recipe from-deb jq && grep -q "jq  *// .*libjq.so.1" jq/package.nami && grep -q "oniguruma  *// .*libonig.so.5" jq/package.nami && ! grep -q "NOT FOUND" jq/package.nami'
+check "from-deb a URL (git-delta)" 'nami recipe from-deb $DELTA && grep -q "zlib  *// .*libz.so.1" git-delta/package.nami && grep -q "libgcc.lib  *// .*libgcc_s.so.1" git-delta/package.nami'
+check "from-deb a .deb file" 'curl -sfLo delta.deb $DELTA && nami recipe from-deb ./delta.deb --out delta-file && grep -q "\.\./delta.deb" delta-file/package.nami'
+check "from-deb an app in /opt (sublime-text)" 'nami recipe from-deb $SUBLIME && grep -q "^.runtime-requires" sublime-text/package.nami && grep -q "gtk3  *// .*libgtk-3.so.0" sublime-text/package.nami && grep -q "// App: share/applications/sublime_text.desktop, icon sublime-text" sublime-text/package.nami'
 check "an unknown package is an error" '! nami recipe from-deb no-such-package-nami 2>&1 | tee /dev/stderr | grep -q wrote'
 check "a recipe there already isn't overwritten" '! nami recipe from-deb jq 2>&1 | grep -q wrote'
-cat jq/package.nami.yaml sublime-text/package.nami.yaml | sed 's/^/       /'
+cat jq/package.nami sublime-text/package.nami | sed 's/^/       /'
 
 echo "== built and run"
 run() { out=$(nami build "./$1" 2>"$W/$1.log") || { tail -30 "$W/$1.log"; return 1; }; echo "$out" > "$W/$1.out"; }
@@ -82,12 +82,12 @@ check "its programs use nixpkgs' libraries" 'ldd $S/opt/sublime_text/sublime_tex
 check "a rebuild is a no-op" 'nami build ./dctrl-tools 2>&1 | grep -q "already built"'
 
 echo "== an app's own packages, built-in paths, bundled libraries"
-check "from-deb zenity takes zenity-common (same source) along" 'nami recipe from-deb zenity && grep -q "^  - url: .*/zenity_.*_amd64.deb" zenity/package.nami.yaml && grep -q "^  - url: .*/zenity-common_.*_all.deb" zenity/package.nami.yaml && grep -q "^  - gtk4 " zenity/package.nami.yaml && ! grep -q "NOT FOUND" zenity/package.nami.yaml'
-check "from-deb distro-info takes its data, which it reads at /usr/share/distro-info" 'nami recipe from-deb distro-info && grep -q "^  - url: .*/distro-info-data_.*_all.deb" distro-info/package.nami.yaml && grep -q "built in.*: /usr/share/distro-info" distro-info/package.nami.yaml'
-check "from-deb trurl bundles Ubuntu's libcurl-gnutls (nixpkgs has none)" 'nami recipe from-deb trurl && grep -A3 "^bundle:" trurl/package.nami.yaml | grep -q "url: .*/libcurl3t64-gnutls_.*_amd64.deb" && grep -q "libcurl-gnutls.so.4: nixpkgs has no such library" trurl/package.nami.yaml && ! grep -q "NOT FOUND" trurl/package.nami.yaml'
-check "from-deb curl: libcurl.so.4's CURL_OPENSSL_4 is in nixpkgs' curl" 'nami recipe from-deb curl && grep -q "^  - curl .*libcurl.so.4 (CURL_OPENSSL_4)" curl/package.nami.yaml && ! grep -q "^bundle:" curl/package.nami.yaml'
-check "from-deb jpegoptim: libjpeg.so.8 is nixpkgs' libjpeg8" 'nami recipe from-deb jpegoptim && grep -q "^  - libjpeg8 .*libjpeg.so.8" jpegoptim/package.nami.yaml'
-cat zenity/package.nami.yaml distro-info/package.nami.yaml trurl/package.nami.yaml | sed 's/^/       /'
+check "from-deb zenity takes zenity-common (same source) along" 'nami recipe from-deb zenity && grep -q "url .*/zenity_.*_amd64.deb" zenity/package.nami && grep -q "url .*/zenity-common_.*_all.deb" zenity/package.nami && grep -q "\bgtk4\b" zenity/package.nami && ! grep -q "NOT FOUND" zenity/package.nami'
+check "from-deb distro-info takes its data, which it reads at /usr/share/distro-info" 'nami recipe from-deb distro-info && grep -q "url .*/distro-info-data_.*_all.deb" distro-info/package.nami && grep -q "built in.*: /usr/share/distro-info" distro-info/package.nami'
+check "from-deb trurl bundles Ubuntu's libcurl-gnutls (nixpkgs has none)" 'nami recipe from-deb trurl && grep -A4 "^.bundle" trurl/package.nami | grep -q "url .*/libcurl3t64-gnutls_.*_amd64.deb" && grep -q "libcurl-gnutls.so.4: nixpkgs has no such library" trurl/package.nami && ! grep -q "NOT FOUND" trurl/package.nami'
+check "from-deb curl: libcurl.so.4's CURL_OPENSSL_4 is in nixpkgs' curl" 'nami recipe from-deb curl && grep -q "curl  *// .*libcurl.so.4 (CURL_OPENSSL_4)" curl/package.nami && ! grep -q "^.bundle" curl/package.nami'
+check "from-deb jpegoptim: libjpeg.so.8 is nixpkgs' libjpeg8" 'nami recipe from-deb jpegoptim && grep -q "libjpeg8  *// .*libjpeg.so.8" jpegoptim/package.nami'
+cat zenity/package.nami distro-info/package.nami trurl/package.nami | sed 's/^/       /'
 check "distro-info builds, its data in share" 'run distro-info && [ -f $(cat $W/distro-info.out)/share/distro-info/ubuntu.csv ]'
 D=$(cat "$W/distro-info.out" 2>/dev/null || echo /nonexistent)
 # This computer's own /usr/share/distro-info hidden: the package's is used.
@@ -100,7 +100,7 @@ check "jpegoptim builds and runs with libjpeg8" 'run jpegoptim && $(cat $W/jpego
 echo "== a GUI app from a .deb opens a window"
 # zenity, in cage (a Wayland compositor) without a screen; grim takes a
 # screenshot of it.
-mkdir -p gui && printf 'packages: [cage, grim]\n' > gui/project.nami
+mkdir -p gui && printf 'from nixpkgs import {\n\tcage\n\tgrim\n}\n\nproject gui {\n\tpackages {\n\t\tcage\n\t\tgrim\n\t}\n}\n' > gui/project.nami
 check "zenity builds" 'run zenity'
 Z=$(cat "$W/zenity.out" 2>/dev/null || echo /nonexistent)
 gui() {
@@ -123,15 +123,23 @@ echo "== your own packages"
 mkdir -p conf/packages
 mv dctrl-tools git-delta jq conf/packages/
 cat > conf/system.nami <<'EOF'
-packages:
-  - ./packages/dctrl-tools
-  - ./packages/git-delta
+from ./packages import {
+	dctrl-tools
+	git-delta
+}
+
+system {
+	packages {
+		dctrl-tools
+		git-delta
+	}
+}
 EOF
 P=$R/nix/var/nami/profiles/default/bin
 check "nami check knows them" 'nami check conf/system.nami'
-check "packages: [./packages/name] builds them" 'nami apply conf/system.nami && $P/grep-dctrl --version && $P/delta --version'
+check "the packages it lists from ./packages are built" 'nami apply conf/system.nami && $P/grep-dctrl --version && $P/delta --version'
 check "the lock names the package" 'grep -q "./packages/dctrl-tools" conf/nami.lock'
-check "nami install ./path to your package" 'cd conf && nami install ./packages/jq && echo "[3]" | $P/jq -c ".[0]" | grep -qx 3 && grep -q "^  - ./packages/jq" system.nami'
+check "nami install ./path to your package" 'cd conf && nami install ./packages/jq && echo "[3]" | $P/jq -c ".[0]" | grep -qx 3 && grep -qP "^\t\tjq\$" system.nami'
 check "nami remove ./path" 'cd conf && nami remove ./packages/git-delta && [ ! -e $P/delta ]'
 
 # What this run built, unpacked and installed goes; what it downloaded

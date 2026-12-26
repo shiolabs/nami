@@ -95,17 +95,17 @@ fn render(r: &mut dyn Resolve, p: &Problem) -> String {
         Found::Missing => format!("{what}, and nami knows no package that has it: {missing}"),
     };
     match p {
-        Problem::Header(h) => add(r.header(h), "deps", &format!("{h} wasn't found"), "add the library it's from to deps (or it's one the build makes itself, and a step before failed)"),
-        Problem::PkgConfig(m) => add(r.pkg_config(m), "deps", &format!("the pkg-config module {m} wasn't found"), "find the library it's from (`nami search`) and add it to deps"),
-        Problem::CMake(n) if n == "PkgConfig" => "CMake needs pkg-config: add `pkg-config` to build-deps".into(),
+        Problem::Header(h) => add(r.header(h), "requires", &format!("{h} wasn't found"), "add the library it's from to requires (or it's one the build makes itself, and a step before failed)"),
+        Problem::PkgConfig(m) => add(r.pkg_config(m), "requires", &format!("the pkg-config module {m} wasn't found"), "find the library it's from (`nami search`) and add it to requires"),
+        Problem::CMake(n) if n == "PkgConfig" => "CMake needs pkg-config: add `pkg-config` to requires".into(),
         Problem::CMake(n) => {
-            let key = if CMAKE_TOOLS.contains(&n.as_str()) { "build-deps" } else { "deps" };
-            add(r.cmake(n), key, &format!("CMake's find_package({n}) found nothing"), "find the package it's from (`nami search`) and add it to deps")
+            let key = if CMAKE_TOOLS.contains(&n.as_str()) { "requires" } else { "requires" };
+            add(r.cmake(n), key, &format!("CMake's find_package({n}) found nothing"), "find the package it's from (`nami search`) and add it to requires")
         }
-        Problem::Library(l) => add(r.library(l), "deps", &format!("the library -l{l} wasn't found"), "find the package with lib{l}.so (`nami search`) and add it to deps"),
-        Problem::Command(c) => add(r.command(c), "build-deps", &format!("the build runs {c}, which isn't there"), "find the package with it and add it to build-deps"),
+        Problem::Library(l) => add(r.library(l), "requires", &format!("the library -l{l} wasn't found"), "find the package with lib{l}.so (`nami search`) and add it to requires"),
+        Problem::Command(c) => add(r.command(c), "requires", &format!("the build runs {c}, which isn't there"), "find the package with it and add it to requires"),
         Problem::PythonModule(m) => {
-            let key = if PYTHON_BUILD.contains(&m.as_str()) { "build-deps" } else { "deps" };
+            let key = if PYTHON_BUILD.contains(&m.as_str()) { "requires" } else { "requires" };
             let dist = match m.as_str() {
                 "yaml" => "pyyaml",
                 "PIL" => "pillow",
@@ -125,10 +125,10 @@ fn render(r: &mut dyn Resolve, p: &Problem) -> String {
             // `curses/ncurses`: each, the more specific last one first.
             for n in name.to_lowercase().split('/').rev() {
                 if let Found::Package(a) = r.pkg_config(n) {
-                    return format!("{message}: add `{a}` to deps");
+                    return format!("{message}: add `{a}` to requires");
                 }
                 if let Found::Package(a) = r.command(n) {
-                    return format!("{message}: add `{a}` to build-deps");
+                    return format!("{message}: add `{a}` to requires");
                 }
             }
             format!("the build stopped: {message}")
@@ -330,7 +330,7 @@ pub fn changed_upstream(url: &str, want: &str, got: &str, lock: &Path) -> String
 pub fn wrong_hash_in_recipe(url: &str, want: &str, got: &str, dir: &Path) -> String {
     let dir = crate::recipe::shown_dir(dir);
     format!(
-        "{url} isn't the file the package file says: its sha256 is {got}, and package.nami.yaml says {want}. If you trust the new one, take it: nami package update {dir} --refetch (or put the new sha256 in package.nami.yaml)"
+        "{url} isn't the file the package file says: its sha256 is {got}, and package.nami says {want}. If you trust the new one, take it: nami package update {dir} --refetch (or put the new sha256 in package.nami)"
     )
 }
 
@@ -388,47 +388,47 @@ mod tests {
 
     #[test]
     fn headers_libraries_and_modules() {
-        assert_eq!(said("cc -c main.c\nmain.c:3:10: fatal error: openssl/ssl.h: No such file or directory\n    3 | #include <openssl/ssl.h>\ncompilation terminated.\n"), ["openssl/ssl.h wasn't found: add `openssl` to deps"]);
-        assert_eq!(said("main.c:1:10: fatal error: 'zlib.h' file not found\n"), ["zlib.h wasn't found: add `zlib` to deps"]);
-        assert_eq!(said("/nix/store/x-binutils/bin/ld: cannot find -lz: No such file or directory\ncollect2: error: ld returned 1 exit status\n"), ["the library -lz wasn't found: add `zlib` to deps"]);
+        assert_eq!(said("cc -c main.c\nmain.c:3:10: fatal error: openssl/ssl.h: No such file or directory\n    3 | #include <openssl/ssl.h>\ncompilation terminated.\n"), ["openssl/ssl.h wasn't found: add `openssl` to requires"]);
+        assert_eq!(said("main.c:1:10: fatal error: 'zlib.h' file not found\n"), ["zlib.h wasn't found: add `zlib` to requires"]);
+        assert_eq!(said("/nix/store/x-binutils/bin/ld: cannot find -lz: No such file or directory\ncollect2: error: ld returned 1 exit status\n"), ["the library -lz wasn't found: add `zlib` to requires"]);
         let ac = "checking for GLIB... no\nconfigure: error: Package requirements (glib-2.0 >= 2.40) were not met:\n\nNo package 'glib-2.0' found\n";
-        assert_eq!(said(ac), ["the pkg-config module glib-2.0 wasn't found: add `glib` to deps"]);
+        assert_eq!(said(ac), ["the pkg-config module glib-2.0 wasn't found: add `glib` to requires"]);
         let cm = "-- Checking for module 'libcurl'\n--   Package 'libcurl', required by 'virtual:world', not found\nCMake Error at /nix/store/x-cmake/share/cmake-4.1/Modules/FindPkgConfig.cmake:1093 (message):\n  A required package was not found\n";
-        assert_eq!(said(cm), ["the pkg-config module libcurl wasn't found: add `curl` to deps"]);
+        assert_eq!(said(cm), ["the pkg-config module libcurl wasn't found: add `curl` to requires"]);
         let me = "Run-time dependency glib-2.0 found: NO (tried pkgconfig and cmake)\n\nmeson.build:10:7: ERROR: Dependency \"glib-2.0\" not found, tried pkgconfig and cmake\n";
-        assert_eq!(said(me), ["the pkg-config module glib-2.0 wasn't found: add `glib` to deps"]);
+        assert_eq!(said(me), ["the pkg-config module glib-2.0 wasn't found: add `glib` to requires"]);
         let rs = "  --- stderr\n  Could not find directory of OpenSSL installation, and this `-sys` crate cannot\n";
-        assert_eq!(said(rs), ["the pkg-config module openssl wasn't found: add `openssl` to deps"]);
-        assert_eq!(said("  The system library `libgit2` required by crate `libgit2-sys` was not found.\n")[0], "the pkg-config module libgit2 wasn't found, and nami knows no package that has it: find the library it's from (`nami search`) and add it to deps");
+        assert_eq!(said(rs), ["the pkg-config module openssl wasn't found: add `openssl` to requires"]);
+        assert_eq!(said("  The system library `libgit2` required by crate `libgit2-sys` was not found.\n")[0], "the pkg-config module libgit2 wasn't found, and nami knows no package that has it: find the library it's from (`nami search`) and add it to requires");
     }
 
     #[test]
     fn cmake_and_commands() {
         // An optional package missing is a line CMake goes on after; a required one an error.
         let log = "-- Could NOT find Doxygen (missing: DOXYGEN_EXECUTABLE)\nCMake Error at /nix/store/x/FindPackageHandleStandardArgs.cmake:227 (message):\n  Could NOT find ZLIB (missing: ZLIB_LIBRARY ZLIB_INCLUDE_DIR)\n";
-        assert_eq!(said(log), ["CMake's find_package(ZLIB) found nothing: add `zlib` to deps"]);
-        assert_eq!(said("CMake Error at CMakeLists.txt:4 (find_package):\n  Could NOT find PkgConfig (missing: PKG_CONFIG_EXECUTABLE)\n"), ["CMake needs pkg-config: add `pkg-config` to build-deps"]);
-        assert_eq!(said("/nix/store/x-bash/bin/bash: line 1: cmake: command not found\n"), ["the build runs cmake, which isn't there: add `cmake` to build-deps"]);
-        assert_eq!(said("WARNING: 'makeinfo' is missing on your system.\nmake: *** [Makefile:1: doc/hello.info] Error 127\n"), ["the build runs makeinfo, which isn't there: add `texinfo` to build-deps"]);
-        assert_eq!(said("/bin/sh: line 1: aclocal-1.16: command not found\n"), ["the build runs aclocal, which isn't there: add `autoreconfHook` to build-deps"]);
-        assert_eq!(said("sh: frobnicate: not found\n"), ["the build runs frobnicate, which isn't there, and nami knows no package that has it: find the package with it and add it to build-deps"]);
-        assert_eq!(said("WARNING: 'aclocal-1.16' is missing on your system.\n"), ["the build runs aclocal, which isn't there: add `autoreconfHook` to build-deps"]);
-        assert_eq!(said("/bin/sh: ./gen.py: /usr/bin/python3: bad interpreter: No such file or directory\n"), ["the build runs python3, which isn't there: add `python3` to build-deps"]);
-        assert_eq!(said("meson.build:20:0: ERROR: Program 'python3' not found or not executable\n"), ["the build runs python3, which isn't there: add `python3` to build-deps"]);
+        assert_eq!(said(log), ["CMake's find_package(ZLIB) found nothing: add `zlib` to requires"]);
+        assert_eq!(said("CMake Error at CMakeLists.txt:4 (find_package):\n  Could NOT find PkgConfig (missing: PKG_CONFIG_EXECUTABLE)\n"), ["CMake needs pkg-config: add `pkg-config` to requires"]);
+        assert_eq!(said("/nix/store/x-bash/bin/bash: line 1: cmake: command not found\n"), ["the build runs cmake, which isn't there: add `cmake` to requires"]);
+        assert_eq!(said("WARNING: 'makeinfo' is missing on your system.\nmake: *** [Makefile:1: doc/hello.info] Error 127\n"), ["the build runs makeinfo, which isn't there: add `texinfo` to requires"]);
+        assert_eq!(said("/bin/sh: line 1: aclocal-1.16: command not found\n"), ["the build runs aclocal, which isn't there: add `autoreconfHook` to requires"]);
+        assert_eq!(said("sh: frobnicate: not found\n"), ["the build runs frobnicate, which isn't there, and nami knows no package that has it: find the package with it and add it to requires"]);
+        assert_eq!(said("WARNING: 'aclocal-1.16' is missing on your system.\n"), ["the build runs aclocal, which isn't there: add `autoreconfHook` to requires"]);
+        assert_eq!(said("/bin/sh: ./gen.py: /usr/bin/python3: bad interpreter: No such file or directory\n"), ["the build runs python3, which isn't there: add `python3` to requires"]);
+        assert_eq!(said("meson.build:20:0: ERROR: Program 'python3' not found or not executable\n"), ["the build runs python3, which isn't there: add `python3` to requires"]);
         // git missing alone is said; with something else, the other thing.
         assert_eq!(said("sh: git: command not found\n").len(), 1);
-        assert_eq!(said("sh: git: command not found\nmain.c:1:10: fatal error: zlib.h: No such file or directory\n"), ["zlib.h wasn't found: add `zlib` to deps"]);
+        assert_eq!(said("sh: git: command not found\nmain.c:1:10: fatal error: zlib.h: No such file or directory\n"), ["zlib.h wasn't found: add `zlib` to requires"]);
         assert!(said("all fine\n").is_empty());
-        assert_eq!(said("src/meson.build:41:2: ERROR: Problem encountered: Lua could not be found!\n"), ["Lua could not be found: add `lua5_4` to deps"]);
+        assert_eq!(said("src/meson.build:41:2: ERROR: Problem encountered: Lua could not be found!\n"), ["Lua could not be found: add `lua5_4` to requires"]);
         assert_eq!(said("configure: error: libfoo is required\n"), ["the build stopped: libfoo is required"]);
-        assert_eq!(said("configure: error: cannot find required curses/ncurses library\n"), ["cannot find required curses/ncurses library: add `ncurses` to deps"]);
+        assert_eq!(said("configure: error: cannot find required curses/ncurses library\n"), ["cannot find required curses/ncurses library: add `ncurses` to requires"]);
         assert_eq!(said("CMake Error at CMakeLists.txt:1 (cmake_minimum_required):\n  Compatibility with CMake < 3.5 has been removed from CMake.\n"), ["it's written for a CMake older than 3.5: add `-DCMAKE_POLICY_VERSION_MINIMUM=3.5` to cmake-flags"]);
     }
 
     #[test]
     fn python_and_lock_files() {
-        assert_eq!(said("ModuleMissingError: No module named 'setuptools_scm'\n"), ["the Python module setuptools_scm wasn't found: add `python3Packages.setuptools_scm` to build-deps"]);
-        assert_eq!(said("ModuleMissingError: No module named 'yaml.loader'\n"), ["the Python module yaml wasn't found: add `python3Packages.pyyaml` to deps"]);
+        assert_eq!(said("ModuleMissingError: No module named 'setuptools_scm'\n"), ["the Python module setuptools_scm wasn't found: add `python3Packages.setuptools_scm` to requires"]);
+        assert_eq!(said("ModuleMissingError: No module named 'yaml.loader'\n"), ["the Python module yaml wasn't found: add `python3Packages.pyyaml` to requires"]);
         assert!(said("error: the lock file /build/source/Cargo.lock needs to be updated but --frozen was passed to prevent this\n")[0].starts_with("Cargo.lock in the source is out of date"));
         assert!(said("go: example.com/x: missing go.sum entry for module providing package golang.org/x/sys/unix; to add:\n")[0].starts_with("go.sum doesn't pin"));
         assert!(said("npm error code ENOTCACHED\nnpm error request to https://registry.npmjs.org/left-pad failed: cache mode is 'only-if-cached' but no cached response is available.\n")[0].contains("https://registry.npmjs.org/left-pad"));

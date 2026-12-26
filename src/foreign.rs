@@ -1407,14 +1407,14 @@ fn pname(store_name: &str) -> String {
     parts[..at].join("-")
 }
 
-/// Catalog packages an app needs, added to your user.nami.yaml and applied, their libraries linked
+/// Catalog packages an app needs, added to your user.nami and applied, their libraries linked
 /// into the person's set as `nami libraries --add` does. Returns those added, and the links.
 fn add_packages(store: &crate::store::Store, index: &crate::index::Index, attrs: &[String]) -> Result<(Vec<String>, Vec<String>)> {
     let nami = std::env::current_exe().ok().filter(|p| p.exists()).unwrap_or_else(|| crate::migrate::here().join("bin/nami"));
     let file = crate::config::user_file();
     if !file.exists() {
         fs::create_dir_all(file.parent().unwrap_or(Path::new(".")))?;
-        fs::write(&file, "packages: []\n").with_context(|| format!("writing {}", file.display()))?;
+        fs::write(&file, crate::convert::started(&file, "")).with_context(|| format!("writing {}", file.display()))?;
     }
     let listed = crate::config::listed_packages(&fs::read_to_string(&file).unwrap_or_default());
     let mut added = Vec::new();

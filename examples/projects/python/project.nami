@@ -1,0 +1,15 @@
+// Python, with uv for dependencies. The tools this project needs; `nami shell` to use them.
+from nixpkgs import {
+	python3
+	uv
+}
+
+project python {
+	packages {
+		python3
+		uv
+	}
+	tasks {
+		test "uv run pytest"
+	}
+}

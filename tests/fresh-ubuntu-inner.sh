@@ -37,13 +37,19 @@ U=$(readlink -f /home/alice/.config/nami/user.nami)
 check "~/.config/nami is the repo's checkout" "as_alice 'git -C ~/.config/nami status' || test -d /home/alice/.config/nami/.git"
 check "the secrets key stays out of git" "grep -qx /age.key /home/alice/.config/nami/.git/info/exclude"
 P=/home/alice/.local/state/nami/profile
-for pkg in $(sed -n '/^packages:/,/^[^ ]/s/^  - \([A-Za-z0-9_+-][A-Za-z0-9_.+-]*\)\([ :].*\)*$/\1/p' $U); do
+# (Those from nixpkgs and nami: a folder is the packages it lists.)
+for pkg in $(awk '{ sub(/ *\/\/.*/, "") }
+  /^from / { ours = $2 == "nixpkgs" || $2 == "nami"; if (ours && $NF != "{") has[$NF]; next }
+  /^\t?}/ { ours = in_set = 0; next }
+  ours { has[$NF]; next }
+  /^\tpackages / { in_set = $2 == "{"; if (!in_set && $2 in has) print $2; next }
+  in_set && /^\t\t[^\t]/ && $1 in has { print $1 }' $U); do
   grep -q "leaving out $pkg:" /tmp/apply.log && continue
   check "package $pkg" "as_alice 'nami list' | grep -q -- '$pkg'"
 done
 
-# (`- zsh:` with `login-shell: true` under it)
-login=$(awk '/^  - [a-z]+:/ { p = $2; sub(":", "", p) } /^      login-shell: *true/ { print p }' $U)
+# (`zsh {` with `login-shell true` in it)
+login=$(awk '/^\t\t[^\t]/ { p = $1 } /^\t\t\tlogin-shell  *true/ { print p }' $U)
 if [ -n "$login" ]; then
   echo "== a terminal ($login)"
   terminal 'echo "SHELL_IS=${ZSH_VERSION:+zsh}${FISH_VERSION:+fish}"' > /tmp/term.out

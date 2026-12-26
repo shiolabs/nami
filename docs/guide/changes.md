@@ -18,7 +18,7 @@ Apps
   ~ firefox 150.0 → 150.0.2
 Files
   + ~/.gitconfig
-✓ Applied your user.nami.yaml in 12 s · change 13 · 58 MB more on disk
+✓ Applied your user.nami in 12 s · change 13 · 58 MB more on disk
   Undo with nami undo
 ```
 
@@ -70,13 +70,13 @@ nami undo
 ```text
 Apps
   − ripgrep 15.2.0
-✓ Back at change 12 · your user.nami.yaml and nami.lock restored
+✓ Back at change 12 · your user.nami and nami.lock restored
   Go forward again with nami undo 13
 ```
 
 Undo goes back to the change you made this one from: if you undo, then install something, then undo again, you're back where you were before the install, and what you undid first stays undone. `nami undo 11` goes to any change, earlier or later.
 
-Undo doesn't change the files in `home/`, or files you link with `source:`. Keep those in git. With [Sync](sync.md#undo-a-sync), `nami sync undo` takes back what a sync changed in `home/`.
+Undo doesn't change the files in `home/`, or files you link with `source`. Keep those in git. With [Sync](sync.md#undo-a-sync), `nami sync undo` takes back what a sync changed in `home/`.
 
 ### When a change breaks a service
 
@@ -89,27 +89,30 @@ Go back to change 12? [Y/n]
 
 When nobody can answer (a script, `--json`, the daily update, an agent), it goes back by itself and the command fails with the reason `went_back`. Your file stays as you wrote it: fix it and apply again. `nami apply --keep` keeps the change even so.
 
-A change to system.nami.yaml that leaves the computer without a network goes back the same way. A service that had already failed before the change doesn't count. This needs systemd: a Mac's services aren't watched yet.
+A change to system.nami that leaves the computer without a network goes back the same way. A service that had already failed before the change doesn't count. This needs systemd: a Mac's services aren't watched yet.
 
 
 ## Old changes go by themselves
 
-Old changes keep their packages, so `nami undo` is instant. To save disk space, a change goes by itself once it's 30 days old, with the packages nothing else uses. The current change and the 3 newest always stay. `cleanup:` sets when:
+Old changes keep their packages, so `nami undo` is instant. To save disk space, a change goes by itself once it's 30 days old, with the packages nothing else uses. The current change and the 3 newest always stay. `cleanup` sets when:
 
-```yaml file="~/.config/nami/user.nami.yaml"
-cleanup: 7d                            # after a week
-# cleanup: off                         # never by themselves
-# cleanup:                             # both: older than 90 days, and 5 kept
-#   older-than: 90d
-#   keep: 5
+```nami file="~/.config/nami/user.nami"
+user ada {
+	cleanup 7d  // after a week
+	// cleanup off  // never by themselves
+	// cleanup {  // both: older than 90 days, and 5 kept
+	// 	older-than 90d
+	// 	keep 5
+	// }
+}
 ```
 
-It runs with the daily update, and when you next use nami. In `system.nami.yaml` it's for the computer's changes. When the disk gets full (less than 10% or 5 GB free), old changes go early, whatever their age. `history: 10` keeps only the newest 10 changes, after every apply.
+It runs with the daily update, and when you next use nami. In `system.nami` it's for the computer's changes. When the disk gets full (less than 10% or 5 GB free), old changes go early, whatever their age. `history 10` keeps only the newest 10 changes, after every apply.
 
 Removing an app says what it left behind:
 
 ```text
-✓ Removed brave 1.80 · from your user.nami.yaml
+✓ Removed brave 1.80 · from your user.nami
   Undo with nami undo
   450 MB can be freed now with nami gc --old · or it goes by itself after 30 days
 ```
@@ -120,7 +123,7 @@ Removing an app says what it left behind:
 nami gc --keep 5            # keep the newest 5
 nami gc --older-than 30d    # keep the last 30 days
 nami gc --old               # keep only the current change
-nami gc --now               # what cleanup: keeps: the newest 3 and the current one
+nami gc --now               # what cleanup keeps: the newest 3 and the current one
 nami gc                     # keep every change, remove only what none uses
 nami gc --dry-run --old     # say what would go, and how much it frees
 ```
@@ -164,7 +167,7 @@ nami upgrade              # move, and rewrite the lock
   …
 ```
 
-A name alone moves to the newest version, `firefox: 150` to the newest 150.x, and `python3: 3.12.4` stays put. `nami apply --upgrade` does the same while it applies. If you don't like the result, `nami undo`.
+A name alone moves to the newest version, `firefox 150` to the newest 150.x, and `python3 3.12.4` stays put. `nami apply --upgrade` does the same while it applies. If you don't like the result, `nami undo`.
 
 ## Find edits made outside nami
 
@@ -178,7 +181,7 @@ nami status
 ada · only you
   ✓ Change 13 is in use · 22 apps
   ✓ Catalog · 98,213 packages · updated 2 days ago
-  ⚠ user.nami.yaml has changes not applied yet · nami apply
+  ⚠ user.nami has changes not applied yet · nami apply
 ```
 
 nami never throws away a hand edit. When an apply puts its own copy of an `/etc` file back, the edited one is kept as `<file>.nami-backup`.
@@ -191,7 +194,7 @@ A program installed with `apt install`, `pip install --user`, `pipx`, `uv tool`,
   ○ 3 programs from outside nami: htop (apt), ruff (pip) and prettier (npm) · nami adopt
 ```
 
-`nami adopt` installs each with nami from the matching source and lists it in your user.nami.yaml, as `nami install` does:
+`nami adopt` installs each with nami from the matching source and lists it in your user.nami, as `nami install` does:
 
 ```sh
 nami adopt
@@ -202,7 +205,7 @@ From outside nami
   htop 3.3.0-4build2 · apt → htop
   ruff 0.17.8 · pip → pypi:ruff
   prettier 3.4.2 · npm → npm:prettier
-✓ Installed htop 3.5.3, pypi:ruff and npm:prettier · in your user.nami.yaml · 240 MB more on disk
+✓ Installed htop 3.5.3, pypi:ruff and npm:prettier · in your user.nami · 240 MB more on disk
   Undo with nami undo
 The copies from outside are still there. To remove them:
   sudo apt remove htop
@@ -210,4 +213,4 @@ The copies from outside are still there. To remove them:
   npm uninstall -g prettier
 ```
 
-`nami adopt htop` brings in only that one, and `nami undo` takes the change back. With `sudo`, they go into the system's system.nami.yaml. Of apt's packages, nami counts those you asked for by name, not the system as it was installed or what they pulled in. A program nami's sources don't have is said and left as it is.
+`nami adopt htop` brings in only that one, and `nami undo` takes the change back. With `sudo`, they go into the system's system.nami. Of apt's packages, nami counts those you asked for by name, not the system as it was installed or what they pulled in. A program nami's sources don't have is said and left as it is.

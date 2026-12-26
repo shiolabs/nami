@@ -1,0 +1,7 @@
+// mount and umount, for the drives fstab lets everyone mount.
+package util-linux.bin {
+	setuid {
+		bin/mount
+		bin/umount
+	}
+}

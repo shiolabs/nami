@@ -21,6 +21,9 @@ pub struct Report {
 /// A `!secret` value, or a password's (its hash too: `password:`), in a line or as a block
 /// after it: `<secret>` instead.
 pub fn without_secrets(text: &str) -> String {
+    if crate::lang::is(text) {
+        return without_secrets_in_language(text);
+    }
     let mut out = Vec::new();
     let mut block: Option<usize> = None;
     for line in text.lines() {
@@ -44,6 +47,54 @@ pub fn without_secrets(text: &str) -> String {
         }
     }
     out.join("\n")
+}
+
+/// The same in nami's language: `secret "..."` and any `password "..."`. By the line, not read
+/// as the language: a file with a mistake in it is what reports are about, and hides its own too.
+fn without_secrets_in_language(text: &str) -> String {
+    let mut out = Vec::new();
+    let mut inside = false;
+    for line in text.lines() {
+        if inside {
+            inside = !line.trim_start().starts_with('`');
+            continue;
+        }
+        let Some(at) = secret_at(line) else {
+            out.push(line.to_string());
+            continue;
+        };
+        let rest = &line[at..];
+        inside = rest.matches('`').count() == 1;
+        out.push(format!("{}<secret>", &line[..at]));
+    }
+    out.join("\n")
+}
+
+/// Where a line's secret starts: at the word `secret`, or after a name ending in password, with
+/// text (or the start of one) after it. In doubt it's a secret: a name `secret` too.
+fn secret_at(line: &str) -> Option<usize> {
+    let mut words = Vec::new();
+    let mut start = None;
+    for (i, c) in line.char_indices().chain([(line.len(), ' ')]) {
+        match (c.is_whitespace() || c == '"' || c == '`', start) {
+            (true, Some(s)) => {
+                words.push((s, i));
+                start = None;
+            }
+            (false, None) => start = Some(i),
+            _ => {}
+        }
+    }
+    words.into_iter().find_map(|(s, e)| {
+        let after = &line[e..];
+        let value = e + (after.len() - after.trim_start().len());
+        match &line[s..e] {
+            _ if after.trim().is_empty() || after.trim_start().starts_with('{') => None,
+            "secret" if after.trim_start().starts_with(['"', '`']) => Some(s),
+            w if w.to_ascii_lowercase().ends_with("password") => Some(value),
+            _ => None,
+        }
+    })
 }
 
 /// Where the value starts in a line `password: ...` (any key ending in password, in a list
@@ -148,6 +199,17 @@ pub fn send(store: &Store, r: &Report) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn secrets_left_out_in_the_language() {
+        let text = "system x {\n\tenvironment {\n\t\tKEY secret \"hunter2\"  // mine\n\t\tOTHER \"1\"\n\t}\n\tfiles {\n\t\t/etc/a secret `\n\t\t\tline hunter2\n\n\t\t\tmore hunter2\n\t\t\t`\n\t\t/etc/b \"shown\"\n\t}\n\tusers {\n\t\tada { password \"$6$hunter2\" }\n\t\tbob {\n\t\t\thashed-password `$y$hunter2`\n\t\t\tshell zsh\n\t\t}\n\t}\n}\n";
+        let said = without_secrets(text);
+        assert!(!said.contains("hunter2"), "{said}");
+        assert!(said.contains("\t\tKEY <secret>\n\t\tOTHER \"1\"") && said.contains("/etc/a <secret>\n\t\t/etc/b \"shown\"") && said.contains("ada { password <secret>") && said.contains("shell zsh"), "{said}");
+        // One with a mistake in it: hidden all the same.
+        let broken = "system x {\n\tenvironment {\n\t\tKEY secret \"hunter2\n\t\tA secret `hunter2`\n";
+        assert!(!without_secrets(broken).contains("hunter2"));
+    }
 
     #[test]
     fn secrets_left_out() {

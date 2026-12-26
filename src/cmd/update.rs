@@ -38,7 +38,7 @@ fn updated(before: &[Entry], after: &[Entry]) -> Vec<String> {
 }
 
 /// The daily update on another distribution, after nami itself: the newest catalog and the
-/// system's apps at their newest, except those open now. Skipped while system.nami.yaml has
+/// system's apps at their newest, except those open now. Skipped while system.nami has
 /// changes not applied: those are an admin's.
 fn update_other_linux(store: &Store, profiles: &Profiles) -> Result<Vec<String>> {
     println!("catalog: {} packages", Index::refresh(store)?);
@@ -144,7 +144,7 @@ fn update_peoples_casks(store: &Store) -> Vec<(u32, Vec<String>)> {
             .env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
             .current_dir("/")
             .stdin(std::process::Stdio::null());
-        for k in ["NAMI_ROOT", "NAMI_NO_MIGRATE", "NAMI_CASKS_API"] {
+        for k in ["NAMI_ROOT", "NAMI_NO_MIGRATE", "NAMI_MIGRATE", "NAMI_CASKS_API"] {
             if let Some(v) = std::env::var_os(k) {
                 c.env(k, v);
             }

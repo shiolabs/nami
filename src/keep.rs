@@ -369,7 +369,7 @@ pub fn keep_file(file: &Path, sha256: &str, url: &str, kind: &str, name: &str) {
     });
 }
 
-/// A .deb, .rpm or AppImage you installed, copied into the keep your user.nami.yaml names.
+/// A .deb, .rpm or AppImage you installed, copied into the keep your user.nami names.
 pub fn keep_opened(file: &Path, sha256: &str, name: &str) {
     if CURRENT.lock().unwrap().is_none() {
         match of_file(&crate::config::user_file()) {
@@ -395,7 +395,7 @@ pub fn opened_of(r: &crate::foreign::Record) -> Option<crate::lock::Opened> {
 }
 
 /// Your nami.lock's downloads, as they are after `id` was installed (`Some`) or removed. Only
-/// when your user.nami.yaml is there: its lock is beside it. Said, never failed.
+/// when your user.nami is there: its lock is beside it. Said, never failed.
 pub fn note_opened(id: &str, rec: Option<&crate::foreign::Record>) {
     // (Never the lock of whoever runs the tests.)
     if cfg!(test) || crate::profile::is_root() {

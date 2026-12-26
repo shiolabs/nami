@@ -25,7 +25,7 @@ nami runs on 64-bit ARM computers with Linux: a Raspberry Pi 4 or 5 with a 64-bi
 
 Some things aren't on ARM yet:
 
-- A package the binary cache has no ARM build of says it isn't ready-built for ARM Linux. That includes apps that aren't free software, which nami builds on x86_64 computers. Package files that change an `extends:` build don't build on ARM yet.
+- A package the binary cache has no ARM build of says it isn't ready-built for ARM Linux. That includes apps that aren't free software, which nami builds on x86_64 computers. Package files that change an `extends` build don't build on ARM yet.
 - Earlier versions, like `nami install nodejs@22`, and app icons in `nami search` aren't in the ARM catalog yet.
 - Bundles you make on ARM are for ARM computers. `--update-url` and `--appimage` are for x86_64 bundles so far, and `nami bundle --test` leaves out Arch Linux and Linux Mint, which have no ARM images.
 - The offline installer and the .deb and .rpm downloads are for x86_64.
@@ -42,14 +42,14 @@ curl -fsSL https://namios.dev/install | sh
 
 Or with Homebrew: `brew trust --cask shiolabs/tap/nami && brew install shiolabs/tap/nami`. nami updates itself every day. `brew upgrade` leaves it alone.
 
-Open a new Terminal window and try `nami install ripgrep`. Your apps, your user.nami.yaml and your projects work on a Mac too:
+Open a new Terminal window and try `nami install ripgrep`. Your apps, your user.nami and your projects work on a Mac too:
 
 | Works on a Mac | What to run |
 |---|---|
 | Apps from the catalog | `nami install`, `remove`, `search`, `info`, `list`, `upgrade`, `update` |
-| Your user.nami.yaml | `nami apply`, `history`, `diff`, `undo`, with `packages:`, `env:`, `aliases:` and files in your home folder |
-| Services | `services:` in your user.nami.yaml and in system.nami.yaml, run by launchd ([On a Mac](system-nami.md#on-a-mac)) |
-| Projects | `project.nami.yaml`, `nami shell`, `nami run` and its tasks, `nami up`, `nami hook` |
+| Your user.nami | `nami apply`, `history`, `diff`, `undo`, with `packages`, `environment`, `aliases` and files in your home folder |
+| Services | `services` in your user.nami and in system.nami, run by launchd ([On a Mac](system-nami.md#on-a-mac)) |
+| Projects | `project.nami`, `nami shell`, `nami run` and its tasks, `nami up`, `nami hook` |
 | Mac apps from Homebrew's casks | `nami install cask:rectangle` |
 | Mac App Store apps | `nami install appstore:xcode` |
 | Command-line tools from Homebrew's formulae | `nami install formula:blueutil` |
@@ -61,7 +61,7 @@ What's different on a Mac:
 
 - Packages come ready-built from the binary cache. Apps that aren't free software aren't in it, so nami builds them on your Mac from their makers' downloads, in a sandbox. Any other package without a Mac build, or a package of your own, says it isn't ready-built for Mac. nami then names Homebrew's cask or formula of it, if Homebrew has one. A plain name with a cask of that name installs the cask, and nami says so.
 - Tools from [language registries](language-tools.md) (PyPI, npm, crates.io, Go and the others) are built on your Mac in the same sandbox.
-- Desktop `settings:`, Flathub apps and bundles are Linux features. nami leaves them out and says so, so one user.nami.yaml works on both.
+- Desktop `settings`, Flathub apps and bundles are Linux features. nami leaves them out and says so, so one user.nami works on both.
 - Earlier versions, like `nami install nodejs@22`, aren't in the Mac catalog yet.
 - Apps for everyone on the Mac need `sudo`: `sudo nami install --system vlc`. Everything for you works without it.
 - On an Intel Mac, packages come from nixpkgs 26.05, the last release that builds for Intel Macs. It's supported until the end of 2026.
@@ -75,7 +75,7 @@ nami search rectangle            # apps from Homebrew's casks come after the cat
 nami install cask:rectangle
 ```
 
-In your user.nami.yaml, write `- cask:rectangle` under `packages:`. A plain name works too: `- iterm2` is nixpkgs' iTerm2 when the Mac catalog has it ready-built, and otherwise the cask of that name. nami says which one it used. On Linux, `cask:` installs the casks that have a [version for Linux](#homebrew-on-linux). nami leaves out the others and says so.
+In your user.nami, write `from cask import rectangle`, and `rectangle` in `packages`. A name imported from nixpkgs works too: `from nixpkgs import iterm2` is nixpkgs' iTerm2 when the Mac catalog has it ready-built, and otherwise the cask of that name. nami says which one it used. On Linux, `cask` installs the casks that have a [version for Linux](#homebrew-on-linux). nami leaves out the others and says so.
 
 nami downloads each app from its developer and checks it against the checksum in Homebrew's cask. A few casks have no checksum, because the developer's link always has the newest version, like Google Chrome's. nami installs those only if Apple has notarized the app. macOS asks before you open a downloaded app the first time. nami keeps a copy of each app it installs, so undoing a removal doesn't download it again.
 
@@ -151,7 +151,7 @@ A cask file is Ruby. nami reads most of them as data, without running anything:
 
 - `version`, `sha256`, `url`, `name`, `desc` and `homepage`
 - `arch arm: …, intel: …`, and `sha256 arm: …, intel: …`
-- `app`, `suite`, `binary`, `font`, `pkg`, and `command_wrapper` with `executable:` and `args:`
+- `app`, `suite`, `binary`, `font`, `pkg`, and `command_wrapper` with `executable` and `args`
 - `depends_on macos:` and `depends_on arch:`
 - `on_macos`, `on_arm` and `on_intel` blocks. A Mac reads `on_macos` and its own processor's block. It skips `on_linux`.
 - `#{version}` and `#{arch}` in a string. A program's path and name may also have `#{appdir}`, `#{staged_path}` and `#{HOMEBREW_PREFIX}`.
@@ -191,16 +191,21 @@ nami install appstore:xcode
 nami install appstore:final-cut-pro
 ```
 
-nami finds the name with Apple's search in your Mac's App Store. A name matches an app's whole App Store name, or the part before its tagline: `appstore:pages` is "Pages: Create Documents". Only an exact match counts. If two apps have the name, nami installs neither: it lists each with its id and seller. Write the one you want by its id, with its name in a comment:
+nami finds the name with Apple's search in your Mac's App Store. A name matches an app's whole App Store name, or the part before its tagline: `appstore:pages` is "Pages: Create Documents". Only an exact match counts. If two apps have the name, nami installs neither: it lists each with its id and seller. Write the one you want by its id, and give it a name with `as`:
 
-```yaml
-packages:
-  - appstore:595191960  # CopyClip - Clipboard History
+```nami
+from appstore import 595191960 as copyclip
+
+user ada {
+	packages {
+		copyclip
+	}
+}
 ```
 
 The id is the number in the app's App Store address: `apps.apple.com/app/xcode/id497799835` is `appstore:497799835`.
 
-App Store apps belong to your Apple Account, so they go in your user.nami.yaml, never in system.nami.yaml. On Linux, nami leaves them out and says so.
+App Store apps belong to your Apple Account, so they go in your user.nami, never in system.nami. On Linux, nami leaves them out and says so.
 
 The App Store installs the app in /Applications, through [mas](https://github.com/mas-cli/mas), a command-line tool for the App Store. nami takes mas from nixpkgs, or from its signed release on GitHub, checked by its sha256.
 
@@ -212,7 +217,7 @@ The App Store installs the app in /Applications, through [mas](https://github.co
 
 nami.lock keeps each app's id and the version that was installed. For an app listed by name, it keeps the id the name was found as, so later applies, `nami upgrade`, `nami remove` and `nami undo` use that id and don't search again. The App Store installs only an app's current version, so `nami apply --locked` installs the current one and says which version nami.lock had.
 
-The App Store updates its apps itself, unless you turned that off in its settings. `nami upgrade` runs `mas upgrade` for the apps your user.nami.yaml lists. `nami remove appstore:xcode`, or undoing the change that added it, moves the app to the Trash. nami removes only the apps it installed: an app that was on your Mac before you listed it stays, and nami says so.
+The App Store updates its apps itself, unless you turned that off in its settings. `nami upgrade` runs `mas upgrade` for the apps your user.nami lists. `nami remove appstore:xcode`, or undoing the change that added it, moves the app to the Trash. nami removes only the apps it installed: an app that was on your Mac before you listed it stays, and nami says so.
 
 ### Command-line tools from Homebrew's formulae
 
@@ -223,7 +228,7 @@ nami search bluetooth              # a formula shows only where nixpkgs has noth
 nami install formula:blueutil
 ```
 
-In your user.nami.yaml, write `- formula:blueutil` under `packages:`. A plain name is always nixpkgs'. The same line works [on Linux](#homebrew-on-linux).
+In your user.nami, write `from formula import blueutil`, and `blueutil` in `packages`. The same lines work [on Linux](#homebrew-on-linux).
 
 nami reads the formula from Homebrew's API, downloads its bottle for your Mac from ghcr.io and checks it against the formula's sha256. Its dependencies are formulae too, each downloaded, checked and installed first. A formula's Ruby code never runs.
 
@@ -232,7 +237,7 @@ Bottles go in Homebrew's folder, which they're built for: /opt/homebrew on Apple
 If Homebrew is installed too, nami shares its Cellar. nami uses a formula Homebrew installed and never removes it. Homebrew sees the formulae nami installed as its own: remove those with nami.
 
 - Formulae have only the newest version. `openssl@3` is a formula of its own name, so it works; `formula:jq@1.7.1` doesn't.
-- nami.lock keeps each bottle's address and sha256, its dependencies' too. With [`keep:`](keep.md), `nami apply --locked` installs the same bottles again, years later.
+- nami.lock keeps each bottle's address and sha256, its dependencies' too. With [`keep`](keep.md), `nami apply --locked` installs the same bottles again, years later.
 - `nami upgrade` moves each formula to its newest version, with its dependencies.
 - nami doesn't compile Homebrew's own formulae, so one without a bottle for your computer isn't installed. Neither is one that needs Xcode, a newer macOS, or a post-install step nami doesn't do, such as one written in Ruby. `nami info formula:<name>` says why.
 - Post-install steps written as data (a link, a folder, a copy, permissions, one of the formula's own programs run) are done after the bottle is in place. The ca-certificates, node and python formulae use them.
@@ -285,13 +290,13 @@ nami search --source homebrew ripgrep
 nami install formula:ripgrep
 ```
 
-In your user.nami.yaml, write `- formula:ripgrep` under `packages:`. `nami upgrade`, `nami remove`, `nami undo` and nami.lock work as they do for [formulae on a Mac](#command-line-tools-from-homebrews-formulae).
+In your user.nami, write `from formula import ripgrep`, and `ripgrep` in `packages`. `nami upgrade`, `nami remove`, `nami undo` and nami.lock work as they do for [formulae on a Mac](#command-line-tools-from-homebrews-formulae).
 
 Homebrew builds its Linux bottles for one folder, /home/linuxbrew/.linuxbrew. If it isn't there, nami makes it yours first, and sudo asks for your password. In a script, nami prints the command and changes nothing.
 
 - The bottles run with glibc and GCC's libraries from nami's catalog, so they work on distributions with an older glibc.
 - If Homebrew is installed too, nami shares its folder and leaves Homebrew's own files as they are.
-- `sudo nami install --system formula:<name>` needs the folder to be root's. On namiOS, formulae go in user.nami.yaml only.
+- `sudo nami install --system formula:<name>` needs the folder to be root's. On namiOS, formulae go in user.nami only.
 - Formulae Homebrew has only for Macs aren't installed. `nami info formula:<name>` says why a formula can't be.
 - `gcc` is installed only for the formulae that need its libraries. For the compiler, use nixpkgs' `gcc`.
 
@@ -323,10 +328,10 @@ nami install cask:font-3270
 - Programs run with libraries from nixpkgs, so they work the same on any distribution. If nixpkgs doesn't have a library one needs, nami names it and installs nothing.
 - An AppImage is unpacked, so it doesn't need FUSE. It gets an entry in your app menu and a command in your PATH.
 - `nami upgrade` moves casks to their newest version. That includes apps that would update themselves, because they can't change their own files here.
-- A user.nami.yaml you share with a Mac can list Mac apps too. On Linux, nami leaves those out in one line.
+- A user.nami you share with a Mac can list Mac apps too. On Linux, nami leaves those out in one line.
 - A cask without a checksum isn't installed. Most of the Google Fonts ones have none: use nixpkgs' `google-fonts`.
 - A cask that runs its maker's installer, or needs one of Homebrew's formulae, isn't installed. `nami info cask:<name>` says why.
-- On namiOS, casks go in user.nami.yaml only.
+- On namiOS, casks go in user.nami only.
 - [Casks from a tap](#casks-from-a-tap) work the same way. If nami can't read one as data, it shows the file and asks, then runs it in the sandbox only to learn what to download. The cask's own steps never run on Linux.
 
 ## Set up from your config repo
@@ -389,16 +394,16 @@ nami completions fish | source      # in ~/.config/fish/config.fish
 nami uses your distribution's admin group: anyone in `wheel`, `sudo` or `admin` is an admin.
 
 ```sh
-nami install vlc                   # anyone: just for you, in your user.nami.yaml
-nami install --system vlc          # admins: for everyone, in /etc/nami/system.nami.yaml
+nami install vlc                   # anyone: just for you, in your user.nami
+nami install --system vlc          # admins: for everyone, in /etc/nami/system.nami
 nami status                        # says which you are
 ```
 
 Admins install for everyone without `sudo`: a small service, `nami-daemon`, makes the change as root after checking who's asking. `sudo` decides which file `nami apply` and `nami undo` mean: yours without it, the computer's with it.
 
 ```sh
-nami apply          # your user.nami.yaml
-sudo nami apply     # the computer's, /etc/nami/system.nami.yaml
+nami apply          # your user.nami
+sudo nami apply     # the computer's, /etc/nami/system.nami
 sudo nami undo      # the computer's last change
 ```
 
@@ -410,7 +415,7 @@ Everything nami installs lives under `/nix`. On a read-only system like Fedora S
 
 ## Update nami
 
-nami updates itself once a day, with the apps in /etc/nami/system.nami.yaml, and says so in a notification. It checks each new release's signature before it installs it. Your nami files don't change.
+nami updates itself once a day, with the apps in /etc/nami/system.nami, and says so in a notification. It checks each new release's signature before it installs it. Your nami files don't change.
 
 To update now, open the nami app, click **Apps**, then **Installed**, then **Update All**: it updates your apps and nami. Or run:
 
@@ -420,12 +425,17 @@ sudo nami self-update       # anyone else
 nami self-update --check    # only say whether there's a newer version
 ```
 
-To update only when you ask, add one line to system.nami.yaml and run `sudo nami apply`:
+To update only when you ask, add one line to system.nami and run `sudo nami apply`:
 
-```yaml file="/etc/nami/system.nami.yaml" diff
-  packages:
-    - vlc
-+ updates: manual
+```nami file="/etc/nami/system.nami" diff
+  from nixpkgs import vlc
+
+  system {
+  	packages {
+  		vlc
+  	}
++ 	updates manual
+  }
 ```
 
 To update your own apps, see [Update your apps](first-apps.md#update-your-apps).
@@ -442,47 +452,52 @@ See [Bring in programs installed outside nami](changes.md#bring-in-programs-inst
 
 ## Bring your Nix setup
 
-nami installs from nixpkgs and the same binary cache as Nix, so the packages are the same. You describe them in YAML instead of the Nix language.
+nami installs from nixpkgs and the same binary cache as Nix, so the packages are the same. You describe them in nami's language instead of Nix's.
 
 ```sh
 nami import ~/.config/home-manager/home.nix
 ```
 
-```yaml file="~/.config/nami/user.nami.yaml" diff
-  packages:
-    - firefox
-+   - ripgrep
-+   - git:
-+       ~/.gitconfig:
-+         user:
-+           name: Ada
-+           email: ada@example.org
-+ env:
-+   EDITOR: nvim
+```nami file="~/.config/nami/user.nami" diff
+- from nixpkgs import firefox
++ from nixpkgs import {
++ 	firefox
++ 	ripgrep
++ }
+
+  user ada {
+  	packages {
+  		firefox
++ 		ripgrep
++ 	}
++ 	environment {
++ 		EDITOR "nvim"
+  	}
+  }
 +
-+ # Not converted from home.nix (nami import):
-+ #   xdg.mimeApps: no nami equivalent
++ // Not converted from home.nix (nami import):
++ //   xdg.mimeApps: no nami equivalent
 ```
 
 ```sh
-nami import .                                    # a flake's dev shell or shell.nix → project.nami.yaml
-sudo nami import /etc/nixos/configuration.nix    # NixOS → /etc/nami/system.nami.yaml
+nami import .                                    # a flake's dev shell or shell.nix → project.nami
+sudo nami import /etc/nixos/configuration.nix    # NixOS → /etc/nami/system.nami
 nami import ~/dotfiles --to user --dry-run       # show what it would write
 ```
 
-When a program's package says where its settings file is, its module's options become that file, in its own format, in `home/` next to your user.nami.yaml ([Keep a program's settings](program-settings.md#from-home-manager)). `lib.getExe pkgs.gopls` becomes the program's name, `gopls`, never a store path that changes with each update. A dotfiles repo with no Nix in it, or a GNU Stow folder, comes in as its files: `nami import ~/dotfiles` copies them into `home/` and links them.
+When a program's package says where its settings file is, its module's options become that file, in its own format, in `home/` next to your user.nami ([Keep a program's settings](program-settings.md#from-home-manager)). `lib.getExe pkgs.gopls` becomes the program's name, `gopls`, never a store path that changes with each update. A dotfiles repo with no Nix in it, or a GNU Stow folder, comes in as its files: `nami import ~/dotfiles` copies them into `home/` and links them.
 
 Import merges into the file and applies nothing, so run `nami apply` next. What has no nami equivalent, like overlays or the bootloader, is listed at the end of the file. If you're leaving home-manager, remove it and switch first, so its links in your home go away.
 
 | Nix | nami |
 |---|---|
-| `configuration.nix`, home-manager | `system.nami.yaml`, your user.nami.yaml |
-| a flake's dev shell, `flake.lock` | `project.nami.yaml`, `nami.lock` |
+| `configuration.nix`, home-manager | `system.nami`, your user.nami |
+| a flake's dev shell, `flake.lock` | `project.nami`, `nami.lock` |
 | `nixos-rebuild switch`, `home-manager switch` | `nami apply` |
 | `nix develop`, direnv's `use flake` | `nami shell`, `nami hook` |
 | generations, `--rollback` | `nami history`, `nami undo` |
-| `overrideAttrs`, `stdenv.mkDerivation` | `extends:`, a [package file](packages.md) |
-| `environment.etc`, `home.file`, `dconf.settings` | `files:`, `home/`, `settings:` |
+| `overrideAttrs`, `stdenv.mkDerivation` | `extends`, a [package file](packages.md) |
+| `environment.etc`, `home.file`, `dconf.settings` | `files`, `home/`, `settings` |
 
 nami and an installed Nix share one `/nix/store`. Set `NAMI_NIX=off` to make nami ignore Nix.
 
@@ -519,7 +534,7 @@ Installed nami with Homebrew? `brew uninstall --cask nami` runs the same uninsta
 
 ### What stays
 
-- Your nami files: your user.nami.yaml and `~/.config/nami`, and on Linux the system's files in `/etc/nami`. Install nami again and they set your computer up the same way.
+- Your nami files: your user.nami and `~/.config/nami`, and on Linux the system's files in `/etc/nami`. Install nami again and they set your computer up the same way.
 - Your home folder and everything in it.
 - Anything in `/nix/store` that isn't nami's, like the packages of a Nix you installed yourself.
 

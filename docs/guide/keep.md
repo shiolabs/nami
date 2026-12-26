@@ -3,7 +3,7 @@ title: "Your exact setup, later"
 description: "Keep a copy of everything you have from outside nixpkgs, so nami can set up the same versions again after their websites have moved on."
 ---
 
-nami.lock records the exact version of everything your file installs. Packages from nixpkgs can always be had again from that record: cache.nixos.org keeps their builds, and their sources are fetched by hash. Everything else depends on someone still hosting a file: a Flathub app at one commit, a GitHub release's file, a cask's download. `keep:` keeps a copy of each in a folder you choose.
+nami.lock records the exact version of everything your file installs. Packages from nixpkgs can always be had again from that record: cache.nixos.org keeps their builds, and their sources are fetched by hash. Everything else depends on someone still hosting a file: a Flathub app at one commit, a GitHub release's file, a cask's download. `keep` keeps a copy of each in a folder you choose.
 
 ## What nami.lock pins
 
@@ -13,7 +13,7 @@ nami.lock records the exact version of everything your file installs. Packages f
 | Community packages and `github:` | A commit |
 | The AUR (`aur:`) | A commit; each source and Arch package by its sha256 |
 | PyPI, npm, crates.io, Go, RubyGems, NuGet, Hackage, LuaRocks (`pypi:`, `npm:`, `crates:`, `go:`, `gem:`, `dotnet:`, `hackage:`, `luarocks:`) | A version; each wheel, tarball, crate, module, gem, package, .cabal revision and rock by its sha256 |
-| `version: latest` | A release, and its file's sha256 |
+| `version latest` | A release, and its file's sha256 |
 | Flathub | The app's commit, its runtime's, and their extensions' |
 | Homebrew casks | A version, and its download's sha256 |
 | Homebrew formulae | A version; each bottle, its dependencies' too, by its address and sha256 |
@@ -25,17 +25,22 @@ A plain `nami apply` keeps everything where nami.lock has it, Flathub apps too. 
 
 A Flathub app's extensions come with it: graphics drivers (`org.freedesktop.Platform.GL.default`), codecs and translations. nami.lock records each one's commit, and nami puts them back at those commits and keeps them, with the app.
 
-The .deb, .rpm and AppImage files you install aren't listed in your user.nami.yaml: only nami.lock records them, by sha256. `nami apply --locked` installs any that are missing again, from the file if it's still where it was, else from the keep. A plain `nami apply` doesn't touch them. `nami remove` takes one out of nami.lock too.
+The .deb, .rpm and AppImage files you install aren't listed in your user.nami: only nami.lock records them, by sha256. `nami apply --locked` installs any that are missing again, from the file if it's still where it was, else from the keep. A plain `nami apply` doesn't touch them. `nami remove` takes one out of nami.lock too.
 
 ## Choose where copies go
 
-```yaml file="~/.config/nami/user.nami.yaml"
-keep: /mnt/backup/nami
-packages:
-  - flathub:org.gnome.Calculator
+```nami file="~/.config/nami/user.nami"
+from flathub import org.gnome.Calculator as calculator
+
+user ada {
+	keep /mnt/backup/nami
+	packages {
+		calculator
+	}
+}
 ```
 
-Use a folder on another disk or a network share: a copy on the same disk doesn't outlive that disk. Each file is named by its sha256, and `index.json` beside them says what each one is. Without `keep:`, nothing is kept.
+Use a folder on another disk or a network share: a copy on the same disk doesn't outlive that disk. Each file is named by its sha256, and `index.json` beside them says what each one is. Without `keep`, nothing is kept.
 
 An apply never makes the folder, so a backup disk that isn't plugged in doesn't fill up your own disk instead. `nami keep` makes it the first time.
 
@@ -75,7 +80,7 @@ Each file comes from the keep before its website. Before it changes anything, na
 
 ```text
   flathub:org.gnome.Calculator: app/org.gnome.Calculator/x86_64/stable at 6c1d0b7e2f4a: not in your keep (/mnt/backup/nami), and flathub doesn't have that commit, or can't be reached
-error: /home/ada/.config/nami/user.nami.yaml can't be set up exactly as nami.lock has it: 1 thing can't be had, so nothing was changed
+error: /home/ada/.config/nami/user.nami can't be set up exactly as nami.lock has it: 1 thing can't be had, so nothing was changed
 ```
 
 When the keep has everything from outside nixpkgs, those items need no network. Packages from nixpkgs come from cache.nixos.org, or from a binary cache of your own ([Share builds](share-builds.md)).
@@ -86,8 +91,10 @@ A Flathub app set up from the keep is still Flathub's: `nami upgrade` updates it
 
 The folder is plain files, so any web host can serve it. Name the address, and nami reads from it:
 
-```yaml file="~/.config/nami/user.nami.yaml"
-keep: https://files.example.org/nami
+```nami file="~/.config/nami/user.nami"
+user ada {
+	keep https://files.example.org/nami
+}
 ```
 
 nami only reads from an address. To fill a folder to upload, use `nami keep --to ~/keep-upload`.

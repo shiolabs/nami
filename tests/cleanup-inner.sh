@@ -34,14 +34,14 @@ nami install jq >/dev/null 2>&1
 nami install tree >/dev/null 2>&1
 G5=$(current $P)
 # A project's tools, pinned by its nami.lock: kept while the project is there.
-mkdir -p /proj && printf 'packages:\n  - cowsay\n' > /proj/project.nami
+mkdir -p /proj && printf 'from nixpkgs import cowsay\n\nproject proj {\n\tpackages {\n\t\tcowsay\n\t}\n}\n' > /proj/project.nami
 COW=$(cd /proj && nami run -- sh -c 'readlink -f "$(command -v cowsay)"' 2>/dev/null | sed -E 's|^(/nix/store/[^/]+).*|\1|')
 check "the project's cowsay is in the store ($COW)" "[ -n '$COW' ] && [ -e '$COW' ]"
 
 echo "== a person's own: as her file says (keep: 1)"
 useradd -m -s /bin/bash alice
 A=$P/per-user/alice
-as alice 'mkdir -p ~/.config/nami && printf "cleanup:\n  keep: 1\n" > ~/.config/nami/user.nami'
+as alice 'mkdir -p ~/.config/nami && printf "user alice {\n\tcleanup {\n\t\tkeep 1\n\t}\n}\n" > ~/.config/nami/user.nami'
 as alice 'nami install htop' >/dev/null 2>&1
 HTOP=$(path_of $A "$(current $A)" htop)
 as alice 'nami remove htop' >/tmp/aremove 2>&1
@@ -75,7 +75,7 @@ check "undo to one that's kept works" "nami undo $G3 && [ \$(current $P) = $G3 ]
 nami undo "$G5" >/dev/null 2>&1
 
 echo "== space low: early"
-printf 'cleanup:\n  keep: 1\n' >> /etc/nami/system.nami
+sed -i '$d' /etc/nami/system.nami && printf '\tcleanup {\n\t\tkeep 1\n\t}\n}\n' >> /etc/nami/system.nami
 NAMI_SPACE_LOW=1 nami install sl >/tmp/low 2>&1
 G6=$(current $P)
 check "nami install says it once" "[ \$(grep -c 'Space is low, so old changes were cleaned up early: changes' /tmp/low) = 1 ]"

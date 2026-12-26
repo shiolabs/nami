@@ -87,8 +87,9 @@ fn a_catalogs_size_counted() {
     assert_eq!(count_said(12), None);
 }
 
-/// A nami file's endings, the one nami writes first (src/oldnames.rs).
-const ENDINGS: [&str; 4] = [".nami.yaml", ".nami.yml", ".nami", ".tray"];
+/// A nami file's endings: the one nami writes, in its own language, first; YAML's from before it;
+/// and tray's (src/oldnames.rs).
+const ENDINGS: [&str; 4] = [".nami", ".nami.yaml", ".nami.yml", ".tray"];
 
 /// `name` without its nami ending.
 fn stem(name: &str) -> Option<&str> {
@@ -99,9 +100,10 @@ pub fn is_nami_file(name: &str) -> bool {
     stem(name).is_some()
 }
 
-/// Where `path` (user.nami.yaml) is, under whichever of its names it has, as nami reads them
-/// (src/oldnames.rs): user.nami.yaml, user.nami.yml, user.nami, tray's user.tray; system.nami.yaml
-/// was computer.nami until 0.19, and tray's computer.tray. None there: `path`.
+/// Where `path` (user.nami) is, under whichever of its names it has, as nami reads them
+/// (src/oldnames.rs): user.nami, then YAML's user.nami.yaml and user.nami.yml, and tray's user.tray;
+/// system.nami was computer.nami until 0.19, and tray's computer.tray. A user.nami in YAML gives way
+/// to a user.nami.yaml, which took its place. None there: `path`.
 pub fn existing(path: PathBuf) -> PathBuf {
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
     let Some(stem) = stem(name).map(|s| if s == "computer" { "system" } else { s }) else { return path };
@@ -111,22 +113,24 @@ pub fn existing(path: PathBuf) -> PathBuf {
         _ => names.push(format!("{stem}.tray")),
     }
     let all: Vec<PathBuf> = names.iter().map(|n| path.with_file_name(n)).collect();
+    let in_language = |p: &Path| std::fs::read_to_string(p).is_ok_and(|t| crate::lang::is(&t));
+    if let Some(yaml) = all[1..3].iter().find(|p| p.exists() && !in_language(&all[0])) {
+        return yaml.clone();
+    }
     all.iter().find(|p| p.exists()).or_else(|| all.iter().find(|p| p.symlink_metadata().is_ok())).cloned().unwrap_or(path)
 }
 
-/// The name nami writes `path` under (user.nami.yaml), when it has one to change (user.nami).
+/// The name nami writes `path` under (user.nami), when it has another (user.nami.yaml).
 pub fn renamed(path: &Path) -> Option<String> {
     let name = path.file_name()?.to_str()?;
-    if name.ends_with(".nami.yaml") || name.ends_with(".nami.yml") {
-        return None;
-    }
     let stem = stem(name)?;
-    Some(format!("{}.nami.yaml", if stem == "computer" { "system" } else { stem }))
+    let new = format!("{}.nami", if stem == "computer" { "system" } else { stem });
+    (new != name).then_some(new)
 }
 
-/// A nami file's text as YAML, tray's `trayos:` read as `namios:`, as nami reads it.
+/// What a nami file says, in nami's language or in YAML, tray's `trayos:` read as `namios:`, as nami reads it.
 pub fn yaml(text: &str) -> Result<serde_yaml::Value, serde_yaml::Error> {
-    let mut v: serde_yaml::Value = serde_yaml::from_str(text)?;
+    let mut v: serde_yaml::Value = crate::lang::read(text)?;
     if let Some(m) = v.as_mapping_mut() {
         if let Some(old) = m.remove("trayos") {
             match m.get_mut("namios") {
@@ -329,7 +333,7 @@ pub struct CommunityInfo {
     pub catalog_version: Option<String>,
     /// Where it builds (`x86_64-linux`, `aarch64-darwin`...); none said: from source, anywhere.
     pub systems: Vec<String>,
-    /// Its own files at the tested commit (package.nami.yaml, checks.nami.yaml), by name; and
+    /// Its own files at the tested commit (package.nami, checks.nami), by name; and
     /// those too big to carry ("big.patch (80 KB, over 64 KB)").
     pub files: std::collections::BTreeMap<String, String>,
     pub files_left_out: Vec<String>,
@@ -774,11 +778,11 @@ pub struct Shown {
     pub files: Vec<String>,
     pub groups: Vec<String>,
     pub other: Vec<String>,
-    /// It goes into system.nami.yaml, so its services and files are root's.
+    /// It goes into system.nami, so its services and files are root's.
     pub as_root: bool,
     pub file: String,
     pub forked_from: Option<String>,
-    /// Its package file and checks at that commit (package.nami.yaml, checks.nami.yaml), by
+    /// Its package file and checks at that commit (package.nami, checks.nami), by
     /// name, and those too big to carry.
     pub package_files: std::collections::BTreeMap<String, String>,
     pub files_left_out: Vec<String>,
@@ -898,17 +902,17 @@ fn a_community_package_is_read_from_search_and_show() {
     let r = Shown::from_json(serde_json::json!({
         "address": "github:ada/nami-packages/packages/fzf", "repo": "ada/nami-packages", "commit": "0123456789abcdef0123456789abcdef01234567",
         "name": "fzf", "version": "0.75.0", "listed": true, "builds": true, "build_system": "go", "downloads": [], "deps": ["go"],
-        "services": ["fzfd.service"], "files": ["/etc/fzf.conf"], "groups": [], "other": [], "as_root": true, "file": "system.nami.yaml", "forked_from": null
+        "services": ["fzfd.service"], "files": ["/etc/fzf.conf"], "groups": [], "other": [], "as_root": true, "file": "system.nami", "forked_from": null
     }))
     .unwrap();
     assert!(r.as_root && r.listed && r.build_system.as_deref() == Some("go"));
     // Its package file under any of its names; `files` stays what it writes.
-    let own = Shown::from_json(serde_json::json!({ "files": ["/etc/x"], "package_files": { "package.nami.yaml": "name: x\n" } })).unwrap();
+    let own = Shown::from_json(serde_json::json!({ "files": ["/etc/x"], "package_files": { "package.nami": "name: x\n" } })).unwrap();
     assert_eq!((own.files, own.package_files.len()), (vec!["/etc/x".to_string()], 1));
-    let old = Shown::from_json(serde_json::json!({ "recipe_files": { "package.nami.yaml": "name: x\n" } })).unwrap();
+    let old = Shown::from_json(serde_json::json!({ "recipe_files": { "package.nami": "name: x\n" } })).unwrap();
     assert_eq!(old.package_files.len(), 1);
-    let map = Shown::from_json(serde_json::json!({ "files": { "package.nami.yaml": "name: x\n" }, "files_left_out": ["big.patch (80 KB, over 64 KB)"] })).unwrap();
-    assert!(map.files.is_empty() && map.package_files["package.nami.yaml"] == "name: x\n" && map.files_left_out.len() == 1);
+    let map = Shown::from_json(serde_json::json!({ "files": { "package.nami": "name: x\n" }, "files_left_out": ["big.patch (80 KB, over 64 KB)"] })).unwrap();
+    assert!(map.files.is_empty() && map.package_files["package.nami"] == "name: x\n" && map.files_left_out.len() == 1);
 }
 
 #[cfg(test)]
@@ -1149,7 +1153,7 @@ pub fn role() -> Result<Role, String> {
     });
     let (file, user) = (PathBuf::from(file?), PathBuf::from(user?));
     let admin = is_admin();
-    let system = if admin { file } else { existing(PathBuf::from("/etc/nami/system.nami.yaml")) };
+    let system = if admin { file } else { existing(PathBuf::from("/etc/nami/system.nami")) };
     let me = std::env::var("USER").unwrap_or_default();
     let child = std::fs::read_to_string("/etc/group").unwrap_or_default().lines().any(|l| {
         let f: Vec<&str> = l.split(':').collect();
@@ -1317,7 +1321,7 @@ pub fn edit_text(text: &str, ops: &[serde_json::Value]) -> Result<String, String
     Ok(text)
 }
 
-/// Write a nami file's whole text. system.nami.yaml isn't the admins' to write: nami writes it for
+/// Write a nami file's whole text. system.nami isn't the admins' to write: nami writes it for
 /// them through its daemon once they've given their password (`nami config write`).
 pub fn write(file: &Path, text: &str) -> Result<(), String> {
     let before = std::fs::read_to_string(file).ok();
@@ -1338,7 +1342,7 @@ fn write_only(file: &Path, text: &str) -> Result<(), String> {
             let out = child.wait_with_output().map_err(|e| format!("can't run nami: {e}"))?;
             if out.status.success() { Ok(()) } else { Err(said(&out.stderr)) }
         }
-        // A new file: your first user.nami.yaml goes in ~/.config/nami, which may not be there yet.
+        // A new file: your first user.nami goes in ~/.config/nami, which may not be there yet.
         Err(_) => {
             if let Some(dir) = file.parent().filter(|d| !d.as_os_str().is_empty()) {
                 let _ = std::fs::create_dir_all(dir);
@@ -1348,7 +1352,7 @@ fn write_only(file: &Path, text: &str) -> Result<(), String> {
     }
 }
 
-/// Whether this person may write `file` themselves (system.nami.yaml is root's).
+/// Whether this person may write `file` themselves (system.nami is root's).
 pub fn writable(file: &Path) -> bool {
     let Ok(c) = std::ffi::CString::new(file.as_os_str().as_encoded_bytes()) else { return false };
     // SAFETY: a valid C path.
@@ -1385,7 +1389,7 @@ pub fn read_text(file: &Path) -> std::io::Result<String> {
     }
 }
 
-/// A new user.nami.yaml, as `nami install` writes one (cmd/files.rs, ensure_user_config): what you
+/// A new user.nami, as `nami install` writes one (cmd/files.rs, ensure_user_config): what you
 /// have installed, from `nami export`. Without it the first install had no file to add the app to.
 pub fn new_user_text() -> String {
     let have = crate::bounded::output(nami().arg("export"), std::time::Duration::from_secs(10))
@@ -1396,13 +1400,28 @@ pub fn new_user_text() -> String {
 }
 
 fn new_user_text_from(export: &str) -> String {
-    let body: Vec<&str> = export.lines().filter(|l| !l.starts_with("# Generated")).collect();
-    let body = if body.iter().all(|l| l.trim().is_empty()) { "packages:".to_string() } else { body.join("\n") };
-    format!("# Your apps and settings; `nami apply` makes your profile match.\n{body}\n")
+    const SAID: &str = "// Your apps and settings; `nami apply` makes your profile match.\n";
+    if crate::lang::is(export) {
+        let body: String = export.lines().filter(|l| !l.starts_with("// Generated")).map(|l| format!("{l}\n")).collect();
+        return format!("{SAID}{body}");
+    }
+    in_language("user", &login(), SAID, &yaml(export).unwrap_or_default())
+}
+
+pub fn login() -> String {
+    std::env::var("USER").ok().filter(|u| !u.is_empty()).unwrap_or_else(|| "me".into())
+}
+
+/// A new nami file in nami's language: `comment` (its lines), then a `kind` block of `title` that
+/// says `value`.
+pub fn in_language(kind: &str, title: &str, comment: &str, value: &serde_yaml::Value) -> String {
+    let start = format!("{comment}{kind} {} {{\n}}\n", crate::lang::name(title));
+    let value = if value.is_mapping() { value.clone() } else { serde_yaml::Value::Mapping(Default::default()) };
+    crate::lang::put(&start, &value).unwrap_or(start)
 }
 
 /// What nami said as it failed, for the window to show: without its notes (`note: both
-/// package.nami.yaml and package.tray are in …/flatpak`), which aren't what went wrong, but read
+/// package.nami and package.tray are in …/flatpak`), which aren't what went wrong, but read
 /// as if they were, first. (Only notes: they're all it said, so they stay.)
 /// What nami said on stderr, without its `note:` lines (a leftover file's, say), unless that's all.
 fn without_notes(stderr: &[u8]) -> String {
@@ -1419,7 +1438,7 @@ fn said(stderr: &[u8]) -> String {
 }
 
 pub fn seal(file: &Path) -> Result<(), String> {
-    // system.nami.yaml: nami sealed it as it wrote it.
+    // system.nami: nami sealed it as it wrote it.
     if std::fs::OpenOptions::new().write(true).open(file).is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied) {
         return Ok(());
     }
@@ -1569,7 +1588,7 @@ impl Problem {
     }
 }
 
-/// What `nami check` says of `text` as the file `name` (user.nami.yaml, system.nami.yaml, package.nami.yaml) in `base`.
+/// What `nami check` says of `text` as the file `name` (user.nami, system.nami, package.nami) in `base`.
 pub fn check(text: &str, name: &str, base: &Path) -> Result<Vec<Problem>, String> {
     let dir = std::env::temp_dir().join(format!("nami-gui-check-{}", std::process::id()));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -2387,7 +2406,7 @@ mod tests {
 
     #[test]
     fn what_failed_is_said_without_nami_s_notes() {
-        let said = b"note: both package.nami.yaml and package.tray are in /etc/x/packages/flatpak: nami uses package.nami.yaml (package.tray can go)\nerror: the store is busy\n";
+        let said = b"note: both package.nami and package.tray are in /etc/x/packages/flatpak: nami uses package.nami (package.tray can go)\nerror: the store is busy\n";
         assert_eq!(super::without_notes(said), "error: the store is busy");
         // (Only notes: they're what there is.)
         assert_eq!(super::without_notes(b"note: only this\n"), "note: only this");
@@ -2396,12 +2415,15 @@ mod tests {
 
     #[test]
     fn a_new_user_file_is_what_nami_install_writes() {
-        // Nothing installed yet (or no nami to ask): an empty list.
-        assert_eq!(super::new_user_text_from(""), "# Your apps and settings; `nami apply` makes your profile match.\npackages:\n");
-        assert_eq!(super::new_user_text_from("packages:\n"), "# Your apps and settings; `nami apply` makes your profile match.\npackages:\n");
+        let start = format!("// Your apps and settings; `nami apply` makes your profile match.\nuser {} {{\n}}\n", crate::lang::name(&super::login()));
+        // Nothing installed yet (or no nami to ask): an empty one.
+        assert_eq!(super::new_user_text_from(""), start);
         // What's installed stays in it, so applying it doesn't take anything away.
-        let t = super::new_user_text_from("# Generated by nami\npackages:\n  - ripgrep\n  - cask:rectangle\n");
-        assert_eq!(t, "# Your apps and settings; `nami apply` makes your profile match.\npackages:\n  - ripgrep\n  - cask:rectangle\n");
+        let t = super::new_user_text_from("// Generated by nami\nfrom nixpkgs import ripgrep\n\nuser ada {\n\tpackages {\n\t\tripgrep\n\t}\n}\n");
+        assert_eq!(t, "// Your apps and settings; `nami apply` makes your profile match.\nfrom nixpkgs import ripgrep\n\nuser ada {\n\tpackages {\n\t\tripgrep\n\t}\n}\n");
+        // From an older nami, in YAML.
+        let t = super::new_user_text_from("packages:\n  - ripgrep\n  - cask:rectangle\n");
+        assert!(t.contains("from nixpkgs import ripgrep\nfrom cask import rectangle\n") && crate::lang::from_str(&t).is_ok(), "{t}");
     }
 
     #[test]
@@ -2417,8 +2439,8 @@ mod tests {
     }
 }
 
-/// Your file, as nami finds it (src/config/mod.rs, user_file): ~/.config/nami/user.nami.yaml
-/// (`$XDG_CONFIG_HOME/nami` when that's set), or ~/user.nami.yaml in a home that has one.
+/// Your file, as nami finds it (src/config/mod.rs, user_file): ~/.config/nami/user.nami
+/// (`$XDG_CONFIG_HOME/nami` when that's set), or ~/user.nami in a home that has one.
 pub fn user_file() -> std::path::PathBuf {
     let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
     user_file_with(&home, std::env::var_os("XDG_CONFIG_HOME").as_deref())
@@ -2426,7 +2448,7 @@ pub fn user_file() -> std::path::PathBuf {
 
 fn user_file_with(home: &Path, xdg_config_home: Option<&std::ffi::OsStr>) -> std::path::PathBuf {
     let dir = xdg_config_home.map(Path::new).filter(|p| p.is_absolute()).map_or_else(|| home.join(".config/nami"), |x| x.join("nami"));
-    let (top, inside) = (existing(home.join("user.nami.yaml")), existing(dir.join("user.nami.yaml")));
+    let (top, inside) = (existing(home.join("user.nami")), existing(dir.join("user.nami")));
     if top.symlink_metadata().is_ok() { top } else { inside }
 }
 

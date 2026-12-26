@@ -1,0 +1,36 @@
+// How to tell graphical-base works, on a computer nami made (tests/usb.sh runs these).
+test "video and music: the codecs (H.264, MP3, VP9)" {
+	command "gst-inspect-1.0 avdec_h264 >/dev/null && gst-inspect-1.0 mpg123audiodec >/dev/null && gst-inspect-1.0 vp9dec >/dev/null && echo CODECS"
+	expect "CODECS"
+}
+
+// (The session's list, not this terminal's: an app's wrapper can set one of its own.)
+test "pictures: WebP and HEIC" {
+	command `f=$(systemctl --user show-environment | sed -n 's/^GDK_PIXBUF_MODULE_FILE=//p'); grep -c 'webp\|heif' "${f:-$GDK_PIXBUF_MODULE_FILE}" | sed 's/^/N=/'`
+	expect "N=[1-9]"
+}
+
+test "Chinese, Japanese, Korean fonts" {
+	command "fc-list :lang=ja | wc -l | sed 's/^/N=/'"
+	expect "N=[1-9]"
+}
+
+test "documents from Windows: Arial's and Times New Roman's stand-ins" {
+	command `fc-match Arial; fc-match "Times New Roman"`
+	expect "Liberation Sans"
+}
+
+test "what scripts run on a desktop: xdg-open, notify-send, zenity" {
+	command "command -v xdg-open notify-send zenity aplay | wc -l | sed 's/^/N=/'"
+	expect "N=4"
+}
+
+test "Windows computers in Files' Other Locations (wsdd)" {
+	command "command -v wsdd"
+	expect "/wsdd$"
+}
+
+test "spell checking (English, and the computer's language: language:)" {
+	command "ls /run/current-system/sw/share/hunspell/"
+	expect "en_US.dic"
+}

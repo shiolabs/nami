@@ -12,7 +12,7 @@ pub(crate) fn versioned_packages(value: &mut Value, name: &str) -> anyhow::Resul
 pub(crate) fn versioned_list(list: Option<&mut Value>, name: &str) -> anyhow::Result<()> {
     let Some(items) = list.and_then(Value::as_sequence_mut) else { return Ok(()) };
     ungroup(items, name)?;
-    let bad =|| anyhow::anyhow!("{name}: packages: an entry is a name, or `name: version`");
+    let bad =|| anyhow::anyhow!("{name}: packages: each is a name, or `name version`");
     for item in items.iter_mut() {
         if let Value::String(s) = item {
             *s = crate::index::strip_nixpkgs(s).to_string();
@@ -65,7 +65,7 @@ pub fn ungroup(items: &mut Vec<Value>, name: &str) -> anyhow::Result<()> {
             continue;
         };
         let all = sources();
-        anyhow::ensure!(all.contains(&source), "{name}: packages: {source}: a list under a name is a group of one source's packages, and {source} isn't a source: {}", all.join(", "));
+        anyhow::ensure!(all.contains(&source), "{name}: packages: {source}: `[ ]` after a name is a group of one source's packages, and {source} isn't a source: {}", all.join(", "));
         for i in list {
             out.push(grouped_entry(source, i, name)?);
         }
@@ -77,7 +77,7 @@ pub fn ungroup(items: &mut Vec<Value>, name: &str) -> anyhow::Result<()> {
 fn grouped_entry(source: &str, item: &Value, name: &str) -> anyhow::Result<Value> {
     let entry = |n: &str| -> anyhow::Result<Value> {
         let alone = n.split_once(':').map_or(n, |(_, r)| r).trim_start_matches(['.', '/', '~']);
-        anyhow::ensure!(!n.is_empty() && source_of(n).is_none() && !n.starts_with(['.', '/', '~']), "{name}: packages: {source}: {n}: under `- {source}:` each is a name alone, like `- {alone}`");
+        anyhow::ensure!(!n.is_empty() && source_of(n).is_none() && !n.starts_with(['.', '/', '~']), "{name}: packages: {source}: {n}: under `{source}` each is a name alone, like `{alone}`");
         Ok(Value::String(format!("{source}:{n}")))
     };
     match item {
@@ -87,7 +87,7 @@ fn grouped_entry(source: &str, item: &Value, name: &str) -> anyhow::Result<Value
             anyhow::ensure!(!v.is_sequence(), "{name}: packages: {source}: {k}: a group is a list of names, not of groups");
             Ok(Value::Mapping(serde_yaml::Mapping::from_iter([(entry(&k)?, v.clone())])))
         }
-        Value::Mapping(_) | Value::Sequence(_) | Value::Null => anyhow::bail!("{name}: packages: {source}: each is a name, `name: version`, or a name with its setup under it"),
+        Value::Mapping(_) | Value::Sequence(_) | Value::Null => anyhow::bail!("{name}: packages: {source}: each is a name, `name version`, or a name and its setup in `{{ }}`"),
         scalar => entry(&crate::yaml_text::scalar_text(scalar).unwrap_or_default()),
     }
 }
@@ -97,12 +97,12 @@ fn grouped_entry(source: &str, item: &Value, name: &str) -> anyhow::Result<Value
 /// nami works with, what's under each moving to the file's own keys.
 pub fn package_map(v: &mut Value, name: &str) -> anyhow::Result<()> {
     let Some(m) = v.as_mapping_mut() else { return Ok(()) };
-    anyhow::ensure!(!m.contains_key("recipes"), "{name}: recipes: is gone: list your own packages by path (`- ./packages/foo`)");
+    anyhow::ensure!(!m.contains_key("recipes"), "{name}: `recipes` is gone: import your own packages (`from ./packages import foo`)");
     service_list(m, name)?;
     service_files(m, name)?;
-    anyhow::ensure!(!m.contains_key("login-shell"), "{name}: login-shell: goes under its package: `- zsh:`, with `login-shell: true` under it");
-    anyhow::ensure!(!m.contains_key(crate::package_settings::KEY), "{name}: {}: isn't a key: a program's settings file goes under its package: `- zed-editor:`, with `~/.config/zed/settings.json: {{ source: ./files/zed/settings.json }}` under it", crate::package_settings::KEY);
-    anyhow::ensure!(!m.contains_key("replace-in"), "{name}: replace-in: isn't a key: what's replaced in one package goes under it: `replace:` under `- firefox:`, with `libpng: ./libpng-fix` under that");
+    anyhow::ensure!(!m.contains_key("login-shell"), "{name}: `login-shell` goes under its package: `zsh {{ login-shell true }}`");
+    anyhow::ensure!(!m.contains_key(crate::package_settings::KEY), "{name}: {}: isn't a key: a program's settings file goes under its package: `zed-editor {{ ~/.config/zed/settings.json {{ source ./files/zed/settings.json }} }}`", crate::package_settings::KEY);
+    anyhow::ensure!(!m.contains_key("replace-in"), "{name}: `replace-in` isn't a key: what's replaced in one package goes under it: `firefox {{ replace {{ libpng ./libpng-fix }} }}`");
     let items = match m.get("packages") {
         None => return Ok(()),
         Some(Value::Sequence(p)) => {
@@ -111,7 +111,7 @@ pub fn package_map(v: &mut Value, name: &str) -> anyhow::Result<()> {
             p
         }
         Some(Value::Null) => Vec::new(),
-        Some(_) => anyhow::bail!("{name}: packages: a list, `- name` a line (`- firefox: 150` for a version, `- git:` with its setup under it)"),
+        Some(_) => anyhow::bail!("{name}: `packages` has a name to a line (`firefox 150` for a version, `git {{ ... }}` with its setup)"),
     };
     let mut list = Vec::new();
     let put = |m: &mut serde_yaml::Mapping, key: &str, k: Value, v: Value, pkg: &str| -> anyhow::Result<()> {
@@ -131,9 +131,9 @@ pub fn package_map(v: &mut Value, name: &str) -> anyhow::Result<()> {
             Value::Mapping(one) if one.len() == 1 => one.into_iter().next().unwrap(),
             Value::Mapping(two) if two.contains_key("with") => {
                 let python = two.keys().filter_map(Value::as_str).find(|k| *k != "with").unwrap_or("python3").to_string();
-                anyhow::bail!("{name}: packages: {python}: with: goes under it, with its version: `- {python}:`, with `version: 3.13` and `with:` under it")
+                anyhow::bail!("{name}: packages: {python}: `with` goes under it, with its version: `{python} {{ version 3.13 with {{ ... }} }}`")
             }
-            _ => anyhow::bail!("{name}: packages: an entry is a name, `name: version`, or a name with its setup under it"),
+            _ => anyhow::bail!("{name}: packages: each is a name, `name version`, or a name and its setup in `{{ }}`"),
         };
         // `nixpkgs:git` is `git`.
         let pkg = crate::index::strip_nixpkgs(k.as_str().ok_or_else(|| anyhow::anyhow!("{name}: packages: each is a name"))?).to_string();
@@ -150,9 +150,9 @@ pub fn package_map(v: &mut Value, name: &str) -> anyhow::Result<()> {
                         // A bundle's trusted key is read where a version goes: `bundle:…@3F2A …`.
                         "key" if crate::bundle_app::is_entry(&pkg) => version = Some(val),
                         "replace" => put(m, "replace-in", Value::from(pkg.as_str()), val, &pkg)?,
-                        "service" | "services" => anyhow::bail!("{name}: packages: {pkg}: services go under services: (`- {pkg}`), not under the package"),
+                        "service" | "services" => anyhow::bail!("{name}: packages: {pkg}: services go under `services` (`{pkg}`), not under the package"),
                         "login-shell" => {
-                            anyhow::ensure!(val == Value::Bool(true), "{name}: packages: {pkg}: login-shell: true (or leave it out)");
+                            anyhow::ensure!(val == Value::Bool(true), "{name}: packages: {pkg}: `login-shell true` (or leave it out)");
                             anyhow::ensure!(!m.contains_key("login-shell"), "{name}: login-shell: given twice (also under packages: {pkg})");
                             m.insert("login-shell".into(), Value::from(pkg.as_str()));
                         }
@@ -169,15 +169,15 @@ pub fn package_map(v: &mut Value, name: &str) -> anyhow::Result<()> {
                                 own.insert(key, val);
                             }
                         }
-                        other => anyhow::bail!("{name}: packages: {pkg}: {other}: under a package go its files (~/... or /etc/...), its desktop settings (by schema, like org.gnome.TextEditor), login-shell:, version:, replace: or a Python's with:"),
+                        other => anyhow::bail!("{name}: packages: {pkg}: {other}: under a package go its files (~/... or /etc/...), its desktop settings (by schema, like org.gnome.TextEditor), `login-shell`, `version`, `replace` or a Python's `with`"),
                     }
                 }
                 if let Some(with) = with {
                     let names: Vec<String> = match with {
-                        Value::Sequence(items) => items.iter().map(|i| i.as_str().map(String::from).ok_or_else(|| anyhow::anyhow!("{name}: packages: {pkg}: with: a list of its packages' names, like [numpy, requests]"))).collect::<anyhow::Result<_>>()?,
+                        Value::Sequence(items) => items.iter().map(|i| i.as_str().map(String::from).ok_or_else(|| anyhow::anyhow!("{name}: packages: {pkg}: `with` has its packages' names: `with {{ numpy requests }}`, each on its line"))).collect::<anyhow::Result<_>>()?,
                         Value::String(one) => vec![one],
                         Value::Null => Vec::new(),
-                        _ => anyhow::bail!("{name}: packages: {pkg}: with: a list of its packages' names, like [numpy, requests]"),
+                        _ => anyhow::bail!("{name}: packages: {pkg}: `with` has its packages' names: `with {{ numpy requests }}`, each on its line"),
                     };
                     let version = match &version {
                         Some(Value::String(v)) => Some(v.clone()),
@@ -209,7 +209,7 @@ fn service_list(m: &mut serde_yaml::Mapping, name: &str) -> anyhow::Result<()> {
         None => return Ok(()),
         Some(Value::Sequence(items)) => items.clone(),
         Some(Value::Null) => Vec::new(),
-        Some(_) => anyhow::bail!("{name}: services: a list, `- name` a line (`- backup:` with its setup under it)"),
+        Some(_) => anyhow::bail!("{name}: `services` has a name to a line (`backup {{ ... }}` with its setup)"),
     };
     let mut out = serde_yaml::Mapping::new();
     for item in items {
@@ -220,15 +220,15 @@ fn service_list(m: &mut serde_yaml::Mapping, name: &str) -> anyhow::Result<()> {
                 match v {
                     Value::Null => (k, Value::Bool(true)),
                     Value::Mapping(setup) => (k, Value::Mapping(setup)),
-                    other => anyhow::bail!("{name}: services: {}: its setup is a map under it (`run:`, `env:`, its files...), not {}", crate::secrets::key_text(&k), show_value(&other)),
+                    other => anyhow::bail!("{name}: services: {}: its setup goes in `{{ }}` (`run`, `environment`, its files...), not {}", crate::secrets::key_text(&k), show_value(&other)),
                 }
             }
-            _ => anyhow::bail!("{name}: services: an entry is a name, or a name with its setup under it"),
+            _ => anyhow::bail!("{name}: services: each is a name, or a name and its setup in `{{ }}`"),
         };
         let shown = crate::secrets::key_text(&k);
         anyhow::ensure!(k.is_string(), "{name}: services: each is a name");
         anyhow::ensure!(!out.contains_key(&k), "{name}: services: {shown} is given twice");
-        anyhow::ensure!(v.get("restart-on").is_none(), "{name}: services: {shown}: its own files go under it, and restart it (no restart-on:)");
+        anyhow::ensure!(v.get("restart-on").is_none(), "{name}: services: {shown}: its own files go under it, and restart it (no `restart-on`)");
         out.insert(k, v);
     }
     m.insert("services".into(), Value::Mapping(out));
@@ -282,8 +282,9 @@ fn service_files(m: &mut serde_yaml::Mapping, name: &str) -> anyhow::Result<()> 
 /// Written as given: `nixpkgs:ripgrep` stays so, and is the same package as `ripgrep`.
 pub fn add_package(text: &str, name: &str) -> anyhow::Result<Vec<crate::config_edit::Op>> {
     use crate::config_edit::Op;
-    let given = name;
-    let name = crate::index::strip_nixpkgs(name);
+    let said = if crate::lang::is(text) { crate::new::from_nixpkgs(name) } else { name.to_string() };
+    let given = said.as_str();
+    let name = crate::index::strip_nixpkgs(given);
     let (plain, version) = crate::index::split_version(name);
     let mut removes = Vec::new();
     let mut at = None;
@@ -350,7 +351,7 @@ fn package_folder(entry: &str, base: &Path) -> Option<PathBuf> {
     } else {
         return None;
     };
-    crate::oldnames::is_file(&dir.join("package.nami.yaml")).then(|| dir.canonicalize().ok()).flatten()
+    crate::oldnames::is_file(&dir.join("package.nami")).then(|| dir.canonicalize().ok()).flatten()
 }
 
 /// Whether entry `have` is `name`: same name and version, or the same package folder by

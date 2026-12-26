@@ -10,6 +10,7 @@ use crate::look::{color, px, text};
 pub fn file_view(id: &'static str, said: &str, changed: Option<&(usize, Vec<usize>)>) -> gpui::Stateful<gpui::Div> {
     let base = TextRun { len: 0, font: gpui::font("Geist Mono"), color: rgb(color::text()).into(), background_color: None, underline: None, strikethrough: None };
     let lit = rgb(color::accent());
+    let mut tones = crate::editor::lang::Colours::of(said);
     div()
         .id(id)
         .flex_1()
@@ -25,7 +26,7 @@ pub fn file_view(id: &'static str, said: &str, changed: Option<&(usize, Vec<usiz
         .line_height(px(19.))
         .children(said.lines().enumerate().map(|(i, l)| {
             let mut at = 0;
-            let colours: Vec<_> = crate::editor::runs(l, base.clone())
+            let colours: Vec<_> = crate::editor::runs(&mut tones, l, base.clone())
                 .into_iter()
                 .map(|r| {
                     let range = at..at + r.len;

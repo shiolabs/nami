@@ -220,7 +220,7 @@ pub fn row_words(section: &[String], row: &Row) -> String {
 
 pub fn changes(before: &str, after: &str) -> Result<Vec<Section>, String> {
     let read = |t: &str| -> Result<Vec<(Vec<String>, Leaf)>, String> {
-        let v: Value = if t.trim().is_empty() { Value::Null } else { serde_yaml::from_str(t).map_err(|e| e.to_string())? };
+        let v: Value = if t.trim().is_empty() { Value::Null } else { crate::yaml_text::from_str(t).map_err(|e| e.to_string())? };
         let mut out = Vec::new();
         leaves(&v, &mut Vec::new(), &mut out);
         Ok(out)
@@ -473,6 +473,12 @@ pub fn line_of(text: &str, path: &[&str]) -> Option<(usize, usize)> {
     if path.is_empty() {
         return None;
     }
+    if crate::lang::is(text) {
+        let named = |k: &String| k.strip_prefix("- ").unwrap_or(k).to_string();
+        let on_it = |p: &Vec<String>| p.len() <= path.len() && p.iter().zip(path).all(|(k, w)| named(k) == *w);
+        // (The first of the deepest.)
+        return crate::lang::places(text).ok()?.into_iter().filter(|(p, _, _)| on_it(p)).map(|(p, line, _)| (line, p.len())).rev().max_by_key(|(_, d)| *d);
+    }
     let mut stack: Vec<(usize, String)> = Vec::new();
     let mut best: Option<(usize, usize)> = None;
     let mut block: Option<usize> = None;
@@ -631,8 +637,8 @@ mod tests {
 
     #[test]
     fn comments_alone_are_no_change() {
-        let before = "namios:\n  appearance:\n    blur: off  # system.nami.yaml\n";
-        let after = "# Generated\nnamios:\n  appearance:\n    blur: off  # ../shared/user.nami.yaml\n";
+        let before = "namios:\n  appearance:\n    blur: off  # system.nami\n";
+        let after = "# Generated\nnamios:\n  appearance:\n    blur: off  # ../shared/user.nami\n";
         assert!(changes(before, after).unwrap().is_empty());
         assert!(!unified(before, after, "a", "b").is_empty());
     }
@@ -641,8 +647,8 @@ mod tests {
     fn the_raw_diff() {
         let before = "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\n";
         let after = "a\nb\nc\nD\ne\nf\ng\nh\ni\nj\nk\n";
-        let d = unified(before, after, "change 3/user.nami.yaml", "now/user.nami.yaml");
-        assert!(d.starts_with("--- change 3/user.nami.yaml\n+++ now/user.nami.yaml\n@@ -1,"), "{d}");
+        let d = unified(before, after, "change 3/user.nami", "now/user.nami");
+        assert!(d.starts_with("--- change 3/user.nami\n+++ now/user.nami\n@@ -1,"), "{d}");
         assert!(d.contains("-d\n+D\n"), "{d}");
         assert!(d.contains("+k\n"), "{d}");
         assert_eq!(unified(before, before, "a", "b"), "");
@@ -653,7 +659,7 @@ mod tests {
         let before: String = (0..6000).map(|i| format!("k{i}: {i}\n")).collect();
         let after = before.replace("k3000: 3000", "k3000: changed");
         let t = std::time::Instant::now();
-        let d = file("system.nami.yaml", &before, &after, "a", "b");
+        let d = file("system.nami", &before, &after, "a", "b");
         assert!(t.elapsed().as_secs() < 2);
         assert_eq!(d.sections[0].rows.len(), 1);
         assert!(d.raw.contains("-k3000: 3000\n+k3000: changed\n"), "{}", d.raw);
@@ -673,13 +679,13 @@ mod tests {
     #[test]
     fn printed() {
         let mut out = String::new();
-        print(&file("system.nami.yaml", "unfree: true\n", "unfree: false\n", "change 2", "now"), &mut out);
-        assert_eq!(out, "system.nami.yaml\n  General\n      Apps that aren't free: on → off\n");
+        print(&file("system.nami", "unfree: true\n", "unfree: false\n", "change 2", "now"), &mut out);
+        assert_eq!(out, "system.nami\n  General\n      Apps that aren't free: on → off\n");
     }
 
     #[test]
     fn not_yaml_is_raw_only() {
-        let d = file("user.nami.yaml", "a: 1\n", "a: [\n", "x", "y");
+        let d = file("user.nami", "a: 1\n", "a: [\n", "x", "y");
         assert!(d.unreadable.is_some());
         assert!(!d.raw.is_empty());
     }

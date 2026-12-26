@@ -49,7 +49,7 @@ fn unsorted(var: &Path, namios: bool) {
     write(&var.join("icons/firefox.png"), "png");
     write(&var.join("menus/aa.json"), "{}");
     write(&var.join("sources/x/y"), "src");
-    write(&var.join("layers/repo-abc/system.nami.yaml"), "");
+    write(&var.join("layers/repo-abc/system.nami"), "");
     write(&var.join("programs.tsv"), "#nami-programs 1");
     write(&var.join("self-update/1-2/f"), "");
     write(&var.join("firmware-v2-aaa-linux-firmware"), "/nix/store/aaa-fw-zstd2");
@@ -130,7 +130,7 @@ fn an_unsorted_namios_folder_is_sorted_and_the_old_names_still_work() {
         ("cache/icons/firefox.png", "png"),
         ("cache/menus/aa.json", "{}"),
         ("cache/sources/x/y", "src"),
-        ("cache/layers/repo-abc/system.nami.yaml", ""),
+        ("cache/layers/repo-abc/system.nami", ""),
         ("cache/programs.tsv", "#nami-programs 1"),
         ("bin/nami", "nami"),
         ("profiles/default-1/x", ""),

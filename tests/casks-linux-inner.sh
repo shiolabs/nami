@@ -12,7 +12,7 @@ nami daemon 2>/tmp/daemon.log &
 sleep 1
 useradd -m -s /bin/bash alice
 as() { su - alice -c "$1"; }
-FILE=/home/alice/.config/nami/user.nami.yaml
+FILE=/home/alice/.config/nami/user.nami
 LOCK=/home/alice/.config/nami/nami.lock
 BIN=/home/alice/.local/state/nami/profile
 
@@ -46,7 +46,7 @@ check "with it, installed at that commit" "as \"\$(grep -o 'nami install --yes [
 check "one nami can't read is run in the sandbox, once said yes to" "! as \"nami install cask:open-tap/casks/lw-scanner\" > /tmp/i 2>&1; cat /tmp/i; grep -q 'It runs in a sandbox without network access, only to say' /tmp/i && as \"\$(grep -o 'nami install --yes [^ ]*' /tmp/i | tail -1)\" && as 'lw-scanner version' && grep -q 'cask-file:' $LOCK"
 
 echo "== one file for a Mac and Linux"
-as "sed -i 's/^packages:/packages:\n  - cask:rectangle\n  - cask:iterm2/' $FILE"
+as "nami config --user add packages cask:rectangle && nami config --user add packages cask:iterm2" >/dev/null
 check "a Mac's apps are left out in one line" "as 'nami apply' > /tmp/i 2>&1 && [ \$(grep -c 'Mac apps from Homebrew' /tmp/i) = 1 ] && as 'claude --version'"
 
 echo "== the lock, and taken away"

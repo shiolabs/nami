@@ -13,7 +13,7 @@ pub fn is_remote(attr: &str) -> bool {
     attr.starts_with("github:")
 }
 
-/// The repo's project.nami.yaml `provides` recipe of that name, else its flake's
+/// The repo's project.nami `provides` recipe of that name, else its flake's
 /// package. Returns the entry and the commit it was built from.
 pub fn resolve_remote(builder: &Builder, store: &Store, spec: &str, rev: Option<&str>) -> Result<(Entry, String)> {
     // A recipe folder its file read: built from those files, at the commit they're pinned at.
@@ -169,7 +169,7 @@ pub fn rollback(profiles: &Profiles, generation: Option<u64>) -> Result<(u64, u6
         Some(g) => g,
         None => match undo_target(profiles, current)? {
             Some(g) => g,
-            None if current > 1 => anyhow::bail!("nothing to undo: the changes before {current} were cleaned up (`cleanup:` in your nami file says when old changes go)"),
+            None if current > 1 => anyhow::bail!("nothing to undo: the changes before {current} were cleaned up (`cleanup` in your nami file says when old changes go)"),
             // Your very first change: back to before it, as a change of its own, so
             // `nami undo 1` brings it back.
             None if !profiles.is_system() => return Ok((current, profiles.back_to_the_start()?)),

@@ -31,6 +31,15 @@ pub fn is_sealed(s: &str) -> bool {
     s.starts_with("YWdlLWVuY3J5cHRpb24ub3JnL3Yx") && B64.decode(s.trim()).is_ok_and(|d| d.starts_with(AGE_HEADER))
 }
 
+/// Whether a nami file's text has a secret in it, in either format. In doubt (a file that can't be
+/// read) it has: what asks this seals, or says what's wrong.
+pub fn mentioned(text: &str) -> bool {
+    if !crate::lang::is(text) {
+        return text.contains("!secret");
+    }
+    crate::lang::secrets(text).map_or_else(|_| text.split_whitespace().any(|w| w == "secret"), |s| !s.is_empty())
+}
+
 /// A secret as written, either way: `!secret x`, or a map whose only key is `!secret`. A map
 /// with any other key is a map, never a secret.
 pub fn written(v: &Value) -> Option<&Value> {
@@ -418,6 +427,8 @@ pub struct Found {
     flow: bool,
     /// Written plainly, `{ "!secret": x }`: start..end is its value alone.
     pub map: bool,
+    /// In nami's language: `secret "..."`.
+    pub language: bool,
     pub path: String,
     pub value: String,
     pub sealed: bool,
@@ -746,9 +757,30 @@ fn walk(v: &Value, path: &mut Vec<String>, out: &mut Vec<(String, Result<String>
     }
 }
 
+/// [`find`] in a file in nami's language: `secret "..."`.
+fn find_in_language(text: &str) -> Result<Vec<Found>> {
+    let spans = crate::lang::secrets(text)?;
+    if spans.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut parsed = Vec::new();
+    walk(&crate::lang::from_str(text)?, &mut Vec::new(), &mut parsed);
+    ensure!(spans.len() == parsed.len(), "found {} secrets, where the file has {}; write each as `NAME secret \"value\"`", spans.len(), parsed.len());
+    let mut out = Vec::new();
+    for ((start, end, line, col, said), (path, value)) in spans.into_iter().zip(parsed) {
+        let value = value.map_err(|e| anyhow!("line {line}: {path}: {e}"))?;
+        ensure!(value == said, "line {line}: {path}: can't tell where the secret ends");
+        out.push(Found { start, end, line, col, flow: false, map: false, language: true, sealed: is_sealed(&value), path, value });
+    }
+    Ok(out)
+}
+
 /// The text is read twice, by the YAML parser and by a scan for where the
 /// values are, and both must agree.
 pub fn find(text: &str) -> Result<Vec<Found>> {
+    if crate::lang::is(text) {
+        return find_in_language(text);
+    }
     if !text.contains("!secret") {
         return Ok(Vec::new());
     }
@@ -767,7 +799,7 @@ pub fn find(text: &str) -> Result<Vec<Found>> {
             v => map && secret_text(v).ok().as_ref() == Some(&value),
         };
         ensure!(same, "line {line}: {path}: can't tell where the secret ends; write it on one line, quoted");
-        out.push(Found { start, end, line, col, flow, map, sealed: is_sealed(&value), path, value });
+        out.push(Found { start, end, line, col, flow, map, language: false, sealed: is_sealed(&value), path, value });
     }
     Ok(out)
 }
@@ -789,10 +821,22 @@ fn replace(text: &str, found: &[Found], mut with: impl FnMut(&Found) -> Result<O
 
 /// A secret's value as written in its place: `!secret "x"`, or `"x"` under a plain one's key.
 fn spelled(f: &Found, value: &str) -> String {
+    if f.language {
+        return format!("secret {value}");
+    }
     if f.map { value.to_string() } else { format!("!secret {value}") }
 }
 
 fn plain_form(f: &Found, plain: &str) -> String {
+    if f.language {
+        // (Text of several lines, a tab further in than its line; else on one, with escapes.)
+        if plain.ends_with('\n') && !plain.contains('\r') && !plain.lines().any(|l| l.trim() == "`") {
+            let pad = "\t".repeat(f.col + 1);
+            let body: String = plain[..plain.len() - 1].split('\n').map(|l| if l.is_empty() { "\n".into() } else { format!("{pad}{l}\n") }).collect();
+            return format!("secret `\n{body}{pad}`");
+        }
+        return format!("secret {}", crate::lang::quote(plain));
+    }
     if f.map {
         return serde_json::to_string(plain).unwrap_or_default();
     }
@@ -953,8 +997,8 @@ impl Kind {
 
     fn places(self) -> &'static str {
         match self {
-            Kind::Nami => "secrets go in env: and files: (yours in ~/, or the computer's under /etc or /run on a computer nami made), and a Wi-Fi network's password (wifi:)",
-            Kind::Project => "secrets go in env:, and a service's env: or exports:",
+            Kind::Nami => "secrets go in `environment` and `files` (yours in ~/, or the computer's under /etc or /run on a computer nami made), and a Wi-Fi network's password (`wifi`)",
+            Kind::Project => "secrets go in `environment`, and a service's `environment` or `exports`",
         }
     }
 }
@@ -979,7 +1023,7 @@ fn nami_files(top: &Path) -> Vec<PathBuf> {
             let Ok(ty) = e.file_type() else { continue };
             if ty.is_dir() && !matches!(name.as_str(), ".git" | ".nami" | "node_modules" | "target") {
                 go(&e.path(), top, out);
-            } else if ty.is_file() && crate::oldnames::has_nami_extension(Path::new(&name)) && fs::read_to_string(e.path()).is_ok_and(|t| t.contains("!secret")) {
+            } else if ty.is_file() && crate::oldnames::has_nami_extension(Path::new(&name)) && fs::read_to_string(e.path()).is_ok_and(|t| mentioned(&t)) {
                 out.push(e.path());
             }
         }
@@ -1054,7 +1098,7 @@ pub fn edit(file: &Path) -> Result<()> {
             eprintln!("{}: nothing changed", file.display());
             break Ok(None);
         }
-        if recipients.is_empty() && edited.contains("!secret") {
+        if recipients.is_empty() && mentioned(&edited) {
             recipients = recipients_or_make(file)?.1;
         }
         match seal_text(&edited, &recipients, &reuse) {
@@ -1221,7 +1265,7 @@ pub fn check(files: &[PathBuf], staged: bool) -> Result<Vec<String>> {
     }
     let mut problems = dotfile_problems;
     for (name, text) in texts {
-        if !text.contains("!secret") {
+        if !mentioned(&text) {
             continue;
         }
         match find(&text) {

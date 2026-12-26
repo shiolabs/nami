@@ -1,0 +1,5 @@
+// How to tell nssmdns works, on a computer nami made (tests/usb.sh runs these).
+test "this computer's .local name" {
+	command `getent hosts "$(uname -n).local"`
+	expect "local"
+}

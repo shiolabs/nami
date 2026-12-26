@@ -23,6 +23,7 @@ pub mod computer;
 mod merge;
 mod options;
 mod packages;
+mod provides;
 mod read;
 
 pub use check::*;
@@ -82,16 +83,16 @@ impl Config {
     }
 }
 
-/// nami file names: ~/.config/nami/user.nami.yaml, /etc/nami/system.nami.yaml and project.nami.yaml. Sets are any name.nami.yaml.
-pub const USER_FILE: &str = "user.nami.yaml";
-pub const SYSTEM_FILE: &str = "system.nami.yaml";
-pub const PROJECT_FILE: &str = "project.nami.yaml";
+/// nami file names: ~/.config/nami/user.nami, /etc/nami/system.nami and project.nami. Sets are any name.nami.
+pub const USER_FILE: &str = "user.nami";
+pub const SYSTEM_FILE: &str = "system.nami";
+pub const PROJECT_FILE: &str = "project.nami";
 /// In a config repo: what the computers share, each listed by the computers that use it.
 pub const SHARED_DIR: &str = "shared";
 /// At the top of a config repo: a bare name in `packages:` is looked up here.
 pub const PACKAGES_DIR: &str = "packages";
 
-/// The login whose folder `dir` is, as <computer>/<login>/ with a user.nami.yaml.
+/// The login whose folder `dir` is, as <computer>/<login>/ with a user.nami.
 pub fn person_of(dir: &std::path::Path) -> Option<String> {
     let name = dir.file_name()?.to_string_lossy().into_owned();
     let computer = dir.parent()?;
@@ -150,13 +151,13 @@ pub fn hostname() -> Option<String> {
 pub fn computer_dir(top: &std::path::Path, name: Option<&str>, here: Option<&str>) -> anyhow::Result<std::path::PathBuf> {
     let all = computers(top);
     let which = match name {
-        Some(n) => all.iter().find(|a| *a == n).ok_or_else(|| anyhow::anyhow!("{}: no computer {n} there (a folder {n}/ with system.nami.yaml, or people's <login>/user.nami.yaml); its computers: {}", top.display(), list_or_none(&all)))?,
+        Some(n) => all.iter().find(|a| *a == n).ok_or_else(|| anyhow::anyhow!("{}: no computer {n} there (a folder {n}/ with system.nami, or people's <login>/user.nami); its computers: {}", top.display(), list_or_none(&all)))?,
         // A repo that is one computer or OS has its files at the top.
         None if all.is_empty() && is_computer_dir(top) => return Ok(top.to_path_buf()),
         None if all.len() == 1 => &all[0],
         None => match here.and_then(|h| all.iter().find(|a| *a == h)) {
             Some(a) => a,
-            None if all.is_empty() => anyhow::bail!("{}: no computer there (a folder named after it, with its system.nami.yaml and each person's <login>/user.nami.yaml)", top.display()),
+            None if all.is_empty() => anyhow::bail!("{}: no computer there (a folder named after it, with its system.nami and each person's <login>/user.nami)", top.display()),
             None => {
                 let mine = here.map(|h| format!(" none is named after this one ({h}), so")).unwrap_or_default();
                 anyhow::bail!("{} has several computers ({}):{mine} name which, as {}/{}", top.display(), all.join(", "), top.display(), all[0])
@@ -170,7 +171,7 @@ fn list_or_none(all: &[String]) -> String {
     if all.is_empty() { "none".into() } else { all.join(", ") }
 }
 
-/// /etc/nami/system.nami.yaml, or under an older name (system.nami, computer.nami) while it has one.
+/// /etc/nami/system.nami, or under an older name (system.nami, computer.nami) while it has one.
 pub fn system_file() -> std::path::PathBuf {
     system_file_in(&std::path::PathBuf::from(std::env::var_os("NAMI_ROOT").unwrap_or_else(|| "/".into())))
 }
@@ -179,8 +180,8 @@ pub fn system_file_in(root: &Path) -> std::path::PathBuf {
     crate::oldnames::find(&root.join("etc/nami").join(SYSTEM_FILE))
 }
 
-/// Your user.nami.yaml: ~/.config/nami/user.nami.yaml (`$XDG_CONFIG_HOME/nami/user.nami.yaml` when that's
-/// set), or ~/user.nami.yaml in a home that has one: it keeps working. A new one goes in the
+/// Your user.nami: ~/.config/nami/user.nami (`$XDG_CONFIG_HOME/nami/user.nami` when that's
+/// set), or ~/user.nami in a home that has one: it keeps working. A new one goes in the
 /// config folder.
 pub fn user_file() -> std::path::PathBuf {
     user_file_in(&std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default())
@@ -190,7 +191,7 @@ pub fn user_file_in(home: &Path) -> std::path::PathBuf {
     user_file_with(home, std::env::var_os("XDG_CONFIG_HOME").as_deref())
 }
 
-/// Where a person's user.nami.yaml goes: `$XDG_CONFIG_HOME/nami` when that's set to a full
+/// Where a person's user.nami goes: `$XDG_CONFIG_HOME/nami` when that's set to a full
 /// path, else ~/.config/nami.
 pub fn user_dir_with(home: &Path, xdg_config_home: Option<&std::ffi::OsStr>) -> std::path::PathBuf {
     match xdg_config_home.map(Path::new).filter(|p| p.is_absolute()) {
@@ -229,7 +230,7 @@ pub fn shown(path: &Path) -> String {
     }
 }
 
-/// Whether unfree packages may be installed, per the file last applied or your user.nami.yaml.
+/// Whether unfree packages may be installed, per the file last applied or your user.nami.
 pub fn unfree_allowed(managed: Option<&std::path::Path>) -> bool {
     let file = managed.map(std::path::Path::to_path_buf).unwrap_or_else(user_file);
     std::fs::read_to_string(file).ok()
@@ -254,6 +255,16 @@ thread_local! {
     /// Login screens the computer doesn't use, left out as `without:` does.
     static UNUSED: std::cell::RefCell<std::collections::BTreeSet<String>> = Default::default();
     /// Files that listed an unused one; desktops still do, like niri without GDM.
+    /// The parts the top file picks (its `desktop:`, `login-screen:` and `kernel:`), by name; those
+    /// nothing lists, listed for it; and the others that provide one, left out (provides.rs).
+    static PICKED: std::cell::RefCell<std::collections::BTreeMap<&'static str, Vec<String>>> = Default::default();
+    /// Package folders this file and what it lists have, of all in FOLDERS.
+    static THIS_FILES: std::cell::RefCell<std::collections::BTreeSet<String>> = Default::default();
+    static BROUGHT: std::cell::RefCell<Vec<String>> = Default::default();
+    /// What the packages it lists leave out (a distribution's own `without:`), wherever it's listed
+    /// but in the top file itself.
+    static THEIR_WITHOUT: std::cell::RefCell<std::collections::BTreeSet<String>> = Default::default();
+    static NOT_PICKED: std::cell::RefCell<std::collections::BTreeSet<String>> = Default::default();
     static LISTED_UNUSED: std::cell::RefCell<std::collections::BTreeSet<String>> = Default::default();
 }
 
@@ -300,7 +311,7 @@ pub fn is_set_file(entry: &str) -> bool {
     crate::oldnames::ends_with_extension(entry) && (entry.starts_with("./") || entry.starts_with("../") || entry.starts_with('/'))
 }
 
-/// `github:alice/os/gaming.nami.yaml@v2` is gaming.nami.yaml of github:alice/os at v2, for layers.rs.
+/// `github:alice/os/gaming.nami@v2` is gaming.nami of github:alice/os at v2, for layers.rs.
 fn remote_set(entry: &str) -> Option<String> {
     let rest = &entry[crate::oldnames::extension_end(entry)?..];
     (rest.is_empty() || (rest.starts_with('@') && !rest.contains('/'))).then(|| entry.to_string())
@@ -314,13 +325,13 @@ pub enum Scope {
 }
 
 impl Scope {
-    /// By name: user.nami.yaml is a person's; system.nami.yaml and package.nami.yaml are the computer's.
+    /// By name: user.nami is a person's; system.nami and package.nami are the computer's.
     /// Another set is a person's if it sets a shell, aliases or files in ~/. A set that
     /// another file includes takes that file's scope.
     pub fn of(name: &str, value: &Value) -> Scope {
         match Path::new(name).file_name().and_then(|f| f.to_str()).map(crate::oldnames::current).as_deref() {
             Some(USER_FILE) => Scope::User,
-            Some(SYSTEM_FILE | "package.nami.yaml") => Scope::System,
+            Some(SYSTEM_FILE | "package.nami") => Scope::System,
             _ => {
                 let personal = ["aliases", "shell", "login-shell"].iter().any(|k| value.get(k).is_some())
                     || value.get("files").and_then(Value::as_mapping).is_some_and(|f| f.keys().any(|k| k.as_str().is_some_and(|p| p.starts_with("~/"))));
@@ -331,7 +342,7 @@ impl Scope {
 }
 
 pub const COMPUTER_KEYS: &[&str] = &[
-    "desktop", "login-screen", "hostname", "timezone", "language", "keyboard", "users", "without", "environment", "wrappers",
+    "desktop", "login-screen", "distribution", "hostname", "timezone", "language", "keyboard", "users", "without", "environment", "wrappers",
     "login", "login-services", "groups", "name-lookup", "units", "mask", "build", "build-tools", "early-boot", "initrd-programs", "initrd-modules",
     "kernel-modules", "firmware", "graphics", "graphics-32bit", "kernel-options", "checks", "secure-boot", "wifi", "kernel", "libraries", "updates",
 ];
@@ -379,29 +390,29 @@ pub fn is_plain_entry(p: &str) -> bool {
 
 pub const USER_KEYS: &[&str] = &["env", "aliases", "shell", "login-shell", "keep-settings", "namios"];
 
-/// Keys only a package.nami.yaml has: parts of Linux many packages add to.
-pub const PACKAGE_KEYS: &[&str] = &["login", "setuid", "groups", "name-lookup", "drivers", "boot", "secure-boot", "hardware", "libraries"];
+/// Keys only a package.nami has: parts of Linux many packages add to.
+pub const PACKAGE_KEYS: &[&str] = &["login", "setuid", "groups", "name-lookup", "drivers", "boot", "secure-boot", "hardware", "libraries", "provides"];
 
 /// Keys of the earlier format, and where what they said goes now.
 pub(crate) const FORMER_KEYS: &[(&str, &str)] = &[
-    ("units", "a file now: files: /etc/systemd/system/<name> (each person's: /etc/systemd/user/<name>)"),
-    ("mask", "without: now (a service there is kept off)"),
+    ("units", "a file now, in `files`: /etc/systemd/system/<name> (each person's: /etc/systemd/user/<name>)"),
+    ("mask", "`exclude` now (a service there is kept off)"),
     ("from", "gone: a name alone is looked up in the nearest packages/ folder above the file, then in the catalog"),
-    ("environment", "env: now"),
+    ("environment", "`environment` now"),
     ("login-services", "under login: now (<program>: login, su or its rules)"),
     ("wrappers", "setuid: now, a path each (bin/sudo)"),
-    ("build", "a file now, made by a script: files: <path>: { script: ..., tools: [...] }"),
-    ("build-tools", "tools: of the file made by a script now (files: <path>: { script, tools })"),
+    ("build", "a file now, made by a script: `<path> { script, tools }` in `files`"),
+    ("build-tools", "`tools` of the file made by a script now (`<path> { script, tools }` in `files`)"),
     ("early-boot", "boot: microcode: now"),
-    ("kernel", "under boot: (boot: kernel: linux_zen)"),
+    ("kernel", "`kernel` in `boot` (linux_zen), or the package that provides one, in a computer's own file (`kernel kernel-zen`)"),
     ("initrd-programs", "boot: initrd-programs: now"),
     ("initrd-modules", "boot: initrd-modules: now"),
     ("kernel-modules", "drivers: kernel-modules: now"),
     ("firmware", "drivers: firmware: now"),
     ("graphics", "drivers: graphics: now"),
-    ("graphics-32bit", "under drivers: (drivers: graphics-32bit: [...]), in a package.nami.yaml"),
-    ("kernel-options", "under boot: (boot: kernel-options: [...]), in a package.nami.yaml"),
-    ("checks", "in a checks.nami.yaml next to the package.nami.yaml now"),
+    ("graphics-32bit", "under drivers: (drivers: graphics-32bit: [...]), in a package.nami"),
+    ("kernel-options", "`kernel-options` in `boot`, in a package.nami"),
+    ("checks", "in a checks.nami next to the package.nami now"),
 ];
 
 pub use crate::format::{FORMAT, NEWER_NAMI, RENAMED_KEYS};
@@ -445,6 +456,20 @@ pub fn flat(file: &Path) -> anyhow::Result<String> {
     flat_text(&text, &file.display().to_string(), file.parent().unwrap_or(Path::new(".")))
 }
 
+/// [`flat`]'s text as it's shown, in the language: each line's file is its comment still.
+/// `name`: the file it's of.
+pub fn flat_shown(flat: &str, name: &str) -> String {
+    let kind = if Path::new(name).file_name().is_some_and(|n| crate::oldnames::is_named(n, USER_FILE)) { "user" } else { "system" };
+    let title = if kind == "user" { crate::profile::login().unwrap_or_else(|| "me".into()) } else { String::new() };
+    let what = if kind == "user" { "the whole setup" } else { "the whole computer" };
+    let Ok(text) = crate::convert::convert_in(flat, kind, &title, None) else {
+        return format!("# Generated by nami from {name}: {what} in one file. Don't edit; edit {name}.\n{flat}");
+    };
+    // Where a package is from is in the file that lists it, which its line says.
+    let body: String = text.lines().skip_while(|l| !l.starts_with("system") && !l.starts_with("user ")).map(|l| format!("{l}\n")).collect();
+    format!("{}{name}: {what} in one file. Don't edit; edit {name}.\n{body}", crate::lang::GENERATED)
+}
+
 /// The part of a config repo a computer uses: its folder and the folders its files list.
 /// They're copied to /etc/nami-config keeping the layout, so ../shared resolves there too.
 pub struct Used {
@@ -464,7 +489,7 @@ pub fn used(file: &Path) -> anyhow::Result<Used> {
     let computer = file.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")).canonicalize()?;
     let (loaded, mut sources) = crate::flat::recorded(|| load(file));
     loaded?;
-    // People's files list more, like ../../shared/user.nami.yaml: they're applied from the copy.
+    // People's files list more, like ../../shared/user.nami: they're applied from the copy.
     for p in people(&computer) {
         let (loaded, theirs) = crate::flat::recorded(|| load(&person_file(&computer, &p)));
         loaded?;
@@ -504,8 +529,60 @@ pub fn flat_text(text: &str, name: &str, base: &Path) -> anyhow::Result<String> 
     Ok(crate::flat::text(&written_keys(value?.0, &sources), &sources))
 }
 
+thread_local! {
+    /// Whether the system file read last is a whole computer's: what the setups it lists are for.
+    static WHOLE: std::cell::Cell<bool> = std::cell::Cell::new(crate::nami_os::here());
+}
+
+/// Whether a system file, as read, is a namiOS computer's: here, on one; or it lists what makes one
+/// (`nami usb laptop`, on any Linux).
+pub fn is_whole_computer(v: &Value) -> bool {
+    let named = |p: &Value| p.as_str().or_else(|| p.as_mapping()?.keys().next()?.as_str()).is_some_and(|n| crate::new::has_base(n.trim_start_matches(OWN_PREFIX)));
+    crate::nami_os::here() || ["desktop", "login-screen", "kernel"].iter().any(|k| v.get(k).is_some()) || v.get("packages").and_then(Value::as_sequence).into_iter().flatten().any(named)
+}
+
 pub fn parse(text: &str, name: &str, kind: crate::secrets::Kind) -> anyhow::Result<Value> {
+    crate::lang::ours_are(crate::new::is_package, crate::new::sets_up, crate::new::in_nixpkgs);
     let mut v: Value = crate::yaml_text::from_str(text).map_err(|e| crate::errors::yaml_mistake(name, e))?;
+    // `from nami import base`: nami's, whether or not a packages/ folder here has it. (In YAML a
+    // name alone was whichever there was.)
+    let of = crate::lang::kind(text);
+    if matches!(of, Some("system" | "user" | "setup")) {
+        // (nami's setup of nixpkgs' program is namiOS's: elsewhere, and in one person's file when it's
+        // the whole computer's, it's the program alone.)
+        let whole = match of {
+            Some("user") => false,
+            Some("setup") => WHOLE.get(),
+            _ => is_whole_computer(&v),
+        };
+        WHOLE.set(whole);
+        let program = |n: &str| crate::new::sets_up(n) && if of == Some("user") { crate::new::sets_up_system(n) } else { !whole };
+        let now = |n: &str| crate::new::is_package(n).then(|| if program(n) { n.to_string() } else { format!("{OWN_PREFIX}{n}") });
+        for p in v.get_mut("packages").and_then(Value::as_sequence_mut).into_iter().flatten() {
+            match p {
+                Value::String(s) => {
+                    if let Some(n) = now(s) {
+                        *s = n;
+                    }
+                }
+                Value::Mapping(m) if m.len() == 1 => {
+                    if let Some((n, had)) = m.iter().next().and_then(|(k, v)| Some((now(k.as_str()?)?, v.clone()))) {
+                        *m = [(n.into(), had)].into_iter().collect();
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    // In YAML a name alone that only nami has is nami's too, with no copy in packages/ beside it.
+    if of.is_none() && !crate::lang::is(text) && name.contains(".nami") && !name.contains("package.nami") {
+        let own = |n: &str| (crate::new::is_package(n) && !crate::new::in_nixpkgs(n)).then(|| format!("{OWN_PREFIX}{n}"));
+        for p in v.get_mut("packages").and_then(Value::as_sequence_mut).into_iter().flatten() {
+            if let Some(n) = p.as_str().and_then(own) {
+                *p = Value::String(n);
+            }
+        }
+    }
     modern(&mut v, name)?;
     package_map(&mut v, name)?;
     crate::secrets::mark(&mut v, name, kind)?;
@@ -530,7 +607,7 @@ pub fn parse_config_in(text: &str, name: &str, base: Option<&Path>) -> anyhow::R
     serde_yaml::from_value(inside(v.clone(), &v, name)?).map_err(|e| crate::errors::coded(crate::errors::Code::InvalidFile, format!("{name}: {e}")))
 }
 
-/// A project.nami.yaml with its includes, merged as any nami file's are. Returns its value
+/// A project.nami with its includes, merged as any nami file's are. Returns its value
 /// without `include:` and the layers used, pinned in the project's nami.lock.
 pub fn load_project(text: &str, name: &str, base: &Path) -> anyhow::Result<(Value, Vec<crate::layers::Used>)> {
     let base = if base.as_os_str().is_empty() { Path::new(".") } else { base };
@@ -540,7 +617,14 @@ pub fn load_project(text: &str, name: &str, base: &Path) -> anyhow::Result<(Valu
     Ok((value?.0, used))
 }
 
-pub fn export(m: &Manifest) -> String {
+pub fn export(m: &Manifest, system: bool) -> String {
+    let yaml = export_yaml(m);
+    let (kind, title) = if system { ("system", crate::sys::hostname()) } else { ("user", crate::profile::login()) };
+    crate::convert::convert_in(&yaml, kind, &title.unwrap_or_else(|| "me".into()), None).unwrap_or(yaml)
+}
+
+/// The same as YAML, to convert with more.
+pub fn export_yaml(m: &Manifest) -> String {
     let mut out = format!("# Generated by `nami export` from generation {} ({} UTC).\n", m.generation, crate::profile::format_time(m.created));
     if m.packages.is_empty() {
         out += "packages: []\n";
@@ -560,7 +644,7 @@ pub fn export(m: &Manifest) -> String {
         }
     }
     if m.services.is_some() || m.etc.is_some() {
-        out += "# services:/files: this generation has some; copy them from the nami file you applied.\n";
+        out += "# services and files: this generation has some; copy them from the nami file you applied.\n";
     }
     if m.home.is_some() {
         out += "# home: this generation has dotfiles, but their settings can't be read\n# back from the rendered files; copy them from the nami file you applied.\n";

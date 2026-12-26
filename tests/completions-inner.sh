@@ -39,15 +39,23 @@ nami update --from /cat/index.json --unsigned >/dev/null 2>&1
 
 useradd -m -s /bin/zsh ada
 su - ada -c 'mkdir -p ~/app && echo "autoload -Uz compinit && compinit" > ~/.zshrc'
-cat > /home/ada/app/project.nami <<'YAML'
-tasks:
-  test: cargo test
-  lint: { run: cargo clippy, description: Checks the style }
-services:
-  - worker:
-      about: Does the work
-      run: sleep 1000
-YAML
+cat > /home/ada/app/project.nami <<'NAMI'
+project app {
+	tasks {
+		test "cargo test"
+		lint {
+			run "cargo clippy"
+			description "Checks the style"
+		}
+	}
+	services {
+		worker {
+			about "Does the work"
+			run "sleep 1000"
+		}
+	}
+}
+NAMI
 chown -R ada: /home/ada/app
 
 echo "== how long nami takes to answer (a small catalog; ada, no daemon)"

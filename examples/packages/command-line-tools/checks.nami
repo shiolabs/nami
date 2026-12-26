@@ -1,0 +1,5 @@
+// How to tell command-line-tools works, on a computer nami made (tests/usb.sh runs these).
+test "the command-line tools an Ubuntu install has" {
+	command `m=; for c in bc wget lsof strace vi python3 traceroute mtr nc dig host; do command -v $c >/dev/null || m="$m $c"; done; echo "MISSING:$m."`
+	expect `^MISSING:\.$`
+}

@@ -24,7 +24,7 @@ cp /tmp/good.xz /cat/index-x86_64-linux.json.xz
 
 echo "== build definitions are covered by the signature"
 nami update --from /cat/index-x86_64-linux.json.xz --drvs /cat/drvs >/dev/null
-mkdir -p /r/jq2 && printf 'extends: jq\nname: jq2\n' > /r/jq2/package.nami
+mkdir -p /r/jq2 && printf 'from nixpkgs import jq\n\npackage jq2 {\n\textends jq\n}\n' > /r/jq2/package.nami
 check "the index carries the definition's hash" "xz -dc /cat/index-x86_64-linux.json.xz | jq -e '.jq.drv | length == 64'"
 sed -i 's/"pname":"jq"/"pname":"evil"/' /cat/drvs/jq.json
 check "a tampered definition is refused" "! nami build /r/jq2 && grep -q \"doesn't match the catalog\" /tmp/out"

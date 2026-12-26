@@ -1,0 +1,17 @@
+// Photos and drawing: edit photos, paint, and draw shapes and logos.
+// Others: digikam, rawtherapee, scribus, pinta.
+from nixpkgs import {
+	gimp
+	krita
+	inkscape
+	darktable
+}
+
+package photos {
+	packages {
+		gimp
+		krita
+		inkscape
+		darktable  // raw photos
+	}
+}

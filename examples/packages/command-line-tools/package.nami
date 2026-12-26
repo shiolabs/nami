@@ -1,0 +1,34 @@
+// The command-line tools an Ubuntu install has that a computer runs fine without: an editor,
+// Python, a calculator, downloads, and looking into programs, files and the network. base lists
+// it; a small server or an agent's machine leaves it out: `exclude command-line-tools`.
+from nixpkgs import {
+	vim
+	python3
+	bc
+	wget
+	lsof
+	strace
+	traceroute
+	mtr
+	netcat-openbsd
+	dnsutils.dnsutils
+	dnsutils.host
+}
+
+package command-line-tools {
+	packages {
+		vim
+		python3
+		bc
+		wget
+		// What a program does, and what has a file open.
+		lsof
+		strace
+		// The network: the way to a computer, its names, a connection by hand.
+		traceroute
+		mtr
+		netcat-openbsd
+		dnsutils.dnsutils
+		dnsutils.host
+	}
+}

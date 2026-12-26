@@ -1,0 +1,6 @@
+// power-profiles-daemon: power modes (balanced, saver, performance).
+package power-profiles-daemon {
+	services {
+		power-profiles-daemon.service
+	}
+}

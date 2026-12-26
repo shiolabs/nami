@@ -16,8 +16,8 @@ as_alice 'mkdir -p ~/nix && cp /src/tests/fixtures/import/e2e/home.nix ~/nix/'
 
 echo "== import"
 check "import writes her user file" "as_alice 'nami import ~/nix/home.nix'"
-check "it has the shell setup" "as_alice 'grep -A3 \"shell:\" ~/.config/nami/user.nami.yaml' | grep -q zsh"
-check "and nothing important left out" "! as_alice 'sed -n \"/Not converted/,\\\$p\" ~/.config/nami/user.nami.yaml' | grep -E 'programs\\.(zsh|starship|zoxide|tmux)'"
+check "it has the shell setup" "as_alice 'grep -A3 \"shell {\" ~/.config/nami/user.nami' | grep -q zsh"
+check "and nothing important left out" "! as_alice 'sed -n \"/Not converted/,\\\$p\" ~/.config/nami/user.nami' | grep -E 'programs\\.(zsh|starship|zoxide|tmux)'"
 
 echo "== apply"
 check "apply works" "as_alice 'nami apply'"
@@ -60,14 +60,14 @@ nami install git >/dev/null 2>&1
 G=$(readlink -f /nix/var/nami/profiles/default/bin/git)
 commit() { cd /srv/cfg && "$G" add -A && "$G" -c user.name=t -c user.email=t@t commit -qm "$1"; cd /; }
 mkdir -p /srv/cfg/box/alice
-printf 'packages:\n  - cowsay\nenv: { FROM_REPO: "yes" }\n' > /srv/cfg/box/alice/user.nami
-printf 'packages:\n  - jq\n' > /srv/cfg/box/system.nami
+printf 'from nixpkgs import cowsay\n\nuser alice {\n\tpackages {\n\t\tcowsay\n\t}\n\tenvironment {\n\t\tFROM_REPO "yes"\n\t}\n}\n' > /srv/cfg/box/alice/user.nami
+printf 'from nixpkgs import jq\n\nsystem {\n\tpackages {\n\t\tjq\n\t}\n}\n' > /srv/cfg/box/system.nami
 "$G" init -q -b main /srv/cfg && commit init
 nami remove git >/dev/null 2>&1
 chmod -R a+rX /srv/cfg
 # As on a new computer: no user.nami of her own (the import above wrote one,
 # and nami leaves a file of your own in place).
-as_alice 'rm -f ~/.config/nami/user.nami.yaml'
+as_alice 'rm -f ~/.config/nami/user.nami'
 # The repo is root's: git clones another user's local repo only when told it's safe.
 safe="GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*'"
 check "there's no git on the PATH" "! as_alice 'command -v git'"
@@ -80,10 +80,10 @@ check "its packages" "as_alice '~/.local/state/nami/profile/bin/cowsay hi'"
 check "its environment" "as_alice 'bash -lc \"echo \\\$FROM_REPO\"' | grep -x yes"
 check "the computer's file isn't hers to apply" "grep -q 'leaving out box/system.nami' /tmp/cfg.out"
 check "the secrets key stays out of git" "as_alice 'grep -qx /age.key ~/.config/nami/.git/info/exclude'"
-printf 'packages:\n  - cowsay\n  - hello\nenv: { FROM_REPO: "yes" }\n' > /srv/cfg/box/alice/user.nami && commit more
+printf 'from nixpkgs import cowsay\nfrom nami import hello\n\nuser alice {\n\tpackages {\n\t\tcowsay\n\t\thello\n\t}\n\tenvironment {\n\t\tFROM_REPO "yes"\n\t}\n}\n' > /srv/cfg/box/alice/user.nami && commit more
 check "applying again pulls what changed" "as_alice \"$safe nami apply file:///srv/cfg\" && as_alice '~/.local/state/nami/profile/bin/hello'"
 # A user.nami of her own, there before the repo: it stays hers, as ~/user.nami does.
-as_alice 'rm -rf ~/.config/nami ~/.config/nami.before-* && mkdir -p ~/.config/nami && printf "packages:\n  - hello\n" > ~/.config/nami/user.nami'
+as_alice 'rm -rf ~/.config/nami ~/.config/nami.before-* && mkdir -p ~/.config/nami && printf "from nami import hello\n\nuser alice {\n\tpackages {\n\t\thello\n\t}\n}\n" > ~/.config/nami/user.nami'
 check "a user.nami of her own stays hers" "as_alice \"$safe nami apply file:///srv/cfg\" 2>&1 | grep -q 'is a file of your own' && as_alice 'test -f ~/.config/nami/user.nami && ! test -L ~/.config/nami/user.nami && grep -q hello ~/.config/nami/user.nami && test -d ~/.config/nami/.git'"
 check "root applies the computer's side" "env $safe nami apply file:///srv/cfg >/tmp/cfg-root.out 2>&1 && grep -q jq /etc/nami/system.nami && test -x /nix/var/nami/profiles/default/bin/jq"
 check "and leaves people's settings to them" "! grep -q 'your settings' /tmp/cfg-root.out"

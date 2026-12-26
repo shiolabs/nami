@@ -23,7 +23,7 @@ check "a second user gets them from the store, no rebuild" "useradd -m bob && su
 
 echo "== opting out"
 useradd -m carol
-su - carol -c 'mkdir -p ~/.config/nami && printf "unfree: false\npackages:\n  - hello\n" > ~/.config/nami/user.nami'
+su - carol -c 'mkdir -p ~/.config/nami && printf "from nami import hello\n\nuser carol {\n\tunfree false\n\tpackages {\n\t\thello\n\t}\n}\n" > ~/.config/nami/user.nami'
 check "unfree: false refuses them" "su - carol -c 'nami install spotify' 2>&1 | grep -q \"isn't free software\""
 check "free software still installs" "su - carol -c 'nami install hello'"
 check "nami check knows the option" "su - carol -c 'nami check ~/.config/nami/user.nami'"

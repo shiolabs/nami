@@ -1,0 +1,6 @@
+// thermald: keeping cool (Intel laptops).
+package thermald {
+	services {
+		thermald.service
+	}
+}

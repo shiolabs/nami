@@ -1,0 +1,15 @@
+// Office and email: documents, spreadsheets, slides, PDFs and mail.
+// Others: onlyoffice-desktopeditors, obsidian, joplin-desktop, xournalpp.
+from nixpkgs import {
+	libreoffice
+	thunderbird
+	papers
+}
+
+package office {
+	packages {
+		libreoffice
+		thunderbird
+		papers  // PDFs
+	}
+}

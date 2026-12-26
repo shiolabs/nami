@@ -271,26 +271,25 @@ fn default_name() -> String {
     if h.is_empty() || h == "localhost" { "namios".into() } else { h }
 }
 
-/// The new computer's system.nami.yaml: namiOS as it comes, with this computer's name, time zone,
+/// The new computer's system.nami: namiOS as it comes, with this computer's name, time zone,
 /// language, keyboard and apps for everyone. namiOS's setup still asks who.
 pub fn computer_file(name: &str, here: &Here, apps: &[String], unfree: bool, from: &str) -> String {
-    let mut out = String::from("# This computer, written down. namiOS sets itself up from this file:\n# add a package below and it's installed.\n");
-    out += &format!("# Made on {from} with Move to namiOS.\n");
+    let comment = format!("// This computer, written down. namiOS sets itself up from this file:\n// add a package below and it's installed.\n// Made on {from} with Move to namiOS.\n");
+    let mut said = serde_yaml::Mapping::new();
     let name = hostname_of(name);
-    out += &format!("hostname: {}\n", if name.is_empty() { "namios" } else { &name });
+    let name = if name.is_empty() { "namios".to_string() } else { name };
+    said.insert("hostname".into(), name.as_str().into());
     for (key, value) in [("timezone", &here.timezone), ("language", &here.language), ("keyboard", &here.keyboard)] {
         if let Some(v) = value.as_deref().filter(|v| plain(v)) {
-            out += &format!("{key}: {v}\n");
+            said.insert(key.into(), v.into());
         }
     }
     if unfree {
-        out += "unfree: true\n";
+        said.insert("unfree".into(), true.into());
     }
-    out += "packages:\n  - namios\n";
-    for a in apps {
-        out += &format!("  - {a}\n");
-    }
-    out
+    let packages: Vec<serde_yaml::Value> = std::iter::once("nami:namios").chain(apps.iter().map(String::as_str)).map(Into::into).collect();
+    said.insert("packages".into(), packages.into());
+    crate::nami::in_language("system", &name, &comment, &said.into())
 }
 
 /// The apps a computer's file lists that come along by name: the catalog's (not a folder's or
@@ -494,8 +493,8 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     let mine = super::packages(&g.user).len();
     let theirs = apps_that_come(&super::packages(&g.system)).len();
     let apps = match (mine, theirs) {
-        (0, 0) => "Everything you install with nami comes along: your apps and settings are in your user.nami.yaml, which namiOS sets you up from.".to_string(),
-        (n, 0) => format!("Your {n} app{} and your settings come along. namiOS sets you up from the same user.nami.yaml.", if n == 1 { "" } else { "s" }),
+        (0, 0) => "Everything you install with nami comes along: your apps and settings are in your user.nami, which namiOS sets you up from.".to_string(),
+        (n, 0) => format!("Your {n} app{} and your settings come along. namiOS sets you up from the same user.nami.", if n == 1 { "" } else { "s" }),
         (n, t) => format!("Your {n} app{}, this computer's {t}, and your settings come along. namiOS sets you up from the same files.", if n == 1 { "" } else { "s" }),
     };
     let mut page = div().flex().flex_col().gap(px(crate::look::shape::GAP)).child(crate::ui::intro("namiOS is a declarative Linux distribution built on nami, with a desktop of its own. It's set up from the same files nami uses here."));
@@ -566,7 +565,7 @@ fn usb_part(g: &mut Shell, linux: &str, cx: &mut Context<Shell>) -> Div {
     part = part.child(
         div().flex().items_center().gap(px(12.)).child(div().w(px(140.)).flex_none().text_size(px(text::BODY)).child("Computer name")).child(div().w(px(240.)).child(m.name.clone())),
     );
-    let files: Vec<(&str, String)> = [("system.nami.yaml", preview_files.system.clone()), ("user.nami.yaml", preview_files.user.clone())].into_iter().filter_map(|(n, t)| Some((n, t?))).collect();
+    let files: Vec<(&str, String)> = [("system.nami", preview_files.system.clone()), ("user.nami", preview_files.user.clone())].into_iter().filter_map(|(n, t)| Some((n, t?))).collect();
     let tab = m.tab.min(files.len().saturating_sub(1));
     let mut tabs = div().flex().gap(px(6.)).items_center();
     for (i, (n, _)) in files.iter().enumerate() {
@@ -701,7 +700,7 @@ mod tests {
     fn the_new_computers_file() {
         let here = Here { timezone: Some("Europe/Copenhagen".into()), language: Some("da_DK.UTF-8".into()), keyboard: Some("dk".into()) };
         let text = computer_file("Ada Laptop", &here, &["htop".into(), "gimp".into()], true, "Ubuntu");
-        let v: serde_yaml::Value = serde_yaml::from_str(&text).unwrap();
+        let v: serde_yaml::Value = crate::nami::yaml(&text).unwrap();
         assert_eq!(v["hostname"].as_str(), Some("ada-laptop"));
         assert_eq!(v["timezone"].as_str(), Some("Europe/Copenhagen"));
         assert_eq!(v["language"].as_str(), Some("da_DK.UTF-8"));
@@ -709,9 +708,9 @@ mod tests {
         assert_eq!(v["unfree"].as_bool(), Some(true));
         let packages: Vec<&str> = v["packages"].as_sequence().unwrap().iter().filter_map(|p| p.as_str()).collect();
         assert_eq!(packages, ["namios", "htop", "gimp"]);
-        assert!(text.starts_with("# This computer, written down."), "{text}");
+        assert!(text.starts_with("// This computer, written down."), "{text}");
         assert!(text.contains("Made on Ubuntu"), "{text}");
-        let bare: serde_yaml::Value = serde_yaml::from_str(&computer_file("", &Here::default(), &[], false, "Fedora")).unwrap();
+        let bare: serde_yaml::Value = crate::nami::yaml(&computer_file("", &Here::default(), &[], false, "Fedora")).unwrap();
         assert_eq!(bare["hostname"].as_str(), Some("namios"));
         assert!(bare.get("timezone").is_none() && bare.get("unfree").is_none() && bare.get("users").is_none());
         let odd = Here { timezone: Some("a: b".into()), ..Default::default() };

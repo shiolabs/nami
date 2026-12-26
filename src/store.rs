@@ -228,7 +228,7 @@ impl Store {
         let trusted = self.caches();
         for c in wanted {
             if !trusted.contains(c) {
-                bail!("cache {} isn't trusted on this machine; root can add it with `caches:` in the system file", c.url);
+                bail!("cache {} isn't trusted on this machine; root can add it with `caches` in the system file", c.url);
             }
         }
         Ok(())

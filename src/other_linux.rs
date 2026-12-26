@@ -366,7 +366,7 @@ pub(crate) fn add_libraries(addable: &[(String, String)]) -> Result<()> {
     let file = crate::config::user_file();
     if !file.exists() {
         std::fs::create_dir_all(file.parent().unwrap_or(std::path::Path::new(".")))?;
-        std::fs::write(&file, "packages: []\n").with_context(|| format!("writing {}", file.display()))?;
+        std::fs::write(&file, crate::convert::started(&file, "")).with_context(|| format!("writing {}", file.display()))?;
     }
     let mut pkgs: Vec<&str> = addable.iter().map(|(_, p)| p.as_str()).collect();
     pkgs.dedup();

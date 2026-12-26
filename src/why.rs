@@ -29,7 +29,7 @@ pub struct Found {
     /// The line that names it; none when only history has it.
     #[serde(flatten)]
     pub at: Option<Line>,
-    /// The lines that list the file it's in, nearest first: `- ./packages/dev` in user.nami.yaml.
+    /// The lines that list the file it's in, nearest first: `- ./packages/dev` in user.nami.
     pub via: Vec<Line>,
     /// The change that added it, in the history of the profile the file is for.
     pub change: Option<ChangeAt>,
@@ -115,8 +115,20 @@ pub fn package_lines(text: &str) -> Vec<(String, usize, String)> {
 }
 
 /// Each item of the list (or key of the map) under `section:` at the top, or under a package
-/// (a package.nami.yaml's own), with its line. `groups`: a source's list is its packages.
+/// (a package.nami's own), with its line. `groups`: a source's list is its packages.
 fn items_under(text: &str, section: &str, groups: bool) -> Vec<(String, usize, String)> {
+    if crate::lang::is(text) {
+        let lines: Vec<&str> = text.lines().collect();
+        return crate::lang::places(text)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(p, _, _)| p.len() == 2 && p[0] == section)
+            .map(|(p, line, _)| {
+                let name = p[1].strip_prefix("- ").unwrap_or(&p[1]);
+                (crate::index::strip_nixpkgs(crate::config::entry_name(name)).to_string(), line, lines[line - 1].split(" //").next().unwrap_or_default().trim().to_string())
+            })
+            .collect();
+    }
     let mut out = Vec::new();
     let mut inside = false;
     let mut first: Option<usize> = None;
@@ -187,6 +199,11 @@ fn items_under(text: &str, section: &str, groups: bool) -> Vec<(String, usize, S
 
 /// The packages a file lists with `service: true` (or a service's setup) under them.
 fn packages_with_a_service(text: &str) -> Vec<(String, usize, String)> {
+    if crate::lang::is(text) {
+        let with: Vec<usize> = crate::lang::places(text).unwrap_or_default().iter().filter(|(p, _, _)| p.len() == 3 && p[0] == "packages" && p[2] == "service").map(|(_, l, _)| *l).collect();
+        let of = |line: usize| crate::lang::places(text).unwrap_or_default().into_iter().any(|(p, from, to)| p.len() == 2 && p[0] == "packages" && from == line && with.iter().any(|l| (from..=to).contains(l)));
+        return package_lines(text).into_iter().filter(|(_, l, _)| of(*l)).collect();
+    }
     let lines: Vec<&str> = text.lines().collect();
     package_lines(text)
         .into_iter()
@@ -197,7 +214,7 @@ fn packages_with_a_service(text: &str) -> Vec<(String, usize, String)> {
         .collect()
 }
 
-/// The file a `packages:` path entry is: a package folder's package.nami.yaml, or a set's file.
+/// The file a `packages:` path entry is: a package folder's package.nami, or a set's file.
 fn listed_file(entry: &str, dir: &Path) -> Option<PathBuf> {
     let p = plain(entry);
     let local = p.starts_with("./") || p.starts_with("../") || p.starts_with('/');
@@ -232,7 +249,16 @@ fn walk(file: &Path, what: &str, shown: &dyn Fn(&Path) -> String, via: &mut Vec<
     nearest_first.reverse();
     if is_file(what) {
         let rel = what.strip_prefix("~/");
-        for (i, l) in text.lines().enumerate() {
+        if crate::lang::is(&text) {
+            let lines: Vec<&str> = text.lines().collect();
+            for (path, line, _) in crate::lang::places(&text).unwrap_or_default() {
+                let Some(k) = path.last().filter(|_| path.len() > 1) else { continue };
+                if k == what || rel.is_some_and(|r| k == r || k.strip_prefix("~/") == Some(r)) {
+                    out.push(("file", at(line, lines[line - 1].split(" //").next().unwrap_or_default().trim().to_string()), nearest_first.clone()));
+                }
+            }
+        }
+        for (i, l) in text.lines().enumerate().filter(|_| !crate::lang::is(&text)) {
             let l = uncommented(l);
             if let Some(k) = key_name(l)
                 && (k == what || rel.is_some_and(|r| k == r || k.strip_prefix("~/") == Some(r)))
@@ -396,7 +422,7 @@ pub fn command(root: &Path, what: &str, look: Look, json: bool) -> Result<()> {
         return Err(crate::errors::coded_hint(
             crate::errors::Code::NotFound,
             format!("{what}: no nami file puts it there, and no change added it (looked in {})", crate::tell::and_list(&looked)),
-            if is_file(what) { "nami links the files of home/ and those under files:; `nami home list` lists them.".to_string() } else { "`nami list` lists what's installed.".to_string() },
+            if is_file(what) { "nami links the files of home/ and those under `files`; `nami home list` lists them.".to_string() } else { "`nami list` lists what's installed.".to_string() },
         ));
     }
     if json {
@@ -435,10 +461,10 @@ mod tests {
     #[test]
     fn a_package_by_its_line() {
         let d = tmp("plain");
-        let f = d.join("user.nami.yaml");
+        let f = d.join("user.nami");
         write(&f, "# mine\npackages:\n  - htop\n  - ripgrep  # for search\n  - nodejs: 22\n  - nixpkgs:jq\nenv:\n  RIPGREP_CONFIG_PATH: x\n");
         let l = lines_in(&f, "ripgrep", &shown(&f));
-        assert_eq!(l, [("package", Line { file: "user.nami.yaml".into(), line: 4, text: "- ripgrep".into() }, vec![])]);
+        assert_eq!(l, [("package", Line { file: "user.nami".into(), line: 4, text: "- ripgrep".into() }, vec![])]);
         assert_eq!(lines_in(&f, "nodejs", &shown(&f))[0].1.line, 5);
         assert_eq!(lines_in(&f, "nodejs@22", &shown(&f))[0].1.line, 5);
         assert_eq!(lines_in(&f, "jq", &shown(&f))[0].1.line, 6);
@@ -449,7 +475,7 @@ mod tests {
     #[test]
     fn grouped_sources() {
         let d = tmp("grouped");
-        let f = d.join("user.nami.yaml");
+        let f = d.join("user.nami");
         write(&f, "packages:\n  - cask:\n      - visual-studio-code\n      - ghostty\n  - nixpkgs:\n      - ripgrep\n      - fish:\n          login-shell: true\n  - npm:\n    - prettier\n  - jq\n");
         let line = |w: &str| lines_in(&f, w, &shown(&f)).into_iter().map(|(_, l, _)| (l.line, l.text)).collect::<Vec<_>>();
         assert_eq!(line("ghostty"), [(4, "- ghostty".to_string())]);
@@ -466,30 +492,30 @@ mod tests {
     #[test]
     fn nested_package_folders_say_who_lists_them() {
         let d = tmp("nested");
-        let f = d.join("user.nami.yaml");
-        write(&f, "packages:\n  - htop\n  - ./packages/dev\n  - ./work.nami.yaml\n");
-        write(&d.join("packages/dev/package.nami.yaml"), "packages:\n  - ./../tools\n  - cargo\n");
-        write(&d.join("packages/tools/package.nami.yaml"), "packages:\n  - nixpkgs:\n      - ripgrep\n");
-        write(&d.join("work.nami.yaml"), "packages:\n  - ripgrep\n  - ./packages/dev\n");
+        let f = d.join("user.nami");
+        write(&f, "packages:\n  - htop\n  - ./packages/dev\n  - ./work.nami\n");
+        write(&d.join("packages/dev/package.nami"), "packages:\n  - ./../tools\n  - cargo\n");
+        write(&d.join("packages/tools/package.nami"), "packages:\n  - nixpkgs:\n      - ripgrep\n");
+        write(&d.join("work.nami"), "packages:\n  - ripgrep\n  - ./packages/dev\n");
         let l = lines_in(&f, "ripgrep", &shown(&f));
         assert_eq!(l.len(), 2, "{l:#?}");
-        assert_eq!(l[0].1, Line { file: "packages/tools/package.nami.yaml".into(), line: 3, text: "- ripgrep".into() });
+        assert_eq!(l[0].1, Line { file: "packages/tools/package.nami".into(), line: 3, text: "- ripgrep".into() });
         assert_eq!(l[0].2, [
-            Line { file: "packages/dev/package.nami.yaml".into(), line: 2, text: "- ./../tools".into() },
-            Line { file: "user.nami.yaml".into(), line: 3, text: "- ./packages/dev".into() },
+            Line { file: "packages/dev/package.nami".into(), line: 2, text: "- ./../tools".into() },
+            Line { file: "user.nami".into(), line: 3, text: "- ./packages/dev".into() },
         ]);
-        assert_eq!(l[1].1, Line { file: "work.nami.yaml".into(), line: 2, text: "- ripgrep".into() });
-        assert_eq!(l[1].2, [Line { file: "user.nami.yaml".into(), line: 4, text: "- ./work.nami.yaml".into() }]);
+        assert_eq!(l[1].1, Line { file: "work.nami".into(), line: 2, text: "- ripgrep".into() });
+        assert_eq!(l[1].2, [Line { file: "user.nami".into(), line: 4, text: "- ./work.nami".into() }]);
         // A folder is the package of its name.
         let dev = lines_in(&f, "dev", &shown(&f));
-        assert_eq!((dev[0].1.line, dev[0].1.file.as_str()), (3, "user.nami.yaml"));
+        assert_eq!((dev[0].1.line, dev[0].1.file.as_str()), (3, "user.nami"));
         std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
     fn services_and_files() {
         let d = tmp("services");
-        let f = d.join("system.nami.yaml");
+        let f = d.join("system.nami");
         write(&f, "packages:\n  - syncthing:\n      service: true\n  - docker\nservices:\n  - docker.socket\n  - caddy:\n      enable: false\nfiles:\n  /etc/motd: hello\n");
         let line = |w: &str| lines_in(&f, w, &shown(&f)).into_iter().map(|(k, l, _)| (k, l.line)).collect::<Vec<_>>();
         assert_eq!(line("docker.socket"), [("service", 6)]);
@@ -497,7 +523,7 @@ mod tests {
         assert_eq!(line("caddy.service"), [("service", 7)]);
         assert_eq!(line("syncthing"), [("package", 2), ("service", 2)]);
         assert_eq!(line("/etc/motd"), [("file", 10)]);
-        let u = d.join("user.nami.yaml");
+        let u = d.join("user.nami");
         write(&u, "services: [syncthing]\npackages:\n  - zed-editor:\n      ~/.config/zed/settings.json: { source: ./files/zed.json }\n");
         let line = |w: &str| lines_in(&u, w, &shown(&u)).into_iter().map(|(k, l, _)| (k, l.line)).collect::<Vec<_>>();
         assert_eq!(line("syncthing"), [("service", 1)]);
@@ -534,13 +560,13 @@ mod tests {
         assert_eq!(added_in(&profiles, "ghostty", "package").map(|(g, m)| (g, m.by)), Some((3, None)));
         assert!(added_in(&profiles, "gimp", "package").is_none());
         // From the file and the history together.
-        let f = d.join("system.nami.yaml");
+        let f = d.join("system.nami");
         write(&f, "packages:\n  - htop\n  - ripgrep\n");
         let a = answer(&f, Some(&profiles), "ripgrep", "system");
         assert_eq!(a.len(), 1);
         assert_eq!(a[0].change.as_ref().map(|c| (c.generation, c.created)), Some((2, 200)));
         let j = serde_json::to_value(&a[0]).unwrap();
-        assert_eq!(j["file"], "system.nami.yaml");
+        assert_eq!(j["file"], "system.nami");
         assert_eq!(j["line"], 3);
         assert_eq!(j["change"]["by"]["agent"], "test");
         assert_eq!(j["change"]["by"]["session"], "s-1");

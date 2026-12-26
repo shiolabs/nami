@@ -16,7 +16,9 @@ mod auto_update;
 mod backup;
 mod build;
 mod build_errors;
+mod build_plan;
 mod build_kinds;
+mod bring;
 mod bundle;
 mod bundle_app;
 mod bundle_delta;
@@ -68,6 +70,8 @@ mod index;
 mod index_file;
 mod kdl_merge;
 mod launchd;
+mod convert;
+mod lang;
 mod layers;
 mod keep;
 mod lock;
@@ -150,6 +154,7 @@ use cmd::desktop::home_command;
 use cmd::misc::secret_command;
 
 fn main() {
+    lang::ours_are(new::is_package, new::sets_up, new::in_nixpkgs);
     // `nami search | head`: a closed pipe ends nami quietly, as it does other tools.
     unsafe { libc::signal(libc::SIGPIPE, libc::SIG_DFL) };
     // Tab completion comes first, so it stays quick.
@@ -243,6 +248,17 @@ fn main() {
     }
 }
 
+/// Commands that change what someone's files say, or what's made from them: before one, the
+/// files are brought into nami's own language (src/bring.rs). One that only shows something
+/// reads them as they are.
+fn uses_files(command: &Command) -> bool {
+    match command {
+        Command::Install { .. } | Command::Remove { .. } | Command::Update { .. } | Command::Upgrade { dry_run: false, .. } | Command::Apply { dry_run: false, plan: false, try_plan: false, .. } => true,
+        Command::Config { command, .. } => matches!(command, cli::ConfigCommand::Set { .. } | cli::ConfigCommand::Unset { .. } | cli::ConfigCommand::Add { .. } | cli::ConfigCommand::Remove { .. }),
+        _ => false,
+    }
+}
+
 /// Commands that only change something: with --json they print `{"ok": true}` when they're
 /// done, and nothing else on stdout.
 fn only_changes(command: &Command) -> bool {
@@ -287,6 +303,10 @@ fn run(cli: Parsed) -> Result<()> {
         Parsed::Nami(cli) => cli,
     };
     without_nixpkgs(&mut cli.command);
+    // (A scratch root's own files, never the real person's.)
+    if uses_files(&cli.command) && (profile::is_root() || root == std::path::Path::new("/")) {
+        bring::automatically(&root);
+    }
     // `nami adopt`: what's here from outside nami, said; an install of it, as if typed; then
     // how to take the copies from outside away.
     if let Command::Adopt { names, json, yes, why } = cli.command {
@@ -365,7 +385,7 @@ fn run(cli: Parsed) -> Result<()> {
         clean_up_mine_daily(&root);
     }
     if says_user(&cli.command) && profile::is_root() {
-        anyhow::bail!("--user is your own user.nami.yaml: run it without sudo");
+        anyhow::bail!("--user is your own user.nami: run it without sudo");
     }
     // `install --user`, `remove --user`: what's the system's is refused, with how to propose it.
     cmd::packages::only_yours(&root, &cli.command)?;
@@ -386,6 +406,7 @@ fn run(cli: Parsed) -> Result<()> {
     }
     let cli = match cli.command {
         // Arms that return here run without the daemon or the store's lock.
+        Command::Convert { file, write } => return convert::run(file, write),
         // Migrating already ran above; the installers also need nami's folder made.
         Command::Migrate { files, places } => {
             if root == std::path::Path::new("/") && profile::is_root() {
@@ -551,7 +572,7 @@ fn run(cli: Parsed) -> Result<()> {
             cmd::apply::apply(&store, &profiles, file, locked, upgrade, mode, password_stdin)?
         }
         Command::Bundle { what, out, program, mesa, desktop, level, exclude, appimage, thin, name, app_version, icon, desktop_file, update_url, publish_dir, previous, developer, sandbox, test, test_on, test_args, json, arch, .. } => cmd::bundle::bundle(&store, what, out, program, mesa, desktop, level, exclude, appimage, thin, name, app_version, icon, desktop_file, update_url, publish_dir, previous, developer, sandbox, test, test_on, test_args, json, arch.unwrap_or_else(|| crate::arch::ARCH.to_string()))?,
-        Command::Build { recipe, keep_failed } => cmd::catalog::build(&store, recipe, keep_failed)?,
+        Command::Build { recipe, keep_failed, plan, json, compare, check } => cmd::catalog::build(&store, recipe, cmd::catalog::How { keep_failed, plan, json, compare, check })?,
         Command::Recipe { command: RecipeCommand::FromDeb { what, out, release } } => cmd::catalog::recipe_from_deb(&store, what, out, release)?,
         Command::Recipe { command: RecipeCommand::FromUrl { url, version, out } } => cmd::catalog::recipe_from_source(&store, "from-url", url, version, out)?,
         Command::Recipe { command: RecipeCommand::New { folder, out } } => cmd::catalog::recipe_from_source(&store, "new", folder.display().to_string(), None, out)?,
@@ -587,7 +608,7 @@ fn run(cli: Parsed) -> Result<()> {
         Command::Diff { from, to, raw, json, .. } => cmd::generations::diff(&profiles, from, to, raw, json)?,
         Command::Rollback { generation, .. } if profiles.is_system() && nami_os::here() => return nami_os::require()?.undo(&store, &profiles, generation),
         Command::Rollback { generation, .. } => cmd::generations::rollback(&profiles, generation)?,
-        Command::SelfUpdate { .. } | Command::SelfUninstall { .. } | Command::New { .. } | Command::Report { .. } | Command::Migrate { .. } => unreachable!("handled before the store is locked"),
+        Command::SelfUpdate { .. } | Command::SelfUninstall { .. } | Command::New { .. } | Command::Report { .. } | Command::Migrate { .. } | Command::Convert { .. } => unreachable!("handled before the store is locked"),
         Command::Layers { file, update, json } => layers_command(file, update, json)?,
         Command::SystemUse { from, locked, upgrade, dry_run } => cmd::setup::system_use_command(&store, &profiles, from, locked, upgrade, dry_run)?,
         Command::SystemInit { from } => cmd::setup::system_init(&store, &profiles, from)?,
@@ -599,7 +620,7 @@ fn run(cli: Parsed) -> Result<()> {
 }
 
 
-/// --user: your own user.nami.yaml (the default without sudo).
+/// --user: your own user.nami (the default without sudo).
 /// `nixpkgs:ripgrep` is `ripgrep` from the start: nothing after this sees the prefix. An install
 /// keeps it, to write the name into the file as given; `nami try nixpkgs:cowsay` runs cowsay's
 /// own program.
@@ -630,7 +651,7 @@ mod tests {
     fn network_errors_are_for_later() {
         assert!(crate::errors::offline("fetching https://x/menu: Dns Failed: resolve dns name 'x:443'"));
         assert!(crate::errors::offline("cloning http://10.0.2.2/cfg.git: fatal: unable to access: Failed to connect to 10.0.2.2 port 80"));
-        assert!(!crate::errors::offline("user.nami.yaml:3: unknown key `pakages` (did you mean `packages`?)"));
+        assert!(!crate::errors::offline("user.nami:3: unknown key `pakages` (did you mean `packages`?)"));
     }
 
     use super::*;
@@ -677,7 +698,7 @@ mod tests {
         let (everyone, mine) = install_split(strings(&["gimp", "flathub:org.gimp.GIMP", "docker"]), true);
         assert_eq!(everyone, ["gimp", "docker"]);
         assert_eq!(mine, ["flathub:org.gimp.GIMP"]);
-        // nami-gui always goes in system.nami.yaml.
+        // nami-gui always goes in system.nami.
         let (everyone, mine) = install_split(strings(&["nami-gui", "gimp"]), false);
         assert_eq!((everyone, mine), (strings(&["nami-gui"]), strings(&["gimp"])));
         // Folder sync is each person's: their own Syncthing.
@@ -699,12 +720,12 @@ mod tests {
         let deep = dir.join("app/src/bin");
         std::fs::create_dir_all(&deep).unwrap();
         assert_eq!(check_default(&deep), None);
-        std::fs::write(dir.join("app/project.nami.yaml"), "packages:\n  - ripgrep\n").unwrap();
-        assert_eq!(check_default(&dir.join("app")), Some(PathBuf::from("project.nami.yaml")));
-        assert_eq!(check_default(&deep), Some(PathBuf::from("../../project.nami.yaml")));
+        std::fs::write(dir.join("app/project.nami"), "packages:\n  - ripgrep\n").unwrap();
+        assert_eq!(check_default(&dir.join("app")), Some(PathBuf::from("project.nami")));
+        assert_eq!(check_default(&deep), Some(PathBuf::from("../../project.nami")));
         // A computer's or a person's file is no project's.
-        std::fs::remove_file(dir.join("app/project.nami.yaml")).unwrap();
-        std::fs::write(dir.join("app/user.nami.yaml"), "packages:\n  - ripgrep\n").unwrap();
+        std::fs::remove_file(dir.join("app/project.nami")).unwrap();
+        std::fs::write(dir.join("app/user.nami"), "packages:\n  - ripgrep\n").unwrap();
         assert_eq!(check_default(&deep), None);
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -736,7 +757,7 @@ mod tests {
         let apply = |file: Option<&str>, system: bool| Command::Apply { file: file.map(std::path::PathBuf::from), locked: false, upgrade: false, dry_run: false, plan: false, plan_hash: None, try_plan: false, tried: false, password_stdin: false, json: false, system, user: false, keep: false, why: None };
         assert!(!changes_system(&apply(None, false)));
         assert!(changes_system(&apply(None, true)));
-        assert!(!changes_system(&apply(Some("/home/ada/user.nami.yaml"), false)));
+        assert!(!changes_system(&apply(Some("/home/ada/user.nami"), false)));
         assert!(changes_system(&apply(Some(&system_config().display().to_string()), false)));
         assert!(!changes_system(&Command::Rollback { generation: None, json: false, system: false, mine: false }));
         assert!(!changes_system(&Command::Rollback { generation: Some(3), json: false, system: false, mine: true }));
@@ -746,7 +767,7 @@ mod tests {
 
     #[test]
     fn apply_defaults_to_the_system_or_user_file_never_a_project() {
-        // Never ./project.nami.yaml. Sudo decides: root's is the system's, anyone else's their own.
+        // Never ./project.nami. Sudo decides: root's is the system's, anyone else's their own.
         let file = default_config();
         assert_eq!(file, if crate::profile::is_root() { system_config() } else { personal_config() }, "{}", file.display());
         assert!(file.is_absolute() || std::env::var_os("HOME").is_none());

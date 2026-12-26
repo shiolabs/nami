@@ -1,4 +1,4 @@
-//! A computer's own keys in system.nami.yaml, read on any distribution into `Config.os`.
+//! A computer's own keys in system.nami, read on any distribution into `Config.os`.
 //! namiOS makes the computer from them; elsewhere check and apply say which only work on namiOS.
 
 use std::collections::BTreeMap;
@@ -18,6 +18,8 @@ pub struct Os {
     /// file's own choice, else the first desktop's.
     #[serde(default, rename = "login-screen")]
     pub login_screen: Option<String>,
+    /// Whose computer it is, as a package it lists says (`provides: distribution:`).
+    pub distribution: Option<Distribution>,
     pub hostname: Option<String>,
     pub timezone: Option<String>,
     pub language: Option<String>,
@@ -132,6 +134,15 @@ pub struct Download {
     pub file: String,
 }
 
+/// What a distribution made with nami is called: on the boot menu, in os-release and in Settings.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Distribution {
+    pub id: String,
+    pub name: String,
+    pub homepage: Option<String>,
+}
+
 #[derive(Debug, Default, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct User {
@@ -141,6 +152,9 @@ pub struct User {
     pub password: Option<String>,
     #[serde(default)]
     pub groups: Vec<String>,
+    /// The keys they log in with from another computer: the lines of their `.pub` files.
+    #[serde(default, rename = "ssh-key", deserialize_with = "one_or_many")]
+    pub ssh_key: Vec<String>,
     /// A child: no sudo, no apps of their own, and malcontent's parental controls.
     #[serde(default)]
     pub child: bool,
@@ -149,6 +163,22 @@ pub struct User {
     /// Apps a child can't use: off their menu, and their desktop won't start them.
     #[serde(default)]
     pub without: Vec<String>,
+}
+
+/// A public key's line, as `ssh-keygen` writes it to a .pub file: its kind, the key, a comment.
+pub fn ssh_key(line: &str) -> Result<()> {
+    ensure!(!line.contains("PRIVATE KEY"), "that's the private key, which never leaves its computer: give the line of the .pub file next to it");
+    ensure!(!line.contains(['\n', '\r']), "one line, as in the .pub file (several keys are a list)");
+    let mut words = line.split_whitespace();
+    let (kind, key) = (words.next().unwrap_or_default(), words.next().unwrap_or_default());
+    let known = ["ssh-ed25519", "ssh-rsa", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "sk-ssh-ed25519@openssh.com", "sk-ecdsa-sha2-nistp256@openssh.com"];
+    ensure!(known.contains(&kind), "the line of a .pub file, like ssh-ed25519 AAAA... ada@laptop");
+    // (The key says its kind again, in front: one cut short or of another kind isn't one.)
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(key).map_err(|_| anyhow!("the key after {kind} isn't whole"))?;
+    let said = bytes.get(..4).map(|n| u32::from_be_bytes([n[0], n[1], n[2], n[3]]) as usize).and_then(|n| bytes.get(4..4 + n));
+    ensure!(said == Some(kind.as_bytes()) && bytes.len() > 4 + kind.len() + 32, "the key after {kind} isn't whole");
+    Ok(())
 }
 
 /// `07:00-20:00` as seconds after midnight; the end may be 24:00.
@@ -178,7 +208,13 @@ pub(crate) fn one_or_many<'de, D: Deserializer<'de>>(d: D) -> std::result::Resul
 
 /// The desktops of the computer loaded last; none means a text console, like a server.
 pub fn desktops() -> Vec<String> {
-    crate::config::folder_desktops()
+    let mut out = crate::config::folder_desktops();
+    for d in super::provides::providers("desktop").into_iter().flat_map(|(n, s)| [n, s]) {
+        if !out.contains(&d) {
+            out.push(d);
+        }
+    }
+    out
 }
 
 /// The group of the computer's children, whom the parental controls' login rules cover.
@@ -190,7 +226,7 @@ pub fn check(os: &Os) -> Vec<String> {
         let known = desktops();
         if !known.contains(d) {
             let hint = if known.is_empty() { String::new() } else { format!(": listed here: {}", known.join(", ")) };
-            out.push(format!("os.desktop: no desktop {d} (a desktop is a package folder you list that lists a login screen, gdm or namios-greeter{hint})"));
+            out.push(format!("os.desktop: no desktop {d} (a desktop is a package that provides one, `desktop` in `provides`, or lists a login screen, gdm or namios-greeter{hint})"));
         }
     }
     for (g, who) in &os.groups {
@@ -209,6 +245,11 @@ pub fn check(os: &Os) -> Vec<String> {
             && !p.starts_with('$') {
                 out.push(format!("os.users.{name}.password: give the hash (`mkpasswd`), never the password itself; or leave it out and `nami usb` asks"));
             }
+        for k in &u.ssh_key {
+            if let Err(e) = ssh_key(k) {
+                out.push(format!("os.users.{name}.ssh-key: {e}"));
+            }
+        }
         if u.child && u.admin {
             out.push(format!("os.users.{name}: a child can't be an admin too (child: true or admin: true)"));
         }
@@ -222,7 +263,7 @@ pub fn check(os: &Os) -> Vec<String> {
         for g in &u.groups {
             let ok = g.chars().next().is_some_and(|c| c.is_ascii_lowercase() || c == '_') && g.len() <= 32 && g.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-');
             if !ok || g == "wheel" || g == CHILDREN {
-                out.push(format!("os.users.{name}.groups: {g}: a group's name, lowercase letters, digits, - and _ (`admin: true` for wheel, `child: true` for children)"));
+                out.push(format!("os.users.{name}.groups: {g}: a group's name, lowercase letters, digits, - and _ (`admin true` for wheel, `child true` for children)"));
             }
         }
     }
@@ -281,10 +322,10 @@ pub(crate) mod tests {
     #[test]
     fn desktops_are_the_packages_with_a_login_screen() {
         crate::config::load_text(&listing("packages: [niri, htop]\n"), "t", Path::new(".")).unwrap();
-        assert_eq!(desktops(), ["niri"]);
+        assert_eq!(desktops(), ["niri-desktop", "niri"], "niri listed alone is the small desktop on it");
         let os = Os { desktop: vec!["xfce".into(), "mate".into()], ..Default::default() };
         let errs = check(&os);
-        assert!(errs[0].contains("no desktop xfce") && errs[1].contains("listed here: niri"), "{errs:?}");
+        assert!(errs[0].contains("no desktop xfce") && errs[1].contains("listed here: niri-desktop, niri"), "{errs:?}");
     }
 
     #[test]
@@ -295,7 +336,7 @@ pub(crate) mod tests {
         // namios lists niri, which brings GDM, and namiOS's own login screen, greetd, which is nearer and wins.
         let c = crate::config::load_text(&listing("packages: [namios]\n"), "t", Path::new(".")).unwrap();
         let os = c.os.unwrap();
-        assert_eq!(desktops(), ["niri"]);
+        assert_eq!(desktops(), ["namios-desktop", "niri"], "by its session, or the package that provides it");
         assert_eq!(os.desktop, ["niri"]);
         assert_eq!(os.login_screen.as_deref(), Some("greetd"));
         // niri's unused GDM is left out, with the GNOME shell it brings.
@@ -307,7 +348,7 @@ pub(crate) mod tests {
     /// Someone's own desktop next to namiOS's: `desk`, with GDM, in `dir`.
     pub(crate) fn a_desk(dir: &Path) {
         std::fs::create_dir_all(dir.join("desk")).unwrap();
-        std::fs::write(dir.join("desk/package.nami.yaml"), listing("packages: [base, gdm, foot]\n")).unwrap();
+        std::fs::write(dir.join("desk/package.nami"), listing("packages: [base, gdm, foot]\n")).unwrap();
     }
 
     #[test]
@@ -344,7 +385,25 @@ pub(crate) mod tests {
         assert!(check(&os("users: { ada: { hours: 07:00-20:00 } }"))[0].contains("ada.hours: limits are for a child"));
         assert!(check(&os("users: { ada: { without: [steam] } }"))[0].contains("ada.without"));
         assert!(check(&os("users: { ada: { child: true, hours: 7-20 } }"))[0].contains("like 07:00-20:00"));
-        assert!(check(&os("users: { ada: { groups: [children] } }"))[0].contains("child: true"));
+        assert!(check(&os("users: { ada: { groups: [children] } }"))[0].contains("child true"));
+    }
+
+    #[test]
+    fn an_ssh_key_is_a_whole_public_one() {
+        let good = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJq8Zq1r0m3v5x7z9B1D3F5H7J9L1N3P5R7T9V1X3Z5b ada@laptop";
+        assert!(ssh_key(good).is_ok(), "{:?}", ssh_key(good));
+        for (bad, why) in [
+            (concat!("-----BEGIN OPENSSH PRIV", "ATE KEY-----"), "never leaves its computer"),
+            ("AAAAC3NzaC1lZDI1NTE5AAAAIJq8Zq1r0m3v5x7z9B1D3F5H7J9L1N3P5R7T9V1X3Z5b", "a .pub file"),
+            ("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJq8Zq1r0m3v", "isn't whole"),
+            ("ssh-rsa AAAAC3NzaC1lZDI1NTE5AAAAIJq8Zq1r0m3v5x7z9B1D3F5H7J9L1N3P5R7T9V1X3Z5b", "isn't whole"),
+            ("ssh-ed25519 AAAA\nssh-ed25519 BBBB", "one line"),
+        ] {
+            assert!(ssh_key(bad).unwrap_err().to_string().contains(why), "{bad}");
+        }
+        let os = |y: &str| serde_yaml::from_str::<Os>(y).unwrap();
+        assert!(check(&os(&format!("users: {{ ada: {{ admin: true, ssh-key: {good} }} }}"))).is_empty());
+        assert!(check(&os("users: { ada: { ssh-key: [nope] } }"))[0].contains("ada.ssh-key"));
     }
 
     #[test]

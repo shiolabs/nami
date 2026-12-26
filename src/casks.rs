@@ -12,7 +12,7 @@
 //! Gatekeeper accepts its apps as notarized by Apple. `cask:owner/tap/token` is a cask from
 //! someone's tap (tap.rs); one nami can't read as data is installed by running its file, as
 //! Homebrew does, once someone said yes to that file (ruby.rs). On Linux, cask entries are left
-//! out so one user.nami.yaml does for both.
+//! out so one user.nami does for both.
 
 pub mod brewfile;
 pub mod on_linux;

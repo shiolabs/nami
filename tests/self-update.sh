@@ -4,7 +4,7 @@
 # for root and for an admin (through the daemon). Its notes (what's new) come
 # with the check only as the signed sums have them. The daily update's timer
 # (no systemd here: its files) comes with the install, goes and comes back
-# with system.nami's `updates:`, and comes to a computer that had none as it
+# with system.nami's `updates`, and comes to a computer that had none as it
 # updates. A package of the computer's own (/etc/nami/packages), changed, is
 # built anew by `nami install` of it and by `nami apply`; and the update brings
 # nami's window (nami-gui) at the version that goes with it (from namios.dev).

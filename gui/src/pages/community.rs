@@ -57,7 +57,7 @@ pub fn trust_line(listed: bool) -> &'static str {
     if listed { "Not reviewed by nami. nami builds and tests every community package automatically." } else { "Not in the community list: nami hasn't tested or reviewed it." }
 }
 
-/// Whether installing it goes into system.nami.yaml.
+/// Whether installing it goes into system.nami.
 fn for_system(g: &Shell, t: &Target) -> bool {
     t.file.is_some() && t.file == g.file(true)
 }
@@ -512,7 +512,7 @@ fn asking_overlay(g: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
             card = card.child(div().pt(px(8.)).text_size(px(text::META)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(color::muted())).child("EFFECTS"));
             card = card.child(effect_rows(lines));
             if matches!(&a.shown, Some(Ok(s)) if s.as_root) {
-                card = card.child(div().pt(px(2.)).text_size(px(text::META)).text_color(rgb(color::muted())).child("It goes into system.nami.yaml, for everyone on this computer."));
+                card = card.child(div().pt(px(2.)).text_size(px(text::META)).text_color(rgb(color::muted())).child("It goes into system.nami, for everyone on this computer."));
             }
         }
     }
@@ -593,11 +593,11 @@ fn removing_overlay(g: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
 /// Lines shown of a package file before Show All.
 pub const SHOWN_LINES: usize = 20;
 
-/// Its files in the order people read them: package.nami.yaml, checks.nami.yaml, the rest.
+/// Its files in the order people read them: package.nami, checks.nami, the rest.
 pub fn ordered(files: &std::collections::BTreeMap<String, String>) -> Vec<(String, String)> {
     let rank = |n: &str| match n {
-        "package.nami.yaml" => 0,
-        "checks.nami.yaml" => 1,
+        "package.nami" => 0,
+        "checks.nami" => 1,
         _ => 2,
     };
     let mut all: Vec<(String, String)> = files.iter().map(|(n, t)| (n.clone(), t.clone())).collect();
@@ -624,9 +624,10 @@ fn code(name: &str, text: &str, all: bool) -> (Div, usize) {
     let total = text.trim_end_matches('\n').lines().count();
     // Room for the widest number, and space either side of it.
     let width = (total.max(1).ilog10() as f32 + 1.) * 8. + 24.;
+    let mut tones = crate::editor::lang::Colours::of(text);
     let rows = lines.into_iter().enumerate().map(|(i, l)| {
         let mut at = 0;
-        let colours: Vec<_> = crate::editor::runs(l, base.clone())
+        let colours: Vec<_> = crate::editor::runs(&mut tones, l, base.clone())
             .into_iter()
             .map(|r| {
                 let range = at..at + r.len;
@@ -653,7 +654,7 @@ fn code(name: &str, text: &str, all: bool) -> (Div, usize) {
     (block, more)
 }
 
-/// The Package File box: package.nami.yaml (and checks.nami.yaml) at the tested commit.
+/// The Package File box: package.nami (and checks.nami) at the tested commit.
 fn package_files(g: &Shell, c: &CommunityInfo, own: &std::collections::BTreeMap<String, String>, left_out: &[String], cx: &mut Context<Shell>) -> Div {
     use crate::ui::{link, quiet, sheet};
     let all = g.explore.file_all;
@@ -724,7 +725,7 @@ pub fn effects_box(g: &Shell, f: &Found, narrow: bool) -> Option<Div> {
     )
 }
 
-/// Make a copy to change: `nami package fork`, then where the copy is. In system.nami.yaml, an
+/// Make a copy to change: `nami package fork`, then where the copy is. In system.nami, an
 /// admin's password first, as for any change there.
 fn copy(g: &mut Shell, attr: &str, system: bool, cx: &mut Context<Shell>) {
     let run = {
@@ -758,7 +759,7 @@ pub fn copied_line(folder: &str, file: &str) -> String {
 /// The Copies box: what it's a copy of, how many copies there are, and a copy of your own.
 fn copies(g: &Shell, f: &Found, system: bool, cx: &mut Context<Shell>) -> Div {
     use crate::ui::{grey, quiet, sheet};
-    let file = if system { "system.nami.yaml" } else { "user.nami.yaml" };
+    let file = if system { "system.nami" } else { "user.nami" };
     let c = f.community.clone().unwrap_or_default();
     let mut out = sheet().min_w_0().p(px(18.)).flex().flex_col().gap(px(12.)).child(div().text_size(px(text::SECTION)).font_weight(FontWeight::SEMIBOLD).child("Copies"));
     let mut lines = Vec::new();
@@ -936,9 +937,9 @@ mod tests {
 
     #[test]
     fn its_files_come_package_first_and_long_ones_are_cut() {
-        let files: std::collections::BTreeMap<String, String> = [("checks.nami.yaml", "a"), ("extra.patch", "b"), ("package.nami.yaml", "c")].into_iter().map(|(n, t)| (n.to_string(), t.to_string())).collect();
+        let files: std::collections::BTreeMap<String, String> = [("checks.nami", "a"), ("extra.patch", "b"), ("package.nami", "c")].into_iter().map(|(n, t)| (n.to_string(), t.to_string())).collect();
         let names: Vec<String> = ordered(&files).into_iter().map(|(n, _)| n).collect();
-        assert_eq!(names, ["package.nami.yaml", "checks.nami.yaml", "extra.patch"]);
+        assert_eq!(names, ["package.nami", "checks.nami", "extra.patch"]);
         let long: String = (1..=40).map(|i| format!("line{i}\n")).collect();
         let (shown, more) = lines_shown(&long, false);
         assert_eq!((shown.len(), more, shown[0]), (SHOWN_LINES, 20, "line1"));
@@ -950,7 +951,7 @@ mod tests {
 
     #[test]
     fn the_copy_says_where_it_is() {
-        assert!(copied_line("~/.config/nami/packages/fzf", "user.nami.yaml").starts_with("Your copy is in ~/.config/nami/packages/fzf. user.nami.yaml now uses it"));
+        assert!(copied_line("~/.config/nami/packages/fzf", "user.nami").starts_with("Your copy is in ~/.config/nami/packages/fzf. user.nami now uses it"));
         assert_eq!(and_list(&["a".into(), "b".into(), "c".into()]), "a, b and c");
     }
 }

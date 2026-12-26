@@ -1,0 +1,6 @@
+// upower: the battery, for the top bar and Settings.
+package upower {
+	services {
+		upower.service
+	}
+}

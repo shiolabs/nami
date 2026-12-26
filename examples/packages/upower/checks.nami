@@ -1,0 +1,5 @@
+// How to tell upower works, on a computer nami made (tests/usb.sh runs these).
+test "the battery, for the top bar (upower)" {
+	command "upower -e"
+	expect "DisplayDevice"
+}

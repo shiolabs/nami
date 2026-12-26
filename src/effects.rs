@@ -47,7 +47,7 @@ const SAID_BY_OTHERS: &[&str] = &["services", "files", "shell", "groups"];
 /// Not setup: what it is, and nami's own bookkeeping.
 const NOT_SETUP: &[&str] = &["name", "format", crate::build::FORKED_FROM];
 
-/// Where its setup goes: everyone's (system.nami.yaml) or one person's.
+/// Where its setup goes: everyone's (system.nami) or one person's.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Scope {
     System,
@@ -340,6 +340,31 @@ pub fn of_catalog(name: &str) -> Vec<Effect> {
     of_text(text, Scope::System, crate::index::MAC).into_iter().filter(|e| !matches!(e, Effect::Build { .. } | Effect::Download { .. })).collect()
 }
 
+/// What the setup nami has for nixpkgs' `name` does to a namiOS computer.
+#[allow(dead_code)] // (namiOS's part of nami asks.)
+fn of_setup(name: &str) -> Vec<Effect> {
+    let Some(text) = crate::new::package_text(name).filter(|_| crate::new::sets_up(name)) else { return Vec::new() };
+    of_text(text, Scope::System, false).into_iter().filter(|e| !matches!(e, Effect::Build { .. } | Effect::Download { .. })).collect()
+}
+
+/// What comes with the programs `added` to a namiOS computer by the system file `text`, a line each:
+/// `docker: systemd system unit docker.socket ...`. Nothing for one it has without its setup.
+#[allow(dead_code)] // (namiOS's part of nami asks.)
+pub fn set_up(text: &str, added: &[String]) -> Vec<String> {
+    if !crate::lang::is(text) {
+        return Vec::new();
+    }
+    let file: Value = crate::lang::read(text).unwrap_or(Value::Null);
+    let alone = |n: &str| {
+        let it = format!("{}{n}", crate::index::NIXPKGS);
+        file.get("packages").and_then(Value::as_sequence).into_iter().flatten().any(|p| p.as_str().or_else(|| p.as_mapping()?.keys().next()?.as_str()) == Some(&it))
+    };
+    let mut names: Vec<&String> = added.iter().filter(|n| crate::new::sets_up(n) && !alone(n)).collect();
+    names.sort();
+    names.dedup();
+    names.into_iter().flat_map(|n| of_setup(n).into_iter().map(move |e| format!("{n}: {}", line(&e)))).collect()
+}
+
 /// Each catalog item's effects, here.
 pub fn add_to(items: &mut [crate::query::Item]) {
     for i in items.iter_mut().filter(|i| i.source.is_none() && i.effects.is_empty()) {
@@ -394,6 +419,17 @@ mod tests {
 
     fn lines(text: &str, scope: Scope, mac: bool) -> Vec<String> {
         of_text(text, scope, mac).iter().map(line).collect()
+    }
+
+    #[test]
+    fn a_programs_setup_is_said_as_its_added() {
+        crate::lang::ours_are(crate::new::is_package, crate::new::sets_up, crate::new::in_nixpkgs);
+        let text = "from nixpkgs import {\n\tdocker\n\tfirefox\n}\n\nsystem x {\n\tpackages {\n\t\tdocker\n\t\tfirefox\n\t}\n}\n";
+        let added = ["docker".to_string(), "firefox".to_string()];
+        let said = set_up(text, &added);
+        assert!(!said.is_empty() && said.iter().all(|l| l.starts_with("docker: ")) && said.iter().any(|l| l.contains("docker.socket")), "{said:?}");
+        assert!(set_up(&text.replace("\t\tdocker\n", "\t\tdocker {\n\t\t\texclude setup\n\t\t}\n"), &added).is_empty());
+        assert!(set_up(text, &["firefox".into()]).is_empty());
     }
 
     #[test]

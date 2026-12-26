@@ -173,18 +173,18 @@ mod tests {
     #[test]
     fn the_document_in_words() {
         let v = json!({
-            "system": { "file": "/etc/nami/system.nami.yaml", "pending": false, "change": 14, "made": 1000, "packages": [{}, {}],
+            "system": { "file": "/etc/nami/system.nami", "pending": false, "change": 14, "made": 1000, "packages": [{}, {}],
                         "services": [{ "unit": "a.service", "state": "active" }, { "unit": "b.service", "state": "failed" }],
                         "files": [{ "path": "/etc/hosts", "changed": true }, { "path": "/etc/motd", "changed": false }] },
-            "user": { "file": "/home/ada/.config/nami/user.nami.yaml", "pending": true, "change": 3, "made": 1000 + 86400 * 2, "by": { "agent": "claude-code" },
+            "user": { "file": "/home/ada/.config/nami/user.nami", "pending": true, "change": 3, "made": 1000 + 86400 * 2, "by": { "agent": "claude-code" },
                       "packages": [{}], "services": [], "files": [] },
             "outside": [{ "name": "htop", "by": "apt", "entries": ["htop"] }, { "name": "thing", "by": "apt", "entries": [] }],
         });
         let said = in_words(&v, 1000 + 86400 * 3);
         assert_eq!(
             said,
-            "System · /etc/nami/system.nami.yaml · change 14, 3 days ago\n  2 packages · 2 services (1 failed) · 2 files (1 changed by hand)\n\
-             Yours · /home/ada/.config/nami/user.nami.yaml · change 3, yesterday · by claude-code\n  1 package\n  ⚠ The file has changes not applied yet\n\
+            "System · /etc/nami/system.nami · change 14, 3 days ago\n  2 packages · 2 services (1 failed) · 2 files (1 changed by hand)\n\
+             Yours · /home/ada/.config/nami/user.nami · change 3, yesterday · by claude-code\n  1 package\n  ⚠ The file has changes not applied yet\n\
              From outside nami · 2 programs\n  htop · apt · nami has it: htop\n  thing · apt · not in nami's sources\n  nami adopt installs them with nami and lists them in your file\n\
              All of it as data: nami state --json\n"
         );

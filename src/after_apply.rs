@@ -152,7 +152,7 @@ pub fn check(profiles: &Profiles, before: Option<u64>, after: Option<u64>) -> Re
     }
     profiles.switch_back(back)?;
     forget();
-    let file = if profiles.is_system() { "system.nami.yaml" } else { "your file" };
+    let file = if profiles.is_system() { "system.nami" } else { "your file" };
     Err(anyhow::Error::new(Coded {
         code: Code::Failed,
         message: format!("{what} after change {after}, so nami went back to change {back}; {file} is as you wrote it"),

@@ -75,14 +75,27 @@ mkdir -p "$P" "$W/other"
 procs() { awk '{ print $1, $4 }' .nami/*.pid | tr "\n" " "; }
 # Ports of their own: the host may have a postgres or redis of its own.
 # Their files copied in from nami's examples, as a project of yours does.
-copy_services() { mkdir -p "$1/services" && cp examples/services/postgres.nami.yaml examples/services/redis.nami.yaml "$1/services/"; }
+copy_services() { mkdir -p "$1/services" && cp examples/services/postgres.nami examples/services/redis.nami "$1/services/"; }
 (cd "$REPO" && copy_services "$P")
 cat > "$P/project.nami" <<'EOF'
-services:
-  - ./services/postgres.nami.yaml: { port: 15432 }
-  - ./services/redis.nami.yaml: { port: 16379 }
-tasks:
-  one: psql -tAc 'select 1'
+from ./services import {
+	postgres
+	redis
+}
+
+project shop {
+	services {
+		postgres {
+			port 15432
+		}
+		redis {
+			port 16379
+		}
+	}
+	tasks {
+		one "psql -tAc 'select 1'"
+	}
+}
 EOF
 cd "$P"
 
@@ -124,28 +137,42 @@ check "and leaves nothing running" "for g in $fgpgids; do ps -eo pgid= | grep -q
 
 echo "== a taken port"
 cat > "$W/other/project.nami" <<'EOF'
-services:
-  - web: { run: sleep 600, port: 15433 }
+project other {
+	services {
+		web {
+			run "sleep 600"
+			port 15433
+		}
+	}
+}
 EOF
 python3 -I -c 'import socket,time; s=socket.socket(); s.bind(("127.0.0.1",15433)); s.listen(); time.sleep(30)' &
 taken=$!
 timeout 10 sh -c "until python3 -I -c 'import socket; socket.create_connection((\"127.0.0.1\",15433))' 2>/dev/null; do sleep 0.2; done"
-check "says which service, which port, how to change it" "! $U up -d --project '$W/other' >'$W/o' 2>&1 && cat '$W/o' && grep -q 'web can.t start: port 15433 is already in use' '$W/o' && grep -q 'web: { port: 15434 }' '$W/o'"
+check "says which service, which port, how to change it" "! $U up -d --project '$W/other' >'$W/o' 2>&1 && cat '$W/o' && grep -q 'web can.t start: port 15433 is already in use' '$W/o' && grep -q 'port:* 15434' '$W/o'"
 kill $taken 2>/dev/null || true
 
 echo "== a service that crashes is restarted"
 C=$W/crash
 mkdir -p "$C"
 cat > "$C/project.nami" <<'EOF'
-services:
-  - crashy: { run: "echo up; sleep 1; exit 3" }
-  - once: { run: "sleep 1; exit 3", restart: no }
+project crash {
+	services {
+		crashy {
+			run "echo up; sleep 1; exit 3"
+		}
+		once {
+			run "sleep 1; exit 3"
+			restart "no"
+		}
+	}
+}
 EOF
 cd "$C"
 check "nami up -d" "$U up -d"
 check "restarted, after 1s, then 2s; nami logs shows it" "timeout 20 sh -c 'until grep -q \"restarting in 2s\" .nami/crashy.log; do sleep 0.3; done' && timeout 3 $U logs crashy | grep -q 'ended (exit status: 3); restarting in 1s'"
 check "nami project services: its state, how often it was restarted" "$U project services | grep -Eq '^crashy +(running|restarting|starting) .*restarted [0-9]+ times'"
-check "restart: no: it ends, and it failed" "timeout 10 sh -c 'until $U project services | grep -Eq \"^once +failed\"; do sleep 0.3; done'"
+check "restart \"no\": it ends, and it failed" "timeout 10 sh -c 'until $U project services | grep -Eq \"^once +failed\"; do sleep 0.3; done'"
 cgroups=$(procs)
 check "nami down stops it (between restarts too), nothing left" "$U down && for g in $cgroups; do ps -eo pgid= | grep -qw \$g && exit 1; done; ! ls .nami/*.pid"
 "$U" up >"$W/fg2.log" 2>&1 &
@@ -160,8 +187,15 @@ D=$W/deep/a-folder-with-a-rather-long-name/and-another-one-inside-it/the-project
 mkdir -p "$D"
 (cd "$REPO" && copy_services "$D")
 cat > "$D/project.nami" <<'EOF'
-services:
-  - ./services/postgres.nami.yaml: { port: 15434 }
+from ./services import postgres
+
+project shop {
+	services {
+		postgres {
+			port 15434
+		}
+	}
+}
 EOF
 cd "$D"
 check "its socket goes somewhere short, and PGHOST says where" "$U env | grep '^export PGHOST=' | grep -v '$D' | grep -q /nami"
@@ -173,8 +207,15 @@ A=$W/asroot
 mkdir -p "$A"
 (cd "$REPO" && copy_services "$A")
 cat > "$A/project.nami" <<'EOF'
-services:
-  - ./services/postgres.nami.yaml: { port: 15435 }
+from ./services import postgres
+
+project shop {
+	services {
+		postgres {
+			port 15435
+		}
+	}
+}
 EOF
 cd "$A"
 check "nami up -d as root" "$RT up -d"
@@ -186,12 +227,19 @@ echo "== a slow start"
 S=$W/slow
 mkdir -p "$S"
 cat > "$S/project.nami" <<'EOF'
-services:
-  - slow: { run: "sleep 4; touch {state}/up; exec sleep 600", ready: "test -f {state}/up", ready-timeout: 1 }
+project slow {
+	services {
+		slow {
+			run "sleep 4; touch {state}/up; exec sleep 600"
+			ready "test -f {state}/up"
+			ready-timeout 1
+		}
+	}
+}
 EOF
 cd "$S"
-check "not ready by its ready-timeout: says how to wait longer, stops it" "! $U up -d >'$W/o' 2>&1 && grep -q \"slow isn't ready after 1s\" '$W/o' && grep -q 'ready-timeout: 4' '$W/o' && ! ls .nami/*.pid"
-sed -i 's/ready-timeout: 1/ready-timeout: 30/' project.nami
+check "not ready by its ready-timeout: says how to wait longer, stops it" "! $U up -d >'$W/o' 2>&1 && grep -q \"slow isn't ready after 1s\" '$W/o' && grep -q 'ready-timeout:* 4' '$W/o' && ! ls .nami/*.pid"
+sed -i 's/ready-timeout 1$/ready-timeout 30/' project.nami
 check "with a longer one, it waits" "$U up -d && $U project services | grep -q '^slow  running'"
 check "nami down" "$U down 2>&1 | grep -q 'slow: stopped'"
 

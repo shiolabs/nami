@@ -103,7 +103,7 @@ pub(crate) fn home_command(store: &Store, profiles: &Profiles, command: HomeComm
             let mut ops = Vec::new();
             for d in todo {
                 let (at, entry) = drift::spec_entry(&spec, &d.file)
-                    .with_context(|| format!("{} doesn't set ~/{} (in files:, or under a package)", file.display(), d.file))?;
+                    .with_context(|| format!("{} doesn't set ~/{} (in `files`, or under a package)", file.display(), d.file))?;
                 let wrapped = entry.as_mapping().is_some_and(|m| m.contains_key("content"));
                 if d.whole {
                     let text = std::fs::read_to_string(home_dir.join(&d.file))?;

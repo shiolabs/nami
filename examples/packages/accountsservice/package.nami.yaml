@@ -1,3 +1,0 @@
-# accountsservice: the people on the computer, for the login screen and Settings.
-services:
-  - accounts-daemon.service

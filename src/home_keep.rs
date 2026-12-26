@@ -476,7 +476,7 @@ mod tests {
     fn adopting_files_and_folders() {
         let home = tmp("adopt");
         let (generation, base) = (home.join("gen"), home.join(".config/nami"));
-        let file = base.join("user.nami.yaml");
+        let file = base.join("user.nami");
         write(&file, "packages:\n  - zed-editor\n");
         write(&home.join(".config/zed/settings.json"), "{ \"vim_mode\": true }\n");
         write(&home.join(".gitconfig"), "[user]\n\tname = Ada\n");
@@ -510,7 +510,7 @@ mod tests {
     fn source_lines_move_into_home() {
         let home = tmp("move");
         let base = home.join(".config/nami");
-        let file = base.join("user.nami.yaml");
+        let file = base.join("user.nami");
         let text = "packages:\n  - jq\n  - zed-editor:\n      ~/.config/zed/settings.json:\n        source: ./files/zed/settings.json\nfiles:\n  ~/.vimrc:\n    source: ./files/vimrc\n  ~/.config/nvim:\n    source: ./dotfiles/nvim\n  ~/.inputrc: |\n    set editing-mode vi\n";
         write(&file, text);
         write(&base.join("files/zed/settings.json"), "{}\n");
@@ -532,7 +532,7 @@ mod tests {
     fn adopting_a_file_nami_wrote_from_settings_in_a_group() {
         let home = tmp("adopt-group");
         let (generation, base) = (home.join("gen"), home.join(".config/nami"));
-        let file = base.join("user.nami.yaml");
+        let file = base.join("user.nami");
         // The earlier way: settings under the package, nami's link to the file it wrote.
         write(&generation.join(".config/zed/settings.json"), "{ \"vim_mode\": true }\n");
         std::fs::create_dir_all(home.join(".config/zed")).unwrap();
@@ -559,7 +559,7 @@ mod tests {
     fn source_lines_in_a_group_move_into_home() {
         let home = tmp("move-group");
         let base = home.join(".config/nami");
-        let file = base.join("user.nami.yaml");
+        let file = base.join("user.nami");
         // fish has only what moves; zed-editor keeps its other setup.
         let text = "packages:\n  - cask:\n      - ghostty\n  - nixpkgs:\n      - ripgrep\n      # my shell\n      - fish:  # mine\n          ~/.config/fish/config.fish:\n            source: ./files/config.fish\n      - zed-editor:\n          ~/.config/zed/keymap.json:\n            source: ./files/keymap.json\n          version: '0.150'\n";
         write(&file, text);
@@ -614,7 +614,7 @@ mod tests {
     fn a_programs_file_is_kept_as_it_writes_one() {
         let home = tmp("auto");
         let base = home.join(".config/nami");
-        let file = base.join("user.nami.yaml");
+        let file = base.join("user.nami");
         write(&file, "packages:\n  - helix\n  - jq\n");
         write(&home.join(".config/helix/config.toml"), "theme = \"onedark\"\n");
         write(&home.join(".config/zed/settings.json"), "{}\n");

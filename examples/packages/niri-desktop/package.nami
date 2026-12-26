@@ -1,0 +1,55 @@
+// A small desktop on niri: the login screen, files, a browser, the keyring, X11 apps and the
+// portal around it, with niri's own keys. Its bar and launcher are yours to add. (namiOS's desktop
+// is niri with all of that: namios-desktop.)
+from nami import {
+	niri
+	graphical-base
+	nami-gui
+	update-notify
+}
+from nixpkgs import {
+	gdm
+	gnome-keyring
+	nautilus
+	gcr_4
+	xwayland-satellite
+	xdg-desktop-portal-gnome
+	networkmanager-openvpn
+	brightnessctl
+	firefox
+	swaylock
+}
+
+package niri-desktop {
+	provides desktop {
+		session "niri"
+		lock-command "swaylock"
+	}
+	packages {
+		niri
+		graphical-base
+		gdm
+		// nami's window: apps, people, settings, history, making a USB drive.
+		nami-gui
+		update-notify
+		// Files, and the keyring (GNOME's).
+		nautilus
+		gnome-keyring
+		gcr_4
+		xwayland-satellite
+		xdg-desktop-portal-gnome
+		// VPN connections (OpenVPN's, in Settings' VPN).
+		networkmanager-openvpn
+		brightnessctl
+		firefox
+		// What niri's own keys lock the screen with.
+		swaylock
+	}
+	authentication {
+		// The password, and nothing else.
+		swaylock `
+			auth required /run/current-system/sw/lib/security/pam_unix.so
+			account required /run/current-system/sw/lib/security/pam_unix.so
+			`
+	}
+}

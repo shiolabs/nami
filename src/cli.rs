@@ -49,17 +49,17 @@ pub(crate) enum Command {
     /// Start from one of nami's examples: a computer, a project, or a service (no name: list them)
     ///
     /// The example's files become yours: `nami new laptop --from namios`
-    /// writes laptop/system.nami.yaml and copies namios with every package it
+    /// writes laptop/system.nami and copies namios with every package it
     /// lists into ../packages (what's there is kept); `nami new shop
-    /// --from node` writes shop/project.nami.yaml; `nami new shop --from postgres`
-    /// shop/services/postgres.nami.yaml.
+    /// --from node` writes shop/project.nami; `nami new shop --from postgres`
+    /// shop/services/postgres.nami.
     New {
         /// The folder: a computer's (named after it), or a project's (default: here)
         folder: Option<PathBuf>,
         /// The example
         #[arg(long)]
         from: Option<String>,
-        /// Replace a project.nami.yaml or service file that's there
+        /// Replace a project.nami or service file that's there
         #[arg(long)]
         force: bool,
         /// The examples as JSON (no --from), for nami-gui
@@ -68,18 +68,18 @@ pub(crate) enum Command {
     },
     /// Make this computer match its nami file
     ///
-    /// Make your apps and settings match your user.nami.yaml; with sudo, system.nami.yaml, /etc/nami/system.nami.yaml; or the one named
+    /// Make your apps and settings match your user.nami; with sudo, system.nami, /etc/nami/system.nami; or the one named
     ///
-    /// Default: your user.nami.yaml, ~/.config/nami/user.nami.yaml (or your config repo's). As root (`sudo nami apply`) or
+    /// Default: your user.nami, ~/.config/nami/user.nami (or your config repo's). As root (`sudo nami apply`) or
     /// with --system, the system's. Never a file in the current folder by itself. Any other file by its path
-    /// (`nami apply ./user.nami.yaml` in a dotfiles repo); a project's project.nami.yaml is
+    /// (`nami apply ./user.nami` in a dotfiles repo); a project's project.nami is
     /// for `nami shell` and `nami run`. Keeps the versions in nami.lock; only
     /// new packages are resolved.
     ///
     /// Or a config repo (github:owner/repo[@branch], or any git URL[@branch]):
     /// set this computer up from it in one step. It's cloned into
     /// ~/.config/nami (what was there is moved aside) and its nami file
-    /// applied; the system.nami.yaml in this computer's folder (named after it), if any, becomes system.nami.yaml
+    /// applied; the system.nami in this computer's folder (named after it), if any, becomes system.nami
     /// (admins). Run it again to pull and apply what changed.
     Apply {
         /// A nami file, or a config repo to set up from
@@ -112,10 +112,10 @@ pub(crate) enum Command {
         /// Print JSON: with --plan, the plan; with --try, each check's outcome; with --dry-run, what would change; else {"ok": true} once it's done. An error is {"error": {...}}
         #[arg(long)]
         json: bool,
-        /// The system's file, system.nami.yaml, as `sudo nami apply` (for programs with no terminal for sudo; admins)
+        /// The system's file, system.nami, as `sudo nami apply` (for programs with no terminal for sudo; admins)
         #[arg(long = "system", alias = "computer", conflicts_with = "file")]
         system: bool,
-        /// Your own file, user.nami.yaml (the default without sudo)
+        /// Your own file, user.nami (the default without sudo)
         #[arg(long, conflicts_with_all = ["file", "system"])]
         user: bool,
         /// Keep the change even if a service it starts fails or the network goes (without it, nami goes back to the change before)
@@ -134,7 +134,7 @@ pub(crate) enum Command {
     /// commit of its branch or tag. Nothing else moves a pin: not the
     /// computer's automatic updates (a project's: `nami shell --upgrade` too).
     Layers {
-        /// The nami file, or a project's folder (default: the project you're in; else system.nami.yaml for admins, your user.nami.yaml for others)
+        /// The nami file, or a project's folder (default: the project you're in; else system.nami for admins, your user.nami for others)
         file: Option<PathBuf>,
         /// Move the pins to the newest commits, and say what moved
         #[arg(long)]
@@ -162,12 +162,12 @@ pub(crate) enum Command {
     /// The whole computer in one file: the system file merged with all it
     /// includes, each line saying which file it came from
     ///
-    /// `--flat` prints it as YAML, each value's line ending in `# <file>`
-    /// (system.nami.yaml, ../packages/niri/package.nami.yaml, a repo's layer
+    /// `--flat` prints it, each value's line ending in `// <file>`
+    /// (system.nami, ../packages/niri/package.nami, a repo's layer
     /// at its commit). Secrets
     /// stay sealed. On namiOS it's also in /etc/nami/computer.flat.nami, for root and the admins.
     Show {
-        /// The system file, or a computer's folder, or a config repo's (its only computer) (default: /etc/nami/system.nami.yaml)
+        /// The system file, or a computer's folder, or a config repo's (its only computer) (default: /etc/nami/system.nami)
         file: Option<String>,
         #[arg(long, required_unless_present = "json")]
         flat: bool,
@@ -188,7 +188,7 @@ pub(crate) enum Command {
     },
     /// Turn a Nix setup or old computer into nami files
     ///
-    /// Turn a Nix setup into nami files (a flake's dev shell into the project's project.nami.yaml, home-manager into your user.nami.yaml, a NixOS configuration into system.nami.yaml), or an old computer into a config repo (`nami import /` on Ubuntu or Debian, or Windows' disk)
+    /// Turn a Nix setup into nami files (a flake's dev shell into the project's project.nami, home-manager into your user.nami, a NixOS configuration into system.nami), or an old computer into a config repo (`nami import /` on Ubuntu or Debian, or Windows' disk)
     ///
     /// Read without Nix (when Nix is installed, `nix eval` fills in what the
     /// reader can't). Merges into the target, keeping what's there; what has
@@ -272,13 +272,13 @@ pub(crate) enum Command {
     Config {
         #[command(subcommand)]
         command: ConfigCommand,
-        /// The file (default: your user.nami.yaml; with sudo, system.nami.yaml; a person's keys always yours); `-`: stdin (an edit prints the changed file)
+        /// The file (default: your user.nami; with sudo, system.nami; a person's keys always yours); `-`: stdin (an edit prints the changed file)
         #[arg(long, global = true)]
         file: Option<PathBuf>,
-        /// The system's file, /etc/nami/system.nami.yaml, as with sudo (for programs with no terminal for sudo)
+        /// The system's file, /etc/nami/system.nami, as with sudo (for programs with no terminal for sudo)
         #[arg(long = "system", alias = "computer", global = true, conflicts_with = "file")]
         system: bool,
-        /// Your own file, user.nami.yaml (the default without sudo)
+        /// Your own file, user.nami (the default without sudo)
         #[arg(long, global = true, conflicts_with_all = ["file", "system"])]
         user: bool,
     },
@@ -286,7 +286,7 @@ pub(crate) enum Command {
     ///
     /// A shell with this project's tools (its nami file), like a dev shell
     Shell {
-        /// A directory, a project's project.nami.yaml, or github:owner/repo[/dir][@ref] (default: the nearest project)
+        /// A directory, a project's project.nami, or github:owner/repo[/dir][@ref] (default: the nearest project)
         #[arg(value_name = "PROJECT")]
         dir: Option<String>,
         #[arg(long = "project", hide = true)]
@@ -303,9 +303,9 @@ pub(crate) enum Command {
     },
     /// Run a project's task, or a command with its tools
     ///
-    /// Run a task from the project's project.nami.yaml (`nami run test`), or any command (`nami run -- npm test`)
+    /// Run a task from the project's project.nami (`nami run test`), or any command (`nami run -- npm test`)
     Run {
-        /// A directory, a project's project.nami.yaml, or github:owner/repo[/dir][@ref] (default: the nearest project)
+        /// A directory, a project's project.nami, or github:owner/repo[/dir][@ref] (default: the nearest project)
         #[arg(long)]
         project: Option<String>,
         /// Fail instead of changing nami.lock
@@ -320,7 +320,7 @@ pub(crate) enum Command {
     ///
     /// Print this project's environment as exports (direnv: `eval "$(nami env)"`)
     Env {
-        /// A directory, a project's project.nami.yaml, or github:owner/repo[/dir][@ref] (default: the nearest project)
+        /// A directory, a project's project.nami, or github:owner/repo[/dir][@ref] (default: the nearest project)
         #[arg(long)]
         project: Option<String>,
         /// Fail instead of changing nami.lock
@@ -332,7 +332,7 @@ pub(crate) enum Command {
     },
     /// Start a project's services
     ///
-    /// Start the project's services (its project.nami.yaml's `services:`, or the ones named):
+    /// Start the project's services (its project.nami's `services:`, or the ones named):
     /// in the foreground, their output prefixed with their names, until Ctrl-C stops them
     Up {
         /// Only these (default: all of them)
@@ -340,7 +340,7 @@ pub(crate) enum Command {
         /// In the background: back once they're ready
         #[arg(short = 'd', long)]
         detach: bool,
-        /// A directory or a project's project.nami.yaml (default: the nearest project)
+        /// A directory or a project's project.nami (default: the nearest project)
         #[arg(long)]
         project: Option<String>,
         #[arg(long)]
@@ -352,7 +352,7 @@ pub(crate) enum Command {
     Down {
         /// Only these (default: all of them)
         names: Vec<String>,
-        /// A directory or a project's project.nami.yaml (default: the nearest project)
+        /// A directory or a project's project.nami (default: the nearest project)
         #[arg(long)]
         project: Option<String>,
     },
@@ -362,7 +362,7 @@ pub(crate) enum Command {
     Logs {
         /// Only this service's
         name: Option<String>,
-        /// A directory or a project's project.nami.yaml (default: the nearest project)
+        /// A directory or a project's project.nami (default: the nearest project)
         #[arg(long)]
         project: Option<String>,
     },
@@ -419,7 +419,7 @@ pub(crate) enum Command {
     /// its file, its nami.lock and the local files it lists. When any of them changes, the
     /// hook asks again. --remove takes the permission back
     Allow {
-        /// The project's folder, or its project.nami.yaml (default: the nearest above here)
+        /// The project's folder, or its project.nami (default: the nearest above here)
         dir: Option<PathBuf>,
         /// Take the permission back
         #[arg(long)]
@@ -431,7 +431,7 @@ pub(crate) enum Command {
     ///
     /// namiOS backs up each person's home every hour (kept hourly for a day, daily
     /// for a month, weekly after), on this computer and onto a drive when one's
-    /// chosen: `namios: backups:` in your user.nami.yaml (Settings › Backups).
+    /// chosen: `namios: backups:` in your user.nami (Settings › Backups).
     Backup {
         #[command(subcommand)]
         command: backup::BackupCommand,
@@ -440,7 +440,7 @@ pub(crate) enum Command {
     ///
     /// Your setup on all your computers: on, now, status, undo, off
     ///
-    /// Your user.nami.yaml and the home/ folder beside it, kept the same on each computer
+    /// Your user.nami and the home/ folder beside it, kept the same on each computer
     /// you turn it on on, through a private git repo of yours (GitHub's, signed in to in
     /// your browser, or any git server's). What changes on one reaches the others within
     /// 15 minutes. Where both changed one thing, the later change wins and the other is in
@@ -457,7 +457,7 @@ pub(crate) enum Command {
     /// pages, screenshots, windows, notifications and locking (--json for JSON)
     ///
     /// It asks the desktop running in this session (namiOS), which does it as its own switches
-    /// do; what's kept (look, Night Light, Do Not Disturb, wallpaper) goes into your user.nami.yaml.
+    /// do; what's kept (look, Night Light, Do Not Disturb, wallpaper) goes into your user.nami.
     Desktop(desktop_ctl::DesktopArgs),
     /// Keep or undo what apps changed in their settings
     ///
@@ -480,12 +480,29 @@ pub(crate) enum Command {
     },
     /// Build a package file
     ///
-    /// Build a package file (a directory with package.nami.yaml) and print its store path
+    /// Build a package file (a directory with package.nami) and print its store path
+    ///
+    /// Where the result goes is a hash of everything that goes into the build: its plan. `--plan`
+    /// shows it and builds nothing; with `--json` it's a file, which `nami build <file>` builds, on
+    /// this computer or another.
     Build {
+        /// A folder with a package.nami, or a build plan
         recipe: PathBuf,
         /// Keep the build directory when the build fails
         #[arg(long, short = 'K')]
         keep_failed: bool,
+        /// Show what the build is made of, and what changed since the last; build nothing
+        #[arg(long)]
+        plan: bool,
+        /// With --plan: the whole plan, as a file to compare, keep or build elsewhere
+        #[arg(long, requires = "plan")]
+        json: bool,
+        /// Say what's different from another build: a folder, a plan, or a path in /nix/store built here
+        #[arg(long, value_name = "BUILD", conflicts_with_all = ["plan", "check"])]
+        compare: Option<String>,
+        /// Build it again, and check that the same comes out as is there
+        #[arg(long, conflicts_with = "plan")]
+        check: bool,
     },
     /// Make your program one file that runs on any Linux
     ///
@@ -531,7 +548,7 @@ pub(crate) enum Command {
         /// Check a bundle against its own hash instead
         #[arg(long, value_name = "FILE", conflicts_with = "what")]
         verify: Option<PathBuf>,
-        /// A project's name, where its files don't say (also `bundle: name:` in project.nami.yaml)
+        /// A project's name, where its files don't say (also `bundle: name:` in project.nami)
         #[arg(long)]
         name: Option<String>,
         /// A project's version, where its files and tags don't say (also `bundle: version:`)
@@ -587,7 +604,7 @@ pub(crate) enum Command {
     AttachBundleRuntime { nami: PathBuf, runtime: PathBuf, net: Option<PathBuf>, arm: Option<PathBuf>, arm_net: Option<PathBuf> },
     /// Package files: write, show, copy or update one
     ///
-    /// A package file (package.nami.yaml) written for you, ready for `nami build`: from source code (`from-url <repo or tarball URL>`, `new <folder>`) or a Debian package (`from-deb <url | file.deb | Ubuntu package>`); what a package sets up besides its program (`show <name>`); a copy of one to change, in your packages/ folder or your GitHub repo (`fork`, `fork --github`), what changed in the original since (`diff`) and taking it in (`diff --apply`); one moved to its newest release (`update <dir>`). `nami recipe` is the same command.
+    /// A package file (package.nami) written for you, ready for `nami build`: from source code (`from-url <repo or tarball URL>`, `new <folder>`) or a Debian package (`from-deb <url | file.deb | Ubuntu package>`); what a package sets up besides its program (`show <name>`); a copy of one to change, in your packages/ folder or your GitHub repo (`fork`, `fork --github`), what changed in the original since (`diff`) and taking it in (`diff --apply`); one moved to its newest release (`update <dir>`). `nami recipe` is the same command.
     #[command(name = "package", alias = "recipe")]
     Recipe {
         #[command(subcommand)]
@@ -689,7 +706,7 @@ pub(crate) enum Command {
     /// bottles, and the .deb, .rpm and AppImage files you installed. `nami apply --locked`
     /// takes them from there before their websites.
     Keep {
-        /// The nami file (default: your user.nami.yaml; system.nami.yaml as root)
+        /// The nami file (default: your user.nami; system.nami as root)
         file: Option<PathBuf>,
         /// Only list what isn't kept yet (exits 1 if anything isn't)
         #[arg(long)]
@@ -703,16 +720,16 @@ pub(crate) enum Command {
     },
     /// Install apps
     ///
-    /// They go into your user.nami.yaml, for you alone. What sets up the computer (a service,
-    /// files in /etc, drivers: docker, steam, tailscale) goes into system.nami.yaml, for
+    /// They go into your user.nami, for you alone. What sets up the computer (a service,
+    /// files in /etc, drivers: docker, steam, tailscale) goes into system.nami, for
     /// everyone, by an administrator.
     Install {
         /// Names from the catalog; flathub:<app id>; aur:<name>; a registry's tool (pypi:, npm:, crates:, go:, gem:, dotnet:, hackage:, luarocks:); Homebrew's formula:<name> or cask:<token>; on a Mac appstore:<name>; a community package (github:owner/repo/packages/<name>); a ./package folder; or a download (.deb, .rpm, AppImage)
         packages: Vec<String>,
-        /// For the system: everyone on this computer, in system.nami.yaml (administrators)
+        /// For the system: everyone on this computer, in system.nami (administrators)
         #[arg(long = "system", aliases = ["for-everyone", "everyone"])]
         system: bool,
-        /// Only into your user.nami.yaml: what would go in system.nami.yaml is refused, with the `nami propose` that asks for it (for agents)
+        /// Only into your user.nami: what would go in system.nami is refused, with the `nami propose` that asks for it (for agents)
         #[arg(long, conflicts_with = "system")]
         user: bool,
         /// Print JSON: {"ok": true} once it's done; an error as {"error": {"code", "message", "hint"}}
@@ -727,17 +744,17 @@ pub(crate) enum Command {
     },
     /// Remove apps
     ///
-    /// Each comes off from wherever it's installed: your user.nami.yaml, or the
-    /// computer's system.nami.yaml (administrators). `nami uninstall` is the same command; nami
+    /// Each comes off from wherever it's installed: your user.nami, or the
+    /// computer's system.nami (administrators). `nami uninstall` is the same command; nami
     /// itself is uninstalled with `sudo nami self-uninstall`.
     #[command(alias = "uninstall")]
     Remove {
         /// The apps, by the names they were installed with
         packages: Vec<String>,
-        /// From the system's apps (system.nami.yaml), not yours (administrators)
+        /// From the system's apps (system.nami), not yours (administrators)
         #[arg(long = "system", aliases = ["for-everyone", "everyone"])]
         system: bool,
-        /// Only from your user.nami.yaml: one of the system's apps is refused, with the `nami propose` that asks for it (for agents)
+        /// Only from your user.nami: one of the system's apps is refused, with the `nami propose` that asks for it (for agents)
         #[arg(long, conflicts_with = "system")]
         user: bool,
         /// Print JSON: {"ok": true} once it's done; an error as {"error": {"code", "message", "hint"}}
@@ -763,7 +780,7 @@ pub(crate) enum Command {
         /// The system's apps, as `sudo nami upgrade` (for programs with no terminal for sudo)
         #[arg(long = "system", alias = "computer", conflicts_with_all = ["mine", "flathub"])]
         system: bool,
-        /// Yours, from your user.nami.yaml (the default without sudo)
+        /// Yours, from your user.nami (the default without sudo)
         #[arg(long = "user", alias = "mine")]
         mine: bool,
     },
@@ -859,7 +876,7 @@ pub(crate) enum Command {
         /// The system's changes, as `sudo nami history`
         #[arg(long = "system", alias = "computer", conflicts_with = "mine")]
         system: bool,
-        /// Yours, from your user.nami.yaml (the default without sudo)
+        /// Yours, from your user.nami (the default without sudo)
         #[arg(long = "user", alias = "mine")]
         mine: bool,
     },
@@ -877,8 +894,8 @@ pub(crate) enum Command {
     ///
     /// What apt was asked for by hand, pip --user's, pipx's and uv's tools, npm -g's, cargo
     /// install's, and Homebrew's on a Mac: each is installed with nami from the matching source
-    /// and listed in your user.nami.yaml, as `nami install` does (with sudo: in the system's
-    /// system.nami.yaml). The copy from outside stays until you remove it; the command for that
+    /// and listed in your user.nami, as `nami install` does (with sudo: in the system's
+    /// system.nami). The copy from outside stays until you remove it; the command for that
     /// is printed
     Adopt {
         /// Only these, by the names `nami state` lists them under (default: all of them)
@@ -897,17 +914,17 @@ pub(crate) enum Command {
     ///
     /// Which line of which nami file puts it there (through the package folders and sets that
     /// list it), and the change that added it: when, and by whom, a person or an agent with its
-    /// session and reason. Looks in your user.nami.yaml and the computer's system.nami.yaml
+    /// session and reason. Looks in your user.nami and the computer's system.nami
     Why {
         /// A package (ripgrep, cask:ghostty), a file (~/.gitconfig, /etc/hosts) or a service (docker.socket)
         what: String,
         /// Print JSON: {"what", "found": [{"kind", "file", "line", "text", "via", "change"}]}
         #[arg(long)]
         json: bool,
-        /// Only the computer's system.nami.yaml
+        /// Only the computer's system.nami
         #[arg(long = "system", alias = "computer", conflicts_with = "user")]
         system: bool,
-        /// Only your user.nami.yaml
+        /// Only your user.nami
         #[arg(long)]
         user: bool,
     },
@@ -935,7 +952,7 @@ pub(crate) enum Command {
     },
     /// Undo the last change
     ///
-    /// Your last change (your apps, your user.nami.yaml); with sudo, the computer's.
+    /// Your last change (your apps, your user.nami); with sudo, the computer's.
     /// Or go back to a given change: `nami history` lists them.
     #[command(name = "undo", alias = "rollback")]
     Rollback {
@@ -947,7 +964,7 @@ pub(crate) enum Command {
         /// The system's last change, as `sudo nami undo` (for programs with no terminal for sudo; admins)
         #[arg(long = "system", alias = "computer", conflicts_with = "mine")]
         system: bool,
-        /// Yours, from your user.nami.yaml (the default without sudo)
+        /// Yours, from your user.nami (the default without sudo)
         #[arg(long = "user", alias = "mine")]
         mine: bool,
     },
@@ -987,30 +1004,43 @@ pub(crate) enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Rename your nami files to .nami.yaml
+    /// Convert nami files from YAML to nami's language
     ///
-    /// Your user.nami becomes user.nami.yaml (with sudo, the system's
-    /// system.nami), as does the project's here and each file they list by
-    /// its path (sets, services, packages' files), so editors read them as
-    /// YAML and check them. Lines that list a renamed file by its path say
-    /// its new name. A file git keeps is renamed with `git mv`, for you to
-    /// commit. A file or folder named: those (a folder: every nami file in
-    /// it, as in a config repo). nami reads the old names too, and never
-    /// renames a file on its own.
+    /// Your user.nami.yaml becomes user.nami (with sudo, the system's
+    /// system.nami), as does the project's here, and so does each file they
+    /// list by its path (setups, services, packages' files), wherever it is.
+    /// The old file is kept beside it, ending in .old. A file git keeps is
+    /// renamed with `git mv`, for you to commit. A file or folder named:
+    /// those (a folder: every nami file in it, as in a config repo). A YAML
+    /// file that isn't converted keeps working.
     ///
     /// Also, as root: nami's folder moves from /nix/var/nami to /nami, and
     /// the places older versions used move to nami's, their old names left
     /// pointing there. Every run of nami as root does that part.
     Migrate {
-        /// Files or folders to rename (default: yours and the project's here; with sudo, the system's)
+        /// Files or folders to convert (default: yours and the project's here; with sudo, the system's)
         files: Vec<PathBuf>,
         /// Only move nami's places, renaming no file (what the installers run)
         #[arg(long, hide = true)]
         places: bool,
     },
-    /// Make system.nami.yaml from a personal file
+    /// Show a nami file in nami's own language
     ///
-    /// Make /etc/nami/system.nami.yaml from a personal nami file's apps, and apply it (root)
+    /// Prints a user.nami, system.nami, package.nami or checks.nami in nami's
+    /// own language, comments and all, and changes nothing. With `--write` it's written next to it
+    /// (user.nami) and the YAML is kept as user.nami.old, which nami doesn't read: to go
+    /// back, take the .old off its name again and remove the new file.
+    #[command(hide = true)]
+    Convert {
+        /// The file (default: your user.nami)
+        file: Option<PathBuf>,
+        /// Write it, and use it from now on
+        #[arg(long)]
+        write: bool,
+    },
+    /// Make system.nami from a personal file
+    ///
+    /// Make /etc/nami/system.nami from a personal nami file's apps, and apply it (root)
     #[command(hide = true)]
     SystemInit {
         #[arg(long)]
@@ -1047,7 +1077,7 @@ pub(crate) enum Command {
     /// Uninstall nami itself from this computer
     ///
     /// nami, every app and tool installed with it, and its store (a Mac's Nix Store volume)
-    /// go; your nami files (your user.nami.yaml, ~/.config/nami, /etc/nami) and your home folder stay.
+    /// go; your nami files (your user.nami, ~/.config/nami, /etc/nami) and your home folder stay.
     /// It says what it removes first, and asks you to type `uninstall`. Run it with sudo. To
     /// remove one app, use `nami remove <name>`.
     SelfUninstall {
@@ -1125,15 +1155,15 @@ pub(crate) enum Command {
     /// Serve users without root (run as root; install.sh sets up a service)
     #[command(hide = true)]
     Daemon,
-    /// Ask an administrator to change system.nami.yaml
+    /// Ask an administrator to change system.nami
     ///
-    /// Ask an administrator to change system.nami.yaml: for agents and other tools, without the password
+    /// Ask an administrator to change system.nami: for agents and other tools, without the password
     ///
     /// The change is an edit as `nami config json` takes it, or a list of them
     /// (`-` reads it from stdin). It's checked (`nami check`) and kept until
     /// someone decides: Settings shows it with its reason, and Apply asks for an
     /// administrator's password. `nami proposals` lists them. Your own
-    /// user.nami.yaml needs no approval: change it with `nami config`.
+    /// user.nami needs no approval: change it with `nami config`.
     Propose {
         /// The edit: {"add": {"path": ["packages"], "value": "docker"}}, or a list of edits
         edit: String,
@@ -1158,7 +1188,7 @@ pub(crate) enum Command {
     },
     /// List, approve or reject proposed changes
     ///
-    /// Changes to system.nami.yaml waiting for approval (`nami propose`): list, show, apply or reject them
+    /// Changes to system.nami waiting for approval (`nami propose`): list, show, apply or reject them
     Proposals {
         #[command(subcommand)]
         command: ProposalsCommand,
@@ -1166,8 +1196,8 @@ pub(crate) enum Command {
     /// Give your AI agents nami's skill
     ///
     /// nami's Agent Skill (SKILL.md): how an AI agent such as Claude Code uses nami as you. It
-    /// looks first, changes only your user.nami.yaml (install, remove, config, apply, undo, with
-    /// --user), gives projects their tools, and proposes changes to system.nami.yaml for an
+    /// looks first, changes only your user.nami (install, remove, config, apply, undo, with
+    /// --user), gives projects their tools, and proposes changes to system.nami for an
     /// administrator to approve (`nami propose`), never with sudo.
     Skill {
         #[command(subcommand)]
@@ -1211,7 +1241,7 @@ pub(crate) enum ProposalsCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Approve one: an administrator's password is asked for, then system.nami.yaml is changed and applied
+    /// Approve one: an administrator's password is asked for, then system.nami is changed and applied
     Apply {
         id: String,
         /// Only if it's still the proposal with this fingerprint (`show --json`)
@@ -1229,7 +1259,7 @@ pub(crate) enum ProposalsCommand {
 pub(crate) enum RecipeCommand {
     /// A package file from source code at a URL: a GitHub, GitLab or Codeberg
     /// repository (its latest release, or its newest tag), a release or
-    /// tag's page, or any tarball. Writes <dir>/package.nami.yaml, and the
+    /// tag's page, or any tarball. Writes <dir>/package.nami, and the
     /// source's sha256 in nami.lock next to it.
     FromUrl {
         url: String,
@@ -1267,7 +1297,7 @@ pub(crate) enum RecipeCommand {
     /// github:owner/repo/packages/<name> at its newest commit)
     Show {
         address: String,
-        /// As it would be for everyone, in system.nami.yaml
+        /// As it would be for everyone, in system.nami
         #[arg(long)]
         system: bool,
         #[arg(long)]
@@ -1279,7 +1309,7 @@ pub(crate) enum RecipeCommand {
     /// forked-from: line; your file lists the copy instead
     Fork {
         what: String,
-        /// For everyone: system.nami.yaml lists the copy
+        /// For everyone: system.nami lists the copy
         #[arg(long)]
         system: bool,
         /// The copy in your GitHub repo instead, as packages/<name> (default repo:
@@ -1313,7 +1343,7 @@ pub(crate) enum RecipeCommand {
         json: bool,
     },
     /// A package file from a Debian package: a URL, a .deb file, or a package in
-    /// Ubuntu's archive by name. Writes <dir>/package.nami.yaml to check and build.
+    /// Ubuntu's archive by name. Writes <dir>/package.nami to check and build.
     FromDeb {
         what: String,
         /// Where to write it (default: ./<package name>)
@@ -1383,7 +1413,7 @@ pub(crate) enum CatalogCommand {
 
 #[derive(Subcommand)]
 pub(crate) enum ConfigCommand {
-    /// Set a value (YAML: 10, true, "text", [a, b])
+    /// Set a value (10, true, "text", [a, b])
     Set { path: String, value: String },
     /// Remove a key
     Unset { path: String },
@@ -1399,7 +1429,7 @@ pub(crate) enum ConfigCommand {
         #[arg(long, hide = true)]
         expect: Option<String>,
     },
-    /// Ask for an admin's password now, for system.nami.yaml: the changes of the next few minutes don't ask again (for tools)
+    /// Ask for an admin's password now, for system.nami: the changes of the next few minutes don't ask again (for tools)
     Unlock {
         /// What's changing, in a few plain words, for the box that asks
         about: Option<String>,
@@ -1414,7 +1444,7 @@ pub(crate) enum ConfigCommand {
         #[arg(long, conflicts_with_all = ["json", "path"])]
         text: bool,
     },
-    /// Print which nami file nami uses: your user.nami.yaml (~/.config/nami/user.nami.yaml, or ~/user.nami.yaml where that's there); with sudo (or --system), system.nami.yaml
+    /// Print which nami file nami uses: your user.nami (~/.config/nami/user.nami, or ~/user.nami where that's there); with sudo (or --system), system.nami
     Path {
         /// Your own (home settings) instead; as --user (kept for scripts that say it)
         #[arg(long, hide = true)]

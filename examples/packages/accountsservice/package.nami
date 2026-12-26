@@ -1,0 +1,6 @@
+// accountsservice: the people on the computer, for the login screen and Settings.
+package accountsservice {
+	services {
+		accounts-daemon.service
+	}
+}

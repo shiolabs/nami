@@ -161,9 +161,9 @@ pub fn sort(var: &Path) {
     }
 }
 
-/// The system's file is system.nami.yaml since 0.19: computer.nami or computer.tray is renamed to
+/// The system's file is system.nami since 0.19: computer.nami or computer.tray is renamed to
 /// it and the old name left as a link, for an older nami gone back to. In a git checkout it
-/// keeps its name until it's renamed there. With both files, nami uses system.nami.yaml and moves nothing.
+/// keeps its name until it's renamed there. With both files, nami uses system.nami and moves nothing.
 fn system_file(dir: &Path) {
     let new = dir.join(crate::config::SYSTEM_FILE);
     if there(&new) || !crate::oldnames::old_paths(&new).iter().any(|o| there(o)) {
@@ -527,69 +527,28 @@ fn merge_into(from: &Path, to: &Path) -> std::io::Result<Top> {
     Ok(Top::Merged { left })
 }
 
-/// `nami migrate`: nami files under a name from before (`user.nami`, tray's `user.tray`,
-/// `computer.nami`) get theirs, `.nami.yaml`, with the files they list by a path here (sets,
-/// services, package folders' files): `git mv` where git keeps the file, else a plain rename;
-/// never over a file that's there. Where another file lists one by its path, that line says
-/// the new name; what's in a repo elsewhere (`github:...`) is left as it is. A folder is every
-/// nami file in it. What was done, a line each.
-pub fn rename_files(starts: &[PathBuf], root: &Path) -> Vec<String> {
+/// `starts` (a folder: every nami file in it) and the files they list by a path here (setups,
+/// services, package folders' files), each as it's listed and as it really is.
+pub fn listed(starts: &[PathBuf]) -> Vec<(PathBuf, PathBuf)> {
     let mut walked = Walked::default();
     for s in starts {
-        if real_dir(s) || s.is_dir() {
+        if s.is_dir() {
             for f in nami_files_in(s) {
-                walked.walk(&f);
+                // (Of two names for one file, the one nami uses.)
+                walked.walk(&crate::oldnames::find(&f));
             }
         } else {
             walked.walk(&crate::oldnames::find(s));
         }
     }
-    let mut said = Vec::new();
-    let mut git: Option<Option<crate::machine::Git>> = None;
-    // Old real path -> new real path.
-    let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
-    for f in walked.files.clone() {
-        match rename_one(&f, &mut git, root, &mut moved) {
-            Ok(Some(line)) => said.push(line),
-            Ok(None) => {}
-            Err(e) => said.push(format!("couldn't rename {}: {e}", f.display())),
-        }
-    }
-    // Each file's lines naming a renamed one by its path.
-    let now = |p: &Path| moved.iter().find(|(o, _)| o == p).map(|(_, n)| n.clone());
-    for (file, refs) in &walked.refs {
-        let at = now(file).unwrap_or_else(|| file.clone());
-        let Ok(text) = std::fs::read_to_string(&at) else { continue };
-        let mut changed = text.clone();
-        let mut lines = Vec::new();
-        for (written, target) in refs {
-            let Some(new) = now(target) else { continue };
-            let Some(new_name) = new.file_name().map(|n| n.to_string_lossy().into_owned()) else { continue };
-            let Some(cut) = written.rfind('/') else { continue };
-            let rewritten = format!("{}/{new_name}", &written[..cut]);
-            let next = replace_path(&changed, written, &rewritten);
-            if next != changed {
-                changed = next;
-                lines.push(format!("{written} -> {rewritten}"));
-            }
-        }
-        if changed != text {
-            match std::fs::write(&at, &changed) {
-                Ok(()) => said.push(format!("changed {}: {}", at.display(), lines.join(", "))),
-                Err(e) => said.push(format!("couldn't change {}: {e}", at.display())),
-            }
-        }
-    }
-    said
+    walked.files
 }
 
 #[derive(Default)]
 struct Walked {
-    /// Each file as found (a link stays a link), in the order met.
-    files: Vec<PathBuf>,
+    /// Each file as found (a link stays a link) and as it really is, in the order met.
+    files: Vec<(PathBuf, PathBuf)>,
     seen: std::collections::HashSet<PathBuf>,
-    /// Each file's real path, and the paths it lists as written with what they are.
-    refs: Vec<(PathBuf, Vec<(String, PathBuf)>)>,
 }
 
 impl Walked {
@@ -598,12 +557,11 @@ impl Walked {
         if !real.is_file() || !self.seen.insert(real.clone()) {
             return;
         }
-        self.files.push(file.to_path_buf());
+        self.files.push((file.to_path_buf(), real.clone()));
         let Ok(text) = std::fs::read_to_string(&real) else { return };
-        let Ok(mut value) = serde_yaml::from_str::<serde_yaml::Value>(&text) else { return };
+        let Ok(mut value) = crate::yaml_text::from_str(&text) else { return };
         let base = real.parent().unwrap_or(Path::new("/")).to_path_buf();
         crate::config::resolve_names(&mut value, &base);
-        let mut refs = Vec::new();
         let mut next = Vec::new();
         for key in ["packages", "services"] {
             for entry in value.get(key).and_then(serde_yaml::Value::as_sequence).into_iter().flatten() {
@@ -618,12 +576,7 @@ impl Walked {
                 let path = base.join(&written);
                 if crate::oldnames::ends_with_extension(&written) {
                     let found = crate::oldnames::find(&path);
-                    if let Ok(target) = std::fs::canonicalize(&found) {
-                        // As it's written, when that's the name it has (else it's read already
-                        // under another of its names, and the line can stay).
-                        if found == path {
-                            refs.push((written.clone(), target));
-                        }
+                    if found.is_file() {
                         next.push(found);
                     }
                 } else if path.is_dir() {
@@ -636,7 +589,6 @@ impl Walked {
                 }
             }
         }
-        self.refs.push((real, refs));
         for f in next {
             self.walk(&f);
         }
@@ -660,62 +612,14 @@ fn nami_files_in(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// `text` with the path `old` as a whole (not the start of a longer one) said as `new`.
-fn replace_path(text: &str, old: &str, new: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(at) = rest.find(old) {
-        let before = rest[..at].chars().next_back();
-        let after = rest[at + old.len()..].chars().next();
-        let path_char = |c: char| c.is_alphanumeric() || "._-/~".contains(c);
-        let whole = !before.is_some_and(path_char) && !after.is_some_and(path_char);
-        out.push_str(&rest[..at]);
-        out.push_str(if whole { new } else { old });
-        rest = &rest[at + old.len()..];
-    }
-    out.push_str(rest);
-    out
-}
-
-/// One file, if its name is from before. A link: the file it points to (in a repo it's
-/// that repo's), then the link, by its own name, pointing to it.
-fn rename_one(file: &Path, git: &mut Option<Option<crate::machine::Git>>, root: &Path, moved: &mut Vec<(PathBuf, PathBuf)>) -> std::io::Result<Option<String>> {
-    let linked = file.symlink_metadata()?.file_type().is_symlink();
-    let real = std::fs::canonicalize(file)?;
-    let mut said = Vec::new();
-    let new_real = match new_path(&real) {
-        Some(to) if there(&to) => {
-            said.push(format!("{} and {} are both there: nami uses {} ({} can go)", real.display(), name_of(&to), name_of(&to), name_of(&real)));
-            real.clone()
-        }
-        Some(to) => {
-            let how = move_file(&real, &to, git, root)?;
-            relink_siblings(&real, &to);
-            moved.push((real.clone(), to.clone()));
-            said.push(format!("renamed {} to {}{how}", real.display(), name_of(&to)));
-            to
-        }
-        None => real.clone(),
-    };
-    if linked {
-        let target = std::fs::read_link(file)?;
-        let target = if new_real != real { target.with_file_name(name_of(&new_real)) } else { target };
-        let at = new_path(file).filter(|to| !there(to)).unwrap_or_else(|| file.to_path_buf());
-        if at != file || new_real != real {
-            link(&target, &at)?;
-            if at != file {
-                std::fs::remove_file(file)?;
-                said.push(format!("renamed the link {} to {}", file.display(), name_of(&at)));
-            }
-        }
-    }
-    Ok((!said.is_empty()).then(|| said.join("; ")))
-}
-
-/// Its name as nami writes it, when it has one from before.
-fn new_path(p: &Path) -> Option<PathBuf> {
-    let n = name_of(p);
-    crate::oldnames::is_old(&n).then(|| crate::oldnames::new_file_name(&n)).flatten().map(|new| p.with_file_name(new))
+/// Whether git has the file as it is: kept by it, with nothing in it that isn't committed.
+pub fn git_has(file: &Path, git: &mut Option<Option<crate::machine::Git>>, root: &Path) -> bool {
+    let dir = file.parent().unwrap_or(Path::new("/"));
+    crate::oldnames::in_git_repo(dir)
+        && git.get_or_insert_with(|| crate::machine::Git::get(root).ok()).as_ref().is_some_and(|g| {
+            let out = |args: &[&str]| g.cmd(Some(dir)).args(args).arg("--").arg(name_of(file)).output().ok().filter(|o| o.status.success()).map(|o| o.stdout);
+            out(&["ls-files", "--error-unmatch"]).is_some() && out(&["status", "--porcelain"]).is_some_and(|o| o.is_empty())
+        })
 }
 
 fn name_of(p: &Path) -> String {
@@ -724,7 +628,7 @@ fn name_of(p: &Path) -> String {
 
 /// With `git mv` where git keeps it (the change is the repo's to commit), else a rename that
 /// never goes over a file. What's said after its line.
-fn move_file(from: &Path, to: &Path, git: &mut Option<Option<crate::machine::Git>>, root: &Path) -> std::io::Result<String> {
+pub fn move_file(from: &Path, to: &Path, git: &mut Option<Option<crate::machine::Git>>, root: &Path) -> std::io::Result<String> {
     let dir = from.parent().unwrap_or(Path::new("/"));
     if crate::oldnames::in_git_repo(dir) {
         let g = git.get_or_insert_with(|| crate::machine::Git::get(root).ok());
@@ -746,7 +650,7 @@ fn move_file(from: &Path, to: &Path, git: &mut Option<Option<crate::machine::Git
 
 /// Links beside it to its old name (computer.nami -> system.nami, left for an older nami) now
 /// point to its new one.
-fn relink_siblings(old: &Path, new: &Path) {
+pub fn relink_siblings(old: &Path, new: &Path) {
     let old_name = name_of(old);
     for other in crate::oldnames::old_paths(new) {
         if std::fs::read_link(&other).is_ok_and(|t| t == Path::new(&old_name)) {
@@ -788,17 +692,17 @@ mod tests {
                 for n in namis {
                     n.join().unwrap();
                 }
-                let file = etc.join("system.nami.yaml");
-                assert!(file.symlink_metadata().unwrap().is_file(), "round {round}: system.nami.yaml is the file");
+                let file = etc.join("system.nami");
+                assert!(file.symlink_metadata().unwrap().is_file(), "round {round}: system.nami is the file");
                 assert_eq!(std::fs::read_to_string(&file).unwrap(), "packages: [htop]\n", "round {round}");
-                assert_eq!(std::fs::read_link(etc.join("computer.nami")).unwrap(), Path::new("system.nami.yaml"));
+                assert_eq!(std::fs::read_link(etc.join("computer.nami")).unwrap(), Path::new("system.nami"));
                 assert_eq!(std::fs::read_to_string(etc.join("computer.nami")).unwrap(), "packages: [htop]\n", "the old name reads it");
                 let _ = std::fs::remove_dir_all(&r);
             }
         }
     }
 
-    /// computer.nami becomes system.nami.yaml once, with its neighbours untouched; never with both
+    /// computer.nami becomes system.nami once, with its neighbours untouched; never with both
     /// or in a git checkout; a link is moved as a link.
     #[test]
     fn the_system_file_becomes_system_nami() {
@@ -810,41 +714,41 @@ mod tests {
         std::fs::write(etc.join("nami.lock"), "{\"packages\": {}}").unwrap();
         std::fs::write(etc.join("computer.nami.before"), "packages: []\n").unwrap();
         system_file(&etc);
-        assert_eq!(std::fs::read_to_string(etc.join("system.nami.yaml")).unwrap(), text);
-        assert_eq!(std::fs::read_link(etc.join("computer.nami")).unwrap(), Path::new("system.nami.yaml"));
+        assert_eq!(std::fs::read_to_string(etc.join("system.nami")).unwrap(), text);
+        assert_eq!(std::fs::read_link(etc.join("computer.nami")).unwrap(), Path::new("system.nami"));
         assert_eq!(std::fs::read_to_string(etc.join("computer.nami")).unwrap(), text, "an older nami reads it by its old name");
         assert!(etc.join("nami.lock").is_file() && etc.join("computer.nami.before").is_file());
-        assert_eq!(crate::config::system_file_in(&r), etc.join("system.nami.yaml"));
+        assert_eq!(crate::config::system_file_in(&r), etc.join("system.nami"));
         system_file(&etc);
-        assert_eq!(std::fs::read_to_string(etc.join("system.nami.yaml")).unwrap(), text);
+        assert_eq!(std::fs::read_to_string(etc.join("system.nami")).unwrap(), text);
         let t = r.join("tray");
         std::fs::create_dir_all(&t).unwrap();
         std::fs::write(t.join("computer.tray"), text).unwrap();
         system_file(&t);
-        assert_eq!(std::fs::read_to_string(t.join("system.nami.yaml")).unwrap(), text);
+        assert_eq!(std::fs::read_to_string(t.join("system.nami")).unwrap(), text);
         let b = r.join("both");
         std::fs::create_dir_all(&b).unwrap();
         std::fs::write(b.join("computer.nami"), "packages: [old]\n").unwrap();
-        std::fs::write(b.join("system.nami.yaml"), "packages: [new]\n").unwrap();
+        std::fs::write(b.join("system.nami"), "packages: [new]\n").unwrap();
         system_file(&b);
         assert_eq!(std::fs::read_to_string(b.join("computer.nami")).unwrap(), "packages: [old]\n");
-        assert_eq!(crate::oldnames::find_in(&b, "system.nami.yaml"), b.join("system.nami.yaml"));
+        assert_eq!(crate::oldnames::find_in(&b, "system.nami"), b.join("system.nami"));
         let l = r.join("link");
         std::fs::create_dir_all(l.join("repo/pc")).unwrap();
         std::fs::write(l.join("repo/pc/computer.nami"), text).unwrap();
         std::fs::create_dir_all(l.join("etc")).unwrap();
         std::os::unix::fs::symlink("../repo/pc/computer.nami", l.join("etc/computer.nami")).unwrap();
         system_file(&l.join("etc"));
-        assert_eq!(std::fs::read_link(l.join("etc/system.nami.yaml")).unwrap(), Path::new("../repo/pc/computer.nami"));
-        assert_eq!(std::fs::read_to_string(l.join("etc/system.nami.yaml")).unwrap(), text);
+        assert_eq!(std::fs::read_link(l.join("etc/system.nami")).unwrap(), Path::new("../repo/pc/computer.nami"));
+        assert_eq!(std::fs::read_to_string(l.join("etc/system.nami")).unwrap(), text);
         let g = r.join("git");
         std::fs::create_dir_all(g.join(".git")).unwrap();
         std::fs::create_dir_all(g.join("pc")).unwrap();
         std::fs::write(g.join("pc/computer.nami"), text).unwrap();
         std::os::unix::fs::symlink(g.join("pc"), r.join("etc-to-repo")).unwrap();
         system_file(&r.join("etc-to-repo"));
-        assert!(!there(&g.join("pc/system.nami.yaml")) && g.join("pc/computer.nami").is_file());
-        assert_eq!(crate::oldnames::find_in(&r.join("etc-to-repo"), "system.nami.yaml"), r.join("etc-to-repo/computer.nami"));
+        assert!(!there(&g.join("pc/system.nami")) && g.join("pc/computer.nami").is_file());
+        assert_eq!(crate::oldnames::find_in(&r.join("etc-to-repo"), "system.nami"), r.join("etc-to-repo/computer.nami"));
         let _ = std::fs::remove_dir_all(&r);
     }
 
@@ -1169,102 +1073,5 @@ mod tests {
         assert_eq!(project_state(&p), p.join(".nami"));
         assert!(p.join(".nami/postgres").is_dir() && !p.join(".tray").exists());
         let _ = std::fs::remove_dir_all(&p);
-    }
-
-    fn read(p: &Path) -> String {
-        std::fs::read_to_string(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
-    }
-
-    /// Each file to `.nami.yaml`, with what it lists by its path, and the lines naming them;
-    /// a repo's address and a name that's taken are left alone.
-    #[test]
-    fn migrate_renames_files_and_the_lines_naming_them() {
-        let d = tmp("rename-files");
-        std::fs::create_dir_all(d.join("services")).unwrap();
-        std::fs::create_dir_all(d.join("packages/tool")).unwrap();
-        std::fs::write(d.join("user.nami"), "# mine\npackages:\n  - ./work.nami\n  - github:alice/os/gaming.nami@v2\n  - ./packages/tool\n  - ./both.nami\n  - ./new.nami.yaml\nservices:\n  - ./services/postgres.nami: { port: 5433 }\n  - \"./services/redis.nami\"\n").unwrap();
-        std::fs::write(d.join("work.nami"), "packages: [jq, ./more.nami]\n").unwrap();
-        std::fs::write(d.join("more.nami"), "packages: [git]  # ./more.nami stays itself in ./more.namix\n").unwrap();
-        std::fs::write(d.join("both.nami"), "packages: [old]\n").unwrap();
-        std::fs::write(d.join("both.nami.yaml"), "packages: [new]\n").unwrap();
-        std::fs::write(d.join("new.nami.yaml"), "packages: [vim]\n").unwrap();
-        std::fs::write(d.join("services/postgres.nami"), "run: postgres\n").unwrap();
-        std::fs::write(d.join("services/redis.nami"), "run: redis-server\n").unwrap();
-        std::fs::write(d.join("packages/tool/package.nami"), "packages: [jq]\n").unwrap();
-        std::fs::write(d.join("packages/tool/checks.nami"), "runs: { run: jq --version }\n").unwrap();
-        std::fs::write(d.join("other.nami"), "packages: [listed by nobody]\n").unwrap();
-        let said = rename_files(&[d.join("user.nami.yaml")], Path::new("/"));
-        let joined = said.join("\n");
-        for (old, new) in [("user.nami", "user.nami.yaml"), ("work.nami", "work.nami.yaml"), ("more.nami", "more.nami.yaml"), ("services/postgres.nami", "services/postgres.nami.yaml"), ("services/redis.nami", "services/redis.nami.yaml"), ("packages/tool/package.nami", "packages/tool/package.nami.yaml"), ("packages/tool/checks.nami", "packages/tool/checks.nami.yaml")] {
-            assert!(!there(&d.join(old)) && d.join(new).is_file(), "{old}: {joined}");
-            assert!(joined.contains(&format!("renamed {} to ", d.join(old).display())), "{joined}");
-        }
-        assert_eq!(read(&d.join("user.nami.yaml")), "# mine\npackages:\n  - ./work.nami.yaml\n  - github:alice/os/gaming.nami@v2\n  - ./packages/tool\n  - ./both.nami\n  - ./new.nami.yaml\nservices:\n  - ./services/postgres.nami.yaml: { port: 5433 }\n  - \"./services/redis.nami.yaml\"\n");
-        assert_eq!(read(&d.join("work.nami.yaml")), "packages: [jq, ./more.nami.yaml]\n");
-        assert_eq!(read(&d.join("more.nami.yaml")), "packages: [git]  # ./more.nami stays itself in ./more.namix\n", "its own text isn't a list of it");
-        assert!(there(&d.join("other.nami")) && there(&d.join("both.nami")), "only what the file lists, by the names it's read under");
-        assert!(joined.contains(&format!("changed {}: ./work.nami -> ./work.nami.yaml", d.join("user.nami.yaml").display())), "{joined}");
-        assert!(rename_files(&[d.join("user.nami.yaml")], Path::new("/")).is_empty(), "done: nothing more");
-        // A folder: every nami file in it. Never over a file that's there: both stay, and it's said.
-        let said = rename_files(&[d.clone()], Path::new("/")).join("\n");
-        assert!(d.join("other.nami.yaml").is_file() && !there(&d.join("other.nami")), "{said}");
-        assert_eq!((read(&d.join("both.nami")).as_str(), read(&d.join("both.nami.yaml")).as_str()), ("packages: [old]\n", "packages: [new]\n"));
-        assert!(said.contains("both.nami.yaml are both there"), "{said}");
-        let _ = std::fs::remove_dir_all(&d);
-    }
-
-    /// Kept by git: `git mv`, for its person to commit. A link to it (as ~/.config/nami's
-    /// user.nami is, into a config repo's checkout) points to the new name, by its own new name.
-    #[test]
-    fn migrate_uses_git_mv_in_a_repo_and_follows_links() {
-        let d = tmp("rename-git");
-        let git = |dir: &Path, args: &[&str]| {
-            let o = std::process::Command::new("git").arg("-C").arg(dir).args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]).args(args).output().unwrap();
-            assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
-            String::from_utf8_lossy(&o.stdout).into_owned()
-        };
-        let repo = d.join("cfg");
-        std::fs::create_dir_all(repo.join("laptop/ada")).unwrap();
-        git(&repo, &["init", "-q"]);
-        std::fs::write(repo.join("laptop/ada/user.nami"), "packages: [../../shared/me.nami]\n").unwrap();
-        std::fs::create_dir_all(repo.join("shared")).unwrap();
-        std::fs::write(repo.join("shared/me.nami"), "packages: [jq]\n").unwrap();
-        std::fs::write(repo.join("laptop/system.nami"), "hostname: laptop\n").unwrap();
-        git(&repo, &["add", "-A"]);
-        git(&repo, &["commit", "-qm", "files"]);
-        std::fs::write(repo.join("laptop/untracked.nami"), "packages: []\n").unwrap();
-        let config = d.join("config");
-        std::fs::create_dir_all(&config).unwrap();
-        std::os::unix::fs::symlink("../cfg/laptop/ada/user.nami", config.join("user.nami")).unwrap();
-        let said = rename_files(&[config.join("user.nami")], Path::new("/")).join("\n");
-        assert!(said.contains("(git mv: commit it in"), "{said}");
-        let status = git(&repo, &["status", "--porcelain"]);
-        assert!(status.contains("R") && status.contains("laptop/ada/user.nami -> laptop/ada/user.nami.yaml") && status.contains("R  shared/me.nami -> shared/me.nami.yaml"), "{status}");
-        assert_eq!(read(&repo.join("laptop/ada/user.nami.yaml")), "packages: [../../shared/me.nami.yaml]\n");
-        assert_eq!(std::fs::read_link(config.join("user.nami.yaml")).unwrap(), Path::new("../cfg/laptop/ada/user.nami.yaml"));
-        assert!(!there(&config.join("user.nami")), "the link has the new name too");
-        assert!(repo.join("laptop/system.nami").is_file(), "only what was named, and what it lists");
-        let said = rename_files(&[repo.clone()], Path::new("/")).join("\n");
-        assert!(repo.join("laptop/system.nami.yaml").is_file() && repo.join("laptop/untracked.nami.yaml").is_file(), "{said}");
-        let status = git(&repo, &["status", "--porcelain"]);
-        assert!(status.contains("R  laptop/system.nami -> laptop/system.nami.yaml") && status.contains("?? laptop/untracked.nami.yaml"), "untracked: a plain rename: {status}");
-        let _ = std::fs::remove_dir_all(&d);
-    }
-
-    /// The system's file: its old name, a link left for an older nami, points to the new one.
-    #[test]
-    fn migrate_keeps_the_old_names_links_working() {
-        let d = tmp("rename-links");
-        let etc = d.join("etc/nami");
-        std::fs::create_dir_all(&etc).unwrap();
-        std::fs::write(etc.join("system.nami"), "hostname: pc\n").unwrap();
-        std::os::unix::fs::symlink("system.nami", etc.join("computer.nami")).unwrap();
-        assert_eq!(crate::config::system_file_in(&d), etc.join("system.nami"));
-        rename_files(&[etc.join("system.nami")], Path::new("/"));
-        assert_eq!(read(&etc.join("system.nami.yaml")), "hostname: pc\n");
-        assert_eq!(std::fs::read_link(etc.join("computer.nami")).unwrap(), Path::new("system.nami.yaml"));
-        assert_eq!(crate::config::system_file_in(&d), etc.join("system.nami.yaml"));
-        assert_eq!(replace_path("- ./a.nami\n- ./a.nami.yaml\n- x/./a.nami\n- './a.nami'", "./a.nami", "./a.nami.yaml"), "- ./a.nami.yaml\n- ./a.nami.yaml\n- x/./a.nami\n- './a.nami.yaml'");
-        let _ = std::fs::remove_dir_all(&d);
     }
 }

@@ -1,4 +1,4 @@
-//! A bundle's optional sandbox (`nami bundle --sandbox`, project.nami.yaml's
+//! A bundle's optional sandbox (`nami bundle --sandbox`, project.nami's
 //! `bundle: sandbox:`): the program runs inside bubblewrap (bwrap) where the
 //! computer has it, seeing the system read-only, a home of its own, its
 //! window, and only what its developer declared:
@@ -75,7 +75,7 @@ fn add(s: &mut Sandbox, w: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// project.nami.yaml's `bundle: sandbox:`: `true` for no rights beyond its window, `false` for no
+/// project.nami's `bundle: sandbox:`: `true` for no rights beyond its window, `false` for no
 /// sandbox, or a map. Read as JSON: the runtime has serde_json and no YAML reader.
 pub fn from_value(v: &serde_json::Value, what: &str) -> Result<Option<Sandbox>, String> {
     use serde_json::Value;
@@ -108,7 +108,7 @@ pub fn from_value(v: &serde_json::Value, what: &str) -> Result<Option<Sandbox>, 
             }
             Ok(Some(s))
         }
-        _ => Err(format!("{what}: bundle: sandbox: true, or what it may use: {{ network: true, files: [documents], devices: [gpu] }}")),
+        _ => Err(format!("{what}: bundle: `sandbox true`, or what it may use: `sandbox {{ network true files documents devices gpu }}`")),
     }
 }
 
@@ -414,9 +414,9 @@ mod tests {
         assert_eq!(s, Sandbox { network: true, files: vec!["documents".into(), "downloads".into()], devices: vec!["gpu".into()] });
         assert_eq!(parse_list("").unwrap(), Sandbox::default());
         assert!(parse_list("network,printer").unwrap_err().contains("no right `printer`"));
-        // As bundle.rs reads project.nami.yaml: its YAML as JSON.
+        // As bundle.rs reads project.nami: its YAML as JSON.
         let y = |t: &str| serde_json::to_value(serde_yaml::from_str::<serde_yaml::Value>(t).unwrap()).unwrap();
-        let s = from_value(&y("{ network: true, files: [documents, downloads], devices: [gpu, audio] }"), "project.nami.yaml").unwrap().unwrap();
+        let s = from_value(&y("{ network: true, files: [documents, downloads], devices: [gpu, audio] }"), "project.nami").unwrap().unwrap();
         assert!(s.network);
         assert_eq!(s.files, ["documents", "downloads"]);
         assert_eq!(s.devices, ["gpu", "audio"]);

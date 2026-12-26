@@ -73,7 +73,7 @@ pub(super) struct Shells {
     /// Program -> shell -> what `enable<Shell>Integration` said, if it said.
     hooks: BTreeMap<String, BTreeMap<String, bool>>,
     zsh_completion: Option<bool>,
-    /// `programs.direnv.nix-direnv`, which nami's own hook does for a project.nami.yaml.
+    /// `programs.direnv.nix-direnv`, which nami's own hook does for a project.nami.
     project_hook: bool,
     zsh_completion_init: Option<String>,
     oh_my_zsh: bool,
@@ -173,7 +173,7 @@ impl Reader {
             ("direnv", "nix-direnv") => {
                 if matches!(v, Val::Bool(true)) || self.ev.select(v, "enable").is_some_and(|e| matches!(e, Val::Bool(true))) {
                     self.shells.project_hook = true;
-                    self.found.warn("programs.direnv.nix-direnv: projects' `use flake` needs Nix; `nami hook` (added to shell:) loads a project's project.nami.yaml when you cd into it instead: `nami import` each project's flake");
+                    self.found.warn("programs.direnv.nix-direnv: projects' `use flake` needs Nix; `nami hook` (added to shell:) loads a project's project.nami when you cd into it instead: `nami import` each project's flake");
                 }
                 true
             }
@@ -196,7 +196,7 @@ impl Reader {
                     "initExtraFirst" => self.shells.add("zsh", FIRST, code),
                     "initExtraBeforeCompInit" => self.shells.add("zsh", BEFORE_COMPINIT, code),
                     "envExtra" => {
-                        self.found.warn("programs.zsh.envExtra: shell.zsh runs in interactive shells only (not scripts); variables for everything go in env:");
+                        self.found.warn("programs.zsh.envExtra: shell.zsh runs in interactive shells only (not scripts); variables for everything go in `environment`");
                         self.shells.add("zsh", FIRST, code);
                     }
                     _ => self.shells.add("zsh", INIT, code),
@@ -423,7 +423,7 @@ impl Reader {
             "interactiveShellInit" | "shellInit" | "shellInitLast" => match self.shell_code(v) {
                 Some(code) => {
                     if k == "shellInit" {
-                        self.found.warn("programs.fish.shellInit: shell.fish runs in interactive shells only; variables for everything go in env:");
+                        self.found.warn("programs.fish.shellInit: shell.fish runs in interactive shells only; variables for everything go in `environment`");
                     }
                     let order = match k {
                         "shellInit" => FIRST,

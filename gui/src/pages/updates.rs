@@ -166,7 +166,7 @@ fn say_not_now(g: &mut Shell, attr: &str, cx: &mut Context<Shell>) {
     cx.notify();
 }
 
-/// Add It: installed for everyone, as Install on System does (its line in system.nami.yaml,
+/// Add It: installed for everyone, as Install on System does (its line in system.nami,
 /// applied; an admin's password asked for).
 pub fn add_offered(g: &mut Shell, attr: &str, cx: &mut Context<Shell>) {
     g.install_asked(attr, true, cx);
@@ -283,7 +283,7 @@ fn script_at(script: &'static str) -> String {
     if !std::path::Path::new(script).exists() && std::path::Path::new(&old).exists() { old } else { script.to_string() }
 }
 
-/// For whoever may change it, as system.nami.yaml says (`updates: manual`, or the timer in `without:`);
+/// For whoever may change it, as system.nami says (`updates: manual`, or the timer in `without:`);
 /// for anyone else, as it's set up now (on a Mac, launchd's job: nami's src/auto_update.rs).
 pub fn automatic(g: &Shell) -> bool {
     if g.may_change() {

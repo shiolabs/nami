@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Old changes clean up by themselves (`cleanup:`, src/cleanup.rs): install,
+# Old changes clean up by themselves (`cleanup`, src/cleanup.rs): install,
 # remove (the hint says what it can free), then, the clock moved on, the
 # daily cleanup (`nami gc --auto`, as root) takes the old changes, the
 # computer's and a person's (as her), and what only they used; it keeps the

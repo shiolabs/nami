@@ -13,9 +13,9 @@ It never runs Nix's evaluator to install something.
 
 | File | Whose | Applied to |
 |---|---|---|
-| `~/.config/nami/user.nami.yaml` | one person (`--user`, the default without sudo) | their own profile, dotfiles, shell and user services |
-| `/etc/nami/system.nami.yaml` | everyone on the computer (`--system`, or sudo) | the system profile, system services, files in `/etc` |
-| `project.nami.yaml` + `nami.lock` | a project | its tools, on `PATH` only inside `nami shell` and `nami run` |
+| `~/.config/nami/user.nami` | one person (`--user`, the default without sudo) | their own profile, dotfiles, shell and user services |
+| `/etc/nami/system.nami` | everyone on the computer (`--system`, or sudo) | the system profile, system services, files in `/etc` |
+| `project.nami` + `nami.lock` | a project | its tools, on `PATH` only inside `nami shell` and `nami run` |
 
 The names are constants in `src/config/mod.rs` (`USER_FILE`, `SYSTEM_FILE`,
 `PROJECT_FILE`); which file a command means is `default_config` in
@@ -26,12 +26,12 @@ The names are constants in `src/config/mod.rs` (`USER_FILE`, `SYSTEM_FILE`,
 1. **Parse.** `src/main.rs` parses the command line (`src/cli.rs`, clap) and
    decides whether it needs the store, root or the daemon.
    `cmd::daemon::for_whom` sends an app that sets up the computer (a service,
-   files in `/etc`) to system.nami.yaml through the daemon; the rest stays in the
-   person's user.nami.yaml.
+   files in `/etc`) to system.nami through the daemon; the rest stays in the
+   person's user.nami.
 2. **Open the store.** `Store::open` (`src/store.rs`): root gets the store
    directly; anyone else a read-only view plus the daemon's socket.
 3. **Edit the file.** `cmd::packages::install` finds the file
-   (`ensure_user_config` writes `~/.config/nami/user.nami.yaml` the first time), refuses a name
+   (`ensure_user_config` writes `~/.config/nami/user.nami` the first time), refuses a name
    the catalog doesn't have (`config::check_tier`), and adds the line with
    `src/config_edit.rs`, which keeps comments and layout.
    `cmd::apply::edit_and_apply` applies it, and puts the old text back if
@@ -57,7 +57,7 @@ The names are constants in `src/config/mod.rs` (`USER_FILE`, `SYSTEM_FILE`,
    restarts services (`src/etc.rs`, `src/services.rs`).
 9. **Record.** `apply_config_with` writes `nami.lock` if it changed, keeps the
    file's text with the generation (so `undo` can restore it), and prunes old
-   generations when `history:` asks. `src/tell.rs` says what changed.
+   generations when `history` asks. `src/tell.rs` says what changed.
 
 `nami remove`, `upgrade` and `apply` follow the same path from step 4.
 `--dry-run` stops before the commit (`cmd::apply::dry_run_report`).
@@ -153,7 +153,7 @@ first three hex digits of `sha256(attr)`: `versions/<shard>.json`, each signed.
 
 nami fetches a shard only when a version is asked for (`History::list`),
 checks its signature and caches it. `nami versions firefox` lists them.
-`firefox@150`, or `- firefox: 150` in a file (`src/config/packages.rs`), is
+`firefox@150`, or `firefox 150` in a file (`src/config/packages.rs`), is
 the newest build whose version is 150 or starts with `150.`, `150-` or
 `150+` (`index::version_matches`, `Index::get`), siblings like `nodejs_20`
 included.
@@ -168,7 +168,7 @@ included.
   path's references, NAR hash and size. nami never touches a store path
   without a record, so what another tool put in the store is left alone.
 - **Caches.** `Store::caches`: cache.nixos.org first (`NIXOS_CACHE`,
-  `NIXOS_CACHE_KEY`, built in), then root's `caches:` (`caches.json`), then
+  `NIXOS_CACHE_KEY`, built in), then root's `caches` (`caches.json`), then
   those the signed catalog names (`catalog-caches.json`, from
   `Index::trust_caches`). A catalog's caches add no trust beyond its signer.
   `/nami/state/nixos-mirror` can name a mirror of cache.nixos.org; what it
@@ -192,7 +192,7 @@ included.
   (`profile::all_roots`: every generation of every profile, existing
   projects, and what running programs use, read from `/proc` by
   `cleanup::running_paths`). It unregisters a path before deleting it; under
-  Nix it asks `nix-store --delete`. The `cleanup:` policy (30 days, newest 3
+  Nix it asks `nix-store --delete`. The `cleanup` policy (30 days, newest 3
   kept) is `src/cleanup.rs`; the daily update runs `nami gc --auto`, which
   spares paths registered in the last hour.
 
@@ -202,9 +202,9 @@ included.
 
 | Profile | Where | From |
 |---|---|---|
-| system | `/nami/profiles/default` -> `default-N/` | system.nami.yaml |
+| system | `/nami/profiles/default` -> `default-N/` | system.nami |
 | graphics | `/nami/profiles/runtime` -> `runtime-N/` | added when an app needs the GPU (`src/runtime.rs`) |
-| a person's | `/nami/profiles/per-user/<login>/default` -> `default-N/` | their user.nami.yaml |
+| a person's | `/nami/profiles/per-user/<login>/default` -> `default-N/` | their user.nami |
 
 `~/.local/state/nami/profile` links to a person's profile; shells and the
 desktop find apps through it (`install.sh` writes `/etc/profile.d/nami.sh` and
@@ -219,13 +219,13 @@ like `/tmp`, so people make their own profile without root.
   list belongs to the generation too.
 - **History**: `nami history`, `nami diff [A] [B]` (`Profiles::diff`) and
   `nami undo [N]` (`ops::rollback`), in `src/cmd/generations.rs`.
-- **Dotfiles** (`src/home.rs`): `files: ~/...`, `env:`, `aliases:` and
-  `shell:` are rendered into one store path per generation. Each `~/<file>`
+- **Dotfiles** (`src/home.rs`): `files` in `~`, `environment`, `aliases` and
+  `shell` are rendered into one store path per generation. Each `~/<file>`
   links into `<profile>/default/.home/`, so a switch changes them all at once.
   A file in the way is kept as `<file>.nami-backup`.
 - **Services** (`src/services.rs`) are systemd units: system units from
-  system.nami.yaml, `systemctl --user` ones from user.nami.yaml. **`/etc` files**
-  (`src/etc.rs`) come only from system.nami.yaml. Both are copied, not linked
+  system.nami, `systemctl --user` ones from user.nami. **`/etc` files**
+  (`src/etc.rs`) come only from system.nami. Both are copied, not linked
   (they may be read before `/nix` is mounted), with their hashes in
   `units.json` and `etc-files.json` so hand edits are told apart.
   Activation stops removed units, writes files, reloads systemd, then starts
@@ -265,21 +265,21 @@ or OpenRC and runit equivalents), on `/run/nami/daemon.sock`
   daemon as `run`: installs and removals through `cmd::daemon::for_whom`,
   the rest (`nami apply --system`, `nami undo --system`, ...) through
   `cmd::daemon::forward`. The daemon checks it against `ADMIN_COMMANDS`,
-  allows `config` only on system.nami.yaml (`config_args_ok`), and streams back
+  allows `config` only on system.nami (`config_args_ok`), and streams back
   the output. Root only runs allowed nami commands, and a person's own files
   are read by `nami` running as them.
-- **When polkit asks** (`asks_password`): a change to system.nami.yaml (install,
+- **When polkit asks** (`asks_password`): a change to system.nami (install,
   remove, `config`, undo, applying another file as the system's, passwords)
   asks for the admin's password under polkit's `org.namios.change-computer`
   action (`allowed`, through `pkcheck`; `pkttyagent` in a terminal). Applying
-  system.nami.yaml as it is, updates and cleaning up don't ask. Someone who isn't
+  system.nami as it is, updates and cleaning up don't ask. Someone who isn't
   an admin needs an admin's name and password every time (`unlocked`).
   Without polkit, admins are trusted and others refused.
 
 ## 6. nami.lock and resolution
 
 `src/lock.rs`. A nami file's lock is `nami.lock` next to it; a plain
-A person's user.nami.yaml keeps its lock next to it (`~/.config/nami/nami.lock`), or next to the file it links to in a config repo's checkout; an older `~/user.nami.yaml` keeps its lock in `~/.config/nami` (`lock::path_for`).
+A person's user.nami keeps its lock next to it (`~/.config/nami/nami.lock`), or next to the file it links to in a config repo's checkout; an older `~/user.nami` keeps its lock in `~/.config/nami` (`lock::path_for`).
 It holds `version`, `system` (a lock from another kind of computer is
 refused), `catalog` (channel and release, or a source, and its sha256),
 `packages` (each name's store paths; a `github:` package's commit),
@@ -304,16 +304,16 @@ downloads and their sha256).
   own nami.lock snapshot (`flathub::follow` with pins, the keep its file named).
 - The downloads a person installed (`foreign::install`) are noted in their
   lock's `opened` as they're installed and removed (`keep::note_opened`), not in
-  user.nami.yaml; `nami apply --locked` installs those missing again, from the
+  user.nami; `nami apply --locked` installs those missing again, from the
   file or the keep (`keep::reinstall_opened`).
-- `keep:` (`src/keep.rs`, [docs/guide/keep.md](docs/guide/keep.md)) names a
+- `keep` (`src/keep.rs`, [docs/guide/keep.md](docs/guide/keep.md)) names a
   folder or address of copies by sha256 with an `index.json`; downloads
   (`build::fetch_url`, casks) and Flathub installs read it first and add to
   it. `--locked` first checks every non-nixpkgs item can be had (here, the
   keep, or its origin) and changes nothing if one can't.
 
 **Sets and layers.** A file builds on another by listing it under
-`packages:`: `./work.nami.yaml`, or one in a git repo, `github:alice/os/gaming.nami.yaml@v2`
+`packages`: `./work.nami`, or one in a git repo, `github:alice/os/gaming.nami@v2`
 (`config::is_set_file`). `src/gitref.rs` parses the one address form,
 `github:owner/repo[/path][@ref][#name]` or `git+<url>[@ref][#name]`.
 `src/layers.rs` fetches repos and pins each at a commit in `nami.lock`; only
@@ -329,25 +329,25 @@ anything else is the including file's. `src/config/` also has the keys
 
 ## 7. Recipes and builds
 
-A recipe is a folder with a `package.nami.yaml`, listed as `./packages/mytool` or
+A recipe is a folder with a `package.nami`, listed as `./packages/mytool` or
 built with `nami build ./mytool` ([docs/guide/recipes.md](docs/guide/recipes.md)).
 
 - **The idea** (`src/build.rs`): a nixpkgs build is bash, `stdenv/setup` and
   environment variables, and stdenv, its hooks and the compilers are
   ordinary store paths in the binary cache. nami writes the variables from
-  YAML and runs nixpkgs' own builder, so every nixpkgs hook works unchanged.
+  the file and runs nixpkgs' own builder, so every nixpkgs hook works unchanged.
 - **Sandbox** (`Builder::sandbox`): nixpkgs' bubblewrap, with only the inputs'
   closure visible, read-only, under `/nix/store`, a fresh `/build`, uid 1000,
   no network. Only downloads with a known hash get the network.
 - **Output paths** (`Job::output_paths`) are a hash of the whole job, so a
   recipe gives the same path everywhere. `Builder::run` first asks the caches
   for it (`Store::substitutable`) and downloads it if someone pushed it.
-- **`extends: jq`** (`Builder::build_extends`) starts from the package's build
+- **`extends jq`** (`Builder::build_extends`) starts from the package's build
   definition (`drvs/<attr>.json`, checked against the signed sha256), applies
   the recipe, and builds only that package; every input stays nixpkgs'.
 - **Kinds of project** (`src/build_kinds.rs`): Cargo, Go, Meson, CMake,
   autotools, Python, Node.js and Make, from the source's files (read in place
-  by `src/archive.rs`) unless `build-system:` says. `src/vendor.rs` fetches
+  by `src/archive.rs`) unless `build-system` says. `src/vendor.rs` fetches
   each dependency as the project's lock file pins it and checks its hash, so
   the build runs offline.
 - **Failures** (`src/build_errors.rs`) are said as the line to add, with
@@ -356,14 +356,14 @@ built with `nami build ./mytool` ([docs/guide/recipes.md](docs/guide/recipes.md)
 - **Writing recipes** (`src/recipe/`): `nami recipe from-url` and `new`
   (`from_source.rs`, `wants.rs`, `upstream.rs`), `from-deb` (`from_deb.rs`,
   `src/deb.rs`) and `update` (`update.rs`).
-- **Without rebuilding**: `replace:` swaps a library in built packages
+- **Without rebuilding**: `replace` swaps a library in built packages
   (`src/replace.rs`); `src/python_env.rs` makes a Python with packages as
   `python3.withPackages` does.
 - **Sharing builds** (`src/push.rs`, [docs/guide/share-builds.md](docs/guide/share-builds.md)):
   `nami keygen <name>` makes an ed25519 key in Nix's format; `nami push <dir>`
   writes what this computer built as a binary cache (`<hash>.narinfo`,
   `nar/<filehash>.nar.zst`, `nix-cache-info`). Other computers list it under
-  `caches:` with its key. Nix can read it too.
+  `caches` with its key. Nix can read it too.
 
 ## 8. Bundles
 
@@ -400,7 +400,7 @@ nothing installed first ([docs/guide/ship-your-app.md](docs/guide/ship-your-app.
   signed with another key is refused unless the trusted key handed over to it
   (`--rotate-key`).
 - **Sandbox** (`src/bundle_sandbox.rs`): optional (`--sandbox`, or
-  `bundle: sandbox:` in project.nami.yaml): bubblewrap, a home of its own, and
+  `bundle: sandbox:` in project.nami): bubblewrap, a home of its own, and
   only the rights the developer declared.
 - `action/` is a GitHub Action that bundles a project for a release.
 
@@ -414,7 +414,7 @@ checks the tarball against its line, and runs the release's `setup.sh`.
 
 `src/auto_update.rs`, `src/cmd/update.rs`: `nami-update.timer` runs the hidden
 `nami os-update` daily as root: the newest nami, then the newest catalog and
-the system's apps. `updates: manual` in system.nami.yaml takes the timer away.
+the system's apps. `updates manual` in system.nami takes the timer away.
 
 ## 10. Agents
 
@@ -424,13 +424,13 @@ where Claude Code reads skills (`~/.claude/skills/nami/SKILL.md`), or into
 another agent's skills folder (`--dir`), and `nami skill show` prints it. It
 tells an agent to run the CLI as the person, with `NAMI_NONINTERACTIVE=1` and
 `--json`: look first (`search`, `info`, `config get`, `show`, `check`,
-`history`, `diff`), change only their user.nami.yaml (`install`, `remove`,
+`history`, `diff`), change only their user.nami (`install`, `remove`,
 `config`, `apply`, `undo`, each with `--user`), and propose the rest. On
 namiOS, `nami os-own-files` keeps every person's copy at the running nami's
 version, unless they removed it. `nami mcp`, the MCP server it replaced, only
 says to use the skill now.
 
-`install --user` and `remove --user` refuse what would reach system.nami.yaml
+`install --user` and `remove --user` refuse what would reach system.nami
 before anything runs (`cmd/packages.rs`, `only_yours`), with the
 `nami propose` that asks for it. `nami propose` (`src/proposals.rs`,
 `src/cmd/propose.rs`) stores the edit, its reason and who asked (`--by`;
@@ -451,26 +451,26 @@ root.
 - `complete.rs`, `complete/` tab completion for bash, zsh and fish
 
 **nami files**
-- `config/` types and loading (`mod.rs`), keys (`read.rs`), `packages:` entries (`packages.rs`), includes (`merge.rs`), the linter (`check.rs`), option docs (`options.rs`), `tests.rs`
-- `config_edit.rs` edits that keep comments · `yaml_text.rs` YAML as written · `format.rs` the format version · `file_diff.rs` two versions of a file in words
-- `lock.rs` nami.lock · `keep.rs` `keep:`, copies by sha256 of what isn't from nixpkgs (`nami keep`) · `layers.rs` sets from git repos · `gitref.rs` git addresses
+- `config/` types and loading (`mod.rs`), keys (`read.rs`), `packages` entries (`packages.rs`), includes (`merge.rs`), the linter (`check.rs`), option docs (`options.rs`), `tests.rs`
+- `lang.rs`, `lang/edit.rs` nami's language, read and edited · `config_edit.rs` edits that keep comments · `yaml_text.rs` YAML as written, for files from before · `convert.rs`, `bring.rs` those files, in the language · `format.rs` the format version · `file_diff.rs` two versions of a file in words
+- `lock.rs` nami.lock · `keep.rs` `keep`, copies by sha256 of what isn't from nixpkgs (`nami keep`) · `layers.rs` sets from git repos · `gitref.rs` git addresses
 - `secrets.rs` sealed secrets (`nami secret`) · `schema.rs` JSON Schemas · `flat.rs` `nami show --flat` · `duration.rs` `30d`, `12h`
 - `oldnames.rs`, `migrate.rs` compat: names nami had before, still read
 
 **Catalog and store**
 - `index.rs` the catalog and versions · `index_file.rs` its compact form · `catalog.rs` signatures and trusted keys · `site.rs` nami's web address
 - `store.rs` the store and binary caches · `narinfo.rs` narinfo and its signature · `nar.rs` NAR · `nix/base32.rs` Nix's base32 · `nix/store.rs` sharing the store with Nix
-- `cleanup.rs` the `cleanup:` policy, running programs' roots
+- `cleanup.rs` the `cleanup` policy, running programs' roots
 
 **Profiles and what a file sets up**
 - `profile.rs` profiles, generations, switching · `ops.rs` install, remove, upgrade, undo
-- `home.rs` dotfiles, env, aliases · `drift.rs` settings files apps may edit · `settings.rs` desktop settings (GSettings)
+- `home.rs` dotfiles, environment, aliases · `drift.rs` settings files apps may edit · `settings.rs` desktop settings (GSettings)
 - `services.rs` systemd units · `etc.rs` files in `/etc` · `runtime.rs` GPU drivers, fonts, locales · `desktop.rs` app menu entries
 
 **Building**
 - `build.rs` recipes and the sandbox · `build_kinds.rs` kinds of project · `vendor.rs` dependencies from lock files · `build_errors.rs` failed builds in words · `archive.rs` tar and zip
 - `recipe/` `nami recipe from-url`, `new`, `from-deb`, `update`, and name lookups
-- `push.rs` keygen and push · `replace.rs` `replace:` · `flake.rs` flake tools · `python_env.rs` Python with packages
+- `push.rs` keygen and push · `replace.rs` `replace` · `flake.rs` flake tools · `python_env.rs` Python with packages
 - `deb.rs` .deb files · `rpm.rs` .rpm files · `elf.rs` ELF dynamic sections
 
 **Bundles**
@@ -484,8 +484,8 @@ root.
 - `daemon.rs` the root daemon · `proposals.rs` proposed changes · `skill.rs` nami's Agent Skill
 - `selfupdate.rs` `nami self-update` · `auto_update.rs` the daily timer
 - `doctor.rs` `nami doctor` · `hardware.rs` hardware a package is for · `report.rs` `nami report`
-- `wifi.rs` `wifi:` networks · `backup.rs` home backups · `desktop_ctl.rs` `nami desktop`
-- `nami_os.rs` where namiOS plugs in: `here()` (is this computer namiOS?), `plugin()` and the `NamiOs` trait. namiOS's part (making a bootable system from system.nami.yaml, and keeping it up to date) is a folder of its own, `namios/` (nami's part and the app's), built in when it's there (build.rs's `cfg(namios)`); it isn't part of nami's public repo, and nami builds, works and passes its tests without it · `config/computer.rs` a computer's own keys in system.nami.yaml (hostname, users, desktop...), which nami reads and checks on any distribution
+- `wifi.rs` `wifi` networks · `backup.rs` home backups · `desktop_ctl.rs` `nami desktop`
+- `nami_os.rs` where namiOS plugs in: `here()` (is this computer namiOS?), `plugin()` and the `NamiOs` trait. namiOS's part (making a bootable system from system.nami, and keeping it up to date) is a folder of its own, `namios/` (nami's part and the app's), built in when it's there (build.rs's `cfg(namios)`); it isn't part of nami's public repo, and nami builds, works and passes its tests without it · `config/computer.rs` a computer's own keys in system.nami (hostname, users, desktop...), which nami reads and checks on any distribution
 
 **Projects, other apps, moving in**
 - `project.rs` projects, `nami shell`, `run`, `env` · `up.rs` project services (`nami up`) · `new.rs` `nami new` · `run_once.rs` `nami try`

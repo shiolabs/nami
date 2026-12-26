@@ -1,0 +1,29 @@
+// Helix, the editor. Its config.toml and languages.toml are kept in your
+// setup, in home/ next to your user.nami, and linked back: once Helix
+// writes them, or now with
+//
+//   nami home adopt ~/.config/helix/config.toml ~/.config/helix/languages.toml
+from nixpkgs import helix
+
+package helix {
+	extends helix
+	// Where Helix reads its files, for nami to keep them and `nami import`.
+	settings-files {
+		settings {
+			path "~/.config/helix/config.toml"
+			format "toml"
+		}
+		languages {
+			path "~/.config/helix/languages.toml"
+			format "toml"
+		}
+	}
+	// Home Manager's programs.helix, for `nami import`.
+	import {
+		home-manager "programs.helix"
+		options {
+			settings "settings"
+			languages "languages"
+		}
+	}
+}

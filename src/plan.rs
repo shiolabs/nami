@@ -166,6 +166,9 @@ pub fn source_of(entry: &str) -> String {
     s.to_string()
 }
 
+/// The heading over what a change sets up, in a plan and as it's applied.
+pub const SETS_UP: &str = "What it sets up";
+
 /// What a package does besides installing its program: its package file's setup, from its
 /// folder here, from its community repo as fetched in this run, or nami's own.
 pub fn package_effects(entry: &str, base: &Path, system: bool) -> Vec<Effect> {
@@ -333,7 +336,7 @@ pub fn human(plan: &Plan) -> Vec<String> {
         None => e.text.clone(),
     }).collect();
     let (services, notes): (Vec<String>, Vec<String>) = plan.services.iter().cloned().partition(|l| !l.starts_with('('));
-    out.extend(crate::tell::grouped(&[("Apps", apps), ("Services", services), ("Files", plan.files.clone()), ("What it sets up", effects)]));
+    out.extend(crate::tell::grouped(&[("Apps", apps), ("Services", services), ("Files", plan.files.clone()), (SETS_UP, effects)]));
     out.extend(notes);
     if let Some(d) = plan.downloads.as_ref().filter(|d| d.count > 0) {
         out.push(format!("Downloads {} ({} unpacked)", crate::tell::count(d.count, "store path", "store paths"), crate::tell::size(d.bytes)));
@@ -353,13 +356,13 @@ mod tests {
 
     fn a_plan() -> Plan {
         let mut inputs = Inputs { lock: "l1".into(), catalog: "55bfb4d7437b".into(), ..Default::default() };
-        inputs.files.insert("/home/ada/.config/nami/user.nami.yaml".into(), own_digest(&serde_yaml::from_str("packages: [jq]").unwrap()));
+        inputs.files.insert("/home/ada/.config/nami/user.nami".into(), own_digest(&serde_yaml::from_str("packages: [jq]").unwrap()));
         inputs.installed.insert("hello".into(), vec!["/nix/store/aaa-hello-2.12".into()]);
         Plan {
-            file: "/home/ada/.config/nami/user.nami.yaml".into(),
+            file: "/home/ada/.config/nami/user.nami".into(),
             scope: "user".into(),
             packages: Packages { add: vec![Package { entry: "jq".into(), name: "jq-1.7.1".into(), version: "1.7.1".into(), source: "nixpkgs".into(), file: None, paths: vec!["/nix/store/bbb-jq-1.7.1-bin".into()] }], ..Default::default() },
-            effects: vec![Planned { file: "user.nami.yaml".into(), package: Some("jq".into()), text: "group jq created".into(), effect: Effect::Group { name: "jq".into(), members: String::new() } }],
+            effects: vec![Planned { file: "user.nami".into(), package: Some("jq".into()), text: "group jq created".into(), effect: Effect::Group { name: "jq".into(), members: String::new() } }],
             inputs,
             ..Default::default()
         }
@@ -384,7 +387,7 @@ mod tests {
     fn an_edit_or_a_new_catalog_changes_the_hash() {
         let a = a_plan();
         let mut edited = a_plan();
-        edited.inputs.files.insert("/home/ada/.config/nami/user.nami.yaml".into(), own_digest(&serde_yaml::from_str("packages: [jq, tree]").unwrap()));
+        edited.inputs.files.insert("/home/ada/.config/nami/user.nami".into(), own_digest(&serde_yaml::from_str("packages: [jq, tree]").unwrap()));
         let edited = edited.seal();
         assert_ne!(edited.hash, a.hash);
         let mut catalog = a_plan();
@@ -397,7 +400,7 @@ mod tests {
         let mut built = a_plan();
         built.packages.add[0].paths = vec!["/nix/store/ccc-jq-1.7.1-bin".into()];
         assert_ne!(built.seal().hash, a.hash);
-        assert_eq!(what_changed(&a, &edited), vec!["user.nami.yaml changed"]);
+        assert_eq!(what_changed(&a, &edited), vec!["user.nami changed"]);
         assert_eq!(what_changed(&a, &catalog), vec!["the catalog changed (55bfb4d7437b → 66c0ffee0000)"]);
     }
 
@@ -413,16 +416,16 @@ mod tests {
         assert!(check(&dir, &old.hash[..8], &old).is_err(), "fewer don't");
         let mut now = a_plan();
         now.packages.add.push(Package { entry: "tree".into(), name: "tree-2.1".into(), source: "nixpkgs".into(), ..Default::default() });
-        now.inputs.files.insert("/home/ada/.config/nami/user.nami.yaml".into(), "other".into());
+        now.inputs.files.insert("/home/ada/.config/nami/user.nami".into(), "other".into());
         let now = now.seal();
         let e = check(&dir, &old.hash, &now).unwrap_err();
         let v = errors::json_of(&e);
         assert_eq!(v["error"]["code"], "conflict");
         assert_eq!(v["error"]["reason"], "plan_changed");
-        assert_eq!(v["error"]["changed"], serde_json::json!(["user.nami.yaml changed", "now also adds tree"]));
+        assert_eq!(v["error"]["changed"], serde_json::json!(["user.nami changed", "now also adds tree"]));
         assert_eq!(v["error"]["hash"], now.hash);
         assert!(v["error"]["fix"]["command"].as_str().unwrap().ends_with(&now.hash));
-        assert!(v["error"]["message"].as_str().unwrap().starts_with("the plan changed since you looked: user.nami.yaml changed; now also adds tree"));
+        assert!(v["error"]["message"].as_str().unwrap().starts_with("the plan changed since you looked: user.nami changed; now also adds tree"));
         let e = check(&dir, "0123456789abcdef", &now).unwrap_err();
         assert!(e.to_string().contains("no plan 0123456789ab was made here"), "{e}");
         let _ = std::fs::remove_dir_all(&dir);
@@ -442,7 +445,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("nami-plan-folder-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("packages/web")).unwrap();
-        std::fs::write(dir.join("packages/web/package.nami.yaml"), "extends: caddy\nservices:\n  - caddy:\n      run: caddy run\nfiles:\n  /etc/caddy/Caddyfile:\n    content: x\n    mode: \"0640\"\n").unwrap();
+        std::fs::write(dir.join("packages/web/package.nami"), "extends: caddy\nservices:\n  - caddy:\n      run: caddy run\nfiles:\n  /etc/caddy/Caddyfile:\n    content: x\n    mode: \"0640\"\n").unwrap();
         let lines: Vec<String> = package_effects("./packages/web", &dir, true).iter().map(crate::effects::line).collect();
         // (On a Mac a service is a launchd job.)
         let unit = if cfg!(target_os = "macos") { "launchd agent dev.namios.svc.caddy — started at boot" } else { "systemd system unit caddy.service — enabled, started at boot, runs as a dynamic user" };
@@ -457,7 +460,7 @@ mod tests {
         let mut p = a_plan();
         p.packages.change.push(Change { entry: "hello".into(), name: "hello-2.12.2".into(), from: "2.12.1".into(), to: "2.12.2".into(), source: "nixpkgs".into(), ..Default::default() });
         p.services = vec!["start web.service".into(), "(services won't start or stop here: no running systemd)".into()];
-        p.effects = vec![Planned { file: "user.nami.yaml".into(), package: None, text: "shell init (zsh): x".into(), effect: Effect::Shell { shells: vec!["zsh".into()], lines: Default::default() } }];
+        p.effects = vec![Planned { file: "user.nami".into(), package: None, text: "shell init (zsh): x".into(), effect: Effect::Shell { shells: vec!["zsh".into()], lines: Default::default() } }];
         p.downloads = Some(Downloads { count: 2, bytes: 3 << 20 });
         p.warnings = vec![serde_json::json!({ "message": "rigrep isn't in the catalog, so it's left out" })];
         let said = human(&p).join("\n");

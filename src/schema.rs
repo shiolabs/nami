@@ -17,9 +17,9 @@ pub fn recipe_keys() -> Vec<&'static str> {
 const RECIPE: &[(&str, &str)] = &[
     ("extends", "Rebuild this nixpkgs package with the changes here instead of starting from scratch: lists (patches, deps, flags) are added to its own."),
     ("name", "The package's name, for a build of its own."),
-    ("version", "Its version, or `latest` to follow its GitHub releases (with `source: { github: owner/repo, asset: ... }`): the newest is pinned in nami.lock, and `nami upgrade` moves it."),
-    ("prerelease", "With `version: latest`: a prerelease counts as the newest release too."),
-    ("source", "Where it's built from: `url:` and `sha256:`, or `path:` (in the package's folder), several Debian packages unpacked together, a GitHub repo's newest release (`github: owner/repo` and `asset:`, the release's file, with `*` for any text, with `version: latest`), or one of those for each kind of computer (`x86_64-linux:`, `aarch64-linux:`)."),
+    ("version", "Its version, or `latest` to follow its GitHub releases (with `source { github owner/repo asset ... }`): the newest is pinned in nami.lock, and `nami upgrade` moves it."),
+    ("prerelease", "With `version latest`: a prerelease counts as the newest release too."),
+    ("source", "Where it's built from: `url` and `sha256`, or `path` (in the package's folder), several Debian packages unpacked together, a GitHub repo's newest release (`github owner/repo` and `asset`, the release's file, with `*` for any text, with `version latest`), or one of those for each kind of computer (`x86_64-linux:`, `aarch64-linux:`)."),
     ("bundle", "Debian packages whose libraries go in its lib, for libraries nixpkgs has no fitting version of."),
     ("build-system", "How it's built, when its files shouldn't decide: cargo, go, python, node, meson, cmake, autotools or make. Without it, nami works it out from the source."),
     ("deps", "Libraries and what it needs when it runs (nixpkgs' buildInputs)."),
@@ -38,35 +38,36 @@ const RECIPE: &[(&str, &str)] = &[
     ("check", "Shell commands that test the build."),
     ("install", "Shell commands that put the result in $out."),
     ("build-env", "Environment variables for the build."),
-    ("settings-files", "The config files its program reads, each by a name: `path:` (~/... or /etc/..., or `linux:` and `mac:`) and `format:` (json, toml, yaml, ini, gitconfig, env or lines). `nami home adopt` and `nami import` put a person's file under the package by it."),
-    ("import", "How `nami import` writes a Home Manager module's options into those files: `home-manager: programs.<name>`, `options:` (each option -> the setting it goes to, or `{ to:, at:, each: }`) and `not-converted:` (option -> why)."),
+    ("test", "What it has to do once built, by name: `run`, a command with its programs, and `expect`, a regular expression a line of what it says must match. They run after the build, with no network; a package that doesn't pass isn't kept."),
+    ("settings-files", "The config files its program reads, each by a name: `path` (~/... or /etc/..., or `linux` and `mac`) and `format` (json, toml, yaml, ini, gitconfig, env or lines). `nami home adopt` and `nami import` put a person's file under the package by it."),
+    ("import", "How `nami import` writes a Home Manager module's options into those files: `home-manager programs.<name>`, `options` (each option -> the setting it goes to, or `{ to, at, each }`) and `not-converted` (option -> why)."),
     ("forked-from", "Where this package was copied from (`nami package fork` writes it): the repo's folder and commit, or the catalog's package and version. `nami package diff` shows what changed there since."),
 ];
 
 /// Keys no nami file has, though they look like one would.
 const REFUSED: &[(&str, &str)] = &[
-    ("login-shell", "login-shell: goes under its package: `- zsh:`, with `login-shell: true` under it"),
-    ("with", "with: goes under its Python: `- python3:`, with `version: 3.13` and `with:` (a list) under it"),
-    ("replace-in", "replace-in: isn't a key: what's replaced in one package goes under it: `replace:` under `- firefox:`, with `libpng: ./libpng-fix` under that"),
-    ("recipes", "recipes: is gone: list your own packages by path (`- ./packages/foo`)"),
+    ("login-shell", "`login-shell` goes under its package: `zsh { login-shell true }`"),
+    ("with", "`with` goes under its Python: `python3 { version 3.13 with { ... } }`"),
+    ("replace-in", "`replace-in` isn't a key: what's replaced in one package goes under it: `firefox { replace { libpng ./libpng-fix } }`"),
+    ("recipes", "`recipes` is gone: import your own packages (`from ./packages import foo`)"),
 ];
 
 const PROJECT: &[(&str, &str)] = &[
     ("develop", "A full build environment, like `nix develop`: a compiler, make, pkg-config, and the packages' headers and libraries. Unset: on when the project lists a compiler, a build tool or a library."),
-    ("tasks", "Named commands: `nami run test` runs `tasks.test` with the project's tools. A task is a command, or `run:`, `description:` and `depends:` under its name: `depends:` are tasks run first, each once; `description:` is what `nami project tasks` shows."),
-    ("bundle", "How `nami bundle .` makes the project (Rust, Go, C or C++, Python, Node.js, Electron, Zig, Flutter, .NET) one file that runs on any Linux distribution, where its own files don't say: `name`, `version`, `program` (which of its programs runs), `icon` (.png or .svg), `desktop` (its .desktop file), or a build of its own: `build` (a command, run with the project's tools; install into $DESTDIR$PREFIX) and `output` (instead, the program or folder it makes). `developer` is your name, shown with the key that signs its updates; `sandbox` runs it in bubblewrap where the computer has it, with only what you list: `network: true`, `files:` (documents, downloads...) and `devices:` (gpu, audio...)."),
+    ("tasks", "Named commands: `nami run test` runs `tasks.test` with the project's tools. A task is a command, or `run`, `description` and `depends` in its own `{ }`: `depends` are tasks run first, each once; `description` is what `nami project tasks` shows."),
+    ("bundle", "How `nami bundle .` makes the project (Rust, Go, C or C++, Python, Node.js, Electron, Zig, Flutter, .NET) one file that runs on any Linux distribution, where its own files don't say: `name`, `version`, `program` (which of its programs runs), `icon` (.png or .svg), `desktop` (its .desktop file), or a build of its own: `build` (a command, run with the project's tools; install into $DESTDIR$PREFIX) and `output` (instead, the program or folder it makes). `developer` is your name, shown with the key that signs its updates; `sandbox` runs it in bubblewrap where the computer has it, with only what you list: `network true`, `files` (documents, downloads...) and `devices` (gpu, audio...)."),
     ("provides", "Tools this project shares, a name and its package file in the repo: anyone installs one with `nami install github:owner/repo#name`."),
 ];
 
 const SERVICE: &[(&str, &str)] = &[
-    ("version", "Which version of its packages: `16` is postgresql@16. A project changes it with `version: 16` under `- ./services/postgres.nami.yaml:`."),
+    ("version", "Which version of its packages: `16` is postgresql@16. A project changes it with `postgres { version 16 }`."),
     ("about", "What it is, in a few words: `nami up` shows it."),
     ("packages", "What it runs with, from the catalog: on the project's PATH and in its nami.lock like its other tools."),
     ("port", "Its port, `{port}` in its commands and variables."),
-    ("ports", "More ports by name, `{port.<name>}`: `web: 8025` under `ports:`."),
+    ("ports", "More ports by name, `{port.<name>}`: `web 8025` in `ports`."),
     ("init", "Commands run once, before its first start (initdb...): again only when its folder in .nami is gone."),
     ("run", "Its command: it runs in the foreground, and nami restarts it when it ends."),
-    ("args", "More arguments after `run:`'s, for a project to add its own."),
+    ("args", "More arguments after `run`'s, for a project to add its own."),
     ("ready", "A command that succeeds once it's ready: services listed after it wait for it."),
     ("ready-timeout", "How long it may take to be ready: `300`, `300s` or `5m` (3 minutes unless it says)."),
     ("restart", "Whether nami starts it again when it ends."),
@@ -79,12 +80,12 @@ const SERVICE: &[(&str, &str)] = &[
 
 pub fn schema(kind: &str) -> Option<Value> {
     let (title, keys): (&str, Vec<&str>) = match kind {
-        "computer" => ("system.nami.yaml: a computer", system_keys()),
-        "user" => ("user.nami.yaml: a person's own", user_keys()),
-        "package" => ("package.nami.yaml: a package, how it's built or set up", package_keys()),
-        "project" => ("project.nami.yaml: a project's tools, tasks and services", crate::project::KEYS.iter().copied().filter(|k| *k != "replace-in").collect()),
-        "set" => ("A set: packages and settings another nami file lists (`- ./work.nami.yaml`)", set_keys()),
-        "service" => ("A project's service (services/postgres.nami.yaml)", ["format"].into_iter().chain(crate::up::KEYS.iter().copied()).collect()),
+        "computer" => ("system.nami: a computer", system_keys()),
+        "user" => ("user.nami: a person's own", user_keys()),
+        "package" => ("package.nami: a package, how it's built or set up", package_keys()),
+        "project" => ("project.nami: a project's tools, tasks and services", crate::project::KEYS.iter().copied().filter(|k| *k != "replace-in").collect()),
+        "set" => ("A set: packages and settings another nami file lists (`./work.nami`)", set_keys()),
+        "service" => ("A project's service (services/postgres.nami)", ["format"].into_iter().chain(crate::up::KEYS.iter().copied()).collect()),
         "checks" => return Some(checks()),
         "agents" => return Some(crate::agents::schema()),
         _ => return None,
@@ -129,7 +130,7 @@ pub fn schema(kind: &str) -> Option<Value> {
 /// nami's keys as written, not the ones it reads them into.
 fn system_keys() -> Vec<&'static str> {
     let mut keys: Vec<&str> = crate::config::TOP_KEYS.iter().copied().filter(|k| *k != "replace-in").collect();
-    keys.extend(["desktop", "login-screen", "hostname", "timezone", "language", "keyboard", "users", "without", "wifi", "env", "updates"]);
+    keys.extend(["desktop", "login-screen", "kernel", "hostname", "timezone", "language", "keyboard", "users", "without", "wifi", "env", "updates"]);
     keys
 }
 
@@ -162,22 +163,23 @@ fn package_keys() -> Vec<&'static str> {
     keys
 }
 
-/// From `files (user.nami.yaml: text)`: the keys it's about, and its file kind (None: any).
+/// From `files (user.nami: text)`: the keys it's about, and its file kind (None: any).
 fn about(option: &str) -> (Vec<&str>, Option<&'static str>) {
     let (names, scope) = match option.split_once(" (") {
         Some((n, s)) => (n, s),
         None => (option, ""),
     };
-    let kind = if scope.starts_with("user.nami.yaml") {
+    let kind = if scope.starts_with("user.nami") {
         Some("user")
-    } else if scope.starts_with("package.nami.yaml") || scope.starts_with("next to a package.nami.yaml") {
+    } else if scope.starts_with("package.nami") || scope.starts_with("next to a package.nami") {
         Some("package")
     } else if scope.starts_with("project") {
         Some("project")
     } else {
         None
     };
-    (names.split(" / ").map(str::trim).collect(), kind)
+    // (By nami's keys: `environment` is env there.)
+    (names.split(" / ").map(str::trim).map(crate::lang::key_of).collect(), kind)
 }
 
 fn for_file(kind: Option<&str>, file: &str) -> bool {
@@ -204,7 +206,7 @@ fn docs(kind: &str, k: &str) -> Option<String> {
     for o in crate::config::OPTIONS {
         let (names, scope) = about(o.key);
         if names.contains(&k) && for_file(scope, kind) {
-            text.push(format!("{}\n\n```yaml\n{}\n```", o.summary, o.example));
+            text.push(format!("{}\n\n```nami\n{}\n```", o.summary, o.example));
         }
     }
     let own = match kind {
@@ -241,15 +243,6 @@ fn secret() -> Value {
 /// A value that may be a secret: as written, or written plainly ([`secret`]).
 fn scalar_or_secret() -> Value {
     json!({ "anyOf": [{ "type": ["string", "number", "boolean"] }, secret()] })
-}
-
-/// A set's first line, as nami writes a new one: sets have any name, so an editor learns from
-/// it which schema is theirs. None for the files with names of their own.
-pub fn first_line(file: &std::path::Path) -> Option<String> {
-    let name = crate::oldnames::current(&file.file_name()?.to_string_lossy());
-    let own = ["user.nami.yaml", "system.nami.yaml", "project.nami.yaml", "package.nami.yaml", "checks.nami.yaml"];
-    let service = file.parent().and_then(|p| p.file_name()).is_some_and(|d| d == "services");
-    (crate::oldnames::has_nami_extension(file) && !own.contains(&name.as_str()) && !service).then(|| format!("# yaml-language-server: $schema={}\n", crate::site::schema_url("set")))
 }
 
 fn strings() -> Value {
@@ -289,7 +282,7 @@ fn value_type(kind: &str, k: &str) -> Map<String, Value> {
         (_, "updates") => json!({ "enum": crate::config::UPDATES }),
         (_, "format") => json!({ "type": "integer", "minimum": 1, "maximum": crate::config::FORMAT }),
         (_, "caches") => json!({ "type": "array" }),
-        (_, "hostname" | "timezone" | "language" | "keyboard" | "login-screen" | "name" | "keep") => json!({ "type": "string" }),
+        (_, "hostname" | "timezone" | "language" | "keyboard" | "login-screen" | "kernel" | "name" | "keep") => json!({ "type": "string" }),
         (_, "version") => json!({ "type": ["string", "number"] }),
         (_, "desktop") => json!({ "anyOf": [{ "type": "string" }, strings()] }),
         (_, "without" | "setuid" | "name-lookup" | "libraries" | "deps" | "build-deps" | "runtime-deps" | "patches" | "configure-flags" | "cmake-flags" | "meson-flags" | "make-flags" | "cargo-flags" | "go-flags") => strings(),
@@ -301,6 +294,7 @@ fn value_type(kind: &str, k: &str) -> Map<String, Value> {
                 "name": { "type": "string", "description": "The full name the login screen shows." },
                 "password": { "type": "string", "description": "A password hash ($6$..., from mkpasswd); without one, nami usb asks." },
                 "groups": { "anyOf": [{ "type": "string" }, strings()], "description": "More groups they're in (docker)." },
+                "ssh-key": { "anyOf": [{ "type": "string" }, strings()], "description": "The key they log in with over SSH from another computer: the line of their .pub file (the ssh-server package lets them in)." },
                 "child": { "type": "boolean", "description": "A child: no sudo, no apps of their own, and the limits hours and without (parental controls)." },
                 "hours": { "type": "string", "pattern": "^[0-2][0-9]:[0-5][0-9]-[0-2][0-9]:[0-5][0-9]$", "description": "A child's hours, 07:00-20:00: they log in only then, and their session ends at the end." },
                 "without": { "type": "array", "items": { "type": "string" }, "description": "Apps a child can't use: off their menu, and their desktop won't start them." },
@@ -338,11 +332,11 @@ fn parts(names: &[&str], scalars: &[&str]) -> Value {
 }
 
 fn checks() -> Value {
-    let o = crate::config::OPTIONS.iter().find(|o| o.key.starts_with("checks.nami.yaml"));
+    let o = crate::config::OPTIONS.iter().find(|o| o.key.starts_with("checks.nami"));
     json!({
         "$schema": "http://json-schema.org/draft-07/schema#",
         "$id": crate::site::schema_url("checks"),
-        "title": "checks.nami.yaml: how to tell a package works",
+        "title": "checks.nami: how to tell a package works",
         "description": o.map(|o| o.summary).unwrap_or_default(),
         "type": ["object", "null"],
         "additionalProperties": {
@@ -427,7 +421,7 @@ mod tests {
 
     /// As the YAML language server sees it: `!secret ...` is a string.
     fn as_json(text: &str) -> Value {
-        let v: serde_yaml::Value = serde_yaml::from_str(text).unwrap();
+        let v: serde_yaml::Value = crate::lang::read(text).unwrap();
         fn plain(v: serde_yaml::Value) -> serde_yaml::Value {
             match v {
                 serde_yaml::Value::Tagged(t) => plain(t.value),
@@ -441,12 +435,12 @@ mod tests {
 
     fn kind_of(file: &Path) -> Option<&'static str> {
         match crate::oldnames::current(file.file_name()?.to_str()?).as_str() {
-            "system.nami.yaml" => Some("computer"),
-            "user.nami.yaml" => Some("user"),
-            "package.nami.yaml" => Some("package"),
-            "project.nami.yaml" => Some("project"),
-            "checks.nami.yaml" => Some("checks"),
-            "agents.nami.yaml" => Some("agents"),
+            "system.nami" => Some("computer"),
+            "user.nami" => Some("user"),
+            "package.nami" => Some("package"),
+            "project.nami" => Some("project"),
+            "checks.nami" => Some("checks"),
+            "agents.nami" => Some("agents"),
             _ if file.parent()?.file_name()? == "services" => Some("service"),
             _ => None,
         }
@@ -470,7 +464,7 @@ mod tests {
         for o in crate::config::OPTIONS {
             let (names, scope) = about(o.key);
             // tailscale is a package and a file, not a key of its own.
-            if names == ["tailscale"] || o.key.starts_with("checks.nami.yaml") {
+            if names == ["tailscale"] || o.key.starts_with("checks.nami") {
                 continue;
             }
             let kinds: Vec<&str> = KINDS.iter().copied().filter(|k| *k != "checks" && for_file(scope, k)).collect();
@@ -610,11 +604,5 @@ mod tests {
         for kind in KINDS {
             assert_eq!(schema(kind).unwrap()["$id"], format!("{}/schema/{kind}.json", crate::site::PUBLIC), "{kind}");
         }
-        // And the docs tell editors the same.
-        let docs = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/guide/editor.md")).unwrap();
-        for kind in KINDS {
-            assert!(docs.contains(&crate::site::schema_url(kind)), "editors.md: {kind}");
-        }
-        assert!(!docs.contains("workers.dev"), "editors.md names the public address only");
     }
 }

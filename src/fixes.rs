@@ -89,10 +89,32 @@ struct Frame {
     is_item: bool,
 }
 
+/// [`locate`] in nami's language: the deepest thing that starts on the line.
+fn locate_in_language(text: &str, line: usize) -> Option<Located> {
+    let all = crate::lang::places(text).ok()?;
+    let (path, _, _) = all.iter().filter(|(_, from, _)| *from == line).max_by_key(|(p, _, _)| p.len())?;
+    let mut segs = Vec::new();
+    for (i, k) in path.iter().enumerate() {
+        segs.push(match k.strip_prefix("- ") {
+            Some(name) => {
+                let list = &path[..i];
+                let mut at = all.iter().filter(|(p, _, _)| p.len() == i + 1 && p.starts_with(list)).map(|(p, _, _)| &p[i]);
+                Seg::Item(at.position(|x| x == k)?, Some(name.to_string()))
+            }
+            None => Seg::Key(k.clone()),
+        });
+    }
+    let item = path.last().and_then(|k| k.strip_prefix("- ")).filter(|_| !all.iter().any(|(p, _, _)| p.len() > path.len() && p.starts_with(path))).map(String::from);
+    Some(Located { segs, item })
+}
+
 /// The value written on `line` (1-based) of a block-style YAML file, as nami files are.
 pub fn locate(text: &str, line: usize) -> Option<Located> {
     if line == 0 {
         return None;
+    }
+    if crate::lang::is(text) {
+        return locate_in_language(text, line);
     }
     let mut stack: Vec<Frame> = vec![Frame { indent: -1, seg: None, items: 0, is_item: false }];
     let mut scalar_above: Option<isize> = None;
@@ -225,7 +247,7 @@ pub fn reason_of(d: &Diagnostic) -> &'static str {
 pub const REASONS: &[(&str, &str)] = &[
     ("unknown_package", "A package name the catalog doesn't have. The fix replaces it with the closest name."),
     ("unknown_key", "A key nami doesn't know. The fix renames it to the closest key."),
-    ("unfree_blocked", "A package that isn't free software, in a file that says `unfree: false`. The fix takes it out."),
+    ("unfree_blocked", "A package that isn't free software, in a file that says `unfree false`. The fix takes it out."),
     ("invalid_value", "Any other error: a wrong value, a wrong kind of value, YAML that doesn't read."),
     ("warning", "It applies, but something is left out or written another way."),
     ("note", "Something to know. Nothing is wrong."),
@@ -288,7 +310,7 @@ fn fixes_for(reason: &str, d: &Diagnostic, l: &Located, file: &str, text: &str) 
             let list = l.edit_path(l.segs.len() - 1);
             vec![
                 edit_fix(file, format!("Take {item} out"), vec![json!({ "remove": { "path": list, "value": item } })]),
-                edit_fix(file, "Allow software that isn't free (take out `unfree: false`)".into(), vec![json!({ "unset": { "path": ["unfree"] } })]),
+                edit_fix(file, "Allow software that isn't free (take out `unfree false`)".into(), vec![json!({ "unset": { "path": ["unfree"] } })]),
             ]
         }
         _ => Vec::new(),
@@ -345,11 +367,11 @@ mod tests {
     fn an_unknown_package_is_fixed_by_its_closest_name() {
         let text = "packages:\n  - jq   # JSON\n  - rigrep  # search\n";
         let d = Diagnostic { line: 3, column: 0, severity: Severity::Error, message: "rigrep isn't in the catalog".into(), hint: Some("did you mean `ripgrep`?".into()) };
-        let v = diagnostic(&d, "/tmp/x/user.nami.yaml", text);
+        let v = diagnostic(&d, "/tmp/x/user.nami", text);
         assert_eq!(v["reason"], "unknown_package");
         assert_eq!(v["pointer"], "/packages/1");
         assert_eq!(v["fix"]["patch"], json!({ "replace": { "path": ["packages"], "value": "rigrep", "with": "ripgrep" } }));
-        assert_eq!(v["fix"]["command"], r#"nami config --file /tmp/x/user.nami.yaml json '{"replace":{"path":["packages"],"value":"rigrep","with":"ripgrep"}}'"#);
+        assert_eq!(v["fix"]["command"], r#"nami config --file /tmp/x/user.nami json '{"replace":{"path":["packages"],"value":"rigrep","with":"ripgrep"}}'"#);
         assert_eq!(fixed(text, &v["fix"]), "packages:\n  - jq   # JSON\n  - ripgrep  # search\n");
         assert!(v.get("choices").is_none());
         // The fields the app reads stay.
@@ -360,7 +382,7 @@ mod tests {
     fn an_unknown_key_is_renamed() {
         let text = "settings:\n  org.gnome.desktop.interface:\n    colour-scheme: prefer-dark\n    clock-format: 12h\n";
         let d = Diagnostic { line: 3, column: 0, severity: Severity::Error, message: "settings: org.gnome.desktop.interface has no key colour-scheme".into(), hint: Some("did you mean `color-scheme`?".into()) };
-        let v = diagnostic(&d, "/tmp/x/user.nami.yaml", text);
+        let v = diagnostic(&d, "/tmp/x/user.nami", text);
         assert_eq!(v["reason"], "unknown_key");
         assert_eq!(v["pointer"], "/settings/org.gnome.desktop.interface/colour-scheme");
         let after = fixed(text, &v["fix"]);
@@ -374,7 +396,7 @@ mod tests {
     fn unfree_has_two_ways_out() {
         let text = "unfree: false\npackages:\n  - steam\n";
         let d = Diagnostic { line: 3, column: 0, severity: Severity::Error, message: "steam isn't free software, and this file says unfree: false".into(), hint: None };
-        let v = diagnostic(&d, "/tmp/x/user.nami.yaml", text);
+        let v = diagnostic(&d, "/tmp/x/user.nami", text);
         assert_eq!(v["reason"], "unfree_blocked");
         assert_eq!(v["choices"].as_array().unwrap().len(), 2);
         assert_eq!(fixed(text, &v["choices"][0]), "unfree: false\n");

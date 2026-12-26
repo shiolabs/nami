@@ -1,0 +1,19 @@
+// C and C++, with a compiler, make, CMake and pkg-config. The tools this project needs; `nami shell` to use them.
+from nixpkgs import {
+	gcc
+	gnumake
+	cmake
+	pkg-config
+}
+
+project c {
+	packages {
+		gcc
+		gnumake
+		cmake
+		pkg-config
+	}
+	tasks {
+		build "cmake -B build && cmake --build build"
+	}
+}

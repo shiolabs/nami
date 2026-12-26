@@ -92,7 +92,7 @@ if [ "${SYSTEM:-x86_64-linux}" != x86_64-linux ]; then
   exit 0
 fi
 
-# Build definitions, one file per attr, for recipes that `extends:` a nixpkgs
+# Build definitions, one file per attr, for packages that `extends` a nixpkgs
 # package. .drv files aren't in cache.nixos.org, so the index ships them.
 jq -s 'reduce (.[] | select(.drvPath)) as $j ({}; .[$j.drvPath | ltrimstr("/nix/store/")] += [$j.attr])' \
   $T/jobs.jsonl > $T/drv-attrs.json
@@ -109,7 +109,7 @@ echo "exported $(ls $OUT/drvs | wc -l) derivations"
 # Unfree packages: Hydra doesn't build them, so nami builds them on the
 # user's machine from a closure of build definitions (index/closures.py).
 # The kernels' unfree modules are left out, but for NVIDIA's driver for the
-# system's kernel (packages/nvidia/package.nami.yaml): its libraries are the same
+# system's kernel (packages/nvidia/package.nami): its libraries are the same
 # for every kernel, and its kernel modules are free (open). (CUDA's take
 # seconds: NVIDIA's own downloads, unpacked.)
 PY=$(command -v python3 || echo "$(nix build --no-link --print-out-paths nixpkgs#python3 2>/dev/null)/bin/python3")

@@ -1,0 +1,26 @@
+// AeroSpace, the tiling window manager for macOS. Its aerospace.toml is kept
+// in your setup, in home/ next to your user.nami, and linked back: once
+// AeroSpace writes it, or now with
+//
+//   nami home adopt ~/.config/aerospace/aerospace.toml
+from nixpkgs import aerospace
+
+package aerospace {
+	extends aerospace
+	// Where AeroSpace reads its file, for nami to keep them and `nami import`.
+	settings-files {
+		settings {
+			path "~/.config/aerospace/aerospace.toml"
+			format "toml"
+		}
+	}
+	// Home Manager's programs.aerospace (userSettings in its earlier releases),
+	// for `nami import`.
+	import {
+		home-manager "programs.aerospace"
+		options {
+			settings "settings"
+			userSettings "settings"
+		}
+	}
+}

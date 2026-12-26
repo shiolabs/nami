@@ -46,23 +46,33 @@ Before you serve an app that isn't free from a public host, check its licence. M
 
 ## Use the cache on your other computers
 
-An admin lists the cache in system.nami.yaml, with the public key `nami keygen` printed.
+An admin lists the cache in system.nami, with the public key `nami keygen` printed.
 
-```yaml file="/etc/nami/system.nami.yaml"
-caches:
-  - url: https://cache.example.org
-    key: ada-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
-  - url: /mnt/team-cache                                     # a folder works too
-    key: team-1:Lk8xbQ0n3S7m2y5WvR1cHk9pZt4uJdF6gA8sE0oN2Yc=
-packages:
-  - ./packages/mytool       # downloaded, not built
+```nami file="/etc/nami/system.nami"
+from ./packages import mytool
+
+system {
+	caches [
+		{
+			url "https://cache.example.org"
+			key "ada-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY="
+		}
+		{
+			url "/mnt/team-cache"  // a folder works too
+			key "team-1:Lk8xbQ0n3S7m2y5WvR1cHk9pZt4uJdF6gA8sE0oN2Yc="
+		}
+	]
+	packages {
+		mytool  // downloaded, not built
+	}
+}
 ```
 
 ```text
 mytool: downloading from cache instead of building
 ```
 
-A user.nami.yaml can only use caches the computer already lists, and a project.nami.yaml can't add one, so nobody can make the computer trust a key an admin didn't choose.
+A user.nami can only use caches the computer already lists, and a project.nami can't add one, so nobody can make the computer trust a key an admin didn't choose.
 
 ## Use another catalog
 

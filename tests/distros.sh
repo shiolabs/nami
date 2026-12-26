@@ -20,7 +20,7 @@ nami update --from /index.json.xz --unsigned
 nami install hello ripgrep
 $P/hello
 $P/rg --version
-printf "packages:\n  - hello\n  - jq\n" > /user.nami
+printf "from nami import hello\nfrom nixpkgs import jq\n\nuser root {\n\tpackages {\n\t\thello\n\t\tjq\n\t}\n}\n" > /user.nami
 nami apply /user.nami
 $P/jq --version
 test ! -e $P/rg

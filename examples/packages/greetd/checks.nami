@@ -1,0 +1,5 @@
+// How to tell greetd works, on a computer nami made.
+test "the login screen" {
+	command "systemctl is-active display-manager"
+	expect "^active"
+}

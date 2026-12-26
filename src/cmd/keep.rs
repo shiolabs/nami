@@ -69,7 +69,7 @@ pub(crate) fn keep(root: &Path, file: Option<PathBuf>, check: bool, to: Option<P
             return Err(errors::coded_hint(
                 errors::Code::InvalidFile,
                 format!("{} names no keep, so nothing is kept", file.display()),
-                "Add `keep: /mnt/backup/nami` (a folder on another disk, or a share) to it, or name one: nami keep --to <folder>".to_string(),
+                "Add `keep /mnt/backup/nami` (a folder on another disk, or a share) to it, or name one: nami keep --to <folder>".to_string(),
             ))
         }
     };

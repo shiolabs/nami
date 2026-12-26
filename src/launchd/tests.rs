@@ -65,7 +65,7 @@ fn mac(key: &str, value: &str) -> Service {
 
 #[test]
 fn your_own_services_as_jobs() {
-    const SRC: &str = "/Users/ada/.config/nami/user.nami.yaml";
+    const SRC: &str = "/Users/ada/.config/nami/user.nami";
     // Yours: a LaunchAgent, as you, restarted when it fails, nami's programs first on its PATH.
     let s = mac("myapp", "run: x --port 8080 --name \"my app\"\nenv: { RUST_LOG: info, MSG: 'a <b> & 100%' }\nafter: [network-online.target]");
     let job = custom_job(&s, "/nix/store/abc-myapp/bin/myapp-server --port 8080 --name \"my app\" --home ${HOME}", SRC, &ctx(true)).unwrap();
@@ -77,7 +77,7 @@ fn your_own_services_as_jobs() {
     golden("user-myapp", &plist(&job, SRC, "myapp"));
 
     // The computer's, with no `user:`: root, with /var/lib/<name> made for it.
-    const SYS: &str = "/etc/nami/system.nami.yaml";
+    const SYS: &str = "/etc/nami/system.nami";
     let s = mac("ollama", "run: ollama serve\nenv: { OLLAMA_HOST: 127.0.0.1:11434, OLLAMA_MODELS: /var/lib/ollama/models, HOME: /var/lib/ollama }\nafter: [network-online.target]");
     let job = custom_job(&s, "/nix/store/abc-ollama/bin/ollama serve", SYS, &ctx(false)).unwrap();
     assert!(job.as_root && job.user.is_none());
@@ -103,7 +103,7 @@ fn your_own_services_as_jobs() {
 
 #[test]
 fn scripts_and_schedules() {
-    const SYS: &str = "/etc/nami/system.nami.yaml";
+    const SYS: &str = "/etc/nami/system.nami";
     let script = "cd /srv\necho \"$HOME\" 100% \\ 'done' $((1+1))\ntar czf /backup/srv.tgz .\n";
     let s = mac("backup", &format!("script: {}\nat: daily\nsystemd:\n  Service: {{ Nice: 10, Type: oneshot }}\n  Timer: {{ RandomizedDelaySec: 15min }}", serde_json::to_string(script).unwrap()));
     let job = custom_job(&s, &script_exec(script), SYS, &ctx(false)).unwrap();
@@ -114,9 +114,9 @@ fn scripts_and_schedules() {
     assert!(job.prepare().scheduled);
     golden("system-backup-daily", &plist(&job, SYS, "backup"));
     let s = mac("report", "run: report\nat: Mon..Fri 18:00");
-    let job = custom_job(&s, "/bin/report", "/Users/ada/.config/nami/user.nami.yaml", &ctx(true)).unwrap();
+    let job = custom_job(&s, "/bin/report", "/Users/ada/.config/nami/user.nami", &ctx(true)).unwrap();
     assert_eq!(job.calendar.len(), 5);
-    golden("user-report-weekdays", &plist(&job, "/Users/ada/.config/nami/user.nami.yaml", "report"));
+    golden("user-report-weekdays", &plist(&job, "/Users/ada/.config/nami/user.nami", "report"));
     let e = custom_job(&mac("x", "run: x\nat: '*-*-* 04:00:30'"), "/bin/x", SYS, &ctx(false)).unwrap_err();
     assert!(e.contains("has seconds") && e.contains("Mon..Fri 18:00"), "{e}");
 }
@@ -152,7 +152,7 @@ fn calendars() {
         ("*:*:*", "seconds"),
     ] {
         let err = calendar(e).unwrap_err();
-        assert!(err.contains(says) && err.contains("on a Mac `at:` takes"), "{e} -> {err}");
+        assert!(err.contains(says) && err.contains("on a Mac `at` takes"), "{e} -> {err}");
     }
 }
 
@@ -161,24 +161,24 @@ fn package_units_from_nixpkgs() {
     // syncthing@ada, the computer's: as ada, in her home.
     let s = mac("syncthing@ada", "true");
     let found = vec![("syncthing@.service".to_string(), "syncthing@ada.service".to_string(), fixture("syncthing@.service"))];
-    let job = package_job(&found, &s, "/etc/nami/system.nami.yaml", &ctx(false)).unwrap();
+    let job = package_job(&found, &s, "/etc/nami/system.nami", &ctx(false)).unwrap();
     assert_eq!(job.description.as_deref(), Some("Syncthing - Open Source Continuous File Synchronization for ada"));
     assert_eq!((job.user.as_deref(), job.env["HOME"].as_str(), job.keep_alive.clone(), job.throttle, job.umask), (Some("ada"), "/Users/ada", KeepAlive::OnFailure, Some(1), Some(0o027)));
     assert!(job.left_out.is_empty(), "its sandboxing has no Mac equivalent, and isn't worth a word: {:?}", job.left_out);
-    golden("system-syncthing@ada", &plist(&job, "/etc/nami/system.nami.yaml", "syncthing@ada"));
+    golden("system-syncthing@ada", &plist(&job, "/etc/nami/system.nami", "syncthing@ada"));
     // Yours, with nami's changes from the entry (a drop-in on Linux).
     let s = mac("syncthing.service", "env: { STNORESTART: '1' }\nrestart: always");
     let found = vec![("syncthing.service".to_string(), "syncthing.service".to_string(), fixture("syncthing-user.service"))];
-    let job = package_job(&found, &s, "/Users/ada/.config/nami/user.nami.yaml", &ctx(true)).unwrap();
+    let job = package_job(&found, &s, "/Users/ada/.config/nami/user.nami", &ctx(true)).unwrap();
     assert_eq!((job.env["STNORESTART"].as_str(), job.keep_alive.clone(), job.user.as_deref()), ("1", KeepAlive::Always, None));
     assert_eq!((job.label.as_str(), job.log.as_str()), ("dev.namios.svc.syncthing", "/Users/ada/Library/Logs/nami/syncthing.log"));
-    golden("user-syncthing", &plist(&job, "/Users/ada/.config/nami/user.nami.yaml", "syncthing"));
+    golden("user-syncthing", &plist(&job, "/Users/ada/.config/nami/user.nami", "syncthing"));
     // caddy: Type=notify runs as it is; ExecReload isn't needed; caddy must be someone here.
     let s = mac("caddy", "true");
     let found = vec![("caddy.service".to_string(), "caddy.service".to_string(), fixture("caddy.service"))];
-    let job = package_job(&found, &s, "/etc/nami/system.nami.yaml", &ctx(false)).unwrap();
+    let job = package_job(&found, &s, "/etc/nami/system.nami", &ctx(false)).unwrap();
     assert_eq!((job.user.as_deref(), job.group.as_deref(), job.exit_timeout, job.keep_alive.clone()), (Some("caddy"), Some("caddy"), Some(5), KeepAlive::No));
-    golden("system-caddy", &plist(&job, "/etc/nami/system.nami.yaml", "caddy"));
+    golden("system-caddy", &plist(&job, "/etc/nami/system.nami", "caddy"));
     // Upstream's ollama, ntfy and navidrome units name users a Mac hasn't got: said, and left out.
     for (f, who) in [("ollama.service", "ollama"), ("ntfy.service", "ntfy"), ("navidrome.service", "navidrome")] {
         let found = vec![(f.to_string(), f.to_string(), fixture(f))];
@@ -187,17 +187,17 @@ fn package_units_from_nixpkgs() {
     }
     // ...and with `user:` they run as that person.
     let found = vec![("navidrome.service".to_string(), "navidrome.service".to_string(), fixture("navidrome.service"))];
-    let job = package_job(&found, &mac("navidrome", "user: ada"), "/etc/nami/system.nami.yaml", &ctx(false)).unwrap();
+    let job = package_job(&found, &mac("navidrome", "user: ada"), "/etc/nami/system.nami", &ctx(false)).unwrap();
     assert_eq!((job.user.as_deref(), job.dir.as_deref(), job.exit_timeout), (Some("ada"), Some("/var/lib/navidrome"), Some(20)));
     assert_eq!(job.args[4..], ["/usr/bin/navidrome", "--configfile", "/var/lib/navidrome/navidrome.toml"]);
-    golden("system-navidrome-as-ada", &plist(&job, "/etc/nami/system.nami.yaml", "navidrome"));
+    golden("system-navidrome-as-ada", &plist(&job, "/etc/nami/system.nami", "navidrome"));
     let found = vec![("ntfy.service".to_string(), "ntfy.service".to_string(), fixture("ntfy.service"))];
-    let job = package_job(&found, &mac("ntfy", "user: ada"), "/etc/nami/system.nami.yaml", &ctx(false)).unwrap();
-    golden("system-ntfy-as-ada", &plist(&job, "/etc/nami/system.nami.yaml", "ntfy"));
+    let job = package_job(&found, &mac("ntfy", "user: ada"), "/etc/nami/system.nami", &ctx(false)).unwrap();
+    golden("system-ntfy-as-ada", &plist(&job, "/etc/nami/system.nami", "ntfy"));
     let found = vec![("ollama.service".to_string(), "ollama.service".to_string(), fixture("ollama.service"))];
-    let job = package_job(&found, &mac("ollama", "user: ada"), "/etc/nami/system.nami.yaml", &ctx(false)).unwrap();
+    let job = package_job(&found, &mac("ollama", "user: ada"), "/etc/nami/system.nami", &ctx(false)).unwrap();
     assert_eq!((job.env["PATH"].as_str(), job.keep_alive.clone(), job.throttle), ("$PATH", KeepAlive::Always, Some(3)), "Environment= isn't expanded, by systemd either");
-    golden("system-ollama-unit-as-ada", &plist(&job, "/etc/nami/system.nami.yaml", "ollama"));
+    golden("system-ollama-unit-as-ada", &plist(&job, "/etc/nami/system.nami", "ollama"));
 }
 
 #[test]
@@ -294,7 +294,7 @@ fn recipes() {
     let mut names: Vec<_> = fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).collect();
     names.sort();
     for d in names {
-        let Ok(text) = fs::read_to_string(d.join("package.nami.yaml")) else { continue };
+        let Ok(text) = fs::read_to_string(d.join("package.nami")) else { continue };
         let v: serde_yaml::Value = serde_yaml::from_str(&text).unwrap();
         for item in v.get("services").and_then(|s| s.as_sequence()).into_iter().flatten() {
             let (k, v) = match item {
@@ -316,7 +316,7 @@ fn recipes() {
                     (_, Some(sc)) => script_exec(sc),
                     _ => unreachable!(),
                 };
-                custom_job(&s, &exec, "system.nami.yaml", &ctx(user_units)).map(|j| format!("{}{}", plist(&j, "system.nami.yaml", &s.name), if j.left_out.is_empty() { String::new() } else { format!("(leaves out {})\n", j.left_out.join(", ")) }))
+                custom_job(&s, &exec, "system.nami", &ctx(user_units)).map(|j| format!("{}{}", plist(&j, "system.nami", &s.name), if j.left_out.is_empty() { String::new() } else { format!("(leaves out {})\n", j.left_out.join(", ")) }))
             } else {
                 Err("a package's unit: what the Mac's package ships decides".into())
             };

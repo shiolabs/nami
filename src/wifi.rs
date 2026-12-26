@@ -14,7 +14,7 @@ pub fn expand(mut value: Value, name: &str) -> Result<Value> {
     let entries = match entries {
         Value::Null => return Ok(value),
         Value::Mapping(e) => e,
-        _ => bail!("{name}: wifi: a name for each, then its settings under it (`home:` under `wifi:`, with `password:` under that)"),
+        _ => bail!("{name}: wifi: a name for each, then its settings: `home {{ password ... }}`"),
     };
     let mut files = Mapping::new();
     for (entry, given) in entries {

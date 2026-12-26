@@ -1,4 +1,4 @@
-//! Your setup on all your computers (`nami sync`): your user.nami.yaml, and the home/ folder beside
+//! Your setup on all your computers (`nami sync`): your user.nami, and the home/ folder beside
 //! it (your dotfiles, their secrets sealed), kept the same on each through a
 //! private git repo of your own. Nothing of ours in between, and no password in any file: git's
 //! own sign-in (gh's, SSH keys, a credential helper) does that.
@@ -54,7 +54,9 @@ fn said(v: &Option<&Value>) -> Option<String> {
 
 /// An empty file's value is an empty map, like a file of comments.
 pub fn doc(text: &str) -> Result<Value> {
-    Ok(match serde_yaml::from_str::<Value>(text)? {
+    let mut said = crate::yaml_text::from_str(text)?;
+    crate::lang::normal(&mut said);
+    Ok(match said {
         Value::Null => Value::Mapping(Mapping::new()),
         v @ Value::Mapping(_) => v,
         _ => bail!("a nami file is a list of settings (key: value)"),
@@ -262,6 +264,11 @@ pub fn rewrite(text: &str, to: &Value) -> String {
 
 /// Its first comment lines, then `to`.
 fn render(text: &str, to: &Value) -> String {
+    if crate::lang::is(text) {
+        if let Ok(t) = crate::lang::put(text, to) {
+            return t;
+        }
+    }
     let head: String = text.lines().take_while(|l| l.trim_start().starts_with('#') || l.trim().is_empty()).filter(|l| !l.trim().is_empty()).map(|l| format!("{l}\n")).collect();
     let body = if to.as_mapping().is_some_and(Mapping::is_empty) { String::new() } else { serde_yaml::to_string(to).unwrap_or_default() };
     head + &body
@@ -505,7 +512,7 @@ pub fn this_computer() -> (String, String, String) {
     let name = crate::config::hostname().unwrap_or_else(|| "computer".into());
     let id = std::fs::read_to_string("/etc/machine-id").ok().map(|s| s.trim().chars().take(12).collect::<String>()).filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric())).unwrap_or_else(|| name.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect());
     let system = if crate::nami_os::here() || Path::new("/etc/namios").exists() {
-        "namiOS".to_string()
+        crate::machine::distro_name().filter(|_| crate::nami_os::here()).unwrap_or_else(|| "namiOS".to_string())
     } else {
         std::fs::read_to_string("/etc/os-release").ok().and_then(|t| t.lines().find_map(|l| l.strip_prefix("PRETTY_NAME=").map(|v| v.trim_matches('"').to_string()))).unwrap_or_else(|| "Linux".into())
     };
@@ -878,9 +885,9 @@ fn once(place: &Place, git: &Git, system: &str, apply: &dyn Fn(&Path) -> Result<
     let head = git.out(&dir, &["rev-parse", "--verify", "--quiet", &format!("{remote}^{{commit}}")]).map(|h| h.trim().to_string());
 
     let ours_text = match std::fs::read(&place.user_file) {
-        Ok(b) => String::from_utf8(b).context("your user.nami.yaml isn't text")?,
+        Ok(b) => String::from_utf8(b).context("your user.nami isn't text")?,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(e).context("reading your user.nami.yaml"),
+        Err(e) => return Err(e).context("reading your user.nami"),
     };
     let ours = doc(&ours_text).with_context(|| format!("{} can't be read, so it isn't synced until it's fixed", place.user_file.display()))?;
     // The repo's file keeps the name it has (user.nami from an older nami, tray's user.tray), for
@@ -904,7 +911,7 @@ fn once(place: &Place, git: &Git, system: &str, apply: &dyn Fn(&Path) -> Result<
     let merged_text = match &theirs_text {
         None => ours_text.clone(),
         Some(tt) => {
-            let theirs = doc(tt).context("the repo's user.nami.yaml can't be read")?;
+            let theirs = doc(tt).context("the repo's user.nami can't be read")?;
             let ours_time = std::fs::metadata(&place.user_file).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
             let theirs_time: u64 = git.out(&dir, &["log", "-1", "--format=%ct", &remote]).and_then(|t| t.trim().parse().ok()).unwrap_or(0);
             let prefer_theirs = base.is_none() || theirs_time >= ours_time;
@@ -918,7 +925,7 @@ fn once(place: &Place, git: &Git, system: &str, apply: &dyn Fn(&Path) -> Result<
                 let unchanged_here = base_text.as_deref().is_none_or(|b| doc(b).is_ok_and(|b| same(&strip_local(&b), &strip_local(&ours))));
                 let text = if unchanged_here { rewrite(tt, &m.value) } else { rewrite(&ours_text, &m.value) };
                 if let Ok(found) = crate::secrets::find(tt) {
-                    ensure!(found.iter().all(|f| f.sealed), "a secret in the repo's user.nami.yaml isn't sealed, so nothing was taken from it: seal it there (`nami secret seal`)");
+                    ensure!(found.iter().all(|f| f.sealed), "a secret in the repo's user.nami isn't sealed, so nothing was taken from it: seal it there (`nami secret seal`)");
                 }
                 write_file(&place.user_file, text.as_bytes())?;
                 file_change = Some((text.clone(), m.clashes.clone()));
@@ -970,7 +977,12 @@ fn once(place: &Place, git: &Git, system: &str, apply: &dyn Fn(&Path) -> Result<
         }
         git.run(&dir, &["reset", "--quiet", "--hard"]).ok();
         if file_differs {
-            std::fs::write(crate::oldnames::find(&dir.join(crate::config::USER_FILE)), &shared_text)?;
+            // In the language, by the language's name, and the YAML it was goes.
+            let at = if crate::lang::is(&shared_text) { dir.join(crate::config::USER_FILE) } else { crate::oldnames::find(&dir.join(crate::config::USER_FILE)) };
+            std::fs::write(&at, &shared_text)?;
+            for old in crate::oldnames::old_paths(&at).iter().filter(|_| crate::lang::is(&shared_text)) {
+                let _ = std::fs::remove_file(old);
+            }
         }
         for (rel, bytes) in &home.send {
             let at = dir.join(crate::dotfiles::HOME).join(rel);
@@ -1021,7 +1033,7 @@ fn once(place: &Place, git: &Git, system: &str, apply: &dyn Fn(&Path) -> Result<
     Ok((done, apply_error))
 }
 
-const README: &str = "# Your setup\n\nYour apps and settings (user.nami.yaml) and your settings files (home/), kept the same on each of\nyour computers by nami (Settings › Sync › Keep This Setup on All Your Computers, or `nami sync`).\nKeep this repository private. Secrets in it are sealed (`nami secret seal`; in home/, `nami-sealed:`).\n";
+const README: &str = "# Your setup\n\nYour apps and settings (user.nami) and your settings files (home/), kept the same on each of\nyour computers by nami (Settings › Sync › Keep This Setup on All Your Computers, or `nami sync`).\nKeep this repository private. Secrets in it are sealed (`nami secret seal`; in home/, `nami-sealed:`).\n";
 
 fn yaml_word(s: &str) -> String {
     serde_yaml::to_string(&Value::from(s)).unwrap_or_default().trim().to_string()
@@ -1296,7 +1308,7 @@ fn old_units_off() {
     }
 }
 
-/// Your user.nami.yaml as the path unit names it: in your home, by %h, so the unit doesn't
+/// Your user.nami as the path unit names it: in your home, by %h, so the unit doesn't
 /// depend on where the home is.
 fn watched(file: &Path) -> String {
     let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
@@ -1348,7 +1360,7 @@ pub fn units_off() {
 
 #[derive(clap::Subcommand)]
 pub enum SyncCommand {
-    /// Turn it on: your user.nami.yaml and home/ kept in a private git repo of yours, and the
+    /// Turn it on: your user.nami and home/ kept in a private git repo of yours, and the
     /// same on each computer you turn it on on. No repo: your GitHub account's nami-setup (made private,
     /// signed in to in your browser, if need be)
     On {
@@ -1715,7 +1727,7 @@ mod tests {
         fn home(&self, name: &str) -> Place {
             let home = self.tmp.join(name);
             std::fs::create_dir_all(&home).unwrap();
-            Place { user_file: home.join("user.nami.yaml"), state: home.join(".local/state/nami/setup-sync"), home: home.clone(), key: Some(self.tmp.join("age.key")) }
+            Place { user_file: home.join("user.nami"), state: home.join(".local/state/nami/setup-sync"), home: home.clone(), key: Some(self.tmp.join("age.key")) }
         }
     }
 

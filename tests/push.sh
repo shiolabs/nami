@@ -23,12 +23,18 @@ docker run --rm --privileged $mounts -v "$work":/w ubuntu:24.04 sh -euc '
 
 key=$(cat "$work/pubkey")
 cat > "$work/user.nami" <<EOF
-caches:
-  - url: http://127.0.0.1:8080
-    key: $key
-packages:
-  - /ex/hello
-  - /ex/jq-patched
+user root {
+	caches [
+		{
+			url "http://127.0.0.1:8080"
+			key "$key"
+		}
+	]
+	packages {
+		/ex/hello
+		/ex/jq-patched
+	}
+}
 EOF
 
 echo "== B: install from the cache, no build sandbox available"

@@ -1,0 +1,25 @@
+// How to tell networkmanager works, on a computer nami made (tests/usb.sh runs these).
+test "the network (NetworkManager)" {
+	command "nmcli -t -f STATE general; systemctl is-active systemd-networkd"
+	expect "^connected"
+}
+
+test "Wi-Fi saves power, as on Ubuntu" {
+	command `NetworkManager --print-config | sed -n '/^\[connection\]/,/^\[/p' | grep -x 'wifi.powersave=3'`
+	expect "^wifi.powersave=3$"
+}
+
+test "one network manager (not systemd-networkd too)" {
+	command "systemctl is-active systemd-networkd || true"
+	expect "^inactive"
+}
+
+test "VPN: NetworkManager's list of plugins, each with its program" {
+	command `for f in /etc/NetworkManager/VPN/*.name; do p=$(sed -n 's/^program=//p' "$f"); [ -x "$p" ] && echo "PLUGIN ${f##*/}"; done`
+	expect "PLUGIN nm-"
+}
+
+test "it checks the internet is really there (a sign-in page isn't the internet)" {
+	command `echo "uri=$(NetworkManager --print-config | sed -n '/^\[connectivity\]/,/^\[/p' | grep -c '^uri=http')"`
+	expect "^uri=1$"
+}

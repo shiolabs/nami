@@ -13,7 +13,7 @@ sleep 1
 useradd -m -s /bin/bash alice
 echo 'alice ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/alice
 as() { su - alice -c "$1"; }
-FILE=/home/alice/.config/nami/user.nami.yaml
+FILE=/home/alice/.config/nami/user.nami
 LOCK=/home/alice/.config/nami/nami.lock
 P=/home/linuxbrew/.linuxbrew
 echo "glibc here: $(ldd --version | head -1)"

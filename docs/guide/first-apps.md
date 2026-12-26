@@ -13,16 +13,21 @@ nami install firefox
 
 ```text
 Downloaded 297 packages · 1.5 GB
-✓ Installed firefox 160.0 · in your user.nami.yaml · 2.3 GB more on disk · opens from the launcher
+✓ Installed firefox 160.0 · in your user.nami · 2.3 GB more on disk · opens from the launcher
   Undo with nami undo
 ```
 
-```yaml file="~/.config/nami/user.nami.yaml" diff
-  packages:
-+   - firefox
+```nami file="~/.config/nami/user.nami" diff
++ from nixpkgs import firefox
++
+  user ada {
++ 	packages {
++ 		firefox
++ 	}
+  }
 ```
 
-Firefox is in your app menu right away. With your file, the same apps come back on another computer. `nixpkgs:firefox` is the same as `firefox`, on the command line and in your file.
+Firefox is in your app menu right away. With your file, the same apps come back on another computer. On the command line, `nixpkgs:firefox` is the same as `firefox`.
 
 ## Find an app
 
@@ -73,35 +78,54 @@ nami install vlc gimp ripgrep
 nami remove vlc
 ```
 
-```yaml file="~/.config/nami/user.nami.yaml" diff
-  packages:
-    - firefox
--   - vlc
-    - gimp
-    - ripgrep
+```nami file="~/.config/nami/user.nami" diff
+  from nixpkgs import {
+  	firefox
+- 	vlc
+  	gimp
+  	ripgrep
+  }
+
+  user ada {
+  	packages {
+  		firefox
+- 		vlc
+  		gimp
+  		ripgrep
+  	}
+  }
 ```
 
 Removing an app takes its settings out of your file too. If an install fails, nami puts your file back. The [nami app](nami-app.md) does the same in **Apps**.
 
 ## Install for everyone
 
-An admin can install an app for everyone on the computer, without `sudo`. It goes in `/etc/nami/system.nami.yaml`, and `sudo nami undo` takes it back.
+An admin can install an app for everyone on the computer, without `sudo`. It goes in `/etc/nami/system.nami`, and `sudo nami undo` takes it back.
 
 ```sh
 nami install --system vlc
 ```
 
-Packages that set up the computer, like docker or tailscale, always go in that file. See [system.nami.yaml](system-nami.md).
+Packages that set up the computer, like docker or tailscale, always go in that file. See [system.nami](system-nami.md).
 
 ## Pin a version
 
 In your file, a name alone means the newest version. Add a version to stay on one.
 
-```yaml file="~/.config/nami/user.nami.yaml"
-packages:
-  - ripgrep            # the newest
-  - firefox: 150       # the newest 150.x
-  - python3: 3.12.4    # exactly this
+```nami file="~/.config/nami/user.nami"
+from nixpkgs import {
+	ripgrep
+	firefox
+	python3
+}
+
+user ada {
+	packages {
+		ripgrep  // the newest
+		firefox 150  // the newest 150.x
+		python3 3.12.4  // exactly this
+	}
+}
 ```
 
 nami also looks in earlier nixpkgs releases, so old versions are ready-built too. `nami versions` lists them, newest first, with when each was current.
@@ -118,30 +142,37 @@ firefox 315 versions, back to 2016
   158  158.0.1  Oct 13 – Oct 28, 2026
   …
 
-Pick one: nami install firefox@159, or in a nami file: firefox: 159
+Pick one: nami install firefox@159, or in a nami file: firefox 159
 ```
 
 `nami versions python3` groups by minor version (3.13, 3.12), and `--all` lists every release. `nami search firefox@150` says whether there's a firefox 150 and how to install it. The version is read as you wrote it, so `3.10` stays 3.10.
 
 ## Python with its packages
 
-List the Python packages you want under `with:`. You get one Python that has them.
+List the Python packages you want under `with`. You get one Python that has them.
 
-```yaml file="~/.config/nami/user.nami.yaml"
-packages:
-  - python3:
-      version: 3.13              # optional: the newest 3.13
-      with:
-        - numpy
-        - requests
-        - django
+```nami file="~/.config/nami/user.nami"
+from nixpkgs import python3
+
+user ada {
+	packages {
+		python3 {
+			version "3.13"  // optional: the newest 3.13
+			with {
+				numpy
+				requests
+				django
+			}
+		}
+	}
+}
 ```
 
-`python3 -c 'import numpy'` works, `pip list` lists the packages, and their commands, such as `django-admin`, are on your `PATH`. The packages come from the catalog's set for that Python (`python313Packages`), so they always match the interpreter. Find a package's name with `nami search <word> --all`: `python313Packages.numpy` is `numpy` here. It works the same in system.nami.yaml and in a project's project.nami.yaml.
+`python3 -c 'import numpy'` works, `pip list` lists the packages, and their commands, such as `django-admin`, are on your `PATH`. The packages come from the catalog's set for that Python (`python313Packages`), so they always match the interpreter. Find a package's name with `nami search <word> --all`: `python313Packages.numpy` is `numpy` here. It works the same in system.nami and in a project's project.nami.
 
 ## Edit the file, then apply
 
-You can edit your user.nami.yaml in any editor and make the computer match it.
+You can edit your user.nami in any editor and make the computer match it.
 
 ```sh
 nami apply --dry-run   # show what would change
@@ -182,21 +213,29 @@ nami install bundle:github:ada/myapp
 nami install ./myapp-x86_64
 ```
 
-```yaml file="~/.config/nami/user.nami.yaml" diff
-  packages:
-    - firefox
-+   - bundle:github:ada/myapp:
-+       key: 3F2A 9C01 5B7E 22D4 8A10 C3F9 0E6B 7D21
+```nami file="~/.config/nami/user.nami" diff
+  from nixpkgs import firefox
+
+  user ada {
+  	packages {
+  		firefox
++ 		bundle:github:ada/myapp {
++ 			key "3F2A 9C01 5B7E 22D4 8A10 C3F9 0E6B 7D21"
++ 		}
+  	}
+  }
 ```
 
-`key:` is the key its developer signs it with, written the first time. On another computer, `nami apply` installs the app only if it's signed with that key. The app updates itself, and it's just for you.
+`key` is the key its developer signs it with, written the first time. On another computer, `nami apply` installs the app only if it's signed with that key. The app updates itself, and it's just for you.
 
 ## Allow or refuse apps that aren't free
 
-Steam, Spotify, VS Code and other apps that aren't free software are allowed unless your file says `unfree: false`.
+Steam, Spotify, VS Code and other apps that aren't free software are allowed unless your file says `unfree false`.
 
-```yaml file="~/.config/nami/user.nami.yaml"
-unfree: false     # refuse apps that aren't free software
+```nami file="~/.config/nami/user.nami"
+user ada {
+	unfree false  // refuse apps that aren't free software
+}
 ```
 
 These apps aren't in the public binary cache, so nami builds them on your computer, which takes a few minutes the first time. You can [share the build](share-builds.md) with your other computers.
@@ -206,7 +245,7 @@ These apps aren't in the public binary cache, so nami builds them on your comput
 If nixpkgs renamed or dropped a package, `nami apply` leaves it out, says so, and sets up the rest.
 
 ```text
-/home/ada/.config/nami/user.nami.yaml:3: warning: oldtool isn't in the catalog, so it's left out (did you mean `newtool`?)
+/home/ada/.config/nami/user.nami:3: warning: oldtool isn't in the catalog, so it's left out (did you mean `newtool`?)
 ```
 
 For an app nixpkgs doesn't have, look in [the AUR](aur.md) or [language registries](language-tools.md), or write [your own package](packages.md). For apps that come only as a `.deb` or a download, see [Apps from other distributions](other-distributions.md).

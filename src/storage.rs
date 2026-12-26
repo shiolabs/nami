@@ -19,7 +19,7 @@ use crate::store::{Store, STORE_DIR};
 #[serde(rename_all = "lowercase")]
 pub enum Part {
     Yours,
-    /// The computer's current apps (system.nami.yaml), for everyone; on namiOS, its systems too.
+    /// The computer's current apps (system.nami), for everyone; on namiOS, its systems too.
     Everyone,
     Projects,
     Others,

@@ -135,7 +135,7 @@ pub fn parse_for(key: &str, value: &Value, mac: bool) -> Result<Service> {
         Value::Mapping(m) if m.contains_key("macos") => {
             let mut plain = m.clone();
             let over = plain.remove("macos").unwrap();
-            let over = over.as_mapping().ok_or_else(|| anyhow!("services.{name}.macos: settings for a Mac, like run: or env:"))?;
+            let over = over.as_mapping().ok_or_else(|| anyhow!("services.{name}.macos: settings for a Mac, like `run` or `environment`"))?;
             let mut merged = plain.clone();
             for (k, v) in over {
                 let k_str = k.as_str().ok_or_else(|| anyhow!("services.{name}.macos: keys must be names"))?;
@@ -222,7 +222,7 @@ fn parse_entry(key: &str, value: &Value, macos: bool) -> Result<Service> {
                             for (k, v) in keys {
                                 let k = k.as_str().ok_or_else(|| anyhow!("{at}.systemd.{sk}: keys are names"))?;
                                 ensure!(!k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric()), "{at}.systemd.{sk}.{k}: not a systemd key name");
-                                ensure!(k != "ExecStart", "{at}.systemd.{sk}.ExecStart: that's `run:` or `script:`");
+                                ensure!(k != "ExecStart", "{at}.systemd.{sk}.ExecStart: that's `run` or `script`");
                                 let vals = match v {
                                     Value::Sequence(l) => l.iter().map(|x| raw_value(x, &format!("{at}.systemd.{sk}.{k}"))).collect::<Result<Vec<_>>>()?,
                                     x => vec![raw_value(x, &format!("{at}.systemd.{sk}.{k}"))?],
@@ -258,29 +258,29 @@ fn parse_entry(key: &str, value: &Value, macos: bool) -> Result<Service> {
                             _ => bail!("{at}.restart-on must be a path or a list of paths"),
                         }
                     }
-                    "per-person" => bail!("{at}.per-person: each person's own unit is for system.nami.yaml (in a person's user.nami.yaml, services are theirs already)"),
+                    "per-person" => bail!("{at}.per-person: each person's own unit is for system.nami (in a person's user.nami, services are theirs already)"),
                     // restart-on is nami's own: a service's files go under it.
                     other => bail!("{at}: unknown key `{other}` (one of: {}, or its own files: /etc/...)", KEYS.iter().filter(|k| **k != "restart-on").copied().collect::<Vec<_>>().join(", ")),
                 }
             }
         }
-        Value::Null => bail!("{at}: say `true` (a package's unit) or give settings (`run:` for your own)"),
+        Value::Null => bail!("{at}: say `true` (a package's unit) or give settings (`run` for your own)"),
         _ => bail!("{at}: expected true/false or settings"),
     }
-    ensure!(!(s.run.is_some() && s.script.is_some()), "{at}: either `run:` (one command) or `script:` (several lines), not both");
+    ensure!(!(s.run.is_some() && s.script.is_some()), "{at}: either `run` (one command) or `script` (several lines), not both");
     if let Some(script) = &s.script {
         ensure!(!script.trim().is_empty(), "{at}.script is empty");
-        ensure!(s.package.is_none(), "{at}: either `script:` (your own service) or `package:` (a package's unit), not both");
+        ensure!(s.package.is_none(), "{at}: either `script` (your own service) or `package` (a package's unit), not both");
         ensure!(macos || !name.contains('@'), "{at}: instances (name@x) are for packages' template units; give your service a plain name");
     }
     if let Some(when) = &s.at {
-        ensure!(s.is_custom(), "{at}.at: a timer starts your own service (run: or script:)");
+        ensure!(s.is_custom(), "{at}.at: a timer starts your own service (`run` or `script`)");
         ensure!(!when.trim().is_empty() && !when.contains('\n'), "{at}.at: one OnCalendar expression, like daily or *-*-* 04:00");
     }
     if let Some(run) = &s.run {
         ensure!(!run.trim().is_empty(), "{at}.run is empty");
         ensure!(!run.contains('\n'), "{at}.run: one command line (for more, write a script and run that)");
-        ensure!(s.package.is_none(), "{at}: either `run:` (your own service) or `package:` (a package's unit), not both");
+        ensure!(s.package.is_none(), "{at}: either `run` (your own service) or `package` (a package's unit), not both");
         ensure!(macos || !name.contains('@'), "{at}: instances (name@x) are for packages' template units; give your service a plain name");
     }
     if let Some(p) = &s.package {
@@ -559,7 +559,7 @@ fn check_package_unit(name: &str, file: &str, text: &str) -> Result<()> {
         let Some((_, cmd)) = line.split_once('=') else { continue };
         let at: Vec<&str> = cmd.split('@').collect();
         ensure!(!(at.len() >= 3 && at[1..at.len() - 1].iter().any(|w| !w.is_empty() && w.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))),
-            "services.{name}: {file} still has a build placeholder ({line}); the package's unit can't be used, so write your own with `run:`");
+            "services.{name}: {file} still has a build placeholder ({line}); the package's unit can't be used, so write your own with `run`");
         let program = cmd.trim_start_matches(|c: char| "-@:+!".contains(c)).split_whitespace().next().unwrap_or("");
         if !program.is_empty() && !program.starts_with('/') {
             crate::say!("warning: services.{name}: {file} runs {program:?} by name; systemd finds it only in /usr/bin and the like");
@@ -683,7 +683,7 @@ pub fn package_units(store: &Store, s: &Service, packages: &[Entry], user_units:
         let kind = if user_units { "user" } else { "system" };
         let shipped: Vec<String> = shipped.into_iter().filter(|f| f.contains('.')).collect();
         let hint = if shipped.is_empty() {
-            format!("it ships no systemd {kind} units; write your own with `run:`")
+            format!("it ships no systemd {kind} units; write your own with `run`")
         } else {
             let templates: Vec<&String> = shipped.iter().filter(|f| f.contains("@.")).collect();
             format!("it ships {}{}", shipped.join(", "), if templates.is_empty() { String::new() } else { format!(" (a template: name an instance, like {}ada)", templates[0].split('@').next().unwrap_or("x").to_string() + "@") })
@@ -867,7 +867,7 @@ pub fn backend(root: &Path) -> Backend {
     } else {
         "systemd isn't running here (a container without an init system?)"
     };
-    Backend::Unsupported(format!("services need systemd, and {what}: not supported yet (files: still work)"))
+    Backend::Unsupported(format!("services need systemd, and {what}: not supported yet (`files` still works)"))
 }
 
 pub struct Target {
@@ -1178,7 +1178,7 @@ mod tests {
         assert_eq!((p.name.as_str(), p.package_name().as_deref(), p.enable), ("syncthing@ada", Some("syncthing"), true));
         let p = parse("pipewire-pulse.socket", &y("true")).unwrap();
         assert_eq!((p.unit.as_deref(), p.package_name()), (Some("pipewire-pulse.socket"), None));
-        assert!(parse("pipewire.socket", &y("per-person: true")).unwrap_err().to_string().contains("for system.nami.yaml"));
+        assert!(parse("pipewire.socket", &y("per-person: true")).unwrap_err().to_string().contains("for system.nami"));
         assert_eq!(parse("tailscaled", &y("package: tailscale")).unwrap().package_name().as_deref(), Some("tailscale"));
         assert!(!parse("x", &y("false")).unwrap().enable);
         for (k, v, says) in [
@@ -1202,8 +1202,8 @@ mod tests {
     #[test]
     fn renders_your_own_service() {
         let s = parse("myapp", &y("run: x\nenv: { MSG: 'say \"hi\" 100%' }\nafter: [network-online.target]")).unwrap();
-        let u = custom_unit(&s, "/opt/myapp/bin/server --port 8080", false, "/etc/nami/system.nami.yaml");
-        assert!(u.starts_with("# Generated by nami from /etc/nami/system.nami.yaml (services.myapp)"));
+        let u = custom_unit(&s, "/opt/myapp/bin/server --port 8080", false, "/etc/nami/system.nami");
+        assert!(u.starts_with("# Generated by nami from /etc/nami/system.nami (services.myapp)"));
         for line in ["ExecStart=/opt/myapp/bin/server --port 8080", "After=network-online.target", "Wants=network-online.target", "Restart=on-failure",
             "Environment=\"MSG=say \\\"hi\\\" 100%%\"", "DynamicUser=yes", "StateDirectory=myapp", "RequiresMountsFor=/nix/store", "WantedBy=multi-user.target"] {
             assert!(u.lines().any(|l| l == line), "missing {line:?} in\n{u}");
@@ -1241,7 +1241,7 @@ mod tests {
         let own = parse("x", &y("run: x\nsystemd: { Service: { User: nobody }, Install: { WantedBy: graphical.target } }")).unwrap();
         let u = custom_unit(&own, "/bin/x", false, "f");
         assert!(!u.contains("DynamicUser") && u.contains("User=nobody") && u.contains("WantedBy=graphical.target") && !u.contains("multi-user"), "{u}");
-        for (v, says) in [("script: a\nrun: b", "not both"), ("package: x\nat: daily", "your own"), ("run: x\nsystemd: { Service: { ExecStart: y } }", "run:"), ("run: x\nsystemd: { Mount: { What: y } }", "one of")] {
+        for (v, says) in [("script: a\nrun: b", "not both"), ("package: x\nat: daily", "your own"), ("run: x\nsystemd: { Service: { ExecStart: y } }", "`run`"), ("run: x\nsystemd: { Mount: { What: y } }", "one of")] {
             let e = parse("x", &y(v)).unwrap_err().to_string();
             assert!(e.contains(says), "{v} -> {e}");
         }

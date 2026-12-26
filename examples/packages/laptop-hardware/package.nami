@@ -1,0 +1,20 @@
+// What a laptop or a computer on a desk has and a server doesn't: Bluetooth, mobile broadband,
+// Thunderbolt, and keeping an Intel laptop cool. graphical-base lists it.
+from nixpkgs import {
+	bluez
+	bolt
+	thermald
+	modemmanager
+	usb-modeswitch
+}
+
+package laptop-hardware {
+	packages {
+		bluez
+		bolt
+		thermald
+		// A SIM card in the computer, or a USB stick with one.
+		modemmanager
+		usb-modeswitch
+	}
+}

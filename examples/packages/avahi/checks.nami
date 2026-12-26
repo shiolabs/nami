@@ -1,0 +1,5 @@
+// How to tell avahi works, on a computer nami made (tests/usb.sh runs these).
+test "network printers and scanners: avahi runs" {
+	command "systemctl is-active avahi-daemon"
+	expect "^active"
+}

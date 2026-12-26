@@ -176,14 +176,7 @@ fn from_history(base: &Package, found: &Version) -> Result<&'static Package> {
 /// What `nixpkgs:` starts a catalog package's name with when it's written explicitly.
 pub const NIXPKGS: &str = "nixpkgs:";
 
-/// `nixpkgs:ripgrep` is `ripgrep`: the catalog's packages are nixpkgs', and the prefix only
-/// says so. Anything else stays as it is: `github:`, `flathub:`, paths and URLs.
-pub fn strip_nixpkgs(name: &str) -> &str {
-    match name.strip_prefix(NIXPKGS) {
-        Some(rest) if !rest.is_empty() && !rest.contains(':') && !rest.starts_with(['.', '/', '~', '@', '-']) => rest,
-        _ => name,
-    }
-}
+pub use crate::lang::strip_nixpkgs;
 
 /// `firefox@150` -> ("firefox", Some("150")). Only for a version starting with a
 /// digit: `github:o/r@v2` and `@angular/cli` are something else.

@@ -48,6 +48,9 @@ pub struct Stray {
 
 /// Every version and env value read as the text written.
 pub fn from_str(text: &str) -> Result<Value, Mistake> {
+    if crate::lang::is(text) {
+        return crate::lang::from_str(text);
+    }
     let scan = scan(text);
     if let Some(m) = scan.mistake {
         return Err(m);

@@ -38,13 +38,13 @@ const REFUSED: &[(&str, &str)] = &[
     ("/etc/crypttab", "a broken crypttab stops the computer from booting"),
     ("/etc/nami", "that's nami's own configuration"),
     ("/etc/tray", "that's nami's own configuration (its name from before)"),
-    ("/etc/systemd/system", "use services: for units"),
-    ("/etc/systemd/user", "use services: for units"),
+    ("/etc/systemd/system", "use `services` for units"),
+    ("/etc/systemd/user", "use `services` for units"),
 ];
 
 pub fn check_path(path: &str) -> Result<String> {
     let p = Path::new(path);
-    ensure!(p.is_absolute(), "files.{path}: must be an absolute path under /etc (a person's own: ~/... in their user.nami.yaml)");
+    ensure!(p.is_absolute(), "files.{path}: must be an absolute path under /etc (a person's own: ~/... in their user.nami)");
     ensure!(!path.starts_with("/run/"), "files.{path}: a file in /run is for a computer nami made (`nami usb`), which writes it as it starts");
     let mut parts = Vec::new();
     for c in p.components() {
@@ -104,7 +104,7 @@ pub fn check_options(value: &Value, home: bool) -> Result<()> {
     if !is_options(m) {
         return Ok(());
     }
-    ensure!(!(m.contains_key("content") && m.contains_key("source")), "give either `content:` or `source:`, not both");
+    ensure!(!(m.contains_key("content") && m.contains_key("source")), "give either `content` or `source`, not both");
     if home {
         for k in ["owner", "group"] {
             ensure!(!m.contains_key(k), "{k}: is for the computer's files in /etc; a file in your home is yours");
@@ -254,7 +254,7 @@ pub fn unwrap_options(value: &Value) -> Result<(Value, Option<u32>)> {
     match (m.get("content"), m.get("source")) {
         (Some(c), None) => Ok((c.clone(), mode)),
         (None, Some(src)) => Ok((Value::Mapping([("source".into(), src.clone())].into_iter().collect()), mode)),
-        _ => bail!("give either `content:` or `source:`"),
+        _ => bail!("give either `content` or `source`"),
     }
 }
 
@@ -290,7 +290,7 @@ pub fn build(store: &Store, files: &Mapping, base: &Path) -> Result<EtcState> {
     let result = (|| {
         let mut out: Vec<EtcFile> = Vec::new();
         for (key, value) in files {
-            let path = key.as_str().ok_or_else(|| anyhow!("files: each is a path, like /etc/app/config.toml"))?;
+            let path = key.as_str().ok_or_else(|| anyhow!("`files`: each is a path, like /etc/app/config.toml"))?;
             let path = check_path(path)?;
             if let Some(other) = out.iter().find(|f| path.starts_with(&format!("{}/", f.path)) || f.path.starts_with(&format!("{path}/"))) {
                 bail!("files.{path}: inside files.{} (or the other way round)", other.path);
@@ -304,7 +304,7 @@ pub fn build(store: &Store, files: &Mapping, base: &Path) -> Result<EtcState> {
             let dest = dir.join(rel);
             fs::create_dir_all(dest.parent().unwrap())?;
             crate::home::write_entry(&dest, rel, content, base).with_context(|| format!("files.{path}"))?;
-            ensure!(mode.is_none() || dest.is_file(), "files.{path}: `mode:` is for files, not directories");
+            ensure!(mode.is_none() || dest.is_file(), "files.{path}: `mode` is for files, not directories");
             out.push(EtcFile { hash: crate::nar::hash_path(&dest)?.0, path, mode, on_change });
         }
         out.sort_by(|a, b| a.path.cmp(&b.path));
@@ -619,8 +619,8 @@ mod tests {
             ("/etc/passwd", "user accounts"),
             ("/etc/sudoers", "sudoers.d"),
             ("/etc/fstab", "booting"),
-            ("/etc/nami/system.nami.yaml", "nami's own"),
-            ("/etc/systemd/system/x.service", "services:"),
+            ("/etc/nami/system.nami", "nami's own"),
+            ("/etc/systemd/system/x.service", "use `services`"),
         ] {
             let e = check_path(p).unwrap_err().to_string();
             assert!(e.contains(says), "{p}: {e}");

@@ -10,20 +10,18 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
-/// A nami file's ending: YAML's, so editors and GitHub read it as YAML (and check it with
-/// nami's schemas).
-pub const EXT: &str = ".nami.yaml";
-/// YAML's other ending: read too, as it is, never written.
+/// A nami file's ending, for one in nami's own language.
+pub const EXT: &str = ".nami";
+/// Its endings in YAML, from before nami had its own: read for good, as other people's repos have
+/// them (`github:alice/os#gaming.nami.yaml`), never written.
+const YAML: &str = ".nami.yaml";
 const YML: &str = ".nami.yml";
-/// The ending before: read for good, as other people's repos name files so
-/// (`github:alice/os#gaming.nami`).
-const OLD: &str = ".nami";
 const TRAY: &str = ".tray";
-const ENDINGS: [&str; 4] = [EXT, YML, OLD, TRAY];
+const ENDINGS: [&str; 4] = [YAML, YML, EXT, TRAY];
 
-/// Every name the file `name` is read under, the one nami writes first: user.nami.yaml, then
-/// user.nami.yml, user.nami and tray's user.tray. system.nami.yaml was system.nami,
-/// computer.nami until 0.19, and tray's computer.tray. Empty for a name that isn't a nami file's.
+/// Every name the file `name` is read under, the one nami writes first: user.nami, then
+/// user.nami.yaml, user.nami.yml and tray's user.tray. system.nami was computer.nami until 0.19,
+/// and tray's computer.tray. Empty for a name that isn't a nami file's.
 pub fn spellings(name: &str) -> Vec<String> {
     let pair = |a: &str, b: &str| vec![a.to_string(), b.to_string()];
     match name {
@@ -35,9 +33,9 @@ pub fn spellings(name: &str) -> Vec<String> {
     let Some(stem) = strip_extension(name).filter(|s| !s.is_empty()) else { return Vec::new() };
     // namiOS's whole computer in one file is made, never edited: it keeps its name.
     if stem.ends_with(".flat") {
-        return pair(&format!("{stem}{OLD}"), &format!("{stem}{TRAY}"));
+        return pair(&format!("{stem}{EXT}"), &format!("{stem}{TRAY}"));
     }
-    let mut out: Vec<String> = [EXT, YML, OLD].iter().map(|e| format!("{stem}{e}")).collect();
+    let mut out: Vec<String> = [EXT, YAML, YML].iter().map(|e| format!("{stem}{e}")).collect();
     if stem == "system" {
         out.extend(["computer.nami".to_string(), "computer.tray".to_string()]);
     } else {
@@ -60,9 +58,9 @@ pub fn current(name: &str) -> String {
     new_file_name(name).unwrap_or_else(|| name.to_string())
 }
 
-/// A name to change: an ending before `.nami.yaml`'s, or tray's. (`.nami.yml` is YAML's own.)
+/// A name to change: YAML's, or tray's.
 pub fn is_old(name: &str) -> bool {
-    new_file_name(name).is_some() && !name.ends_with(YML)
+    new_file_name(name).is_some()
 }
 
 pub fn is_named(name: impl AsRef<OsStr>, new: &str) -> bool {
@@ -108,6 +106,14 @@ pub fn quiet() {
     QUIET.store(true, Ordering::Relaxed);
 }
 
+/// `f` with those notes left out: what it does is say it better.
+pub fn quietly<T>(f: impl FnOnce() -> T) -> T {
+    let was = QUIET.swap(true, Ordering::Relaxed);
+    let out = f();
+    QUIET.store(was, Ordering::Relaxed);
+    out
+}
+
 /// Once a run for each file (`rename` and the other notes apart), on stderr.
 fn once(path: &Path, rename: bool, what: impl FnOnce() -> String) -> bool {
     if QUIET.load(Ordering::Relaxed) {
@@ -125,12 +131,12 @@ fn once(path: &Path, rename: bool, what: impl FnOnce() -> String) -> bool {
 pub fn rename_note(path: &Path) -> Option<String> {
     let n = name(path);
     let new = new_file_name(&n).filter(|_| is_old(&n))?;
-    Some(format!("note: rename {} to {new} so editors can check it (nami migrate renames it)", path.display()))
+    Some(format!("note: {} is in YAML; nami migrate makes it {new}, in nami's own language", path.display()))
 }
 
 /// Someone else's file, not theirs to rename: a layer from a repo, the store's, or (without
 /// sudo) the computer's in /etc/nami, which `sudo nami migrate` renames.
-fn not_theirs(path: &Path) -> bool {
+pub fn not_theirs(path: &Path) -> bool {
     // (A Mac's /nix can be a link to a folder: a path through that folder is the store's too.)
     let path = &crate::mac_store::logical(Path::new("/"), path);
     path.starts_with("/nix/store") || path.starts_with(crate::layers::own_dir()) || path.starts_with(crate::layers::system_dir()) || (in_etc_nami(path) && !crate::profile::is_root())
@@ -149,14 +155,22 @@ pub fn find(new: &Path) -> PathBuf {
     let all: Vec<PathBuf> = spellings(n).into_iter().map(|o| new.with_file_name(o)).collect();
     // A link to a name that's gone isn't the file, when another name is there.
     let Some(at) = all.iter().position(|p| p.exists()).or_else(|| all.iter().position(|p| there(p))) else { return new.to_path_buf() };
+    // A `.nami` in YAML is from before `.nami.yaml`, which took its place: a file with that name
+    // is the one that's been used since.
+    let at = if at == 0 && !in_the_language(&all[0]) { all.iter().take(3).skip(1).position(|p| p.exists()).map_or(at, |i| i + 1) } else { at };
     let found = &all[at];
-    if let Some(other) = all[at + 1..].iter().find(|o| o.exists() && !same_file(found, o)) {
+    if let Some(other) = all.iter().find(|o| *o != found && o.exists() && !same_file(found, o)) {
         once(found, false, || format!("note: both {} and {} are in {}: nami uses {} ({} can go)", name(found), name(other), parent(found), name(found), name(other)));
     }
-    if let Some(note) = rename_note(found).filter(|_| !not_theirs(found)) {
+    if let Some(note) = rename_note(found).filter(|_| crate::bring::yaml_goes() && !not_theirs(found)) {
         once(found, true, || note);
     }
     found.clone()
+}
+
+/// Whether a `.nami` file is in nami's own language ([`crate::lang`]), so that's its name.
+pub fn in_the_language(path: &Path) -> bool {
+    name(path).ends_with(EXT) && std::fs::read_to_string(path).is_ok_and(|t| crate::lang::is(&t))
 }
 
 pub fn find_in(dir: &Path, name: &str) -> PathBuf {
@@ -309,14 +323,26 @@ pub const PACKAGES: &[(&str, &str)] = &[
     ("trayos-files", "namios-files"),
     ("trayos-greeter", "namios-greeter"),
     ("trayos-icons", "namios-icons"),
-    ("trayos-look", "namios-look"),
+    ("trayos-look", "namios-shell"),
     ("trayos-pointer", "namios-pointer"),
     ("trayos-screens", "namios-screens"),
     ("trayos-wallpapers", "namios-wallpapers"),
     ("trayos-windows", "namios-windows"),
     ("tray-gui", "nami-gui"),
     ("tray-polkit", "nami-polkit"),
+    // What every desktop needs, and no desktop: it had the name of one until 0.40.
+    ("desktop", "graphical-base"),
+    // Its bar, launcher, Dock and lock screen, and not only how it looks: until 0.40.
+    ("namios-look", "namios-shell"),
 ];
+
+/// The folder of nami's own package `name` (now's or an old one) in `dir`: by its name now, else by
+/// one it had. A packages/ folder of someone's own, in git, keeps what an older nami put there.
+pub fn package_folder(dir: &std::path::Path, name: &str) -> Option<std::path::PathBuf> {
+    let now = package(name).unwrap_or(name);
+    let olds = PACKAGES.iter().filter(|(_, n)| *n == now).map(|(o, _)| *o);
+    [now, name].into_iter().chain(olds).map(|n| dir.join(n)).find(|d| is_file(&d.join("package.nami")))
+}
 
 pub fn package(old: &str) -> Option<&'static str> {
     PACKAGES.iter().find(|(o, _)| *o == old).map(|(_, n)| *n)
@@ -422,21 +448,21 @@ mod tests {
             assert!(is_named(old, new) && is_named(new, new));
         }
         for stem in ["user", "project", "package", "checks", "gaming"] {
-            let new = format!("{stem}.nami.yaml");
-            let olds = [format!("{stem}.nami.yml"), format!("{stem}.nami"), format!("{stem}.tray")];
+            let new = format!("{stem}.nami");
+            let olds = [format!("{stem}.nami.yaml"), format!("{stem}.nami.yml"), format!("{stem}.tray")];
             assert_eq!(old_file_names(&new), olds, "{stem}");
             assert_eq!(spellings(&new)[0], new);
             for old in &olds {
                 assert_eq!(new_file_name(old).as_deref(), Some(new.as_str()));
                 assert!(is_named(old, &new) && is_named(&new, &new) && is_named(&new, old), "a reference to either finds the other");
             }
-            assert!(is_old(&format!("{stem}.nami")) && is_old(&format!("{stem}.tray")) && !is_old(&format!("{stem}.nami.yml")) && !is_old(&new));
+            assert!(olds.iter().all(|o| is_old(o)) && !is_old(&new));
         }
-        assert_eq!(old_file_names("system.nami.yaml"), ["system.nami.yml", "system.nami", "computer.nami", "computer.tray"]);
-        for old in ["system.nami", "computer.nami", "computer.tray"] {
-            assert_eq!(new_file_name(old).as_deref(), Some("system.nami.yaml"));
-            assert!(is_named(old, "system.nami.yaml") && is_old(old));
-            assert_eq!(current(old), "system.nami.yaml");
+        assert_eq!(old_file_names("system.nami"), ["system.nami.yaml", "system.nami.yml", "computer.nami", "computer.tray"]);
+        for old in ["system.nami.yaml", "computer.nami", "computer.tray"] {
+            assert_eq!(new_file_name(old).as_deref(), Some("system.nami"));
+            assert!(is_named(old, "system.nami") && is_old(old));
+            assert_eq!(current(old), "system.nami");
         }
         // namiOS's generated whole-system file keeps its name.
         assert_eq!(current("computer.flat.tray"), "computer.flat.nami");
@@ -459,11 +485,13 @@ mod tests {
         std::fs::write(d.join("computer.nami"), "packages: [git]\n").unwrap();
         assert_eq!(find_in(&d, "system.nami.yaml"), d.join("computer.nami"), "the newer old name first");
         std::fs::write(d.join("system.nami"), "packages: [vim]\n").unwrap();
-        assert_eq!(find_in(&d, "system.nami.yaml"), d.join("system.nami"));
+        assert_eq!(find_in(&d, "system.nami"), d.join("system.nami"), "YAML by that name, from before: the only one");
         std::fs::write(d.join("system.nami.yml"), "packages: [vim]\n").unwrap();
-        assert_eq!(find_in(&d, "system.nami.yaml"), d.join("system.nami.yml"), "YAML's other ending before the older names");
+        assert_eq!(find_in(&d, "system.nami"), d.join("system.nami.yml"), "what took its place is what's used");
         std::fs::write(d.join("system.nami.yaml"), "packages: [vim]\n").unwrap();
-        assert_eq!(find_in(&d, "system.nami.yaml"), d.join("system.nami.yaml"), "all of them: the new one wins");
+        assert_eq!(find_in(&d, "system.nami"), d.join("system.nami.yaml"));
+        std::fs::write(d.join("system.nami"), "system pc {\n}\n").unwrap();
+        assert_eq!(find_in(&d, "system.nami.yaml"), d.join("system.nami"), "all of them: the one in the language");
         // Asked for by any of its names, the same file: a reference to gaming.nami finds
         // gaming.nami.yaml, and one to gaming.nami.yaml finds gaming.nami.
         std::fs::write(d.join("gaming.nami"), "packages: [steam]\n").unwrap();
@@ -477,18 +505,18 @@ mod tests {
     #[test]
     fn an_old_name_is_noted_once_a_run() {
         let d = tmp("note");
-        std::fs::write(d.join("user.nami"), "packages: [jq]\n").unwrap();
+        std::fs::write(d.join("user.nami.yaml"), "packages: [jq]\n").unwrap();
         let said = |p: &Path, rename: bool| SAID.lock().unwrap().as_ref().is_some_and(|s| s.contains(&(p.to_path_buf(), rename)));
-        assert_eq!(find_in(&d, "user.nami.yaml"), d.join("user.nami"));
-        assert!(said(&d.join("user.nami"), true), "noted");
-        assert!(!once(&d.join("user.nami"), true, || unreachable!("said twice")), "only once a run");
-        let note = rename_note(&d.join("user.nami")).unwrap();
-        assert_eq!(note, format!("note: rename {} to user.nami.yaml so editors can check it (nami migrate renames it)", d.join("user.nami").display()));
-        assert!(rename_note(&d.join("user.nami.yml")).is_none() && rename_note(&d.join("user.nami.yaml")).is_none());
-        assert_eq!(rename_note(&d.join("computer.nami")).unwrap(), format!("note: rename {} to system.nami.yaml so editors can check it (nami migrate renames it)", d.join("computer.nami").display()));
-        std::fs::write(d.join("user.nami.yml"), "packages: [jq]\n").unwrap();
-        assert_eq!(find_in(&d, "user.nami.yaml"), d.join("user.nami.yml"));
-        assert!(!said(&d.join("user.nami.yml"), true), "YAML's other ending isn't to change");
+        assert_eq!(find_in(&d, "user.nami"), d.join("user.nami.yaml"));
+        assert_eq!(said(&d.join("user.nami.yaml"), true), crate::bring::yaml_goes(), "noted, once YAML goes");
+        once(&d.join("user.nami.yaml"), true, || "note: said".into());
+        assert!(!once(&d.join("user.nami.yaml"), true, || unreachable!("said twice")), "only once a run");
+        let note = rename_note(&d.join("user.nami.yaml")).unwrap();
+        assert_eq!(note, format!("note: {} is in YAML; nami migrate makes it user.nami, in nami's own language", d.join("user.nami.yaml").display()));
+        assert!(rename_note(&d.join("user.nami")).is_none());
+        std::fs::write(d.join("user.nami"), "user ada {\n}\n").unwrap();
+        assert_eq!(find_in(&d, "user.nami"), d.join("user.nami"));
+        assert!(!said(&d.join("user.nami"), true), "nothing to change");
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -516,25 +544,25 @@ mod tests {
     fn writing_keeps_the_name_and_renames_only_trays() {
         let d = tmp("write");
         std::fs::write(d.join("user.tray"), "packages: [jq]\n").unwrap();
-        assert_eq!(for_writing(&d.join("user.nami.yaml")), d.join("user.nami.yaml"));
-        assert!(d.join("user.nami.yaml").is_file() && std::fs::read_link(d.join("user.tray")).unwrap() == Path::new("user.nami.yaml"), "renamed, the old name a link for an older tray");
-        assert_eq!(find_in(&d, "user.nami.yaml"), d.join("user.nami.yaml"), "one file, two names: no note");
-        // A person's file under nami's name before keeps it: `nami migrate` renames it.
-        std::fs::write(d.join("work.nami"), "packages: [jq]\n").unwrap();
-        assert_eq!(for_writing(&d.join("work.nami.yaml")), d.join("work.nami"));
-        assert!(!d.join("work.nami.yaml").exists());
+        assert_eq!(for_writing(&d.join("user.nami")), d.join("user.nami"));
+        assert!(d.join("user.nami").is_file() && std::fs::read_link(d.join("user.tray")).unwrap() == Path::new("user.nami"), "renamed, the old name a link for an older tray");
+        assert_eq!(find_in(&d, "user.nami"), d.join("user.nami"), "one file, two names: no note");
+        // A person's file in YAML keeps its name: it's brought as a whole (src/bring.rs).
+        std::fs::write(d.join("work.nami.yaml"), "packages: [jq]\n").unwrap();
+        assert_eq!(for_writing(&d.join("work.nami")), d.join("work.nami.yaml"));
+        assert!(!d.join("work.nami").exists());
         let repo = d.join("repo");
         std::fs::create_dir_all(repo.join(".git")).unwrap();
         std::fs::create_dir_all(repo.join("laptop")).unwrap();
         std::fs::write(repo.join("laptop/computer.nami"), "packages: [jq]\n").unwrap();
-        assert_eq!(for_writing(&repo.join("laptop/system.nami.yaml")), repo.join("laptop/computer.nami"), "in a repo it keeps its name");
-        assert!(repo.join("laptop/computer.nami").is_file() && !repo.join("laptop/system.nami.yaml").exists());
+        assert_eq!(for_writing(&repo.join("laptop/system.nami")), repo.join("laptop/computer.nami"), "in a repo it keeps its name");
+        assert!(repo.join("laptop/computer.nami").is_file() && !repo.join("laptop/system.nami").exists());
         std::fs::write(d.join("computer.nami"), "packages: [git]\nhostname: pc\n").unwrap();
-        assert_eq!(for_writing(&d.join("system.nami.yaml")), d.join("system.nami.yaml"));
-        assert_eq!(std::fs::read_to_string(d.join("system.nami.yaml")).unwrap(), "packages: [git]\nhostname: pc\n");
-        assert_eq!(std::fs::read_link(d.join("computer.nami")).unwrap(), Path::new("system.nami.yaml"));
-        assert_eq!(for_writing(&d.join("computer.nami")), d.join("system.nami.yaml"));
-        assert_eq!(for_writing(&d.join("new.nami.yaml")), d.join("new.nami.yaml"), "a new file: the new name");
+        assert_eq!(for_writing(&d.join("system.nami")), d.join("system.nami"));
+        assert_eq!(std::fs::read_to_string(d.join("system.nami")).unwrap(), "packages: [git]\nhostname: pc\n");
+        assert_eq!(std::fs::read_link(d.join("computer.nami")).unwrap(), Path::new("system.nami"));
+        assert_eq!(for_writing(&d.join("computer.nami")), d.join("system.nami"));
+        assert_eq!(for_writing(&d.join("new.nami")), d.join("new.nami"), "a new file: the new name");
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -584,7 +612,7 @@ mod tests {
     fn old_packages_are_the_new_ones() {
         assert_eq!(package("trayos"), Some("namios"));
         assert_eq!(package("tray-gui"), Some("nami-gui"));
-        assert_eq!(package("trayos-look"), Some("namios-look"));
+        assert_eq!(package("trayos-look"), Some("namios-shell"));
         assert_eq!(package("firefox"), None);
         assert!(PACKAGES.iter().all(|(o, n)| crate::oldnames::package(o) == Some(n)));
     }

@@ -1,0 +1,15 @@
+// Talking to people: messages and calls. Others: discord, slack,
+// zoom-us, teams-for-linux.
+from nixpkgs import {
+	signal-desktop
+	element-desktop
+	telegram-desktop
+}
+
+package talking {
+	packages {
+		signal-desktop
+		element-desktop
+		telegram-desktop
+	}
+}

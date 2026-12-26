@@ -1,5 +1,5 @@
 //! Mac App Store apps: `- appstore:xcode` (or by its id, `- appstore:497799835`) in a person's
-//! user.nami.yaml.
+//! user.nami.
 //!
 //! A name is the app's App Store name as a slug (`final-cut-pro`), or the part of it before a
 //! tagline (`pages` for "Pages: Create Documents"). It's found with Apple's search in this Mac's
@@ -19,7 +19,7 @@
 //! `nami upgrade` runs `mas upgrade` for the apps the file lists. Removing one moves it to the
 //! Trash (`mas uninstall`), but only an app nami installed: one that was there before is left.
 //! Names are found with Apple's iTunes Search API (`entity=macSoftware`), in this Mac's store.
-//! On Linux, appstore: entries are left out, so one user.nami.yaml does for both.
+//! On Linux, appstore: entries are left out, so one user.nami does for both.
 
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -151,7 +151,7 @@ pub fn unresolved(slug: &str, r: &Resolved) -> String {
         Resolved::One(_) => String::new(),
         Resolved::Several(apps) => {
             let rows: Vec<String> = apps.iter().map(|a| format!("  {}  {PREFIX}{}  ({})", a.name, a.id, a.seller.as_deref().unwrap_or("seller unknown"))).collect();
-            format!("{} App Store apps are named {slug}:\n{}\nList the one you want by its id, as `- {PREFIX}{}  # {}`", apps.len(), rows.join("\n"), apps[0].id, apps[0].name)
+            format!("{} App Store apps are named {slug}:\n{}\nList the one you want by its id, as `{PREFIX}{}  # {}`", apps.len(), rows.join("\n"), apps[0].id, apps[0].name)
         }
         Resolved::None(names) if names.is_empty() => format!("this Mac's App Store ({}) has no Mac app named {slug}", country().to_uppercase()),
         Resolved::None(names) => format!("this Mac's App Store ({}) has no Mac app named {slug}. Closest: {}", country().to_uppercase(), names.join(", ")),
@@ -204,7 +204,7 @@ pub fn check_entry(p: &str, system: bool) -> Option<(crate::config::Severity, St
         return Some((Severity::Error, format!("{p}: an App Store app is listed by its name in lowercase, words joined by hyphens (appstore:final-cut-pro), or by its id (appstore:424389933)"), Some(hint)));
     }
     if system {
-        return Some((Severity::Error, format!("{p}: App Store apps are each person's (their Apple Account's)"), Some("list it in your user.nami.yaml".into())));
+        return Some((Severity::Error, format!("{p}: App Store apps are each person's (their Apple Account's)"), Some("list it in your user.nami".into())));
     }
     if !crate::index::MAC {
         return Some((Severity::Note, format!("{p}: an app from the Mac App Store, left out on Linux"), None));
@@ -1397,7 +1397,7 @@ mod tests {
         assert!(said.starts_with("2 App Store apps are named copyclip:\n"), "{said}");
         assert!(said.contains("  CopyClip - Clipboard History  appstore:595191960  (FIPLAB Ltd)\n"), "{said}");
         assert!(said.contains("appstore:1443858830"), "{said}");
-        assert!(said.ends_with("List the one you want by its id, as `- appstore:595191960  # CopyClip - Clipboard History`"), "{said}");
+        assert!(said.ends_with("List the one you want by its id, as `appstore:595191960  # CopyClip - Clipboard History`"), "{said}");
         // Not fuzzy: "copyclip-2" is CopyClip 2 alone.
         assert!(matches!(resolve_in("copyclip-2", &found("search-copyclip.json")), Resolved::One(ref a) if a.id == 1020812363));
     }

@@ -2,7 +2,7 @@
 a file per package.
 
 in-container.sh writes one file per package, drvs/<attr>.json (its build
-definition, for recipes that `extends:` it), and drvs/<attr>.closure.json
+definition, for packages that `extends` it), and drvs/<attr>.closure.json
 for those built on the computer; closures.py --parts writes the parts that
 the closures of packages in sets (rPackages.tidyverse) share, once each, to
 closure-parts.jsonl. A file each would be some 200,000 files per catalog,

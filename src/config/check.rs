@@ -33,7 +33,7 @@ pub fn not_on_this_distro(text: &str, distro: Option<&str>, index: Option<&Index
                 "env" | "settings" => Some(format!("each person's {k}: in their {USER_FILE} works here")),
                 _ => None,
             };
-            diag(find_line(text, None, k), Severity::Warning, format!("`{k}:` only works on namiOS. {distro} keeps {}.", kept_instead(k)), hint)
+            diag(find_line(text, None, k), Severity::Warning, format!("`{}` only works on namiOS. {distro} keeps {}.", crate::lang::word_of(k), kept_instead(k)), hint)
         })
         .collect();
     if let (Some(index), Ok(v)) = (index, crate::yaml_text::from_str(text)) {
@@ -154,7 +154,12 @@ fn find_nth_line(text: &str, section: Option<&str>, needle: &str, nth: usize) ->
     }
     let mut seen = 0;
     let start = section
-        .and_then(|s| text.lines().position(|l| l.trim_start().starts_with(&format!("{s}:"))))
+        .and_then(|s| {
+            if crate::lang::is(text) {
+                return crate::lang::places(text).ok()?.into_iter().find(|(p, _, _)| p.len() == 1 && p[0] == s).map(|(_, l, _)| l - 1);
+            }
+            text.lines().position(|l| l.trim_start().starts_with(&format!("{s}:")))
+        })
         .unwrap_or(0);
     for (i, line) in text.lines().enumerate().skip(start) {
         let mut rest = line;
@@ -264,7 +269,7 @@ fn read_config(text: &str, name: &str, base: &Path) -> Result<Config, Diagnostic
         let key = msg.split(": ").nth(1).unwrap_or("packages").to_string();
         diag(find_line(text, Some("packages"), &key).max(find_line(text, None, "packages")), Severity::Error, msg, None)
     })?;
-    if text.contains("!secret") {
+    if crate::secrets::mentioned(text) {
         match crate::secrets::find(text) {
             Err(e) => return Err(diag(0, Severity::Error, format!("{e:#}"), None)),
             Ok(found) => {
@@ -283,7 +288,7 @@ fn read_config(text: &str, name: &str, base: &Path) -> Result<Config, Diagnostic
     }
     // Wi-Fi networks are written out as files; a mistake in one is reported at `wifi:`.
     let value = crate::wifi::expand(value, "file").map_err(|e| {
-        let line = text.lines().position(|l| l.starts_with("wifi:")).map_or(0, |i| i + 1);
+        let line = find_line(text, None, "wifi");
         diag(line, Severity::Error, e.to_string().trim_start_matches("file: "), None)
     })?;
     let mut value = value;
@@ -370,7 +375,7 @@ fn wrong_key(value: &Value) -> Option<String> {
     }
 }
 
-/// user.nami.yaml is a person's file, any other name a computer's.
+/// user.nami is a person's file, any other name a computer's.
 pub fn check(text: &str, name: &str, base: &Path, index: Option<&Index>) -> Vec<Diagnostic> {
     let mut out = quietly(|| check_file(text, name, base, index));
     if !out.iter().any(|d| d.message.contains(" is now ")) {
@@ -490,13 +495,18 @@ fn check_file_in(text: &str, name: &str, base: &Path, index: Option<&Index>) -> 
         let msg = msg.strip_prefix(&format!("{file}: ")).unwrap_or(&msg).to_string();
         // A missing folder of its own list is already reported on its line.
         if !msg.starts_with("no package at ") {
-            out.push(diag(find_line(text, None, "packages"), Severity::Error, msg, None));
+            let about = super::provides::PARTS.iter().find(|p| msg.starts_with(&format!("{p}: "))).unwrap_or(&"packages");
+            out.push(diag(find_line(text, None, about), Severity::Error, msg, None));
         }
     }
     let brought: Vec<String> = whole.ok().and_then(|c| c.os).map(|o| o.desktop).unwrap_or_default();
     if let Some(os) = &config.os {
         let mut os = os.clone();
-        os.desktop.retain(|d| !brought.contains(d) || super::computer::desktops().contains(d));
+        // (What its sets bring is theirs to have right; what it says itself is checked.)
+        let own = crate::yaml_text::from_str(text).ok().and_then(|v| v.get("desktop").cloned()).unwrap_or_default();
+        let own: Vec<&str> = own.as_sequence().into_iter().flatten().chain([&own]).filter_map(Value::as_str).collect();
+        // (By its place, it's listed by being picked: `desktop: ./desktops/mine`.)
+        os.desktop.retain(|d| !d.contains(['/', ':']) && (own.contains(&d.as_str()) || !brought.contains(d) || super::computer::desktops().contains(d)));
         for p in super::computer::check(&os) {
             let key = p.split(':').next().unwrap_or("").trim_start_matches("os.").split('.').next().unwrap_or("").to_string();
             let line = find_line(text, None, &key).max(find_line(text, Some(&key), p.split(':').next().unwrap_or("").rsplit('.').next().unwrap_or("")));
@@ -515,7 +525,7 @@ fn check_file_in(text: &str, name: &str, base: &Path, index: Option<&Index>) -> 
     if config.unfree == Some(false) {
         for p in config.packages.iter().chain(config.os.iter().flat_map(|o| o.packages.iter())) {
             if index.and_then(|i| i.get(crate::index::split_version(p).0).ok()).is_some_and(|pkg| pkg.unfree) {
-                out.push(diag(find_line(text, Some("packages"), crate::index::split_version(p).0), Severity::Error, format!("{p} isn't free software, and this file says unfree: false"), Some(format!("take {p} out, or unfree: false"))));
+                out.push(diag(find_line(text, Some("packages"), crate::index::split_version(p).0), Severity::Error, format!("{p} isn't free software, and this file says unfree false"), Some(format!("take {p} out, or unfree: false"))));
             }
         }
     }
@@ -565,7 +575,7 @@ fn check_file_in(text: &str, name: &str, base: &Path, index: Option<&Index>) -> 
         let line = find_line(text, Some("services"), name);
         match crate::services::parse(name, value) {
             Ok(s) => {
-                // A person's services run as them, in any user.nami.yaml.
+                // A person's services run as them, in any user.nami.
                 if let Some(Err(e)) = (scope == Scope::User).then(|| crate::services::check_tier(&s, true))
                     && e.to_string().contains(".user:") {
                         out.push(diag(find_line(text, Some(name), "user").max(line), Severity::Error, e.to_string(), None));
@@ -573,7 +583,7 @@ fn check_file_in(text: &str, name: &str, base: &Path, index: Option<&Index>) -> 
                 if let (Some(p), Some(index)) = (s.package_name(), index)
                     && index.get(&p).is_err() {
                         let close = typo_matches(index, &p);
-                        let hint = if close.is_empty() { "write your own with `run:`, or name the package with `package:`".to_string() } else { format!("did you mean {}?", close.iter().map(|c| format!("`{c}`")).collect::<Vec<_>>().join(" or ")) };
+                        let hint = if close.is_empty() { "write your own with `run`, or name the package with `package`".to_string() } else { format!("did you mean {}?", close.iter().map(|c| format!("`{c}`")).collect::<Vec<_>>().join(" or ")) };
                         out.push(diag(line, Severity::Error, format!("services.{name}: no package {p} in the catalog to take its unit from"), Some(hint)));
                     }
             }
@@ -620,7 +630,7 @@ fn check_file_in(text: &str, name: &str, base: &Path, index: Option<&Index>) -> 
                     out.push(diag(line, Severity::Error, format!("files.{path}: {e}"), None));
                 }
             }
-            Ok((other, _)) => out.push(diag(line, Severity::Error, format!("files.{path}: text, settings or source:, not {}", show_value(&other)), None)),
+            Ok((other, _)) => out.push(diag(line, Severity::Error, format!("files.{path}: text, settings or source, not {}", show_value(&other)), None)),
         }
     }
 
@@ -632,7 +642,7 @@ fn check_file_in(text: &str, name: &str, base: &Path, index: Option<&Index>) -> 
         for k in h.env.keys() {
             let ok = k.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
             if !ok {
-                out.push(diag(find_line(text, Some("env"), k), Severity::Error, format!("env: {k:?} isn't a valid variable name"), Some("letters, digits and _ only, not starting with a digit".into())));
+                out.push(diag(find_line(text, Some("env"), k), Severity::Error, format!("environment: {k:?} isn't a valid variable name"), Some("letters, digits and _ only, not starting with a digit".into())));
             }
         }
         for k in h.aliases.keys() {
@@ -690,7 +700,7 @@ fn check_file_in(text: &str, name: &str, base: &Path, index: Option<&Index>) -> 
                         out.push(diag(line, Severity::Error, format!("files: ~/{rel}: {e}"), None));
                     }
                 }
-                other => out.push(diag(line, Severity::Error, format!("files: ~/{rel}: text, settings or source:, not {}", show_value(other)), None)),
+                other => out.push(diag(line, Severity::Error, format!("files: ~/{rel}: text, settings or source, not {}", show_value(other)), None)),
             }
         }
     }
@@ -818,7 +828,7 @@ fn check_place(text: &str, os: Option<&super::computer::Os>, base: &Path, index:
     // A package left out that nothing lists is likely a typo.
     let folders = packages_dir(base);
     for name in os.without.iter().filter(|n| !crate::services::UNIT_TYPES.iter().any(|t| n.ends_with(t))) {
-        let folder = folders.as_ref().is_some_and(|d| crate::oldnames::is_file(&d.join(name).join("package.nami.yaml")));
+        let folder = folders.as_ref().is_some_and(|d| crate::oldnames::is_file(&d.join(name).join("package.nami")));
         let catalog = index.is_some_and(|i| i.get(name).is_ok());
         // Without the catalog, any name may be a package, so only a missing folder is known.
         let known = folder || catalog || is_package_file(name) || index.is_none();
@@ -827,7 +837,7 @@ fn check_place(text: &str, os: Option<&super::computer::Os>, base: &Path, index:
             names.sort();
             let refs: Vec<&str> = names.iter().map(String::as_str).collect();
             let hint = closest(name, &refs).map(|c| format!("did you mean `{c}`?"));
-            out.push(diag(find_line(text, Some("without"), name), Severity::Warning, format!("without: {name} isn't a package here"), hint));
+            out.push(diag(find_line(text, Some("without"), name), Severity::Warning, format!("exclude: {name} isn't a package here"), hint));
         }
     }
 }
@@ -878,7 +888,7 @@ fn python_problems(index: &Index, spec: &crate::python_env::Spec, line: usize) -
     crate::python_env::problems(index, spec).into_iter().map(|(m, h)| diag(line, Severity::Error, m, Some(h))).collect()
 }
 
-/// `file` as reached from `cwd`: `../../project.nami.yaml` from a project's subfolder, else its whole path.
+/// `file` as reached from `cwd`: `../../project.nami` from a project's subfolder, else its whole path.
 pub fn path_from(cwd: &Path, file: &Path) -> PathBuf {
     for (up, dir) in cwd.ancestors().enumerate().take(4) {
         if let (Ok(rest), false) = (file.strip_prefix(dir), dir.parent().is_none()) {
@@ -933,18 +943,18 @@ fn check_packages_in(text: &str, packages: &[String], base: &Path, index: Option
         } else if crate::bundle_app::is_entry(p) {
             match crate::bundle_app::parse_entry(p) {
                 None => out.push(diag(line, Severity::Error, format!("{p}: a bundle is bundle:github:<owner>/<repo>, or bundle:https://<the folder it updates from>"), None)),
-                Some((_, None)) => out.push(diag(line, Severity::Warning, format!("{p}: no key: any key that signs it is trusted the first time"), Some("installing it in Settings writes its key here (`key: 3F2A …`)".into()))),
+                Some((_, None)) => out.push(diag(line, Severity::Warning, format!("{p}: no key: any key that signs it is trusted the first time"), Some("installing it in Settings writes its key here (`key \"3F2A …\"`)".into()))),
                 Some(_) => {}
             }
         } else if p.starts_with("./") || p.starts_with("../") || p.starts_with('/') {
             let dir = base.join(p);
-            if !crate::oldnames::exists(&dir.join("package.nami.yaml")) && !(dir.is_file() && crate::oldnames::has_nami_extension(&dir)) {
-                out.push(diag(line, Severity::Error, format!("no package at {p}"), Some(format!("expected {}", dir.join("package.nami.yaml").display()))));
+            if !crate::oldnames::exists(&dir.join("package.nami")) && !(dir.is_file() && crate::oldnames::has_nami_extension(&dir)) {
+                out.push(diag(line, Severity::Error, format!("no package at {p}"), Some(format!("expected {}", dir.join("package.nami").display()))));
             }
         } else if is_set_file(p) {
             // a set from a repo is read, and its mistakes reported, as the file loads
         } else if p.contains(':') && crate::oldnames::extension_end(p).is_some_and(|at| p[at..].is_empty() || p[at..].starts_with('@')) {
-            out.push(diag(line, Severity::Error, format!("{p}: a set from a repo is github:owner/repo/<name>.nami.yaml[@ref], or git+https://host/repo.git[@ref]#<name>.nami.yaml"), None));
+            out.push(diag(line, Severity::Error, format!("{p}: a set from a repo is github:owner/repo/<name>.nami[@ref], or git+https://host/repo.git[@ref]#<name>.nami"), None));
         } else if crate::aur::is_aur(p) {
             if crate::aur::name_of(p).is_none() {
                 out.push(diag(line, Severity::Error, format!("{p}: an AUR package is aur:<its name>, as aur:yay"), Some("`nami search <word> --source aur` finds them".into())));
@@ -1023,7 +1033,7 @@ fn check_name_in(index: &Index, p: &str, line: usize, casks: bool) -> Option<Dia
     })
 }
 
-/// A project.nami.yaml's problems, with the ways of writing YAML it leaves out.
+/// A project.nami's problems, with the ways of writing YAML it leaves out.
 pub fn check_project(text: &str, base: &Path, index: Option<&Index>) -> Vec<Diagnostic> {
     let mut out = project_problems(text, base, index);
     out.extend(strict_yaml(text));
@@ -1045,7 +1055,7 @@ fn project_problems(text: &str, base: &Path, index: Option<&Index>) -> Vec<Diagn
         return vec![diag(find_line(text, None, "packages"), Severity::Error, e.to_string().trim_start_matches("file: "), None)];
     }
     if value.get("files").is_some() {
-        return vec![diag(find_line(text, None, "files"), Severity::Error, "files: writes /etc, so it's for the system file (/etc/nami/system.nami.yaml), not a project's", None)];
+        return vec![diag(find_line(text, None, "files"), Severity::Error, "files: writes /etc, so it's for the system file (/etc/nami/system.nami), not a project's", None)];
     }
     match crate::secrets::find(text) {
         Err(e) => return vec![diag(0, Severity::Error, format!("{e:#}"), None)],
@@ -1094,7 +1104,7 @@ fn project_problems(text: &str, base: &Path, index: Option<&Index>) -> Vec<Diagn
             return bad;
         }
     } else if value.get("tasks").is_some_and(|t| !t.is_null()) {
-        return vec![diag(find_line(text, None, "tasks"), Severity::Error, "tasks: a name and its command each, like `test: cargo test`", None)];
+        return vec![diag(find_line(text, None, "tasks"), Severity::Error, "tasks: a name and its command each, like `test \"cargo test\"`", None)];
     }
     let project: crate::project::Project = match serde_yaml::from_value(value) {
         Ok(p) => p,
@@ -1116,16 +1126,16 @@ fn project_problems(text: &str, base: &Path, index: Option<&Index>) -> Vec<Diagn
     }
     check_packages_in(text, &project.packages, base, index, &mut out, false);
     for p in project.packages.iter().filter(|p| crate::flathub::is_flathub(p) || crate::bundle_app::is_entry(p) || crate::casks::is_cask(p) || crate::appstore::is_appstore(p) || crate::formulae::is_formula(p)) {
-        out.push(diag(find_line(text, Some("packages"), p), Severity::Error, format!("{p}: an app from a download is a person's (their user.nami.yaml), not a project's tool"), None));
+        out.push(diag(find_line(text, Some("packages"), p), Severity::Error, format!("{p}: an app from a download is a person's (their user.nami), not a project's tool"), None));
     }
     for p in project.packages.iter().filter(|p| index.is_some_and(|i| is_set(p, i))) {
-        out.push(diag(find_line(text, Some("packages"), p), Severity::Error, format!("{p}: a set for a computer (system.nami.yaml), not a project's tools"), None));
+        out.push(diag(find_line(text, Some("packages"), p), Severity::Error, format!("{p}: a set for a computer (system.nami), not a project's tools"), None));
     }
     // A package folder that builds nothing sets up the catalog's package.
     for p in project.packages.iter().filter(|p| crate::build::Builder::is_recipe(p) && !is_set_file(p)) {
-        let setup_only = std::fs::read_to_string(crate::oldnames::find(&base.join(p).join("package.nami.yaml"))).ok().and_then(|t| crate::build::split_package(&t).ok()).is_some_and(|(build, _)| build.is_none());
+        let setup_only = std::fs::read_to_string(crate::oldnames::find(&base.join(p).join("package.nami"))).ok().and_then(|t| crate::build::split_package(&t).ok()).is_some_and(|(build, _)| build.is_none());
         if setup_only {
-            out.push(diag(find_line(text, Some("packages"), p), Severity::Error, format!("{p}: a package for a computer (system.nami.yaml): it builds nothing, it sets a package up; a project lists its tools by name"), None));
+            out.push(diag(find_line(text, Some("packages"), p), Severity::Error, format!("{p}: a package for a computer (system.nami): it builds nothing, it sets a package up; a project lists its tools by name"), None));
         }
     }
     // A service's changes may be to one a layer brings.
@@ -1155,9 +1165,9 @@ fn project_problems(text: &str, base: &Path, index: Option<&Index>) -> Vec<Diagn
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Tier {
-    /// /etc/nami/system.nami.yaml, or any file root applies.
+    /// /etc/nami/system.nami, or any file root applies.
     System,
-    /// Yours: your user.nami.yaml, or another file you apply.
+    /// Yours: your user.nami, or another file you apply.
     User,
 }
 
@@ -1170,13 +1180,13 @@ pub fn check_tier(text: &str, base: &Path, index: Option<&Index>, tier: Tier) ->
     let Ok(config) = read_config(text, name, base) else { return out };
     if tier == Tier::System {
         for p in config.packages.iter().filter(|p| crate::flathub::is_flathub(p)) {
-            out.push(diag(find_line(text, Some("packages"), p), Severity::Error, format!("{p}: Flathub's apps are each person's own (flatpak --user)"), Some("list it in your user.nami.yaml (Your Apps in Settings)".into())));
+            out.push(diag(find_line(text, Some("packages"), p), Severity::Error, format!("{p}: Flathub's apps are each person's own (flatpak --user)"), Some("list it in your user.nami (Your Apps in Settings)".into())));
         }
         for p in config.packages.iter().filter(|p| crate::appstore::is_appstore(p)) {
-            out.push(diag(find_line(text, Some("packages"), p), Severity::Error, format!("{p}: App Store apps are each person's (their Apple Account's)"), Some("list it in your user.nami.yaml".into())));
+            out.push(diag(find_line(text, Some("packages"), p), Severity::Error, format!("{p}: App Store apps are each person's (their Apple Account's)"), Some("list it in your user.nami".into())));
         }
         for p in config.packages.iter().filter(|p| crate::bundle_app::is_entry(p)) {
-            out.push(diag(find_line(text, Some("packages"), p), Severity::Error, format!("{p}: a bundle is each person's own app"), Some("list it in your user.nami.yaml (Your Apps in Settings)".into())));
+            out.push(diag(find_line(text, Some("packages"), p), Severity::Error, format!("{p}: a bundle is each person's own app"), Some("list it in your user.nami (Your Apps in Settings)".into())));
         }
     }
     out.sort_by_key(|d| d.line);

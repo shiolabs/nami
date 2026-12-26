@@ -4,7 +4,7 @@
 //! checked; added files and build outputs get paths computed here from their
 //! content (see `build::Job`). `run` lets admins, checked by the socket's
 //! peer credentials, run a nami command that changes the system as root;
-//! what changes system.nami.yaml or a password asks polkit first.
+//! what changes system.nami or a password asks polkit first.
 //!
 //! Protocol: one JSON request line per connection; `{"log"}` lines while it
 //! works, then one `{"ok"}` or `{"error"}`. Store requests are served one at
@@ -45,7 +45,12 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         references: Vec<String>,
     },
-    Build { job: Job },
+    Build {
+        job: Job,
+        /// Built again, and compared with what's there.
+        #[serde(default)]
+        check: bool,
+    },
     /// A cask's apps for root's casks folder (casks.rs, add_folder).
     AddCask { name: String, size: u64 },
     Replace { roots: Vec<String>, swaps: std::collections::BTreeMap<String, String> },
@@ -176,7 +181,7 @@ fn doing(request: &Request) -> String {
         },
         Request::AddNar { name, .. } => format!("adding {name} to the store"),
         Request::AddCask { name, .. } => format!("keeping {} from Homebrew's casks", name.trim_start_matches("cask-")),
-        Request::Build { job } => format!("building {}", job.name),
+        Request::Build { job, check } => format!("{} {}", if *check { "checking" } else { "building" }, job.name),
         Request::BuildCatalog { attr } => format!("building {attr}"),
         Request::Replace { .. } => "putting a library in what uses it".into(),
         Request::RefreshIndex => "updating the catalog".into(),
@@ -250,10 +255,12 @@ fn handle(store: &Store, turns: &Turns, conn: UnixStream) -> Result<()> {
                 fs::remove_file(&tmp)?;
                 Ok(Value::String(result?.display().to_string()))
             }
-            Request::Build { job } => {
+            Request::Build { job, check } => {
                 job.check_inputs()?;
                 let index = Index::load(store)?;
-                let built = Builder::new(store, &index).run(job)?;
+                let mut builder = Builder::new(store, &index);
+                builder.check = check;
+                let built = builder.run(job)?;
                 Ok(serde_json::to_value(built.outputs)?)
             }
             Request::RefreshIndex => Ok(Value::from(Index::refresh(store)?)),
@@ -314,11 +321,11 @@ fn peer(conn: &UnixStream) -> Result<(u32, u32)> {
     Ok((pid.max(0) as u32, uid))
 }
 
-/// An admin may only `nami config` system.nami.yaml, nothing else.
+/// An admin may only `nami config` system.nami, nothing else.
 fn config_args_ok(args: &[String]) -> Result<()> {
-    ensure!(args.get(1).is_some_and(|a| ["set", "unset", "add", "remove", "json", "write", "unlock", "get"].contains(&a.as_str())), "nami config changes system.nami.yaml this way, nothing else");
+    ensure!(args.get(1).is_some_and(|a| ["set", "unset", "add", "remove", "json", "write", "unlock", "get"].contains(&a.as_str())), "nami config changes system.nami this way, nothing else");
     let files: Vec<usize> = args.iter().enumerate().filter(|(_, a)| a.starts_with("--file")).map(|(i, _)| i).collect();
-    ensure!(files.len() == 1 && args[files[0]] == "--file" && files[0] + 2 == args.len(), "nami config changes system.nami.yaml this way, nothing else");
+    ensure!(files.len() == 1 && args[files[0]] == "--file" && files[0] + 2 == args.len(), "nami config changes system.nami this way, nothing else");
     let canon = |p: &Path| fs::canonicalize(p).ok();
     let system = crate::config::system_file();
     ensure!(canon(Path::new(&args[files[0] + 1])).is_some_and(|f| Some(f) == canon(&system)), "only {} is changed this way", system.display());
@@ -339,7 +346,7 @@ fn new_args_ok(args: &[String]) -> Result<()> {
 }
 
 /// As root, `nami recipe` may only copy a recipe into the computer's packages/ folder and list
-/// it in system.nami.yaml: `recipe fork <github:...packages/name or catalog name> --system [--json]`.
+/// it in system.nami: `recipe fork <github:...packages/name or catalog name> --system [--json]`.
 fn recipe_args_ok(args: &[String]) -> Result<()> {
     const NO: &str = "nami package copies a package into the computer's packages folder this way, nothing else";
     let rest: Vec<&str> = args[1..].iter().map(String::as_str).filter(|a| *a != "--json").collect();
@@ -464,7 +471,7 @@ fn same_as(args: &[String], system: &Path) -> bool {
 
 /// Who polkit is asked about: the program that started nami (Settings, a
 /// shell), as sudo goes by the terminal. One password then does for a whole
-/// change, which may run several namis writing system.nami.yaml.
+/// change, which may run several namis writing system.nami.
 pub fn asker(pid: u32, uid: u32) -> u32 {
     use std::os::unix::fs::MetadataExt;
     let stat = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
@@ -732,8 +739,9 @@ pub mod client {
         v.as_str().map(String::from).context("bad daemon reply")
     }
 
-    pub fn build(socket: &Path, job: &Job) -> Result<BTreeMap<String, String>> {
-        Ok(serde_json::from_value(request(socket, &Request::Build { job: job.clone() }, None)?)?)
+    /// `check`: built again, and compared with what's there.
+    pub fn build(socket: &Path, job: &Job, check: bool) -> Result<BTreeMap<String, String>> {
+        Ok(serde_json::from_value(request(socket, &Request::Build { job: job.clone(), check }, None)?)?)
     }
 
     pub fn replace(socket: &Path, roots: &[String], swaps: &BTreeMap<String, String>) -> Result<Vec<String>> {
@@ -860,9 +868,9 @@ mod tests {
         use super::asks_password;
         assert_eq!(asks_password(&args("install gimp vlc")).as_deref(), Some("gimp and vlc are being installed on the system, for everyone on this computer."));
         assert!(asks_password(&args("remove gimp")).unwrap().starts_with("gimp is being removed"));
-        assert!(asks_password(&args("config json - --file /etc/nami/system.nami.yaml")).is_some());
-        assert_eq!(asks_password(&args("config unlock --file /etc/nami/system.nami.yaml")).as_deref(), Some("A setting for everyone on this computer is changing."));
-        let said = vec!["config".to_string(), "unlock".into(), "The firewall is turning off, for everyone on this computer.".into(), "--file".into(), "/etc/nami/system.nami.yaml".into()];
+        assert!(asks_password(&args("config json - --file /etc/nami/system.nami")).is_some());
+        assert_eq!(asks_password(&args("config unlock --file /etc/nami/system.nami")).as_deref(), Some("A setting for everyone on this computer is changing."));
+        let said = vec!["config".to_string(), "unlock".into(), "The firewall is turning off, for everyone on this computer.".into(), "--file".into(), "/etc/nami/system.nami".into()];
         assert_eq!(asks_password(&said).as_deref(), Some("The firewall is turning off, for everyone on this computer."));
         assert!(asks_password(&args("undo 3")).is_some());
         assert!(asks_password(&args("rollback")).is_some());
@@ -896,13 +904,13 @@ mod tests {
     #[test]
     fn layers_of_another_file_asks_for_a_password() {
         use super::asks_password;
-        for cmd in ["layers --update", "layers --update /home/a/x/system.nami.yaml", "layers /home/a/x", "layers --update etc/nami/system.nami.yaml"] {
+        for cmd in ["layers --update", "layers --update /home/a/x/system.nami", "layers /home/a/x", "layers --update etc/nami/system.nami"] {
             assert!(asks_password(&args(cmd)).is_some(), "{cmd}");
         }
     }
 
     // The daemon decides on the path root nami is given, resolved from the
-    // asker's folder: never its own, where `etc/nami/system.nami.yaml` from /
+    // asker's folder: never its own, where `etc/nami/system.nami` from /
     // was the computer's file while root nami read the asker's.
     #[test]
     fn a_file_is_checked_where_it_is_read() {
@@ -912,17 +920,17 @@ mod tests {
         let (computer, theirs) = (dir.join("root/etc/nami"), dir.join("home/x/etc/nami"));
         fs::create_dir_all(&computer).unwrap();
         fs::create_dir_all(&theirs).unwrap();
-        let system = computer.join("system.nami.yaml");
+        let system = computer.join("system.nami");
         fs::write(&system, "packages: [jq]\n").unwrap();
-        fs::write(theirs.join("system.nami.yaml"), "packages: [evil]\n").unwrap();
+        fs::write(theirs.join("system.nami"), "packages: [evil]\n").unwrap();
         let s = |p: &Path| p.display().to_string();
         let pin = |line: &str, cwd: &Path| pinned_in(&args(line), cwd, &system);
 
         // Relative to the asker's folder: their own file, by its full path.
-        let got = pin("apply etc/nami/system.nami.yaml", &dir.join("home/x")).unwrap();
-        assert_eq!(got, vec!["apply".to_string(), s(&fs::canonicalize(theirs.join("system.nami.yaml")).unwrap())]);
+        let got = pin("apply etc/nami/system.nami", &dir.join("home/x")).unwrap();
+        assert_eq!(got, vec!["apply".to_string(), s(&fs::canonicalize(theirs.join("system.nami")).unwrap())]);
         // The computer's, however it's named: handed on as the computer's file itself.
-        assert_eq!(pin("apply etc/nami/system.nami.yaml --locked", &dir.join("root")).unwrap(), vec!["apply".to_string(), s(&system), "--locked".into()]);
+        assert_eq!(pin("apply etc/nami/system.nami --locked", &dir.join("root")).unwrap(), vec!["apply".to_string(), s(&system), "--locked".into()]);
         std::os::unix::fs::symlink(&system, dir.join("link.yaml")).unwrap();
         assert_eq!(pin("apply link.yaml", &dir).unwrap()[1], s(&system));
         assert_eq!(pin("layers --update root/etc/nami", &dir).unwrap(), vec!["layers".to_string(), "--update".into(), s(&system)]);
@@ -939,9 +947,9 @@ mod tests {
         // system-use of a folder holding the same file: the computer's file is applied.
         let copy = dir.join("repo/computer");
         fs::create_dir_all(&copy).unwrap();
-        fs::write(copy.join("system.nami.yaml"), "packages: [jq]\n").unwrap();
+        fs::write(copy.join("system.nami"), "packages: [jq]\n").unwrap();
         assert_eq!(pin(&format!("system-use --from {} --upgrade", s(&copy)), &dir).unwrap(), vec!["apply".to_string(), s(&system), "--upgrade".into()]);
-        fs::write(copy.join("system.nami.yaml"), "packages: [evil]\n").unwrap();
+        fs::write(copy.join("system.nami"), "packages: [evil]\n").unwrap();
         assert_eq!(pin(&format!("system-use --from {}", s(&copy)), &dir).unwrap()[0], "system-use");
         assert!(asks_password(&args(&format!("system-use --from {}", s(&copy)))).is_some());
         fs::remove_dir_all(&dir).unwrap();
@@ -981,11 +989,11 @@ mod tests {
     fn someone_not_an_admin_is_asked_for_every_command_and_never_for_a_read() {
         use super::unlocked;
         assert_eq!(unlocked(&args("install gimp")), ("gimp is being installed on the system, for everyone on this computer.".into(), true));
-        for cmd in ["apply /etc/nami/system.nami.yaml", "upgrade", "gc --keep 5", "config json - --file /etc/nami/system.nami.yaml"] {
+        for cmd in ["apply /etc/nami/system.nami", "upgrade", "gc --keep 5", "config json - --file /etc/nami/system.nami"] {
             let (about, asks) = unlocked(&args(cmd));
             assert!(asks && !about.is_empty(), "{cmd}");
         }
-        assert!(!unlocked(&args("config get --json --file /etc/nami/system.nami.yaml")).1);
+        assert!(!unlocked(&args("config get --json --file /etc/nami/system.nami")).1);
         // An AUR package said yes to (Settings' Install): by its name, not the commit.
         let c = "a".repeat(40);
         assert_eq!(unlocked(&args(&format!("install --system --yes aur:yay#approved={c}"))).0, "aur:yay is being installed on the system, for everyone on this computer.");
@@ -1003,9 +1011,9 @@ mod tests {
         assert_eq!(super::asks_password(&args("recipe fork github:ada/nami-packages/packages/fzf --system")).as_deref(), Some("A copy of fzf is being made on the system, for everyone on this computer."));
         assert!(super::new_args_ok(&args("new /etc/nami --from no-such-package-here")).is_err());
         assert!(super::new_args_ok(&args("new /etc/nami --from docker --force")).is_err());
-        assert!(config_args_ok(&args("config path --file /etc/nami/system.nami.yaml")).is_err());
+        assert!(config_args_ok(&args("config path --file /etc/nami/system.nami")).is_err());
         assert!(config_args_ok(&args("config json - --file /etc/shadow")).is_err());
-        assert!(config_args_ok(&args("config json - --file /etc/nami/system.nami.yaml --file /etc/shadow")).is_err());
+        assert!(config_args_ok(&args("config json - --file /etc/nami/system.nami --file /etc/shadow")).is_err());
         assert!(config_args_ok(&args("config json - --file=/etc/shadow")).is_err());
         assert!(config_args_ok(&args("config json -")).is_err());
     }

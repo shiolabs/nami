@@ -1,0 +1,60 @@
+// niri, the compositor: windows side by side in a row that scrolls, by keyboard. The program
+// alone: a desktop is it with a bar, a launcher and the rest (niri-desktop, a small one, or
+// namiOS's own), and a login screen can be drawn with it.
+//
+// It's niri with namiOS's changes (desktop/niri), so floating windows behave as
+// a Mac's. Compiled once per change of the patches, for x86_64 and for ARM
+// (packaging/desktop-release.sh writes each one's address and checksum here), so
+// no computer compiles it.
+from nixpkgs import {
+	autoPatchelfHook
+	libgcc.lib
+	cairo
+	pango
+	glib
+	libinput
+	libxkbcommon
+	wayland
+	seatd
+	systemd
+	libgbm
+	libdisplay-info_0_3
+	pipewire
+	libglvnd
+}
+
+package niri {
+	version 26.04-nami.2
+	source {
+		x86_64-linux {
+			url "https://namios.dev/releases/0.39.2/niri-26.04-nami.2-x86_64-linux.tar.gz"
+			sha256 "b8a34ccf297b7e4cb8ad52ac41492394f00f042a2710a868aa4e93bec2826b90"
+		}
+		aarch64-linux {
+			url "https://namios.dev/releases/0.33.0/niri-26.04-nami.2-aarch64-linux.tar.gz"
+			sha256 "9d85b2e7c3e171b10be39cceb5dfbfa8ca41ebe5e4141538b491bb6cbbcddfc0"
+		}
+	}
+	// It opens these as it starts (not named in the program, so they'd be dropped).
+	requires {
+		autoPatchelfHook
+		libgcc.lib
+		cairo
+		pango
+		glib
+		libinput
+		libxkbcommon
+		wayland
+		seatd
+		systemd
+		libgbm
+		libdisplay-info_0_3
+		pipewire
+		libglvnd
+	}
+	install `
+		mkdir -p $out
+		cp -r bin share $out/
+		sed -i "s|^ExecStart=niri |ExecStart=$out/bin/niri |" $out/share/systemd/user/niri.service
+		`
+}

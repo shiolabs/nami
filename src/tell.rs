@@ -1,6 +1,6 @@
 //! How nami says what a change did, in a terminal and out of one, so a change the daemon
 //! made reads the same as one made here: changes by kind, `+` added, `−` removed,
-//! `~` changed, then one line such as `✓ Installed firefox 160.0 · in system.nami.yaml`.
+//! `~` changed, then one line such as `✓ Installed firefox 160.0 · in system.nami`.
 
 use std::sync::Mutex;
 use std::time::Instant;
@@ -112,7 +112,7 @@ pub fn count(n: usize, one: &str, many: &str) -> String {
     if n == 1 { format!("1 {one}") } else { format!("{n} {many}") }
 }
 
-pub const HEADINGS: &[&str] = &["Apps", "Services", "Files", "Caches", "Settings", "Updates"];
+pub const HEADINGS: &[&str] = &["Apps", "Services", "Files", "Caches", "Settings", "Updates", crate::plan::SETS_UP];
 
 /// What a change does, by kind: a title, then its lines (`  + firefox 160.0`).
 pub fn grouped(groups: &[(&str, Vec<String>)]) -> Vec<String> {
@@ -483,38 +483,38 @@ mod tests {
 
     #[test]
     fn the_last_line_says_what_happened() {
-        set_intent(Intent::Install { names: vec!["firefox".into()], file: "user.nami.yaml".into(), written: true });
+        set_intent(Intent::Install { names: vec!["firefox".into()], file: "user.nami".into(), written: true });
         set_outcome(Outcome { generation: Some(3), added: vec!["firefox-160.0".into()], opens: vec![("firefox".into(), Opens::Launcher)], ..Default::default() });
-        assert_eq!(finish("~/user.nami.yaml", false), vec!["✓ Installed firefox 160.0 · in user.nami.yaml · opens from the launcher".to_string(), "  Undo with nami undo".into()]);
+        assert_eq!(finish("~/user.nami", false), vec!["✓ Installed firefox 160.0 · in user.nami · opens from the launcher".to_string(), "  Undo with nami undo".into()]);
         // A package's folder that's listed already, its recipe changed: updated, by its name.
-        set_intent(Intent::Install { names: vec!["/etc/nami/packages/nami-gui".into()], file: "system.nami.yaml".into(), written: true });
+        set_intent(Intent::Install { names: vec!["/etc/nami/packages/nami-gui".into()], file: "system.nami".into(), written: true });
         set_outcome(Outcome { generation: Some(3), changed: 1, updated: vec![("nami-gui-0.18.6".into(), "nami-gui-0.18.10".into())], ..Default::default() });
-        assert_eq!(finish("system.nami.yaml", true), vec!["✓ Updated nami-gui 0.18.6 → 0.18.10 · in system.nami.yaml".to_string(), "  Undo with sudo nami undo".into()]);
-        set_intent(Intent::Install { names: vec!["cask:o/tap/aero#approved=5fa4e4b787bdfaa9728e9d2c17cc844d4aa07532-a36e7722fe506966".into()], file: "user.nami.yaml".into(), written: true });
+        assert_eq!(finish("system.nami", true), vec!["✓ Updated nami-gui 0.18.6 → 0.18.10 · in system.nami".to_string(), "  Undo with sudo nami undo".into()]);
+        set_intent(Intent::Install { names: vec!["cask:o/tap/aero#approved=5fa4e4b787bdfaa9728e9d2c17cc844d4aa07532-a36e7722fe506966".into()], file: "user.nami".into(), written: true });
         set_outcome(Outcome { added: vec!["cask:o/tap/aero-0.22.2-Beta".into()], ..Default::default() });
-        let said = finish("user.nami.yaml", false);
-        assert_eq!(said[0], "✓ Installed cask:o/tap/aero 0.22.2-Beta · in user.nami.yaml");
-        set_intent(Intent::Install { names: vec!["firefox@150".into()], file: "user.nami.yaml".into(), written: true });
+        let said = finish("user.nami", false);
+        assert_eq!(said[0], "✓ Installed cask:o/tap/aero 0.22.2-Beta · in user.nami");
+        set_intent(Intent::Install { names: vec!["firefox@150".into()], file: "user.nami".into(), written: true });
         set_outcome(Outcome { generation: Some(3), added: vec!["firefox-150.0.1".into()], removed: vec!["firefox-160.0".into()], opens: vec![("firefox".into(), Opens::Launcher)], ..Default::default() });
-        assert_eq!(finish("~/user.nami.yaml", false), vec!["✓ Updated firefox 160.0 → 150.0.1 · in user.nami.yaml".to_string(), "  Undo with nami undo".into()]);
-        set_intent(Intent::Install { names: vec!["htop".into(), "./packages/nami-gui".into()], file: "system.nami.yaml".into(), written: true });
+        assert_eq!(finish("~/user.nami", false), vec!["✓ Updated firefox 160.0 → 150.0.1 · in user.nami".to_string(), "  Undo with nami undo".into()]);
+        set_intent(Intent::Install { names: vec!["htop".into(), "./packages/nami-gui".into()], file: "system.nami".into(), written: true });
         set_outcome(Outcome { generation: Some(3), added: vec!["htop-3.4.1".into()], updated: vec![("nami-gui-0.18.6".into(), "nami-gui-0.18.10".into())], ..Default::default() });
-        assert_eq!(finish("system.nami.yaml", true)[0], "✓ Installed htop 3.4.1 · updated nami-gui 0.18.6 → 0.18.10 · in system.nami.yaml");
-        set_intent(Intent::Install { names: vec!["/etc/nami/packages/nami-gui".into()], file: "system.nami.yaml".into(), written: true });
-        assert_eq!(finish("system.nami.yaml", true), vec!["✓ nami-gui is already installed · in system.nami.yaml".to_string()]);
-        set_intent(Intent::Install { names: vec!["github:ada/nami-packages/packages/atuin".into()], file: "your user.nami.yaml".into(), written: true });
+        assert_eq!(finish("system.nami", true)[0], "✓ Installed htop 3.4.1 · updated nami-gui 0.18.6 → 0.18.10 · in system.nami");
+        set_intent(Intent::Install { names: vec!["/etc/nami/packages/nami-gui".into()], file: "system.nami".into(), written: true });
+        assert_eq!(finish("system.nami", true), vec!["✓ nami-gui is already installed · in system.nami".to_string()]);
+        set_intent(Intent::Install { names: vec!["github:ada/nami-packages/packages/atuin".into()], file: "your user.nami".into(), written: true });
         set_outcome(Outcome { generation: Some(4), ..Default::default() });
-        assert_eq!(finish("user.nami.yaml", false)[0], "✓ Added github:ada/nami-packages/packages/atuin · in your user.nami.yaml");
+        assert_eq!(finish("user.nami", false)[0], "✓ Added github:ada/nami-packages/packages/atuin · in your user.nami");
         set_outcome(Outcome { generation: Some(4), size_added: 104_400_000, ..Default::default() });
-        assert_eq!(finish("~/user.nami.yaml", false), vec!["✓ Applied ~/user.nami.yaml · change 4 · 104 MB more on disk".to_string(), "  Undo with nami undo".into()]);
-        assert_eq!(finish("~/user.nami.yaml", false), vec!["✓ Nothing to change · ~/user.nami.yaml is in effect".to_string()]);
+        assert_eq!(finish("~/user.nami", false), vec!["✓ Applied ~/user.nami · change 4 · 104 MB more on disk".to_string(), "  Undo with nami undo".into()]);
+        assert_eq!(finish("~/user.nami", false), vec!["✓ Nothing to change · ~/user.nami is in effect".to_string()]);
         set_outcome(Outcome { generation: Some(5), ..Default::default() });
-        assert_eq!(finish("system.nami.yaml", true), vec!["✓ Applied system.nami.yaml · change 5".to_string(), "  Undo with sudo nami undo".into()]);
+        assert_eq!(finish("system.nami", true), vec!["✓ Applied system.nami · change 5".to_string(), "  Undo with sudo nami undo".into()]);
         // A removal says what it can free. In one test, since the words are process-wide.
         set_cleanup(Some("30 days".into()), true);
-        set_intent(Intent::Remove { names: vec!["brave".into()], file: "system.nami.yaml".into() });
+        set_intent(Intent::Remove { names: vec!["brave".into()], file: "system.nami".into() });
         set_outcome(Outcome { generation: Some(5), removed: vec!["brave-1.80".into()], size_removed: 450_200_000, ..Default::default() });
-        assert_eq!(finish("system.nami.yaml", true), ["✓ Removed brave 1.80 · from system.nami.yaml", "  Undo with sudo nami undo", "  450 MB can be freed now with nami gc --old · or it goes by itself after 30 days"]);
+        assert_eq!(finish("system.nami", true), ["✓ Removed brave 1.80 · from system.nami", "  Undo with sudo nami undo", "  450 MB can be freed now with nami gc --old · or it goes by itself after 30 days"]);
         assert_eq!(freeable(2_300_000_000, true).unwrap(), "  Old versions: 2.3 GB can be freed now with nami gc --old · or they go by themselves after 30 days");
         assert_eq!(freeable(450_000_000, false).unwrap(), "  450 MB can be freed now with nami gc --old · or it goes by itself after 30 days");
         set_cleanup(None, true);

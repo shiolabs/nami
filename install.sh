@@ -292,7 +292,7 @@ else
 fi
 
 # Updates by themselves, once a day (nami-update.timer: nami, the catalog and the
-# computer's apps), unless /etc/nami/system.nami.yaml says `updates: manual`. A computer
+# computer's apps), unless /etc/nami/system.nami says `updates manual`. A computer
 # with an older nami gets it here, as it updates to this one (setup.sh runs this).
 if command -v systemctl >/dev/null && [ -d /etc/systemd ]; then
   $V/bin/nami os-update --set-up || echo "warning: nami won't update by itself; run: sudo nami os-update --set-up"

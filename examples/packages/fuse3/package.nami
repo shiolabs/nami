@@ -1,0 +1,6 @@
+// FUSE: file systems run as you (network shares, phones, AppImages).
+package fuse3 {
+	setuid {
+		bin/fusermount3
+	}
+}

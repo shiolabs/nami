@@ -85,7 +85,7 @@ pub const EXAMPLES: &[(&str, &[(&str, &str)])] = &[
         ("See what would change first", "nami apply --dry-run"),
         ("Set this computer up from your config repo", "nami apply github:ada/nami-config"),
     ]),
-    ("check", &[("Check a file before applying it", "nami check ./user.nami.yaml")]),
+    ("check", &[("Check a file before applying it", "nami check ./user.nami")]),
     ("config", &[
         ("Set a value", "nami config set env.EDITOR nvim"),
         ("Add to a list", "nami config add packages tree"),
@@ -152,7 +152,7 @@ pub const EXAMPLES: &[(&str, &[(&str, &str)])] = &[
         ("Keep the last month of changes", "nami gc --older-than 30d"),
     ]),
     ("migrate", &[
-        ("Rename your file and the project's here to .nami.yaml", "nami migrate"),
+        ("Rename your file and the project's here to .nami", "nami migrate"),
         ("Every nami file in a config repo", "nami migrate ~/my-config"),
     ]),
     ("skill", &[

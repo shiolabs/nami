@@ -2364,11 +2364,11 @@ mod tests {
             _tmp: Private::new("aur-q3").unwrap(),
         };
         let known = Known::of(&[], &[pinned_repo_url("foo", &old), vcs::pinned_url("https://x.org/foo.git", &g1), format!("{MAINTAINER}foo=alice")]);
-        let s = said_walk(&w, &known, Some(&old), "user.nami.yaml", crate::style::Paint(false));
+        let s = said_walk(&w, &known, Some(&old), "user.nami", crate::style::Paint(false));
         assert!(s.contains("Also from the AUR, built first\n  aur:libfoo 2-1 · with no maintainer · commit 3333333, not reviewed by nami\n"), "{s}");
         assert!(s.contains("Changed since nami.lock\n  aur:foo: commit 1111111 → 2222222 (2 commits, by mallory)\n  aur:foo: maintainer alice → bob\n  aur:libfoo: new, at commit 3333333\n"), "{s}");
         assert!(s.contains(&format!("  https://x.org/foo.git: commit {} → {}\n", &g1[..12], &g2[..12])), "{s}");
-        assert!(s.ends_with("Goes into user.nami.yaml\n"), "{s}");
+        assert!(s.ends_with("Goes into user.nami\n"), "{s}");
         // A first install: nothing moved.
         let s = said_walk(&w, &Known::default(), None, "", crate::style::Paint(false));
         assert!(!s.contains("Changed since"), "{s}");
@@ -2406,7 +2406,7 @@ mod tests {
         let repo = Repo { commit: "a856562dc26bb1ea060e167983cd22ca6bcac9ec".into(), path: String::new(), dir: dir.clone(), info, pkgbuild: "build() {\n}\npackage() {\n}\n".into() };
         let i = Info { name: "foo".into(), package_base: "foo".into(), version: "1.0-2".into(), maintainer: Some("ada".into()), num_votes: 12, ..Default::default() };
         let commits = BTreeMap::from([("git+https://x.org/foo.git#tag=v1".to_string(), "d".repeat(40))]);
-        let s = said(&i, &repo, &pkg, &commits, "user.nami.yaml", crate::style::Paint(false));
+        let s = said(&i, &repo, &pkg, &commits, "user.nami", crate::style::Paint(false));
         assert!(s.starts_with("foo 1.0-2 · AUR package, maintained by ada · 12 votes\nA tool\n"), "{s}");
         assert!(s.contains("Built here from its PKGBUILD at commit a856562, not reviewed by nami.\nEffects\n"), "{s}");
         assert!(s.contains("  if nixpkgs' libraries don't build it: builds it with makepkg on Arch Linux"), "{s}");
@@ -2429,7 +2429,7 @@ mod tests {
         let json = serde_json::to_string(&shown.effects).unwrap();
         assert!(json.contains("fetches git+https://x.org/foo.git#tag=v1 with git at commit dddddddddddd, pinned in nami.lock"), "{json}");
         assert!(json.contains("leaves out foo.install (post_install)") && json.contains(r#""reviewed":false"#), "{json}");
-        assert!(s.ends_with("Goes into user.nami.yaml\n"), "{s}");
+        assert!(s.ends_with("Goes into user.nami\n"), "{s}");
         fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -197,6 +197,10 @@ impl TextInput {
     }
 
     fn left(&mut self, _: &Left, _: &mut Window, cx: &mut Context<Self>) {
+        // (Nothing to move in: the arrows are for what's around the field, as Search's apps.)
+        if self.content.is_empty() {
+            return cx.propagate();
+        }
         if self.selected_range.is_empty() {
             self.move_to(self.previous_boundary(self.cursor_offset()), cx);
         } else {
@@ -207,6 +211,9 @@ impl TextInput {
     fn right(&mut self, _: &Right, _: &mut Window, cx: &mut Context<Self>) {
         if self.accept_hint(cx) {
             return;
+        }
+        if self.content.is_empty() {
+            return cx.propagate();
         }
         if self.selected_range.is_empty() {
             self.move_to(self.next_boundary(self.selected_range.end), cx);

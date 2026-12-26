@@ -1,5 +1,5 @@
 //! `nami skill`: nami's Agent Skill (skill/SKILL.md), which tells an AI agent how to use nami as
-//! the person: look first, change only their user.nami.yaml, propose what's the computer's.
+//! the person: look first, change only their user.nami, propose what's the computer's.
 //! It's in the binary, so the skill an agent reads always matches the nami it runs.
 //!
 //! `nami skill install` writes it where Claude Code finds skills
@@ -169,7 +169,7 @@ mod tests {
         let yaml: serde_yaml::Value = serde_yaml::from_str(front).unwrap();
         assert_eq!(yaml["name"], "nami");
         let about = yaml["description"].as_str().unwrap();
-        assert!(about.len() <= 1024 && about.contains("user.nami.yaml") && about.contains("propose"), "{about}");
+        assert!(about.len() <= 1024 && about.contains("user.nami") && about.contains("propose"), "{about}");
         assert_eq!(yaml["metadata"]["nami-version"].as_str(), Some(env!("CARGO_PKG_VERSION")));
         assert!(is_ours(&t) && !t.contains(VERSION_MARK));
         // What it tells an agent.
@@ -205,7 +205,7 @@ mod tests {
             while whole.ends_with('\\') || shell_words(&whole).1 {
                 whole = format!("{} {}", whole.trim_end_matches('\\').trim_end(), lines.next().unwrap().trim());
             }
-            let whole = whole.replace("\"$(nami config path)\"", "user.nami.yaml");
+            let whole = whole.replace("\"$(nami config path)\"", "user.nami");
             let words = shell_words(&whole).0;
             if let Err(e) = crate::cli::Cli::try_parse_from(&words) {
                 panic!("{whole}: {e}");

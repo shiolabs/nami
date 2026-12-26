@@ -82,11 +82,58 @@ fn installable(store: &Store) -> Option<usize> {
     Index::load(store).ok().and_then(|i| i.installable())
 }
 
-pub(crate) fn build(store: &Store, recipe: PathBuf, keep_failed: bool) -> Result<()> {
+/// How `nami build` is asked.
+#[derive(Default)]
+pub(crate) struct How {
+    pub keep_failed: bool,
+    pub plan: bool,
+    pub json: bool,
+    pub compare: Option<String>,
+    pub check: bool,
+}
+
+pub(crate) fn build(store: &Store, recipe: PathBuf, how: How) -> Result<()> {
+    use crate::build_plan::{self, Plan};
     let index = Index::load(&store)?;
     let mut builder = Builder::new(&store, &index);
-    builder.keep_failed = keep_failed;
-    for path in builder.build(&recipe)?.outputs.values() {
+    builder.keep_failed = how.keep_failed;
+    builder.check = how.check;
+    let read = |p: &std::path::Path| -> Result<Plan> { Plan::read(&std::fs::read_to_string(p)?).with_context(|| p.display().to_string()) };
+    let planned = |p: &std::path::Path| -> Result<Plan> { if Plan::is_file(p) { read(p) } else { builder.plan_of(p) } };
+    if let Some(other) = &how.compare {
+        // (The other is what it was.)
+        let was = match other.starts_with(crate::store::STORE_DIR) {
+            true => build_plan::kept(store, other).with_context(|| format!("{other} wasn't built on this computer (or by an older nami), so how it was isn't known here"))?,
+            false => planned(std::path::Path::new(other))?.top()?.job.clone(),
+        };
+        let now = planned(&recipe)?;
+        let said = build_plan::compare(&was, &now.top()?.job);
+        if said.is_empty() {
+            println!("The same build.");
+        }
+        for l in said {
+            println!("{l}");
+        }
+        return Ok(());
+    }
+    if how.plan {
+        let plan = planned(&recipe)?;
+        if how.json {
+            println!("{}", serde_json::to_string_pretty(&plan)?);
+            return Ok(());
+        }
+        print!("{}", plan.said(|p| store.is_valid(crate::store::base_name(p)))?);
+        if let Some((was, when)) = build_plan::last(store, &plan.top()?.job) {
+            let when = when.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+            println!("\nSince it was last built here ({}):", crate::profile::format_time(when));
+            for l in build_plan::compare(&was, &plan.top()?.job) {
+                println!("  {l}");
+            }
+        }
+        return Ok(());
+    }
+    let built = if Plan::is_file(&recipe) { builder.build_plan(&read(&recipe)?)? } else { builder.build(&recipe)? };
+    for path in built.outputs.values() {
         println!("{path}");
     }
     Ok(())

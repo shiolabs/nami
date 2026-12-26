@@ -669,6 +669,6 @@ mod tests {
     #[test]
     fn only_dotfiles_folders() {
         assert!(in_dotfiles("home/.gitconfig") && in_dotfiles("shared/home/.config/gh/hosts.yml") && in_dotfiles("laptop/etc/ssh/x"));
-        assert!(!in_dotfiles("home") && !in_dotfiles("laptop/user.nami.yaml") && !in_dotfiles("homework/x"));
+        assert!(!in_dotfiles("home") && !in_dotfiles("laptop/user.nami") && !in_dotfiles("homework/x"));
     }
 }

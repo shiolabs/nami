@@ -1,7 +1,7 @@
 //! Time Machine style backups of each person's home: every hour, kept hourly for
 //! a day, daily for a month and weekly after that. restic does the work, into a
 //! repository of the person's own (/var/lib/namios-backups/<login>), and onto a
-//! drive when one's chosen. Settings are `namios: backups:` in your user.nami.yaml.
+//! drive when one's chosen. Settings are `namios: backups:` in your user.nami.
 //!
 //! The timer runs `nami backup run` as root every hour; each backup runs as its
 //! person, at the lowest priority, and not on a low battery or a nearly full disk.
@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 pub const DEFAULT_LEAVE_OUT: &[&str] = &[
     "~/.cache",
     "~/.local/share/Trash",
-    // nami's and Nix's own: made again from user.nami.yaml.
+    // nami's and Nix's own: made again from user.nami.
     "~/.local/state/nami",
     "~/.local/state/nix",
     "~/.nix-profile",
@@ -63,7 +63,7 @@ pub struct Settings {
 }
 
 pub fn settings_from(text: &str) -> Settings {
-    let doc: serde_yaml::Value = serde_yaml::from_str(text).unwrap_or(serde_yaml::Value::Null);
+    let doc: serde_yaml::Value = crate::lang::read(text).unwrap_or(serde_yaml::Value::Null);
     let b = &doc["namios"]["backups"];
     let listed = b["leave-out"].as_sequence().map(|s| s.iter().filter_map(|v| v.as_str().map(str::to_string)).collect::<Vec<_>>());
     Settings {
@@ -515,7 +515,7 @@ pub fn must_stop(free: u64, total: u64, floor: u64) -> bool {
     free < (total / 10).max(floor)
 }
 
-/// With nothing in user.nami.yaml, backups turn on only when the first one takes under
+/// With nothing in user.nami, backups turn on only when the first one takes under
 /// a third of what's free: a new person's small home does; 290 GB with 355 GB free doesn't.
 pub fn fits_by_itself(estimate: u64, free: u64) -> bool {
     estimate.saturating_mul(3) < free

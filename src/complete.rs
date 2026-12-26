@@ -682,7 +682,7 @@ pub fn keys_of(text: &str, kind: &str, cur: &str, lists: bool) -> Vec<Candidate>
             }
         }
     }
-    if let Ok(v) = serde_yaml::from_str::<Value>(text) {
+    if let Ok(v) = crate::lang::read::<Value>(text) {
         walk(&v, "", 0, &mut all);
     }
     let done = cur.rfind('.').map_or(0, |i| i + 1);
@@ -719,7 +719,7 @@ pub fn keys_of(text: &str, kind: &str, cur: &str, lists: bool) -> Vec<Candidate>
 
 fn list_items(file: &Path, key: &str) -> Vec<Candidate> {
     let text = std::fs::read_to_string(file).unwrap_or_default();
-    let Ok(mut v) = serde_yaml::from_str::<serde_yaml::Value>(&text) else { return Vec::new() };
+    let Ok(mut v) = crate::lang::read::<serde_yaml::Value>(&text) else { return Vec::new() };
     for part in key.split('.') {
         let Some(next) = v.get(part).cloned() else { return Vec::new() };
         v = next;
@@ -915,7 +915,7 @@ mod tests {
     #[test]
     fn a_projects_tasks_and_services() {
         let d = tmp("project");
-        std::fs::write(d.join("project.nami.yaml"), "tasks:\n  test: cargo test\n  lint: { run: cargo clippy, description: Checks the style }\nservices:\n  - worker:\n      run: sleep 100\n      about: Does the work\n").unwrap();
+        std::fs::write(d.join("project.nami"), "tasks:\n  test: cargo test\n  lint: { run: cargo clippy, description: Checks the style }\nservices:\n  - worker:\n      run: sleep 100\n      about: Does the work\n").unwrap();
         let tasks = ask(&["run", ""], &d);
         assert_eq!(values(&tasks.candidates), ["lint", "test"]);
         assert_eq!(tasks.candidates[0].about, "Checks the style");

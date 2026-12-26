@@ -1,0 +1,6 @@
+// How to tell modemmanager works, on a computer nami made (tests/usb.sh runs these).
+test "mobile broadband (ModemManager)" {
+	command "mmcli -L 2>&1"
+	// ("No modems were found", or each one's path.)
+	expect "modems|/ModemManager1/Modem/[0-9]+"
+}

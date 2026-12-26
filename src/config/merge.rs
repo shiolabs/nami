@@ -9,6 +9,41 @@ pub(super) fn load_whole(text: &str, name: &str, base: &Path) -> anyhow::Result<
     let mut layers = crate::layers::Session::new(base);
     let mark = crate::flat::mark();
     let mut value = load_in(text, name, &top_source(name, base), base, 0, &mut layers, None, Kind::Nami, None);
+    // The desktop, login screen and kernel it picks: brought when nothing lists them, then the
+    // others left out for them.
+    let picked: Vec<(&str, Vec<String>)> = PICKED.with(|p| p.borrow().iter().map(|(k, v)| (*k, v.clone())).collect());
+    // (Two kernels side by side are a clash until the one picked is known: read without one's others first.)
+    if value.as_ref().map_or_else(|_| !picked.is_empty(), |(_, mine)| !picked.is_empty() && Scope::of(name, mine) == Scope::System) {
+        let mut again = |value: &mut anyhow::Result<(Value, Value)>, out: &[String]| {
+            crate::flat::forget(mark);
+            FOLDERS.with(|f| f.borrow_mut().retain(|n, _| !out.contains(n)));
+            *value = load_in(text, name, &top_source(name, base), base, 0, &mut layers, None, Kind::Nami, None);
+        };
+        let bring: Vec<String> = picked.iter().flat_map(|(part, names)| super::provides::to_bring(part, names, base)).collect();
+        if !bring.is_empty() {
+            BROUGHT.with(|b| *b.borrow_mut() = bring);
+            again(&mut value, &[]);
+        }
+        let others: Vec<String> = picked.iter().flat_map(|(part, names)| super::provides::others(part, names)).collect();
+        if !others.is_empty() {
+            NOT_PICKED.with(|o| *o.borrow_mut() = others.iter().cloned().collect());
+            again(&mut value, &others);
+        }
+    }
+    // A package's `without:` leaves a whole package out too, once it's known: all but one the file
+    // itself lists, which wants it.
+    if let Ok((v, mine)) = value.as_ref().map(|(v, m)| (v, m)) {
+        if Scope::of(name, mine) == Scope::System {
+            let own: Vec<String> = names_in(mine, "packages").iter().map(|p| entry_name(p).to_string()).collect();
+            let theirs: std::collections::BTreeSet<String> = names_in(v, "without").into_iter().filter(|w| is_package_file(w) && !own.contains(w)).collect();
+            if !theirs.is_empty() {
+                crate::flat::forget(mark);
+                FOLDERS.with(|f| f.borrow_mut().retain(|n, _| !theirs.contains(n)));
+                THEIR_WITHOUT.with(|t| *t.borrow_mut() = theirs);
+                value = load_in(text, name, &top_source(name, base), base, 0, &mut layers, None, Kind::Nami, None);
+            }
+        }
+    }
     // Once it's known which login screens are used, load again without the others.
     let unused = value.as_ref().ok().filter(|(_, mine)| Scope::of(name, mine) == Scope::System).map(|(v, mine)| unused_login_screens(v, mine)).unwrap_or_default();
     if !unused.is_empty() {
@@ -19,6 +54,25 @@ pub(super) fn load_whole(text: &str, name: &str, base: &Path) -> anyhow::Result<
         UNUSED.with(|u| u.borrow_mut().clear());
         LISTED_UNUSED.with(|l| l.borrow_mut().clear());
     }
+    // `- niri` alone was a whole small desktop until 0.40: it still is, for a computer that has no other
+    // (and whose packages/ folder has the niri of now, not that one).
+    let only_niri = |v: &Value, mine: &Value| Scope::of(name, mine) == Scope::System && names_in(mine, "packages").iter().any(|p| entry_name(p) == "niri") && names_in(v, "desktop").is_empty() && super::provides::providers("desktop").is_empty() && !super::read::folder_is_whole("niri");
+    if crate::new::is_package("niri-desktop") && value.as_ref().is_ok_and(|(v, mine)| only_niri(v, mine)) {
+        crate::flat::forget(mark);
+        BROUGHT.with(|b| b.borrow_mut().push("niri-desktop".into()));
+        value = load_in(text, name, &top_source(name, base), base, 0, &mut layers, None, Kind::Nami, None);
+    }
+    if value.is_ok() {
+        for (part, names) in picked.iter().filter(|(part, _)| *part != "desktop") {
+            if let Some(e) = super::provides::none_such(part, names) {
+                value = Err(crate::errors::coded(crate::errors::Code::InvalidFile, format!("{name}: {e}")));
+            }
+        }
+    }
+    BROUGHT.with(|b| b.borrow_mut().clear());
+    NOT_PICKED.with(|o| o.borrow_mut().clear());
+    LISTED_UNUSED.with(|l| l.borrow_mut().clear());
+    THEIR_WITHOUT.with(|t| t.borrow_mut().clear());
     let used = layers.finish();
     let (value, mine) = value?;
     let value = crate::wifi::expand(value, name)?;
@@ -80,7 +134,7 @@ pub(super) fn written_keys(merged: Value, sources: &[crate::flat::Source]) -> Va
     let build_tools = m.get("build-tools").cloned();
     for (k, v) in m {
         match k.as_str().unwrap_or_default() {
-            "checks" | "build-tools" => {}
+            "checks" | "build-tools" | "distribution" => {}
             "environment" => {
                 out.insert("env".into(), v);
             }
@@ -161,7 +215,7 @@ pub(super) fn top_source(name: &str, base: &Path) -> String {
     absolute(base).join(file).display().to_string()
 }
 
-/// A file in a repo's layer: `github:alice/os/gaming.nami.yaml at 1a2b3c4d5e6f`.
+/// A file in a repo's layer: `github:alice/os/gaming.nami at 1a2b3c4d5e6f`.
 fn repo_source(layers: &crate::layers::Session, root: &Path, file: &Path) -> String {
     let rel = file.strip_prefix(root).unwrap_or(file).display();
     match layers.used.iter().rev().find(|u| u.root == root) {
@@ -245,7 +299,7 @@ fn confined_source(s: &str, at: &dyn Fn(&str) -> String, dir: &Path) -> Result<S
     Ok(full)
 }
 
-pub(super) fn relative_to(path: &Path, from: &Path) -> String {
+pub(crate) fn relative_to(path: &Path, from: &Path) -> String {
     let (p, f): (Vec<_>, Vec<_>) = (path.components().collect(), from.components().collect());
     let same = p.iter().zip(&f).take_while(|(a, b)| a == b).count();
     let mut out = std::path::PathBuf::new();
@@ -271,6 +325,57 @@ pub(super) fn tidy(path: &Path) -> std::path::PathBuf {
     out
 }
 
+fn names_in(v: &Value, key: &str) -> Vec<String> {
+    match v.get(key) {
+        Some(Value::Sequence(l)) => l.iter().filter_map(Value::as_str).map(String::from).collect(),
+        Some(Value::String(s)) => vec![s.clone()],
+        _ => Vec::new(),
+    }
+}
+
+/// `desktop: ./desktops/mine` (or a repo's, by its address) lists that package and picks it by
+/// its name; one picked by name alone that nothing lists is listed too, once that's known. As
+/// `login-screen:` and `kernel:`.
+fn picks(own: &mut Value) {
+    let by_place = |p: &str| crate::community::is_recipe_address(p) || crate::build::Builder::is_recipe(p) && !is_set_file(p);
+    let mut bring: Vec<String> = Vec::new();
+    for part in super::provides::PARTS {
+        let written = names_in(own, part);
+        if written.is_empty() {
+            continue;
+        }
+        bring.extend(written.iter().filter(|p| by_place(p)).cloned());
+        let named: Vec<String> = written.iter().map(|p| if by_place(p) { entry_name(p.split_once('@').map_or(p, |(p, _)| p)).to_string() } else { p.clone() }).collect();
+        let Some(m) = own.as_mapping_mut() else { return };
+        match part {
+            "desktop" => {
+                m.insert(part.into(), Value::Sequence(named.iter().map(|n| Value::from(n.as_str())).collect()));
+            }
+            // The package it is says which kernel.
+            "kernel" => {
+                m.shift_remove(part);
+            }
+            _ => {
+                m.insert(part.into(), named[0].as_str().into());
+            }
+        }
+        PICKED.with(|p| p.borrow_mut().insert(part, named));
+    }
+    bring.extend(BROUGHT.with(|b| b.borrow().clone()));
+    if bring.is_empty() {
+        return;
+    }
+    let Some(m) = own.as_mapping_mut() else { return };
+    let list = m.entry("packages".into()).or_insert_with(|| Value::Sequence(Vec::new()));
+    if let Some(list) = list.as_sequence_mut() {
+        for b in bring {
+            if !list.iter().any(|l| l.as_str() == Some(&b)) {
+                list.push(b.into());
+            }
+        }
+    }
+}
+
 /// A file's whole value with what it lists, and "mine": the same without what package
 /// folders set up, which only a computer nami makes gets. Layers from repos are pinned
 /// in `layers`; `repo` is the fetched repo the file is in. `scope` is the including
@@ -282,7 +387,7 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
         // A project's secrets are sealed for its own people, in its own file.
         anyhow::ensure!(
             crate::secrets::find(text).map_or(true, |f| f.is_empty()),
-            "{name}: a layer from a repo can't bring secrets into a project (they'd be sealed for its author's people, not this project's): put them in the project's own file, under env:"
+            "{name}: a layer from a repo can't bring secrets into a project (they'd be sealed for its author's people, not this project's): put them in the project's own file, under `environment`"
         );
     }
     let mut own = parse(text, name, kind)?;
@@ -294,6 +399,15 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
         true => crate::flat::Listed::of(crate::yaml_text::from_str(text).ok().as_ref().and_then(|v| v.get("packages"))),
         false => Default::default(),
     };
+    if depth == 0 {
+        PICKED.with(|p| p.borrow_mut().clear());
+    }
+    if !is_package_nami(name) && kind == Kind::Nami {
+        anyhow::ensure!(depth == 0 || own.get("kernel").is_none(), "{name}: kernel: a computer's own file picks it");
+        if depth == 0 {
+            picks(&mut own);
+        }
+    }
     versioned_packages(&mut own, name)?;
     // A package's bare names are the catalog's; the top file's and a set's look in packages/ first.
     let by_name = if is_package_nami(name) {
@@ -328,14 +442,20 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
     // A folder in the top file's `without:` is left out wherever it's listed.
     if depth == 0 {
         let mut names: std::collections::BTreeSet<String> = own.get("without").and_then(Value::as_sequence).into_iter().flatten().filter_map(Value::as_str).map(String::from).collect();
+        // (By the name it had, too: `without: namios-look`.)
+        let now: Vec<String> = names.iter().filter_map(|n| crate::oldnames::package(n)).map(String::from).collect();
+        names.extend(now);
         names.extend(UNUSED.with(|u| u.borrow().clone()));
+        names.extend(NOT_PICKED.with(|o| o.borrow().clone()));
+        names.extend(THEIR_WITHOUT.with(|t| t.borrow().clone()));
         LEFT_OUT.with(|l| *l.borrow_mut() = names);
     }
     if let Some(list) = own.get_mut("packages").and_then(Value::as_sequence_mut) {
         list.retain(|p| {
             let folder = p.as_str().filter(|p| crate::build::Builder::is_recipe(p) && !is_set_file(p)).and_then(|p| Path::new(p).file_name()).map(|f| f.to_string_lossy().into_owned());
             let out = folder.as_ref().is_some_and(|f| LEFT_OUT.with(|l| l.borrow().contains(f)));
-            if folder.is_some_and(|f| UNUSED.with(|u| u.borrow().contains(&f))) {
+            let not_picked = |f: &str| super::read::is_login_screen(f) && NOT_PICKED.with(|o| o.borrow().contains(f));
+            if folder.is_some_and(|f| UNUSED.with(|u| u.borrow().contains(&f)) || not_picked(&f)) {
                 LISTED_UNUSED.with(|l| l.borrow_mut().insert(name.to_string()));
             }
             !out
@@ -349,6 +469,7 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
     let mut own_setup = serde_yaml::Mapping::new();
     if depth == 0 {
         OWN_SETUP.with(|o| o.borrow_mut().clear());
+        THIS_FILES.with(|t| t.borrow_mut().clear());
         CHAIN.with(|c| c.borrow_mut().clear());
         SET_UP.with(|s| s.borrow_mut().clear());
         NAMED.with(|s| s.borrow_mut().clear());
@@ -382,11 +503,11 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
                     (path, dir)
                 }
             };
-            let Ok(text) = std::fs::read_to_string(crate::oldnames::find_in(&dir, "package.nami.yaml")) else {
-                anyhow::ensure!(dir.is_file() && crate::oldnames::has_nami_extension(&dir), "{name}: no package at {path} (expected {})", dir.join("package.nami.yaml").display());
+            let Ok(text) = std::fs::read_to_string(crate::oldnames::find_in(&dir, "package.nami")) else {
+                anyhow::ensure!(dir.is_file() && crate::oldnames::has_nami_extension(&dir), "{name}: no package at {path} (expected {})", dir.join("package.nami").display());
                 continue;
             };
-            let (build, setup) = crate::build::split_package(&text).map_err(|e| anyhow::anyhow!("{name}: {path}/package.nami.yaml: {e}"))?;
+            let (build, setup) = crate::build::split_package(&text).map_err(|e| anyhow::anyhow!("{name}: {path}/package.nami: {e}"))?;
             let folder_name = dir.canonicalize().ok().and_then(|d| d.file_name().map(|f| f.to_string_lossy().into_owned()));
             // Whose programs its setuid: names: its own (the catalog's program it sets up, or
             // what it builds); a package of nami's own, here on disk, may name one it lists.
@@ -395,7 +516,7 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
                 false => folder_name.clone(),
             };
             let own = from_repo.is_none() && folder_name.as_deref().is_some_and(crate::new::is_package);
-            let label = format!("{path}/package.nami.yaml");
+            let label = format!("{path}/package.nami");
             super::read::SETUID_OWNER.with(|o| match owner.filter(|_| !own) {
                 Some(p) => o.borrow_mut().insert(label.clone(), crate::index::split_version(&p).0.to_string()),
                 None => o.borrow_mut().remove(&label),
@@ -422,6 +543,7 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
                 }
                 let pkg = program.clone().or(own_name).or(folder).ok_or_else(|| anyhow::anyhow!("{name}: {path}: which package? (name:)"))?;
                 FOLDERS.with(|f| f.borrow_mut().insert(crate::index::split_version(&pkg).0.to_string(), setup.clone()));
+                THIS_FILES.with(|t| t.borrow_mut().insert(crate::index::split_version(&pkg).0.to_string()));
                 FOLDER_OF.with(|f| { f.borrow_mut().entry(crate::index::split_version(&pkg).0.to_string()).or_insert_with(|| (path.clone(), dir.clone())); });
                 crate::package_settings::remember(&[&path, crate::index::split_version(&pkg).0], crate::index::split_version(&pkg).0, &text);
                 if let Some(real) = dir.canonicalize().ok().filter(|_| !named) {
@@ -436,10 +558,11 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
             } else if let Some(folder) = dir.canonicalize().ok().and_then(|d| d.file_name().map(|f| f.to_string_lossy().into_owned())) {
                 // One that builds its program can still be a desktop, like niri.
                 crate::package_settings::remember(&[&path, &folder], &folder, &text);
+                THIS_FILES.with(|t| t.borrow_mut().insert(folder.clone()));
                 FOLDERS.with(|f| f.borrow_mut().insert(folder, setup.clone()));
             }
             check_adds_only(&setup, name, &path)?;
-            // Even with nothing to set up, its checks.nami.yaml comes along.
+            // Even with nothing to set up, its checks.nami comes along.
             folders.push((label, dir, serde_yaml::to_string(&Value::Mapping(setup))?, from_repo, named));
         }
         list.retain(|p| !p.is_null());
@@ -482,17 +605,17 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
     let mut siblings: Vec<(String, Value)> = Vec::new();
     for (label, dir, text, from_repo, named) in &folders {
         let source = match from_repo {
-            Some(root) => repo_source(layers, root, &dir.join("package.nami.yaml")),
+            Some(root) => repo_source(layers, root, &dir.join("package.nami")),
             None => top_source(label, dir),
         };
         // How messages name it: from the top file's folder, or by its repo's address.
         let said = match (depth, from_repo, repo) {
             (0, _, _) | (_, Some(_), _) => label.clone(),
-            (_, None, Some(_)) => format!("{}/package.nami.yaml", crate::community::joined(name.trim_end_matches("/package.nami.yaml"), label.trim_end_matches("/package.nami.yaml"))),
+            (_, None, Some(_)) => format!("{}/package.nami", crate::community::joined(name.trim_end_matches("/package.nami"), label.trim_end_matches("/package.nami"))),
             (_, None, None) => {
                 let (full, top) = (absolute(dir), TOP.with(|t| t.borrow().clone()));
                 let shown = if full.starts_with(&top) { relative_to(&full, &top) } else { full.display().to_string() };
-                format!("{shown}/package.nami.yaml")
+                format!("{shown}/package.nami")
             }
         };
         let repo = from_repo.as_deref().or(repo);
@@ -501,7 +624,7 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
         let chain: Vec<(std::path::PathBuf, String)> = CHAIN.with(|c| c.borrow().clone());
         if let Some(at) = chain.iter().position(|(d, _)| *d == real) {
             let names: Vec<String> = chain[at..].iter().map(|(_, n)| n.clone()).chain([chain[at].1.clone()]).collect();
-            anyhow::bail!("{name}: {}: these packages list each other in a circle: {}; take one of them out of the list", said.trim_end_matches("/package.nami.yaml"), names.join(" → "));
+            anyhow::bail!("{name}: {}: these packages list each other in a circle: {}; take one of them out of the list", said.trim_end_matches("/package.nami"), names.join(" → "));
         }
         let short = real.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_else(|| said.clone());
         CHAIN.with(|c| c.borrow_mut().push((real.clone(), short)));
@@ -567,7 +690,7 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
             let text = std::fs::read_to_string(&file).map_err(|e| anyhow::anyhow!("{name}: {set}: {e}"))?;
             load_in(&text, set, &repo_source(layers, &root, &file), file.parent().unwrap_or(&root), depth + 1, layers, Some(&root), kind, Some(scope))?
         } else {
-            // (Under either name: ./work.nami finds work.nami.yaml, and back.)
+            // (Under either name: ./work.nami finds work.nami, and back.)
             let path = crate::oldnames::find(&base.join(set));
             if let Some(r) = repo {
                 let inside = path.canonicalize().ok().zip(r.canonicalize().ok()).is_some_and(|(p, r)| p.starts_with(r));
@@ -600,7 +723,7 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
             });
         }
     }
-    let which = if kernels { "list one kernel".to_string() } else { format!("write it in {name}") };
+    let which = if kernels { super::provides::providers("kernel").first().map_or("list one kernel".to_string(), |(n, _)| format!("pick one in the computer's file: `kernel {n}`")) } else { format!("write it in {name}") };
     anyhow::ensure!(clashes.is_empty(), "{name}: what it lists disagrees, so it says which ({which}):\n  {}", clashes.join("\n  "));
     if crate::flat::recording() {
         // A package inside another the top file lists: that line (`namios-base`), for `from`.
@@ -613,7 +736,7 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
 }
 
 thread_local! {
-    /// What the top file's own recipes set up off namiOS ("./packages/caddy/package.nami.yaml: services").
+    /// What the top file's own recipes set up off namiOS ("./packages/caddy/package.nami: services").
     static OWN_SETUP: std::cell::RefCell<Vec<String>> = Default::default();
     /// The package folders being read, outermost first, to refuse a circle.
     static CHAIN: std::cell::RefCell<Vec<(std::path::PathBuf, String)>> = Default::default();
@@ -673,7 +796,7 @@ pub fn groups() -> Vec<(String, String)> {
 
 fn check_adds_only(setup: &serde_yaml::Mapping, name: &str, path: &str) -> anyhow::Result<()> {
     if let Some(k) = setup.keys().filter_map(Value::as_str).find(|k| SINGLE_KEYS.contains(k)) {
-        anyhow::bail!("{name}: {path}/package.nami.yaml: {k}: a package only adds; {k}: goes in the file that lists it");
+        anyhow::bail!("{name}: {path}/package.nami: {k}: a package only adds; {k}: goes in the file that lists it");
     }
     Ok(())
 }
@@ -850,16 +973,16 @@ mod source_tests {
         let folder = absolute(&dir.join("repo/packages/p"));
         let at = |p: &str| tidy(&folder.join(p)).display().to_string();
         let mut v: Value = serde_yaml::from_str("files:\n  /etc/a.conf: { source: ./conf/a.conf }\n").unwrap();
-        local_sources(&mut v, &at, Some(&folder), "p/package.nami.yaml").unwrap();
+        local_sources(&mut v, &at, Some(&folder), "p/package.nami").unwrap();
         assert_eq!(v["files"]["/etc/a.conf"]["source"].as_str().unwrap(), folder.join("conf/a.conf").display().to_string());
         for bad in ["/etc/shadow", "~/.ssh/id_ed25519", "../../secret", "conf/../../../secret", "./link"] {
             let mut v: Value = serde_yaml::from_str(&format!("files:\n  /etc/x: {{ source: \"{bad}\" }}\n")).unwrap();
-            let e = local_sources(&mut v, &at, Some(&folder), "p/package.nami.yaml").map(|_| String::new()).unwrap_or_else(|e| e.to_string());
+            let e = local_sources(&mut v, &at, Some(&folder), "p/package.nami").map(|_| String::new()).unwrap_or_else(|e| e.to_string());
             assert!(e.contains("takes its files from its own folder") || (bad == "./link" && !Path::new("/etc/hostname").exists()), "{bad}: {e}");
         }
         // Your own files: as they were.
         let mut v: Value = serde_yaml::from_str("files:\n  /etc/x: { source: /etc/hosts }\n").unwrap();
-        local_sources(&mut v, &at, None, "system.nami.yaml").unwrap();
+        local_sources(&mut v, &at, None, "system.nami").unwrap();
         assert_eq!(v["files"]["/etc/x"]["source"].as_str(), Some("/etc/hosts"));
         std::fs::remove_dir_all(&dir).unwrap();
     }

@@ -14,7 +14,7 @@ use crate::recipe::merge::Took;
 use crate::store::Store;
 use crate::{community, daemon, index, profile, store, style};
 
-/// The file `nami package fork` and `diff` mean: system.nami.yaml with sudo (or --system), else yours.
+/// The file `nami package fork` and `diff` mean: system.nami with sudo (or --system), else yours.
 fn recipe_file(root: &Path, system: bool) -> PathBuf {
     if system {
         return crate::cmd::files::system_config();

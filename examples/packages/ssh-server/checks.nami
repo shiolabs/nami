@@ -1,0 +1,10 @@
+// How to tell ssh-server works, on a computer nami made (tests/usb.sh runs these).
+test "SSH: the server runs, and answers" {
+	command "systemctl is-active sshd; timeout 5 ssh-keyscan -t ed25519 127.0.0.1 2>/dev/null | grep -c ssh-ed25519 | sed 's/^/KEYS=/'"
+	expect "^KEYS=1$"
+}
+
+test "SSH: no password is ever asked for" {
+	command "timeout 10 ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PubkeyAuthentication=no nobody@127.0.0.1 true 2>&1 | tail -1"
+	expect `Permission denied \(publickey\)`
+}

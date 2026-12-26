@@ -84,7 +84,7 @@ mod tests {
         // What New Project ran with no folder typed: refused, as nami refuses it.
         assert!(accepts(&v(&["new", "", "--from", "node"])).is_err());
         assert!(accepts(&v(&["new", "/x", "--form", "node"])).is_err());
-        assert!(accepts(&v(&["config", "json", "{}", "--file", "/x/project.nami.yaml"])).is_ok());
+        assert!(accepts(&v(&["config", "json", "{}", "--file", "/x/project.nami"])).is_ok());
         assert!(accepts(&v(&["home", "list", "--json"])).is_ok());
         assert!(accepts(&v(&["nope"])).is_err());
     }

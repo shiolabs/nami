@@ -1,0 +1,54 @@
+// Claude Code. Its own files are kept in your setup, in home/ next to your
+// user.nami, and linked back: settings.json once Claude Code writes it,
+// or all of them now with
+//
+//   nami home adopt ~/.claude/settings.json ~/.claude/CLAUDE.md ~/.claude/rules
+//
+// Claude Code saves to settings.json itself (/config, permissions you allow):
+// through the link, its changes land in your setup's file.
+from nixpkgs import claude-code
+
+package claude-code {
+	extends claude-code
+	// Where Claude Code reads its files, for nami to keep them and `nami import`.
+	settings-files {
+		settings {
+			path "~/.claude/settings.json"
+			format "json"
+			mutable true
+		}
+		memory {
+			path "~/.claude/CLAUDE.md"
+			format "lines"
+		}
+		rules {
+			path "~/.claude/rules/*.md"
+			format "lines"
+		}
+		agents {
+			path "~/.claude/agents/*.md"
+			format "lines"
+		}
+		commands {
+			path "~/.claude/commands/*.md"
+			format "lines"
+		}
+	}
+	// Home Manager's programs.claude-code, for `nami import`.
+	import {
+		home-manager "programs.claude-code"
+		options {
+			settings "settings"
+			memory.text "memory"
+			memory.source "memory"
+			rules "rules"
+			agents "agents"
+			commands "commands"
+		}
+		not-converted {
+			lspServers "Claude Code reads language servers from a plugin, and nami doesn't make plugins yet: add one with /plugin in Claude Code"
+			plugins "nami doesn't install Claude Code plugins yet: add it with /plugin in Claude Code"
+			mcpServers "Home Manager passes them to the claude command it wraps: add them with `claude mcp add --scope user`"
+		}
+	}
+}

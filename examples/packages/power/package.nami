@@ -1,0 +1,17 @@
+// Power, as Ubuntu has it: the battery (upower), power modes (balanced,
+// saver, performance: power-profiles-daemon), and laptops with two GPUs
+// (switcheroo-control). Suspend is systemd's, and the brightness keys
+// the desktop's. graphical-base lists this.
+from nixpkgs import {
+	upower
+	power-profiles-daemon
+	switcheroo-control
+}
+
+package power {
+	packages {
+		upower
+		power-profiles-daemon
+		switcheroo-control
+	}
+}

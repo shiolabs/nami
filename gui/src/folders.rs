@@ -1,5 +1,5 @@
-//! The package folders your user.nami.yaml lists (`- ./dev`), and those they list in turn
-//! (`- ./go` in dev/package.nami.yaml): each one's file, so the window lists their apps and
+//! The package folders your user.nami lists (`- ./dev`), and those they list in turn
+//! (`- ./go` in dev/package.nami): each one's file, so the window lists their apps and
 //! settings files too, each with the file it's in, and a change goes to that file.
 //!
 //! Only folders of your own on this computer (`./`, `../`, `/`, `~/`); a repo's
@@ -11,9 +11,9 @@ use serde_json::Value;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Folder {
-    /// Its package.nami.yaml (or a set's own .nami.yaml).
+    /// Its package.nami (or a set's own .nami).
     pub file: PathBuf,
-    /// The file as it's said: from your user.nami.yaml's folder (`dev/go/package.nami.yaml`).
+    /// The file as it's said: from your user.nami's folder (`dev/go/package.nami`).
     pub shown: String,
     /// What it says, as `nami config get --json` has it.
     pub value: Value,
@@ -36,7 +36,7 @@ pub fn is_path(entry: &Value) -> bool {
     name_of(entry).is_some_and(|n| n.starts_with("./") || n.starts_with("../") || n.starts_with('/') || n.starts_with("~/"))
 }
 
-/// The file an entry that's a path stands for: a set's own file, or the folder's package.nami.yaml.
+/// The file an entry that's a path stands for: a set's own file, or the folder's package.nami.
 fn file_of(name: &str, dir: &Path, home: &Path) -> PathBuf {
     let at = match name.strip_prefix("~/") {
         Some(rest) => home.join(rest),
@@ -46,7 +46,7 @@ fn file_of(name: &str, dir: &Path, home: &Path) -> PathBuf {
     if crate::nami::is_nami_file(at.file_name().and_then(|n| n.to_str()).unwrap_or_default()) {
         at
     } else {
-        crate::nami::existing(at.join("package.nami.yaml"))
+        crate::nami::existing(at.join("package.nami"))
     }
 }
 
@@ -56,7 +56,7 @@ pub fn file_for(entry: &Value, dir: &Path) -> Option<PathBuf> {
     Some(file_of(name, dir, &PathBuf::from(std::env::var_os("HOME").unwrap_or_default())))
 }
 
-/// `file` as said from `base` (your user.nami.yaml's folder): `dev/go/package.nami.yaml`, else in full.
+/// `file` as said from `base` (your user.nami's folder): `dev/go/package.nami`, else in full.
 fn shown(file: &Path, base: &Path, home: &Path) -> String {
     let file = lexical(file);
     if let Ok(rel) = file.strip_prefix(lexical(base)) {
@@ -137,19 +137,19 @@ mod tests {
 
     fn files() -> Vec<(&'static str, Value)> {
         vec![
-            ("/h/cfg/apps/package.nami.yaml", json!({ "packages": ["cask:zen", "firefox"] })),
-            ("/h/cfg/dev/package.nami.yaml", json!({ "packages": ["./go", "./py", "./gone", "./dev2.nami.yaml"] })),
-            ("/h/cfg/dev/go/package.nami.yaml", json!({ "packages": ["go", "gopls", "../go"], "env": { "GOPATH": "x" } })),
-            ("/h/cfg/dev/py/package.nami.yaml", json!({ "packages": ["uv", "../../apps"] })),
-            ("/h/cfg/dev/dev2.nami.yaml", json!({ "packages": ["jq"] })),
-            ("/h/shared/package.nami.yaml", json!({ "files": { "~/.x": "y" } })),
+            ("/h/cfg/apps/package.nami", json!({ "packages": ["cask:zen", "firefox"] })),
+            ("/h/cfg/dev/package.nami", json!({ "packages": ["./go", "./py", "./gone", "./dev2.nami"] })),
+            ("/h/cfg/dev/go/package.nami", json!({ "packages": ["go", "gopls", "../go"], "env": { "GOPATH": "x" } })),
+            ("/h/cfg/dev/py/package.nami", json!({ "packages": ["uv", "../../apps"] })),
+            ("/h/cfg/dev/dev2.nami", json!({ "packages": ["jq"] })),
+            ("/h/shared/package.nami", json!({ "files": { "~/.x": "y" } })),
         ]
     }
 
     fn walked(user: Value) -> Vec<(String, String)> {
         let all = files();
         let read = move |p: &Path| all.iter().find(|(f, _)| Path::new(f) == p).map(|(_, v)| v.clone());
-        walk(Path::new("/h/cfg/user.nami.yaml"), &user, Path::new("/h"), &read).into_iter().map(|f| (f.file.display().to_string(), f.shown)).collect()
+        walk(Path::new("/h/cfg/user.nami"), &user, Path::new("/h"), &read).into_iter().map(|f| (f.file.display().to_string(), f.shown)).collect()
     }
 
     /// Folders in folders, each once (a loop, or one listed twice, isn't walked again), in
@@ -158,12 +158,12 @@ mod tests {
     fn nested_folders_each_once_with_their_file() {
         let got = walked(json!({ "packages": ["./apps", "./dev", "gimp", { "./apps": {} }, "~/shared", "github:ada/p/packages/bat"] }));
         assert_eq!(got, vec![
-            ("/h/cfg/apps/package.nami.yaml".to_string(), "apps/package.nami.yaml".to_string()),
-            ("/h/cfg/dev/package.nami.yaml".into(), "dev/package.nami.yaml".into()),
-            ("/h/cfg/dev/go/package.nami.yaml".into(), "dev/go/package.nami.yaml".into()),
-            ("/h/cfg/dev/py/package.nami.yaml".into(), "dev/py/package.nami.yaml".into()),
-            ("/h/cfg/dev/dev2.nami.yaml".into(), "dev/dev2.nami.yaml".into()),
-            ("/h/shared/package.nami.yaml".into(), "~/shared/package.nami.yaml".into()),
+            ("/h/cfg/apps/package.nami".to_string(), "apps/package.nami".to_string()),
+            ("/h/cfg/dev/package.nami".into(), "dev/package.nami".into()),
+            ("/h/cfg/dev/go/package.nami".into(), "dev/go/package.nami".into()),
+            ("/h/cfg/dev/py/package.nami".into(), "dev/py/package.nami".into()),
+            ("/h/cfg/dev/dev2.nami".into(), "dev/dev2.nami".into()),
+            ("/h/shared/package.nami".into(), "~/shared/package.nami".into()),
         ]);
     }
 

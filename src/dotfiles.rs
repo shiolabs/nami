@@ -6,7 +6,7 @@
 //!
 //! ```txt
 //! ~/.config/nami/
-//! ├── user.nami.yaml
+//! ├── user.nami
 //! └── home/
 //!     ├── .gitconfig
 //!     └── .config/zed/settings.json
@@ -14,7 +14,7 @@
 //!
 //! In a config repo, `shared/home/` is every computer's and `<computer>/<login>/home/` this
 //! computer's: each is the home/ of a nami file, and a file builds on the set it lists, so
-//! per file the computer's own wins over the shared one. Beside a system.nami.yaml, `etc/`
+//! per file the computer's own wins over the shared one. Beside a system.nami, `etc/`
 //! mirrors the computer's /etc the same way.
 //!
 //! A file nami knows a program reads (its package file's `settings-files:`) is linked while
@@ -90,7 +90,7 @@ pub fn source(repo: &str) -> Value {
 /// What the file says itself stays as it says.
 pub fn folder_entries(own: &mut Value, base: &Path, person: bool) {
     let (dir, prefix) = if person { (HOME, "~/") } else { (ETC, "/etc/") };
-    // A nami file right in your home (an older nami's ~/user.nami.yaml): ~/home is yours.
+    // A nami file right in your home (an older nami's ~/user.nami): ~/home is yours.
     let home = std::env::var_os("HOME").map(PathBuf::from).and_then(|h| h.canonicalize().ok());
     if person && home.is_some() && base.canonicalize().ok() == home {
         return;
@@ -479,8 +479,8 @@ mod tests {
         write(&d.join("home/.config/zed/settings.json"), "{}");
         write(&d.join("home/.config/zed/settings.json.nami-backup"), "{}");
         write(&d.join("home/.git/config"), "");
-        write(&d.join("home/.config/nami/user.nami.yaml"), "");
-        assert_eq!(files_in(&d.join("home")), [".config/nami/user.nami.yaml", ".config/zed/settings.json", ".gitconfig"]);
+        write(&d.join("home/.config/nami/user.nami"), "");
+        assert_eq!(files_in(&d.join("home")), [".config/nami/user.nami", ".config/zed/settings.json", ".gitconfig"]);
         let mut own: Value = serde_yaml::from_str("packages:\n  - git:\n      ~/.gitconfig: { source: ./mine/gitconfig }\n").unwrap();
         folder_entries(&mut own, &d, true);
         // nami's own folder and what the file says itself stay out.
@@ -553,14 +553,14 @@ mod tests {
     #[test]
     fn shared_home_unless_this_computer() {
         let d = tmp("dirs");
-        write(&d.join("shared/user.nami.yaml"), "packages: [jq]\n");
-        write(&d.join("laptop/ada/user.nami.yaml"), "packages:\n  - ../../shared/user.nami.yaml\n");
-        let file = d.join("laptop/ada/user.nami.yaml");
+        write(&d.join("shared/user.nami"), "packages: [jq]\n");
+        write(&d.join("laptop/ada/user.nami"), "packages:\n  - ../../shared/user.nami\n");
+        let file = d.join("laptop/ada/user.nami");
         assert_eq!(home_dirs(&file), (d.join("laptop/ada/home"), Some(d.join("shared/home"))));
         assert_eq!(home_dir_for(&file, false), d.join("shared/home"));
         assert_eq!(home_dir_for(&file, true), d.join("laptop/ada/home"));
-        write(&d.join("solo/user.nami.yaml"), "packages: [jq]\n");
-        assert_eq!(home_dir_for(&d.join("solo/user.nami.yaml"), false), d.join("solo/home"));
+        write(&d.join("solo/user.nami"), "packages: [jq]\n");
+        assert_eq!(home_dir_for(&d.join("solo/user.nami"), false), d.join("solo/home"));
         std::fs::remove_dir_all(&d).unwrap();
     }
 

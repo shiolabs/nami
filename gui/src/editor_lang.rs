@@ -7,6 +7,10 @@ use std::ops::Range;
 use serde::Deserialize;
 use serde_json::Value;
 
+/// The same for a file in nami's own language.
+#[path = "editor_nami.rs"]
+pub mod nami;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tone {
     /// Values (`auto`), indent, colons.
@@ -39,6 +43,22 @@ fn key_len(s: &str) -> Option<usize> {
         return None;
     };
     (b.get(len) == Some(&b':') && b.get(len + 1).is_none_or(|c| c.is_ascii_whitespace())).then_some(len)
+}
+
+/// A text's lines in colour, first to last.
+pub struct Colours(Option<nami::Colours>);
+
+impl Colours {
+    pub fn of(text: &str) -> Colours {
+        Colours(nami::is(text).then(nami::Colours::default))
+    }
+
+    pub fn line(&mut self, line: &str) -> Vec<(Range<usize>, Tone)> {
+        match &mut self.0 {
+            Some(c) => c.line(line),
+            None => spans(line),
+        }
+    }
 }
 
 pub fn spans(line: &str) -> Vec<(Range<usize>, Tone)> {
@@ -254,6 +274,9 @@ fn is_lists_of_packages(path: &[Seg]) -> bool {
 /// None in a comment, a quoted string, a block of text, or where nothing's typed (a path,
 /// a list's other words).
 pub fn place(text: &str, at: usize) -> Option<Place> {
+    if nami::is(text) {
+        return nami::place(text, at);
+    }
     let start = text[..at].rfind('\n').map_or(0, |i| i + 1);
     let end = text[at..].find('\n').map_or(text.len(), |i| at + i);
     let line = &text[start..end];
@@ -319,6 +342,9 @@ pub enum Target {
 }
 
 pub fn target(text: &str, at: usize) -> Option<(Range<usize>, Target)> {
+    if nami::is(text) {
+        return nami::target(text, at);
+    }
     let start = text[..at.min(text.len())].rfind('\n').map_or(0, |i| i + 1);
     let end = text[start..].find('\n').map_or(text.len(), |i| start + i);
     let line = &text[start..end];
@@ -383,6 +409,9 @@ pub fn new_line(before: &str, list: impl Fn(&str) -> bool) -> NewLine {
 
 /// The line with the block's key, the guide's column, and the block's last line.
 pub fn block(text: &str, n: usize) -> Option<(usize, usize, usize)> {
+    if nami::is(text) {
+        return nami::block(text, n);
+    }
     let lines: Vec<&str> = text.split('\n').collect();
     let line = *lines.get(n)?;
     let s = shape(line);
@@ -527,13 +556,17 @@ pub fn mark_span(mark: &Mark, line: &str) -> (Range<usize>, bool) {
         }
     }
     let s = shape(line);
-    let code = line.find(" #").unwrap_or(line.len());
-    let from = if s.item { s.content } else { s.indent };
+    let code = line.find(" #").or_else(|| line.find(" //")).unwrap_or(line.len());
+    let from = if s.item { s.content } else { line.len() - line.trim_start().len() };
     let end = line[..code].trim_end().len().max(from);
     (from..end, false)
 }
 
 pub fn fix(text: &str, mark: &Mark) -> Option<(Range<usize>, String)> {
+    // "where is it from?": the import nami's hint has.
+    if let Some((source, name)) = mark.hint.as_deref().filter(|_| nami::is(text) && mark.message.contains("where is it from?")).and_then(nami::wanted_import) {
+        return nami::import(text, &source, &name);
+    }
     let want = mark.suggestion()?;
     let start: usize = text.split('\n').take(mark.line.checked_sub(1)?).map(|l| l.len() + 1).sum();
     let line = text.get(start..)?.split('\n').next()?;
@@ -589,7 +622,7 @@ fn first_sentence(text: &str) -> String {
 /// From the options' summary and the example in its code block.
 fn help_of(docs: &str) -> Help {
     let first = docs.split("\n\n---\n\n").next().unwrap_or(docs);
-    let (summary, example) = match first.split_once("```yaml\n") {
+    let (summary, example) = match first.split_once("```nami\n") {
         Some((s, rest)) => (s.trim(), rest.split("```").next().unwrap_or_default().trim_end()),
         None => (first.trim(), ""),
     };
@@ -778,7 +811,7 @@ mod tests {
         assert_eq!(parts("  - ripgrep"), [("-", Tone::Quiet)]);
         assert_eq!(parts("  - firefox: 150"), [("-", Tone::Quiet), ("firefox", Tone::Key), ("150", Tone::Number)]);
         assert_eq!(parts("  - python3: 3.12.4  # the newest"), [("-", Tone::Quiet), ("python3", Tone::Key), ("3.12.4", Tone::Number), (" # the newest", Tone::Quiet)]);
-        assert_eq!(parts("  - ./work.nami.yaml"), [("-", Tone::Quiet), ("./work.nami.yaml", Tone::Path)]);
+        assert_eq!(parts("  - ./work.nami"), [("-", Tone::Quiet), ("./work.nami", Tone::Path)]);
         assert_eq!(parts("      ~/.gitconfig:"), [("~/.gitconfig", Tone::Path)]);
         assert_eq!(parts("        user: { name: Ada, email: ada@example.org }"), [("user", Tone::Key), ("name", Tone::InnerKey), ("email", Tone::InnerKey)]);
         assert_eq!(parts("  GITHUB_TOKEN: !secret abc"), [("GITHUB_TOKEN", Tone::Key), ("!secret", Tone::Secret)]);
@@ -914,7 +947,7 @@ mod tests {
         Knowledge {
             schema: serde_json::json!({
                 "properties": {
-                    "packages": { "type": "array", "description": "What to install, - name a line. More.", "markdownDescription": "What to install, `- name` a line. A second sentence. A third one.\n\n```yaml\npackages:\n  - htop\n```" },
+                    "packages": { "type": "array", "description": "What to install, - name a line. More.", "markdownDescription": "What to install, `name` a line. A second sentence. A third one.\n\n```nami\npackages:\n  - htop\n```" },
                     "updates": { "enum": ["auto", "manual"], "description": "How updates come." },
                     "unfree": { "type": "boolean", "description": "Whether software that isn't free may be installed." },
                     "recipes": { "not": {}, "description": "recipes: is gone" },
@@ -925,7 +958,7 @@ mod tests {
             }),
             options: vec![
                 Opt { key: "wifi".into(), kind: "name: { password, ssid, hidden }".into(), ..Default::default() },
-                Opt { key: "login-shell (user.nami.yaml)".into(), kind: "zsh | fish".into(), summary: "The shell your terminals open: their bash hands over to it. More.".into(), example: "packages:\n  - zsh:\n      login-shell: true".into() },
+                Opt { key: "login-shell (user.nami)".into(), kind: "zsh | fish".into(), summary: "The shell your terminals open: their bash hands over to it. More.".into(), example: "packages:\n  - zsh:\n      login-shell: true".into() },
                 Opt { key: "login-screen".into(), kind: "gdm or greetd".into(), ..Default::default() },
                 Opt { key: "with (packages: python3)".into(), kind: "a list of names".into(), summary: "A Python's packages, from its own set. More.".into(), example: "packages:\n  - python3:\n      with: [numpy]".into() },
             ],
@@ -953,7 +986,7 @@ mod tests {
         assert!(k.values(&[], "packages").is_empty());
         assert!(k.is_list(&[], "packages") && !k.is_list(&[], "updates"));
         let h = k.help(&[], "packages").unwrap();
-        assert_eq!(h.summary, "What to install, - name a line. A second sentence.");
+        assert_eq!(h.summary, "What to install, name a line. A second sentence.");
         assert_eq!(h.example, "packages:\n  - htop");
         assert_eq!(k.help(&[key("users"), key("ada")], "admin").unwrap().summary, "May change the computer (sudo, settings for everyone).");
         assert_eq!(k.help(&[key("packages"), Seg::Item, key("zsh")], "login-shell").unwrap().example, "packages:\n  - zsh:\n      login-shell: true");

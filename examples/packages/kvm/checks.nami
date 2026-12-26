@@ -1,0 +1,16 @@
+// How to tell kvm works, on a computer nami made (tests/vm-quick.sh tests/namios runs these;
+// its VM has KVM of its own, nested, when the computer running it does).
+test "kvm: the computer's first person is in the kvm group (people added since join at the next apply)" {
+	command `u=$(getent passwd 1000 | cut -d: -f1); case ,$(getent group kvm | cut -d: -f4), in *,$u,*) echo "in: $u" ;; *) echo "missing $u" ;; esac`
+	expect "^in: "
+}
+
+test "kvm: /dev/vhost-vsock is there, the kvm group's to open" {
+	command "stat -c '%G %A' /dev/vhost-vsock"
+	expect "^kvm crw-rw-"
+}
+
+test "kvm: /dev/kvm is the kvm group's to open (when the processor has virtualization)" {
+	command "if [ -e /dev/kvm ]; then stat -c '%G %A' /dev/kvm; else echo 'kvm none (no virtualization here)'; fi"
+	expect "^kvm (crw-rw-|none)"
+}

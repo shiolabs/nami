@@ -103,8 +103,8 @@ class Package(unittest.TestCase):
 
         recipe = os.path.join(self.dir, "recipe", "wordcraft")
         os.makedirs(recipe)
-        open(os.path.join(recipe, "package.nami.yaml"), "w").write(
-            "name: wordcraft\nsource:\n  url: https://example.org/wc.tar.gz\n  sha256: abc\n")
+        with open(os.path.join(recipe, "package.nami"), "w") as f:
+            f.write('package wordcraft {\n\tversion 1\n\tsource {\n\t\turl "https://example.org/wc.tar.gz"\n\t\tsha256 "abc"\n\t}\n}\n')
         index = os.path.join(self.dir, "index.json")
         json.dump({"hello": {"name": "hello-2.12", "outputs": {}}}, open(index, "w"))
         out = io.StringIO()
@@ -121,6 +121,40 @@ class Package(unittest.TestCase):
         shutil.copytree(recipe, hello)
         with self.assertRaises(ValueError):
             xa.check(index, hello, STORE_PATH, self.dir)
+
+
+class Sources(unittest.TestCase):
+    def urls(self, name, text):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, name), "w") as f:
+                f.write(text)
+            return xa.source_urls(d)
+
+    def test_language(self):
+        self.assertEqual(self.urls("package.nami", """// url "https://no.example/comment"
+from nixpkgs import curl
+
+package x {
+	source {
+		x86_64-linux {
+			url "https://example.org/a.tar.gz"  // url "https://no.example/2"
+		}
+		aarch64-linux {
+			url https://example.org/b.tar.gz
+		}
+	}
+	install `
+		url "https://no.example/3"
+		`
+}
+"""), ["https://example.org/a.tar.gz", "https://example.org/b.tar.gz"])
+        self.assertEqual(self.urls("package.nami", "package x {\n\tsource https://example.org/c.tar.gz\n}\n"), ["https://example.org/c.tar.gz"])
+        self.assertEqual(self.urls("package.nami", "package x {\n\tsource ./src\n}\n"), [])
+
+    def test_yaml_from_before(self):
+        text = "name: x\nsource:\n  url: https://example.org/wc.tar.gz\n  sha256: abc\n"
+        for name in ("package.nami.yaml", "package.nami"):
+            self.assertEqual(self.urls(name, text), ["https://example.org/wc.tar.gz"])
 
 
 class Merge(unittest.TestCase):

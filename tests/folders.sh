@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# folders: a user.nami.yaml made of a person's own package folders, on Ubuntu (the setup of
+# folders: a user.nami made of a person's own package folders, on Ubuntu (the setup of
 # nami's issue 2): each folder is the packages it lists, never the catalog's package that happens
 # to have the folder's name; its files, env and lines apply; and apply says nothing is left out.
 # usage: tests/folders.sh <index.json.xz or index.json>

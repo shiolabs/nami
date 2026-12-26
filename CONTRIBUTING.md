@@ -123,7 +123,7 @@ Look at `git log` for the style:
 
 - The first line says what's different now, in plain words, as a person
   using nami would see it: `nami undo says which change it went back to`.
-  No `feat:` or `fix:` prefixes. A part's name can lead when it helps:
+  No `feat` or `fix` prefixes. A part's name can lead when it helps:
   `Tests: ...`, `Docs: ...`.
 - Then a blank line and a few lines on why, and anything a reviewer
   should know, wrapped at about 72 characters.
@@ -141,7 +141,7 @@ Messages, `--help`, docs and examples follow
 - Headings in the docs say what you can do: "Pin a version", "Share builds".
 - The example person is Ada (`ada`), the example project `myapp`, the example
   repo `github:ada/nami-config`.
-- The files are `user.nami.yaml`, `system.nami.yaml` and `project.nami.yaml`; the flags
+- The files are `user.nami`, `system.nami` and `project.nami`; the flags
   `--user` and `--system`.
 
 ## In scope, out of scope
@@ -155,5 +155,5 @@ Out of scope:
 - **Changing a package itself.** nami's packages are nixpkgs': a broken or
   outdated package is best fixed in [nixpkgs](https://github.com/NixOS/nixpkgs),
   and nami gets the fix with the next catalog.
-- **A language for nami files.** They stay plain YAML: no templates,
+- **Logic in nami files.** They only say what is there: no templates,
   conditions or variables.

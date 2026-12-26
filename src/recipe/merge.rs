@@ -302,9 +302,9 @@ mod tests {
             (&t, "name: fzf\nversion: 2\n", Some("- fzf --version\n- fzf --help\n"), None),
         ] {
             std::fs::create_dir_all(dir.join("patches")).unwrap();
-            std::fs::write(dir.join("package.nami.yaml"), pkg).unwrap();
+            std::fs::write(dir.join("package.nami"), pkg).unwrap();
             if let Some(c) = checks {
-                std::fs::write(dir.join("checks.nami.yaml"), c).unwrap();
+                std::fs::write(dir.join("checks.nami"), c).unwrap();
             }
             if let Some(e) = extra {
                 std::fs::write(dir.join("patches/a.patch"), e).unwrap();
@@ -316,14 +316,14 @@ mod tests {
         assert_eq!(
             took,
             vec![
-                (PathBuf::from("checks.nami.yaml"), Took::Changed),
-                (PathBuf::from("package.nami.yaml"), Took::Changed),
+                (PathBuf::from("checks.nami"), Took::Changed),
+                (PathBuf::from("package.nami"), Took::Changed),
                 (PathBuf::from("patches/a.patch"), Took::Removed),
                 (PathBuf::from("patches/b.patch"), Took::Added),
             ]
         );
         // The version is upstream's, the flag yours (the forked-from line is the caller's).
-        assert_eq!(std::fs::read_to_string(o.join("package.nami.yaml")).unwrap(), "name: fzf\nversion: 2\nflags: [--mine]\n");
+        assert_eq!(std::fs::read_to_string(o.join("package.nami")).unwrap(), "name: fzf\nversion: 2\nflags: [--mine]\n");
         assert!(!o.join("patches/a.patch").exists() && o.join("patches/b.patch").is_file());
         // Again, from where forked-from points now: nothing left to take.
         assert!(merge_folder(&t, &o, &t, "up", normal).unwrap().is_empty());

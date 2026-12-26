@@ -7,6 +7,9 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
+/// How the tag of one that doesn't build starts; why comes after.
+pub const FAILS: &str = "known not to build with nami";
+
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 pub struct Tested {
     pub ok: bool,
@@ -87,7 +90,7 @@ fn tag_of(t: &Tested) -> String {
     match (t.ok, &t.arch) {
         (true, None) => "builds with nami".to_string(),
         (true, Some(_)) => "built on Arch Linux, with Arch's libraries".to_string(),
-        (false, _) => format!("known not to build with nami: {}", short(t)),
+        (false, _) => format!("{FAILS}: {}", short(t)),
     }
 }
 

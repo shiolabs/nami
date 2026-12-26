@@ -36,10 +36,16 @@ nami build ./dctrl-tools
 nami install ./dctrl-tools
 ```
 
-```yaml file="~/.config/nami/user.nami.yaml" diff
-  packages:
-    - firefox
-+   - ./dctrl-tools
+```nami file="~/.config/nami/user.nami" diff
+  from nixpkgs import firefox
++ from . import dctrl-tools
+
+  user ada {
+  	packages {
+  		firefox
++ 		dctrl-tools
+  	}
+  }
 ```
 
 [Your own packages](packages.md#package-a-deb) explains what it writes and how to fix what it couldn't match.

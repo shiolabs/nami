@@ -179,7 +179,7 @@ const ICONS: &[(&str, &str)] = &[
 ];
 
 /// namiOS's mark, filled, its ring scaled to the drawn size so it's as fine large as small.
-/// The ring is 0.42 * sqrt(square px), as namios-look's wallpaper and namios-boot draw it.
+/// The ring is 0.42 * sqrt(square px), as namios-shell's wallpaper and namios-boot draw it.
 pub fn mark_ring(size: f32) -> f32 {
     let square = size * 16. / 24.;
     let ring = (0.42 * square.max(1.).sqrt()).max(1.);

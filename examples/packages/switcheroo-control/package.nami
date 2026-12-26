@@ -1,0 +1,6 @@
+// switcheroo-control: laptops with two GPUs: which runs an app.
+package switcheroo-control {
+	services {
+		switcheroo-control.service
+	}
+}

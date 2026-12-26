@@ -1,14 +1,14 @@
 #!/bin/sh
 # nami's services on a Mac, as launchd jobs (src/launchd.rs), for real: e2e.sh runs it with
 # nami installed, as the person (sudo for the computer's). Never on a Mac someone uses: it
-# changes their user.nami.yaml and system.nami.yaml, and starts and stops jobs.
-#   yours (user.nami.yaml)      a LaunchAgent from a script, running as you with its env:,
-#                               its log in ~/Library/Logs/nami; an `at: daily` one loaded
+# changes their user.nami and system.nami, and starts and stops jobs.
+#   yours (user.nami)      a LaunchAgent from a script, running as you with its env,
+#                               its log in ~/Library/Logs/nami; an `at daily` one loaded
 #                               with its schedule, not running; nami status says active;
 #                               nami undo stops them and takes their plists away
 #   the computer's (system)     a LaunchDaemon as root with /var/lib/<name> made for it and
 #                               its own /etc file, which changed restarts it; one as nobody
-#                               (`user:`) whose folders (StateDirectory, RuntimeDirectory) are
+#                               (`user`) whose folders (StateDirectory, RuntimeDirectory) are
 #                               made nobody's before it becomes nobody; --dry-run says what
 #                               it'd write and start; sudo nami undo, twice, takes it all away
 # usage: tests/mac/services.sh
@@ -19,7 +19,7 @@ step() { printf '\n=== %s\n' "$*"; }
 fail() { printf '\nFAIL: %s\n' "$*"; exit 1; }
 nami_root=/nix/var/nami/bin/nami
 uid=$(id -u) me=$(id -un)
-uf=$HOME/.config/nami/user.nami.yaml sf=/etc/nami/system.nami.yaml
+uf=$HOME/.config/nami/user.nami sf=/etc/nami/system.nami
 agents=$HOME/Library/LaunchAgents daemons=/Library/LaunchDaemons
 # A job's state, as launchctl prints it (sudo for the computer's).
 printed() { case $1 in system/*) sudo launchctl print "$1" ;; *) launchctl print "$1" ;; esac > "$work/print.txt" 2>&1; }
@@ -27,6 +27,8 @@ running() { printed "$1" && grep -q 'state = running' "$work/print.txt"; }
 wait_for() { i=0; until running "$1"; do i=$((i + 1)); [ $i -lt 60 ] || { cat "$work/print.txt"; fail "$1 isn't running"; }; sleep 0.5; done; }
 wait_line() { i=0; until sudo grep -q "$2" "$1" 2>/dev/null; do i=$((i + 1)); [ $i -lt 60 ] || { sudo cat "$1" 2>/dev/null; fail "$1 doesn't say $2"; }; sleep 0.5; done; }
 gone_job() { ! printed "$1" || { cat "$work/print.txt"; fail "$1 is still loaded ($2)"; }; }
+# A nami file (a copy of it) without its last }, for more to go in; one with nothing in it yet starts as $2.
+opened() { if grep -q '^}' "$1"; then sed '$d' "$1"; else echo "$2"; fi; }
 pid_of() { printed "$1" && sed -n 's/^[[:space:]]*pid = \([0-9]*\).*/\1/p' "$work/print.txt" | head -1; }
 
 step "your services: LaunchAgents"
@@ -36,19 +38,25 @@ touch "$uf"
 # change may have applied an old ~/user.nami, which undo would bring back instead).
 nami apply >/dev/null 2>&1 || nami apply
 cp "$uf" "$work/user.was"
-! grep -q '^services:' "$uf" || fail "$uf has services: already"
-cat >> "$uf" <<'EOF'
-services:
-  - namitest-mine:
-      script: |
-        echo "started as $(id -un) with $NAMI_SVC in $PWD"
-        exec /bin/sleep 100000
-      env:
-        NAMI_SVC: hello
-      dir: /private/tmp
-  - namitest-later:
-      run: /bin/echo later
-      at: daily
+! grep -q '^[[:space:]]services ' "$uf" || fail "$uf has services already"
+{ opened "$work/user.was" "user $me {"; cat <<'EOF'; } > "$uf"
+	services {
+		namitest-mine {
+			script `
+				echo "started as $(id -un) with $NAMI_SVC in $PWD"
+				exec /bin/sleep 100000
+				`
+			environment {
+				NAMI_SVC "hello"
+			}
+			dir "/private/tmp"
+		}
+		namitest-later {
+			run "/bin/echo later"
+			at "daily"
+		}
+	}
+}
 EOF
 nami apply 2>&1 | tee "$work/apply-user.log"
 mine=gui/$uid/dev.namios.svc.namitest-mine later=gui/$uid/dev.namios.svc.namitest-later
@@ -69,27 +77,36 @@ gone_job "$later" "after nami undo"
 ! grep -q namitest "$uf" || fail "nami undo didn't put $uf back"
 
 step "the computer's: LaunchDaemons, as root and as nobody, with an /etc file"
-sudo cp "$sf" "$work/system.was"
-! sudo grep -q '^services:' "$sf" || fail "$sf has services: already"
-sudo tee -a "$sf" >/dev/null <<'EOF'
-services:
-  - namitest-root:
-      script: |
-        echo "root: $(id -un), says $(cat /etc/namitest/said.txt), data $STATE_DIRECTORY"
-        date > "$STATE_DIRECTORY/started"
-        exec /bin/sleep 100000
-      /etc/namitest/said.txt: |
-        one
-  - namitest-nobody:
-      script: |
-        echo "nobody: $(id -un) home $HOME"
-        touch /var/lib/namitest-nobody/mine /var/run/namitest-nobody/mine
-        exec /bin/sleep 100000
-      user: nobody
-      systemd:
-        Service:
-          StateDirectory: namitest-nobody
-          RuntimeDirectory: namitest-nobody
+sudo cat "$sf" > "$work/system.was"
+! grep -q '^[[:space:]]services ' "$work/system.was" || fail "$sf has services already"
+{ opened "$work/system.was" "system {"; cat <<'EOF'; } | sudo tee "$sf" >/dev/null
+	services {
+		namitest-root {
+			script `
+				echo "root: $(id -un), says $(cat /etc/namitest/said.txt), data $STATE_DIRECTORY"
+				date > "$STATE_DIRECTORY/started"
+				exec /bin/sleep 100000
+				`
+			/etc/namitest/said.txt `
+				one
+				`
+		}
+		namitest-nobody {
+			script `
+				echo "nobody: $(id -un) home $HOME"
+				touch /var/lib/namitest-nobody/mine /var/run/namitest-nobody/mine
+				exec /bin/sleep 100000
+				`
+			user "nobody"
+			systemd {
+				Service {
+					StateDirectory "namitest-nobody"
+					RuntimeDirectory "namitest-nobody"
+				}
+			}
+		}
+	}
+}
 EOF
 sudo "$nami_root" apply --dry-run 2>&1 | tee "$work/dry.log"
 grep -q "write $daemons/dev.namios.svc.namitest-root.plist" "$work/dry.log" && grep -q "start dev.namios.svc.namitest-nobody" "$work/dry.log" || fail "--dry-run doesn't say what it'd write and start"
@@ -112,7 +129,7 @@ for d in /var/lib/namitest-nobody /var/run/namitest-nobody; do
 done
 # Its /etc file changed: it restarts, and reads the new one.
 was=$(pid_of "$root")
-sudo sed -i '' 's/^        one$/        two/' "$sf"
+sudo sed -i '' 's/^\([[:space:]]*\)one$/\1two/' "$sf"
 sudo "$nami_root" apply 2>&1 | tee "$work/apply-system2.log"
 wait_line /Library/Logs/nami/namitest-root.log "says two"
 [ "$(pid_of "$root")" != "$was" ] || fail "namitest-root wasn't restarted for its file"

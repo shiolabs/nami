@@ -458,6 +458,19 @@ impl Editor {
             let dash = if !self.plain && self.yaml && before.trim_start().starts_with("- ") { "- " } else { "" };
             return self.replace_text_in_range(None, &format!("\n{indent}{dash}"), window, cx);
         }
+        if lang::nami::is(&self.content) {
+            let NewLine::Type(next) = lang::nami::new_line(&before) else { return };
+            let trail = before.len() - before.trim_end().len();
+            let after = &self.content[at..self.line_end(start)];
+            // Between `{` and `}`: the `}` on a line of its own, the cursor on the one between.
+            if before.trim_end().ends_with(['{', '[']) && after.trim_start().starts_with(['}', ']']) {
+                let pad: String = before.chars().take_while(|c| c.is_whitespace()).collect();
+                let blank = after.len() - after.trim_start().len();
+                let typed = format!("\n{next}");
+                return self.splice(at - trail..at + blank, &format!("{typed}\n{pad}"), Some(at - trail + typed.len()), cx);
+            }
+            return self.splice(at - trail..at, &format!("\n{next}"), None, cx);
+        }
         let known = self.kind.as_deref().and_then(assist::cached);
         let top = !before.starts_with(' ');
         let list = |key: &str| top && known.as_ref().is_some_and(|k| k.is_list(&[], key));
@@ -482,7 +495,8 @@ impl Editor {
         if self.popup.is_some() {
             return self.accept(None, cx);
         }
-        self.replace_text_in_range(None, "  ", window, cx);
+        let step = if self.yaml && !self.plain && lang::nami::is(&self.content) { "\t" } else { "  " };
+        self.replace_text_in_range(None, step, window, cx);
     }
 
     fn backspace(&mut self, _: &Backspace, window: &mut Window, cx: &mut Context<Self>) {
@@ -684,8 +698,16 @@ impl Editor {
         let Some(p) = self.popup.take() else { return };
         let Some(item) = p.items.get(row.unwrap_or(p.picked)).cloned() else { return };
         let at = self.cursor_offset();
-        let word = lang::place(&self.content, at).map(|pl| pl.word).unwrap_or(p.word.min(at)..at);
+        let place = lang::place(&self.content, at);
+        // A package from the catalog in a list brings its import with it.
+        let package = place.as_ref().is_some_and(|pl| pl.what == lang::What::Package && !pl.path.is_empty()) && lang::nami::is(&self.content);
+        let word = place.map(|pl| pl.word).unwrap_or(p.word.min(at)..at);
         self.splice(word, &item.insert, None, cx);
+        if let Some((r, with)) = lang::nami::import(&self.content, "nixpkgs", &item.insert).filter(|_| package) {
+            let cursor = self.cursor_offset() + with.len() - r.len();
+            self.content = self.content[..r.start].to_owned() + &with + &self.content[r.end..];
+            self.selected_range = cursor..cursor;
+        }
         if item.insert.ends_with(' ') {
             self.ask(false, cx);
         }
@@ -893,11 +915,11 @@ impl EntityInputHandler for Editor {
     }
 }
 
-/// The website's colours (lang.rs `spans`).
-pub(crate) fn runs(line: &str, base: TextRun) -> Vec<TextRun> {
+/// The website's colours, a line at a time: `colours` is the text's (lang.rs `Colours`).
+pub(crate) fn runs(colours: &mut lang::Colours, line: &str, base: TextRun) -> Vec<TextRun> {
     use crate::ui::color;
     use lang::Tone;
-    lang::spans(line)
+    colours.line(line)
         .into_iter()
         .map(|(r, tone)| {
             let color: Hsla = match tone {
@@ -1000,6 +1022,7 @@ impl Element for EditorElement {
         let mut quads = Vec::new();
         let mut cursor = None;
         let mut start = 0;
+        let mut colours = lang::Colours::of(&editor.content);
         for (i, text) in editor.content.split('\n').enumerate() {
             let end = start + text.len();
             let top = bounds.top() + px(LINE) * i as f32;
@@ -1008,7 +1031,7 @@ impl Element for EditorElement {
             } else if !editor.plain && focused && sel.is_empty() && i == cursor_line {
                 quads.push(fill(row(top), color::current_line()));
             }
-            let mut r = if editor.plain || !editor.yaml { vec![TextRun { len: text.len(), ..base.clone() }] } else { runs(text, base.clone()) };
+            let mut r = if editor.plain || !editor.yaml { vec![TextRun { len: text.len(), ..base.clone() }] } else { runs(&mut colours, text, base.clone()) };
             for m in editor.problems.iter().filter(|m| m.line == i + 1) {
                 let (span, _) = lang::mark_span(m, text);
                 r = underlined(r, span, rgb(if m.error { color::bad() } else { color::code_number() }).into());

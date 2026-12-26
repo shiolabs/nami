@@ -1,0 +1,5 @@
+// How to tell it's the XanMod kernel, on a computer nami made (tests/usb.sh runs these).
+test "the XanMod kernel is running" {
+	command "uname -r"
+	expect "xanmod"
+}

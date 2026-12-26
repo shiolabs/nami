@@ -1,4 +1,4 @@
-//! `nami recipe from-deb`: a package.nami.yaml written from a Debian package.
+//! `nami recipe from-deb`: a package.nami written from a Debian package.
 //! Its Ubuntu dependencies become nixpkgs ones by the libraries its programs
 //! link to (deb_names.yaml, else the binary cache), and by its control file.
 
@@ -49,7 +49,7 @@ pub fn from_deb(store: &Store, index: &Index, what: &str, out: Option<&Path>, re
     } else {
         ensure!(!what.contains('/') && !what.ends_with(".deb"), "no file {what}");
         ensure!(what.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"+-.".contains(&b)), "{what:?} isn't a Debian package name");
-        let file = out.map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(what)).join("package.nami.yaml");
+        let file = out.map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(what)).join("package.nami");
         ensure!(!crate::oldnames::exists(&file), "{} is there already: remove it, or pass --out <dir>", crate::oldnames::find(&file).display());
         let stanza = archive.find(what, false)?.ok_or_else(|| anyhow!("no package {what} for {} in Ubuntu {release} (main, universe)", crate::arch::DEB))?;
         let (data, url, sha256) = archive.fetch(&stanza)?;
@@ -61,7 +61,7 @@ pub fn from_deb(store: &Store, index: &Index, what: &str, out: Option<&Path>, re
     ensure!(!name.is_empty(), "the package has no name in its control file");
     let version = clean_version(&field("Version"));
     let dir = out.map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(&name));
-    let file = dir.join("package.nami.yaml");
+    let file = dir.join("package.nami");
     ensure!(!crate::oldnames::exists(&file), "{} is there already: remove it, or pass --out <dir>", crate::oldnames::find(&file).display());
     let source_package = source_of(&control);
 
@@ -170,7 +170,7 @@ pub fn from_deb(store: &Store, index: &Index, what: &str, out: Option<&Path>, re
     text += &list("deps", &found.deps, "");
     text += &list("runtime-deps", &found.runtime, "   # what it may load at runtime: check these");
     if !found.missing.is_empty() {
-        text += "# NOT FOUND in nixpkgs: add these to deps by hand if the build or the program asks:\n";
+        text += "# NOT FOUND in nixpkgs: add these to `requires` by hand if the build or the program asks:\n";
         for x in &found.missing {
             text += &format!("#   {x}\n");
         }
@@ -190,7 +190,7 @@ pub fn from_deb(store: &Store, index: &Index, what: &str, out: Option<&Path>, re
     if !found.unpacked.programs.is_empty() {
         text += &format!("# Programs: {}\n", found.unpacked.programs.join(", "));
     }
-    fs::write(&file, &text)?;
+    fs::write(&file, crate::convert::text_of(&file, &text).unwrap_or(text))?;
     crate::say!(
         "found {} libraries in nixpkgs, {} not{}{}",
         found.deps.len() + found.runtime.len(),

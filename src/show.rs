@@ -130,8 +130,12 @@ pub fn search(t: &Term, items: &[Item], mine: impl Fn(&Item) -> bool, term: &str
         let name = format!("{}{}", p.bold(shown), " ".repeat(name_w.saturating_sub(shown.chars().count())));
         let version = trim(&i.version, ver_cap);
         let version = format!("{}{}", p.dim(&version), " ".repeat(ver_w.saturating_sub(version.chars().count())));
-        let tag = row_tag(i);
+        let mut tag = row_tag(i);
         let lead = format!("{mark} {name}  {version}  ");
+        // (A row is one line: what a tag says at length, `nami info` has.)
+        if let Some(w) = t.width {
+            tag = trim(&tag, w.saturating_sub(cols(&lead) + 2));
+        }
         let mut about = about(i);
         if let Some(w) = t.width {
             let room = w.saturating_sub(cols(&lead) + tag.chars().count() + 3);
@@ -206,7 +210,8 @@ fn row_tag(i: &Item) -> String {
             tag.push(format!("copy of {}", f.0));
         }
     }
-    tag.extend(i.effect_tags.iter().cloned());
+    // (Why it doesn't build is for `nami info`.)
+    tag.extend(i.effect_tags.iter().map(|t| if t.starts_with(crate::aur::tested::FAILS) { "doesn't build".to_string() } else { t.clone() }));
     tag.join(" · ")
 }
 
@@ -454,7 +459,7 @@ pub fn versions(t: &Term, v: &Versions) -> String {
         // An example to pin: the line before the current one, else the newest.
         let pick = lines.get(1).or(lines.first()).map(|l| l.key.clone()).unwrap_or_else(|| "1".into());
         out += "\n";
-        out += &format!("{}{}{}{}\n", p.dim("Pick one: "), typed(p, &format!("nami install {}@{pick}", v.attr)), p.dim(", or in a nami file: "), typed(p, &format!("{}: {pick}", v.attr)));
+        out += &format!("{}{}{}{}\n", p.dim("Pick one: "), typed(p, &format!("nami install {}@{pick}", v.attr)), p.dim(", or in a nami file: "), typed(p, &format!("{} {pick}", v.attr)));
         if !v.all && lines.iter().any(|l| l.releases.len() > 1) || shown < lines.len() {
             out += &format!("{}{}\n", p.dim("Every release: "), typed(p, &format!("nami versions {} --all", v.attr)));
         }
@@ -534,9 +539,9 @@ pub fn info(t: &Term, c: &Card) -> String {
     out.push('\n');
     let base = crate::index::split_version(&i.attr).0;
     out += &match c.place {
-        Place::Yours => format!("{} {}\n", p.added("✓ Installed for you"), p.dim("· in your user.nami.yaml")),
-        Place::Everyones => format!("{} {}\n", p.added("✓ Installed for everyone"), p.dim("· in system.nami.yaml")),
-        Place::Both => format!("{} {}\n", p.added("✓ Installed for you and for everyone"), p.dim("· in user.nami.yaml and system.nami.yaml")),
+        Place::Yours => format!("{} {}\n", p.added("✓ Installed for you"), p.dim("· in your user.nami")),
+        Place::Everyones => format!("{} {}\n", p.added("✓ Installed for everyone"), p.dim("· in system.nami")),
+        Place::Both => format!("{} {}\n", p.added("✓ Installed for you and for everyone"), p.dim("· in user.nami and system.nami")),
         Place::Other => format!("{}\n", p.added("✓ Installed")),
         Place::None => match &i.unavailable {
             Some(why) => format!("Not installed{}{why}\n", dot(p)),
@@ -596,7 +601,7 @@ pub fn version_search(t: &Term, name: &str, wanted: &str, found: &Found) -> Stri
             if t.hints {
                 let rows = [
                     ("Install it", format!("nami install {name}@{wanted}")),
-                    ("Or in a nami file", format!("{name}: {wanted}")),
+                    ("Or in a nami file", format!("{name} {wanted}")),
                     ("Every version", format!("nami versions {name}")),
                 ];
                 out.push('\n');
@@ -759,6 +764,16 @@ mod tests {
     }
 
     #[test]
+    fn a_long_tag_stays_on_its_row() {
+        let mut i = item("aur:firefox-extension-atria-rc", "16.0.4-1", "A browser");
+        i.source = Some("aur".into());
+        i.effect_tags = vec![format!("{}: doesn't build on Arch Linux either", crate::aur::tested::FAILS)];
+        let out = search(&Term { paint: Paint(false), width: Some(78), hints: true }, &[i], |_| false, "", 0);
+        let row = out.lines().next().unwrap();
+        assert!(row.chars().count() <= 78 && row.contains("aur · doesn't build"), "{row}");
+    }
+
+    #[test]
     fn no_colour_or_hints_in_a_pipe() {
         let items = vec![item("firefox", "160.0", "Web browser"), item("gimp", "3.2", "Image editor")];
         let out = search(&PIPE, &items, |_| false, "firefox", 3);
@@ -809,7 +824,7 @@ mod tests {
         assert!(out.contains("  160  160.0    since Nov 12, 2026           current\n"), "{out}");
         assert!(out.contains("  159  159.0.1  Oct 20 – Nov 12, 2026        ✓ installed (159.0)\n"), "{out}");
         assert!(out.contains("  45   45.0     until Mar 31, 2016\n"), "{out}");
-        assert!(out.contains("Pick one: nami install firefox@159, or in a nami file: firefox: 159\n"), "{out}");
+        assert!(out.contains("Pick one: nami install firefox@159, or in a nami file: firefox 159\n"), "{out}");
         assert!(out.contains("nami versions firefox --all"));
         let all = versions(&t, &Versions { attr: "firefox", list: &list, installed: Some("159.0".into()), siblings: vec![], all: true });
         assert!(all.contains("  159  Oct 20 – Nov 12, 2026\n    159.0.1  Nov 2 – Nov 12, 2026         nixpkgs abc123\n    159.0    Oct 20 – Nov 2, 2026         nixpkgs abc123  ✓ installed\n"), "{all}");
@@ -838,14 +853,14 @@ mod tests {
         assert!(!out.contains("example.org/1.png"), "screenshots only with --all");
         assert!(out.ends_with("All of it, and screenshots: nami info firefox --all\n"), "{out}");
         let all = info(&t, &Card { item: &i, place: Place::Everyones, history: None, all: true });
-        assert!(all.contains("✓ Installed for everyone · in system.nami.yaml") && all.contains("https://example.org/1.png") && !all.contains('…'), "{all}");
+        assert!(all.contains("✓ Installed for everyone · in system.nami") && all.contains("https://example.org/1.png") && !all.contains('…'), "{all}");
     }
 
     #[test]
     fn a_version_found_or_not() {
         let t = Term { paint: Paint(false), width: Some(80), hints: true };
         let out = version_search(&t, "firefox", "150", &Found::Yes { version: "150.0.1".into(), when: "The catalog's from Jul 2 – Jul 29, 2026.".into() });
-        assert!(out.contains("firefox 150.0.1\n") && out.contains("nami install firefox@150") && out.contains("firefox: 150"), "{out}");
+        assert!(out.contains("firefox 150.0.1\n") && out.contains("nami install firefox@150") && out.contains("firefox 150"), "{out}");
         let out = version_search(&t, "firefox", "999", &Found::No { lines: vec!["160".into(), "159".into()] });
         assert!(out.starts_with("firefox has no version 999.\nIt has 160, 159.\n"), "{out}");
     }

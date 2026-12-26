@@ -165,7 +165,7 @@ pub fn readme(owner: &str, repo: &str) -> String {
     format!(
         "# Packages for nami\n\n\
          Each folder under `packages/` is a package for [nami](https://namios.dev): its\n\
-         `package.nami.yaml`, and the commands that check it in `checks.nami.yaml`.\n\n\
+         `package.nami`, and the commands that check it in `checks.nami`.\n\n\
          Install one:\n\n\
          ```sh\n\
          nami install github:{owner}/{repo}/packages/<name>\n\

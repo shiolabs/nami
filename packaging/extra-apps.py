@@ -29,6 +29,7 @@ import io
 import json
 import lzma
 import os
+import re
 import sys
 import tarfile
 import xml.etree.ElementTree as ET
@@ -166,14 +167,14 @@ def merge(index, members, attr, entry, icon, cache):
 
 
 def nami_file(recipe, name):
-    """A recipe's file `name` (package.nami.yaml), or under its name before (package.nami)."""
+    """A recipe's file `name` (package.nami), or under its name before (package.nami.yaml)."""
     new = os.path.join(recipe, name)
-    old = new[: -len(".yaml")]
+    old = new + ".yaml"
     return new if os.path.exists(new) or not os.path.exists(old) else old
 
 
 def load_overrides(recipe):
-    path = nami_file(recipe, "app.nami.yaml")
+    path = os.path.join(recipe, "app.nami.yaml")
     if not os.path.exists(path):
         return {}
     import yaml
@@ -182,10 +183,22 @@ def load_overrides(recipe):
 
 
 def source_urls(recipe):
-    """The url: lines of a recipe (no YAML parser needed): what a reviewer
-    has to trust, since the build downloads them."""
+    """The addresses a recipe's source is downloaded from: what a reviewer
+    has to trust. `url "https://..."` or `source https://...` in nami's
+    language, `url: https://...` in an older recipe's YAML (no parser needed)."""
+    with open(nami_file(recipe, "package.nami"), encoding="utf-8") as f:
+        text = f.read()
+    # The language: its first line that isn't a comment is an import or a block.
+    first = next((s for s in map(str.strip, text.splitlines()) if s and not s.startswith("//")), "")
     urls = []
-    for line in open(nami_file(recipe, "package.nami.yaml"), encoding="utf-8"):
+    if re.match(r"(from|package)\s[^:]", first):
+        # A comment, or text (a build's commands, in backticks, aren't addresses), else a key's address.
+        for m in re.finditer(r"""(?<!\S)//.*|(?<!\S)(?:url|source)[ \t]+("[^"\n]*"|`[^`\n]*`|[^\s{}"`]+)|"(?:[^"\\\n]|\\.)*"|`[^`]*`""", text):
+            v = (m.group(1) or "").strip("\"`")
+            if "://" in v:
+                urls.append(v)
+        return urls
+    for line in text.splitlines():
         k, _, v = line.strip().lstrip("-{ ").partition(":")
         if k.strip() == "url":
             urls.append(v.strip().strip("}\"' ").split(",")[0].strip("\"' "))

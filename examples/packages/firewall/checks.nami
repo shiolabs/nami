@@ -1,0 +1,10 @@
+// How to tell the firewall works, on a computer nami made (tests/usb.sh and nami doctor run these).
+test "firewall: on, its rules in place" {
+	command "systemctl is-active firewall"
+	expect "^active"
+}
+
+test "firewall: what it lets in, as it reads it, is all understood" {
+	command `sh /etc/firewall/firewall.sh print 2>&1 >/dev/null | grep -c "not understood" | sed "s/^/wrong=/"`
+	expect "^wrong=0$"
+}

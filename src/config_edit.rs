@@ -57,6 +57,10 @@ fn plain_secret(v: &Value) -> Option<&Value> {
 fn secrets_as_written(text: &str, op: &Op) -> Op {
     let plain = ["\"!secret\"", "'!secret'"].iter().map(|k| text.matches(k).count()).sum::<usize>();
     let tags = text.matches("!secret").count() > plain && plain == 0;
+    with_tags(op, tags)
+}
+
+fn with_tags(op: &Op, tags: bool) -> Op {
     fn go(v: &mut Value, tags: bool) {
         let inner = match &*v {
             Value::Tagged(t) if t.tag == "secret" && !tags => Some(t.value.clone()),
@@ -96,7 +100,92 @@ fn secret_line(inner: &Value) -> String {
     format!("{{ \"!secret\": {} }}", serde_json::to_string(&text).unwrap_or_default())
 }
 
+/// An edit's packages, by the names a file in nami's language reads them by: Settings says
+/// `nixpkgs:gimp`, which is gimp where its import says nixpkgs.
+fn names_as_read(text: &str, op: Op) -> Op {
+    let name = |n: &str| crate::lang::named_in(text, n);
+    let one = |v: Value| match v {
+        // (`npm:prettier@3` is prettier at 3 there.)
+        Value::String(s) => match crate::lang::versioned(&s) {
+            Some((n, at)) => Value::Mapping([(name(n).into(), at.into())].into_iter().collect()),
+            None => Value::String(name(&s)),
+        },
+        Value::Mapping(m) if m.len() == 1 => Value::Mapping(m.into_iter().map(|(k, v)| (k.as_str().map(|k| name(k).into()).unwrap_or(k), v)).collect()),
+        v => v,
+    };
+    let list = |path: &[String]| path.len() == 1 && ["packages", "without"].contains(&path[0].as_str());
+    // (One in the list, by its name, wherever it's from: vscode where the file has nixpkgs' of it.)
+    let had: Vec<String> = crate::lang::read::<Value>(text).ok().and_then(|v| Some(v.get("packages")?.as_sequence()?.iter().filter_map(|p| p.as_str().or_else(|| p.as_mapping()?.keys().next()?.as_str()).map(String::from)).collect())).unwrap_or_default();
+    let listed = |n: &str| had.iter().find(|h| *h == &name(n)).or_else(|| had.iter().find(|h| crate::lang::strip_nixpkgs(h) == crate::lang::strip_nixpkgs(n))).cloned().unwrap_or_else(|| name(n));
+    let path = |p: Vec<String>| -> Vec<String> {
+        let packages = p.first().is_some_and(|k| k == "packages");
+        p.into_iter().enumerate().map(|(i, s)| match s.strip_prefix("- ").filter(|_| packages && i == 1) { Some(n) => format!("- {}", listed(n)), None => s }).collect()
+    };
+    // (One to add by its name alone is nixpkgs' where nixpkgs has it: `nami:vscode` is nami's.)
+    let new = |v: Value| match v {
+        Value::String(s) if !s.contains(':') => Value::String(crate::lang::from_nixpkgs(&s)),
+        v => v,
+    };
+    match op {
+        Op::Add { path, value } if list(&path) && path[0] == "packages" => Op::Add { value: one(new(value)), path },
+        Op::Add { path, value } if list(&path) => Op::Add { value: one(value), path },
+        Op::Remove { path, value } if list(&path) => Op::Remove { value: one(value), path },
+        Op::Replace { path, value, with } if list(&path) => Op::Replace { value: one(value), with: one(with), path },
+        Op::Set { path, value: Value::Sequence(l) } if list(&path) => Op::Set { value: Value::Sequence(l.into_iter().map(one).collect()), path },
+        Op::Set { path: p, value } => Op::Set { path: path(p), value },
+        Op::Unset { path: p } => Op::Unset { path: path(p) },
+        Op::Add { path: p, value } => Op::Add { path: path(p), value },
+        Op::Remove { path: p, value } => Op::Remove { path: path(p), value },
+        op => op,
+    }
+}
+
+/// [`apply`] for a file in nami's own language: what it should say, put into its lines.
+fn apply_in_language(text: &str, op: &Op) -> Result<String> {
+    let op = names_as_read(text, with_tags(op, true));
+    let (Op::Set { path, .. } | Op::Unset { path } | Op::Add { path, .. } | Op::Remove { path, .. } | Op::Replace { path, .. }) = &op;
+    ensure!(!["build-deps", "runtime-deps"].iter().any(|k| path[0] == *k), "{} isn't written here: `requires` is the one list", path[0]);
+    let read = |t: &str| crate::lang::from_str(t).map_err(|m| anyhow!("{m}"));
+    let mut want = read(text)?;
+    // What's there already, as the file has it: 3.12 the text and 3.12 the number are one here.
+    // (And a package by its name, with nami's setup or without.)
+    let bare = |v: &Value| v.as_str().map(|s| crate::lang::strip_nixpkgs(s).to_string());
+    let there = |v: &Value, path: &[String], root: &mut Value| get_mut(root, path).and_then(|l| l.as_sequence()?.iter().find(|x| same(x, v) || path.len() == 1 && bare(x).is_some() && bare(x) == bare(v)).cloned()).unwrap_or_else(|| v.clone());
+    let op = match op {
+        Op::Add { path, value } => Op::Add { value: there(&value, &path, &mut want), path },
+        Op::Remove { path, value } => Op::Remove { value: there(&value, &path, &mut want), path },
+        Op::Replace { path, value, with } => Op::Replace { value: there(&value, &path, &mut want), with: there(&with, &path, &mut want), path },
+        Op::Set { path, value } => match get_mut(&mut want, &path) {
+            Some(v) if same(v, &value) => return Ok(text.to_string()),
+            _ => Op::Set { path, value },
+        },
+        op => op,
+    };
+    let before = want.clone();
+    // (Worked out again from the one list, below, when it was.)
+    if let Value::Mapping(m) = &mut want {
+        if m.get("deps").and_then(Value::as_sequence).is_some_and(|d| d.iter().any(|d| d == "autoPatchelfHook")) {
+            m.shift_remove("runtime-deps");
+        }
+    }
+    apply_value(&mut want, &op)?;
+    if let Value::Mapping(m) = &mut want {
+        crate::lang::one_list(m);
+    }
+    if want == before {
+        return Ok(text.to_string());
+    }
+    crate::lang::normal(&mut want);
+    let out = crate::lang::put(text, &want).map_err(|m| anyhow!("{m}"))?;
+    let got = read(&out).map_err(|e| anyhow!("the edit wrote what doesn't read: {e}"))?;
+    ensure!(same(&got, &want), "couldn't edit this file's layout in place safely");
+    Ok(out)
+}
+
 pub fn apply(text: &str, op: &Op) -> Result<String> {
+    if crate::lang::is(text) {
+        return apply_in_language(text, op);
+    }
     let op = secrets_as_written(text, op);
     let (text, op) = new_names(text, &op);
     let (text, op) = (text.as_str(), &op);
@@ -197,6 +286,13 @@ pub fn parse_path(s: &str) -> Result<Vec<String>> {
         out.push(cur);
     }
     ensure!(!out.is_empty(), "empty path");
+    // By the language's words too: environment.EDITOR, users.sam.exclude.
+    out[0] = crate::lang::key_of(&out[0]).to_string();
+    match (out[0].as_str(), out.get(2).map(String::as_str)) {
+        ("services", Some("environment")) => out[2] = "env".into(),
+        ("users", Some("exclude")) => out[2] = "without".into(),
+        _ => {}
+    }
     Ok(out)
 }
 
@@ -795,7 +891,8 @@ fn unset_lines(lines: &mut Vec<String>, path: &[String]) -> Result<bool> {
 
 pub fn shown_path(path: &[String]) -> String {
     let mut out = String::new();
-    for k in path {
+    for (i, k) in path.iter().enumerate() {
+        let k = if i == 0 { crate::lang::word_of(k) } else { k };
         if k.is_empty() || k.contains(['.', '[', ']', '"', ' ', '/', '~']) {
             out += &format!("[\"{k}\"]");
         } else {
@@ -845,13 +942,16 @@ mod tests {
     #[test]
     fn says_what_changed() {
         let p = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<Vec<_>>();
-        assert_eq!(said(&Op::Set { path: p(&["env", "EDITOR"]), value: s("nvim") }, "user.nami.yaml", true), "✓ env.EDITOR is nvim in user.nami.yaml");
-        assert_eq!(said(&Op::Set { path: p(&["namios", "dock", "on"]), value: Value::Bool(false) }, "system.nami.yaml", true), "✓ namios.dock.on is off in system.nami.yaml");
-        assert_eq!(said(&Op::Add { path: p(&["packages"]), value: s("tree") }, "user.nami.yaml", true), "✓ Added tree to packages in user.nami.yaml");
-        assert_eq!(said(&Op::Unset { path: p(&["files", "~/.gitconfig", "user"]) }, "user.nami.yaml", true), "✓ files[\"~/.gitconfig\"].user is out of user.nami.yaml");
-        assert_eq!(said(&Op::Add { path: p(&["packages"]), value: s("tree") }, "user.nami.yaml", false), "✓ tree is in packages in user.nami.yaml already");
+        assert_eq!(said(&Op::Set { path: p(&["env", "EDITOR"]), value: s("nvim") }, "user.nami", true), "✓ environment.EDITOR is nvim in user.nami");
+        assert_eq!(parse_path("environment.EDITOR").unwrap(), ["env", "EDITOR"]);
+        assert_eq!(parse_path("exclude").unwrap(), ["without"]);
+        assert_eq!(parse_path("services.web.environment.PORT").unwrap(), ["services", "web", "env", "PORT"]);
+        assert_eq!(said(&Op::Set { path: p(&["namios", "dock", "on"]), value: Value::Bool(false) }, "system.nami", true), "✓ namios.dock.on is off in system.nami");
+        assert_eq!(said(&Op::Add { path: p(&["packages"]), value: s("tree") }, "user.nami", true), "✓ Added tree to packages in user.nami");
+        assert_eq!(said(&Op::Unset { path: p(&["files", "~/.gitconfig", "user"]) }, "user.nami", true), "✓ files[\"~/.gitconfig\"].user is out of user.nami");
+        assert_eq!(said(&Op::Add { path: p(&["packages"]), value: s("tree") }, "user.nami", false), "✓ tree is in packages in user.nami already");
         let secret = Value::Mapping([(s("!secret"), s("hunter2"))].into_iter().collect());
-        assert_eq!(said(&Op::Set { path: p(&["env", "TOKEN"]), value: secret }, "user.nami.yaml", true), "✓ env.TOKEN is a secret in user.nami.yaml");
+        assert_eq!(said(&Op::Set { path: p(&["env", "TOKEN"]), value: secret }, "user.nami", true), "✓ environment.TOKEN is a secret in user.nami");
     }
 
     fn s(v: &str) -> Value {
@@ -1019,5 +1119,117 @@ mod tests {
         assert_eq!(crate::yaml_text::from_str(&t).unwrap()["things"], list);
         let t = apply("namios:\n  plugins:\n    - a\n", &Op::Add { path: p("namios.plugins"), value: s("b\nc") }).unwrap();
         assert_eq!(t, "namios:\n  plugins:\n    - a\n    - |-\n      b\n      c\n");
+    }
+
+    const LAPTOP: &str = "// Ada's.\nfrom ./desktops import hyprland\nfrom github.com/ada/tools import {\n\tlint\n\tvpn as work-vpn\n}\nfrom nixpkgs import {\n\tfirefox\n\tvim\n\tpython3\n\tgit\n\tprinting\n}\n\nsystem laptop {\n\ttimezone Europe/Copenhagen  // home\n\tpackages {\n\t\tfirefox   // browser\n\t\t// Editors.\n\t\tvim\n\t\tpython3 3.12\n\t\thyprland\n\t\tlint\n\t\twork-vpn\n\t\tgit {\n\t\t\t~/.gitconfig {\n\t\t\t\tuser { name \"Ada\" }\n\t\t\t\tpull {\n\t\t\t\t\trebase true  // always\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n\texclude {\n\t\tprinting\n\t}\n\tenvironment {\n\t\tEDITOR \"vim\"\n\t\tPAGER  \"less\"\n\t}\n}\n";
+
+    /// In nami's own language an edit changes its own lines and no others.
+    #[test]
+    fn edits_in_the_language() {
+        let set = |path: &[&str], value: Value| apply(LAPTOP, &Op::Set { path: path.iter().map(|s| s.to_string()).collect(), value }).unwrap();
+        let of = |from: &str, to: &str| {
+            assert!(LAPTOP.contains(from), "{from}");
+            LAPTOP.replacen(from, to, 1)
+        };
+        let list = |op: Op| apply(LAPTOP, &op).unwrap();
+        assert_eq!(list(Op::Add { path: p("packages"), value: s("gimp") }), of("\t\t}\n\t}\n\texclude", "\t\t}\n\t\tgimp\n\t}\n\texclude").replacen("\tprinting\n}", "\tprinting\n\tgimp\n}", 1), "in both places");
+        assert_eq!(list(Op::Add { path: p("packages"), value: s("vim") }), LAPTOP, "there already");
+        assert_eq!(list(Op::Remove { path: p("packages"), value: s("vim") }), of("\t\tvim\n", "").replacen("\tvim\n", "", 1));
+        assert_eq!(list(Op::Replace { path: p("packages"), value: s("firefox"), with: s("flathub:org.mozilla.firefox") }), of("}\n\nsystem", "}\nfrom flathub import org.mozilla.firefox as firefox\n\nsystem").replacen("\tfirefox\n", "", 1), "its line, comment and all, is another's firefox now");
+        assert_eq!(list(Op::Add { path: p("without"), value: s("cups") }), of("\t\tprinting\n", "\t\tprinting\n\t\tcups\n").replacen("\tprinting\n}", "\tprinting\n\tcups\n}", 1));
+        assert_eq!(list(Op::Remove { path: p("without"), value: s("printing") }), of("\texclude {\n\t\tprinting\n\t}\n", "").replacen("\tprinting\n}", "}", 1));
+        // An import goes with the last use of it, and only that one.
+        assert_eq!(list(Op::Remove { path: p("packages"), value: s("./desktops/hyprland") }), of("from ./desktops import hyprland\n", "").replacen("\t\thyprland\n", "", 1));
+        assert_eq!(list(Op::Remove { path: p("packages"), value: s("github:ada/tools/packages/vpn") }), of("\tvpn as work-vpn\n", "").replacen("\t\twork-vpn\n", "", 1));
+        assert_eq!(set(&["timezone"], s("UTC")), of("Europe/Copenhagen", "UTC"));
+        assert_eq!(set(&["hostname"], s("desk")), of("system laptop", "system desk"));
+        assert_eq!(set(&["env", "PAGER"], s("bat")), of("PAGER  \"less\"", "PAGER  \"bat\""));
+        assert_eq!(set(&["env", "N"], Value::from(5)), of("\"less\"\n", "\"less\"\n\t\tN      \"5\"\n"));
+        assert_eq!(set(&["packages", "- git", "~/.gitconfig", "pull", "rebase"], Value::Bool(false)), of("rebase true  // always", "rebase false  // always"));
+        assert_eq!(set(&["packages", "- git", "~/.gitconfig", "user", "email"], s("ada@example.org")), of("user { name \"Ada\" }", "user {\n\t\t\t\t\tname \"Ada\"\n\t\t\t\t\temail \"ada@example.org\"\n\t\t\t\t}"));
+        assert_eq!(set(&["namios", "dock", "on"], Value::Bool(false)), of("\t}\n}\n", "\t}\n\tnamios {\n\t\tdock {\n\t\t\ton false\n\t\t}\n\t}\n}\n"));
+        assert_eq!(set(&["env", "TOKEN"], Value::Mapping([(s("!secret"), s("x"))].into_iter().collect())), of("\"less\"\n", "\"less\"\n\t\tTOKEN  secret \"x\"\n"));
+        assert_eq!(apply("user ada { }\n", &Op::Add { path: p("packages"), value: s("jq") }).unwrap(), "from nixpkgs import jq\n\nuser ada {\n\tpackages {\n\t\tjq\n\t}\n}\n");
+        let t = apply("from nixpkgs import jq\nuser ada {\n\tpackages {\n\t\tjq\n\t}\n}\n", &Op::Set { path: vec!["files".into(), "~/x".into()], value: s("a\n\n b\n") }).unwrap();
+        assert_eq!(t, "from nixpkgs import jq\nuser ada {\n\tpackages {\n\t\tjq\n\t}\n\tfiles {\n\t\t~/x `\n\t\t\ta\n\n\t\t\t b\n\t\t\t`\n\t}\n}\n");
+    }
+
+    /// The laws, on every real file (NAMI_LANG_PAIRS, as src/lang.rs's): put back what was read and
+    /// nothing changes; change, add or take out anything at all, and what's read is that, with
+    /// every line it isn't about still there.
+    #[test]
+    #[ignore]
+    fn every_real_file_edits() {
+        fn paths(v: &Value, at: &mut Vec<String>, out: &mut Vec<Vec<String>>) {
+            if let Value::Mapping(m) = v {
+                for (k, v) in m {
+                    let Some(k) = k.as_str() else { continue };
+                    at.push(k.into());
+                    out.push(at.clone());
+                    paths(v, at, out);
+                    if let Value::Sequence(l) = v {
+                        for x in l {
+                            if let Some((k, v)) = x.as_mapping().filter(|m| m.len() == 1).and_then(|m| m.iter().next()) {
+                                at.push(format!("- {}", k.as_str().unwrap_or_default()));
+                                paths(v, at, out);
+                                at.pop();
+                            }
+                        }
+                    }
+                    at.pop();
+                }
+            }
+        }
+        let (mut edits, mut bad) = (0, Vec::new());
+        for f in std::fs::read_dir(std::env::var("NAMI_LANG_PAIRS").unwrap()).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "nami")) {
+            let text = std::fs::read_to_string(&f).unwrap();
+            let v = crate::lang::from_str(&text).unwrap();
+            assert_eq!(crate::lang::put(&text, &v).unwrap(), text, "{}", f.display());
+            let mut all = Vec::new();
+            paths(&v, &mut Vec::new(), &mut all);
+            for path in all {
+                let is = get_mut(&mut v.clone(), &path).cloned().unwrap_or_default();
+                let mut ops = vec![Op::Unset { path: path.clone() }, Op::Set { path: path.clone(), value: s("new \"text\"") }];
+                if let Value::Mapping(_) = is {
+                    ops.push(Op::Set { path: path.iter().cloned().chain(["new-one".into()]).collect(), value: s("a\nb\n") });
+                }
+                if let Value::Sequence(l) = &is {
+                    ops.pop();
+                    ops.push(Op::Add { path: path.clone(), value: s("new-one") });
+                    for x in l.iter().take(4) {
+                        ops.push(Op::Remove { path: path.clone(), value: x.clone() });
+                        ops.push(Op::Replace { path: path.clone(), value: x.clone(), with: s("new-one") });
+                    }
+                }
+                for op in ops {
+                    // (What the file's words don't allow, such as text for a set of names, may be refused.)
+                    edits += 1;
+                    let comments = |t: &str| t.lines().filter(|l| l.trim_start().starts_with("//")).count();
+                    // A test is a command and its answer, and a computer has a name: anything else is refused.
+                    let test = crate::lang::is(&text) && text.lines().any(|l| l.starts_with("test "));
+                    let must_not = match &op {
+                        Op::Set { path, value } => test && (path.len() == 1 || path.len() == 2 && path[1] == "new-one") && value.is_string(),
+                        op if format!("{op:?}").contains("path: [\"runtime-deps\"") => true,
+                        Op::Unset { path } => path.len() == 1 && ["hostname", "name"].contains(&path[0].as_str()),
+                        _ => false,
+                    };
+                    if must_not {
+                        if apply(&text, &op).is_ok() && !(test && path.len() == 1 && matches!(&op, Op::Set { path, .. } if path.len() == 2)) {
+                            bad.push(format!("{}: {op:?}: took it", f.display()));
+                        }
+                        continue;
+                    }
+                    // (A comment inside what's replaced goes with it.)
+                    let plain = !matches!(&op, Op::Replace { value, .. } if !value.is_string());
+                    match apply(&text, &op) {
+                        Ok(t) if plain && matches!(op, Op::Add { .. } | Op::Replace { .. }) && comments(&t) < comments(&text) => bad.push(format!("{}: {op:?}: lost a comment", f.display())),
+                        Ok(_) => {}
+                        Err(e) => bad.push(format!("{}: {op:?}: {e}", f.file_name().unwrap().to_string_lossy())),
+                    }
+                }
+            }
+        }
+        println!("{edits} edits, {} refused or wrong", bad.len());
+        assert!(bad.is_empty(), "{} of {edits}:\n{}", bad.len(), bad.iter().take(40).map(|b| b.chars().take(330).collect::<String>()).collect::<Vec<_>>().join("\n"));
     }
 }

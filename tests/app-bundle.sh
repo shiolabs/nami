@@ -251,7 +251,7 @@ projects() {
     said hello-meson "desktop .*installed by its build" "the .desktop file its build installs"
     test -s /out/hello-meson-x86_64.svg && ok "hello-meson: its icon, from its build" || bad "hello-meson: its icon, from its build"
     b make-hello /tmp/p/make-hello . -o /out/make-hello-x86_64
-    said make-hello "version +5\.0\.0 +\(project.nami.yaml\)" "the version, from project.nami.yaml"
+    said make-hello "version +5\.0\.0 +\(project.nami\)" "the version, from project.nami"
     # A release tarball, made with Ubuntu'"'"'s gcc: bundled as it is, and unpacked as a folder.
     sh /tmp/p/prebuilt-hello/build-on-ubuntu.sh /tmp
     b prebuilt-hello /tmp /tmp/prebuilt-hello-1.2.3-linux-x86_64.tar.gz -o /out/prebuilt-hello-x86_64
@@ -364,7 +364,7 @@ langs() {
     s=$(du -m /out/zig-hello-x86_64 | cut -f1); [ "$s" -lt 20 ] && ok "zig-hello: not the compiler along with it ($s MiB)" || bad "zig-hello: $s MiB, the compiler along with it"
     # nami run in a Zig project: zig is both a tool and an input to the build
     # environment, and its setup hook (readonly flags) is sourced once.
-    printf "packages: [zig@0.15]\ndevelop: true\n" >/tmp/p/zig-hello/project.nami
+    printf "from nixpkgs import zig\n\nproject zig-hello {\n\tpackages {\n\t\tzig 0.15\n\t}\n\tdevelop true\n}\n" >/tmp/p/zig-hello/project.nami
     if out=$(cd /tmp/p/zig-hello && nami run -- zig version 2>&1) && echo "$out" | grep -q "^0\.15"; then ok "zig-hello: nami run -- zig version: $out"; else bad "zig-hello: nami run"; echo "$out" | tail -5 | sed "s/^/       /"; fi
     b flutter-hello
     said flutter-hello "runner +flutter_hello" "its runner"

@@ -1,0 +1,6 @@
+// PAM: the password check the screen lock and others use as you.
+package linux-pam {
+	setuid {
+		bin/unix_chkpwd
+	}
+}

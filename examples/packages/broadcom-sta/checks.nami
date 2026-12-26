@@ -1,0 +1,10 @@
+// How to tell broadcom-sta works, on a computer nami made (tests/usb.sh runs these).
+test "Broadcom Wi-Fi: wl, built for the kernel that runs" {
+	command `[ "$(modinfo -F vermagic wl | cut -d" " -f1)" = "$(uname -r)" ] && echo fits`
+	expect "^fits$"
+}
+
+test "Broadcom Wi-Fi: Linux's own drivers are kept away" {
+	command "modprobe -c | grep -cE '^blacklist (b43|bcma|brcmsmac)$' | sed 's/^/N=/'"
+	expect "N=3"
+}

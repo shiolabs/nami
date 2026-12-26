@@ -30,7 +30,7 @@ pub const CODES: &[(Code, &str)] = &[
     (Code::InvalidFile, "A nami file has an error in it."),
     (Code::NeedsAdmin, "It changes the computer for everyone: an administrator's password is needed."),
     (Code::NeedsInput, "It would ask a question and nobody can answer: pass the answer as a flag (--yes, --password-stdin)."),
-    (Code::NeedsPerson, "An agent may not do it without a person (agents.nami.yaml): nothing was changed. Propose it, or ask the person."),
+    (Code::NeedsPerson, "An agent may not do it without a person (agents.nami): nothing was changed. Propose it, or ask the person."),
     (Code::Network, "No connection, or a download failed. Trying again later may work."),
     (Code::Conflict, "Something else is changing it, it changed meanwhile, or it already exists."),
     (Code::Denied, "Refused: a wrong password, or not allowed."),
@@ -132,7 +132,7 @@ pub fn reasoned(code: Code, reason: &'static str, message: impl Into<String>, hi
     anyhow::Error::new(Coded { code, message: message.into(), hint: Some(hint.into()), reason: Some(reason), data: Some(data) })
 }
 
-/// A YAML mistake in file `name`, at its line (`user.nami.yaml:3: ...`), with what to do.
+/// A YAML mistake in file `name`, at its line (`user.nami:3: ...`), with what to do.
 pub fn yaml_mistake(name: &str, m: crate::yaml_text::Mistake) -> anyhow::Error {
     let at = if m.line == 0 { name.to_string() } else { format!("{name}:{}", m.line) };
     anyhow::Error::new(Coded { code: Code::InvalidFile, message: format!("{at}: {}", m.message), hint: m.hint, reason: Some("invalid_value"), data: Some(serde_json::json!({ "file": name, "line": m.line })) })
@@ -263,7 +263,7 @@ pub fn by_words(text: &str) -> Code {
 }
 
 fn file_line(text: &str) -> bool {
-    [".nami:", ".nami.yaml:", ".nami.yml:"].iter().flat_map(|e| text.match_indices(e)).any(|(at, m)| text[at + m.len()..].chars().next().is_some_and(|c| c.is_ascii_digit()))
+    [".nami:", ".nami:", ".nami.yml:"].iter().flat_map(|e| text.match_indices(e)).any(|(at, m)| text[at + m.len()..].chars().next().is_some_and(|c| c.is_ascii_digit()))
 }
 
 pub fn json_of(e: &anyhow::Error) -> serde_json::Value {
@@ -304,13 +304,13 @@ pub const REASONS: &[(&str, Code, &str)] = &[
     ("unknown_package", Code::NotFound, "A package name the catalog doesn't have. The fix uses the closest name. `choices` has the others."),
     ("ambiguous_name", Code::InvalidArgs, "A name that is more than one package. `choices` has a fix for each."),
     ("needs_approval", Code::NeedsInput, "A package from someone's repo (a community package, the AUR, a tap), or one built from a registry's code. The fix installs the commit or version shown, with --yes."),
-    ("needs_try", Code::Denied, "The plan wasn't tried, and `--tried` or the rules for agents (`try-first: true`) ask for a passing try first. Nothing was changed. The fix tries it."),
+    ("needs_try", Code::Denied, "The plan wasn't tried, and `--tried` or the rules for agents (`try-first true`) ask for a passing try first. Nothing was changed. The fix tries it."),
     ("try_failed", Code::Denied, "The plan was tried and a check failed. `failed` names the checks. Nothing was changed."),
     ("plan_changed", Code::Conflict, "The plan isn't the one with this hash any more. `changed` says what changed. The fix applies the new plan."),
-    ("not_admin", Code::NeedsAdmin, "It changes system.nami.yaml, which only an administrator changes. The fix proposes the change to one."),
-    ("agent_not_allowed", Code::NeedsPerson, "The rules for agents (agents.nami.yaml) don't allow this change without a person. The fix says what to ask the person, or the `nami propose` for system.nami.yaml."),
+    ("not_admin", Code::NeedsAdmin, "It changes system.nami, which only an administrator changes. The fix proposes the change to one."),
+    ("agent_not_allowed", Code::NeedsPerson, "The rules for agents (agents.nami) don't allow this change without a person. The fix says what to ask the person, or the `nami propose` for system.nami."),
     ("unknown_key", Code::InvalidFile, "A nami file has a key nami doesn't know. The fix renames it."),
-    ("unfree_blocked", Code::Denied, "A package that isn't free software, where the file says `unfree: false`."),
+    ("unfree_blocked", Code::Denied, "A package that isn't free software, where the file says `unfree false`."),
     ("invalid_file", Code::InvalidFile, "A nami file has problems. `problems` lists each one in the shape of `nami check --json`. `fix` is the first one's."),
     ("invalid_value", Code::InvalidFile, "A nami file has a wrong value, a value of the wrong kind, or YAML that doesn't read."),
     ("went_back", Code::Failed, "The change was made, then a service it started failed or the network went, so nami went back to the change before. `failed` names the services, `went_back_to` the change. The file is as written."),
@@ -410,7 +410,7 @@ fn fixes_by_words(reason: &str, message: &str, hint: Option<&str>, args: &[Strin
         "agent_not_allowed" => {
             // What was refused: `<agent> may not do this without a person: <what>. Nothing was changed`.
             let what = message.split("without a person: ").nth(1).unwrap_or(message).trim_end_matches(". Nothing was changed").trim_end_matches('.').to_string();
-            let system = args.iter().any(|a| a == "--system") || what.contains("system.nami.yaml") || hint.contains("nami propose");
+            let system = args.iter().any(|a| a == "--system") || what.contains("system.nami") || hint.contains("nami propose");
             // An install or removal for everyone: the proposal that asks an administrator for it.
             let (verb, op) = match args.first().map(String::as_str) {
                 Some("install") => ("install", "add"),
@@ -419,7 +419,7 @@ fn fixes_by_words(reason: &str, message: &str, hint: Option<&str>, args: &[Strin
             };
             let names: Vec<&String> = args.iter().skip(1).filter(|a| !a.starts_with('-')).collect();
             let mut fix = json!({
-                "description": if system { "Ask an administrator with `nami propose`, or ask the person to make the change" } else { "Ask the person to make the change, or to allow it in their agents.nami.yaml" },
+                "description": if system { "Ask an administrator with `nami propose`, or ask the person to make the change" } else { "Ask the person to make the change, or to allow it in their agents.nami" },
                 "ask": format!("May I {what}?"),
             });
             if system && !verb.is_empty() && !names.is_empty() {
@@ -569,8 +569,8 @@ mod tests {
 
     #[test]
     fn a_coded_error_says_its_code_through_context() {
-        let (t, h) = plain("reading /home/ada/user.nami.yaml: No such file or directory (os error 2)", None);
-        assert_eq!((t.as_str(), h), ("/home/ada/user.nami.yaml doesn't exist", None));
+        let (t, h) = plain("reading /home/ada/user.nami: No such file or directory (os error 2)", None);
+        assert_eq!((t.as_str(), h), ("/home/ada/user.nami doesn't exist", None));
         let (t, h) = plain("fetching https://ftp.gnu.org/gnu/hello/hello-2.12.1.tar.gz: https://ftp.gnu.org/gnu/hello/hello-2.12.1.tar.gz: Dns Failed: resolve dns name 'ftp.gnu.org:443': failed to lookup address information: Temporary failure in name resolution: failed to lookup address information: Temporary failure in name resolution", None);
         assert_eq!(t, "can't download hello-2.12.1.tar.gz: couldn't reach ftp.gnu.org");
         assert!(h.is_some());
@@ -594,15 +594,15 @@ mod tests {
 
     #[test]
     fn errors_without_a_code_are_read_by_what_they_are() {
-        let io = anyhow::Error::new(std::io::Error::new(std::io::ErrorKind::NotFound, "gone")).context("reading ~/user.nami.yaml");
+        let io = anyhow::Error::new(std::io::Error::new(std::io::ErrorKind::NotFound, "gone")).context("reading ~/user.nami");
         assert_eq!(classify(&io).0, Code::NotFound);
         let yaml = serde_yaml::from_str::<serde_yaml::Value>("a: [").unwrap_err();
         assert_eq!(classify(&anyhow::Error::new(yaml)).0, Code::InvalidFile);
         assert_eq!(classify(&anyhow::anyhow!("unknown package \"fooo\"; did you mean: foo")).0, Code::NotFound);
         assert_eq!(classify(&anyhow::anyhow!("Not changed: that needs an admin's password.")).0, Code::NeedsAdmin);
         assert_eq!(classify(&anyhow::anyhow!("Temporary failure in name resolution")).0, Code::Network);
-        assert_eq!(classify(&anyhow::anyhow!("user.nami.yaml: unknown key `pakages`")).0, Code::InvalidFile);
-        assert_eq!(classify(&anyhow::anyhow!("system.nami.yaml:12: true or false, not the text \"yes\"")).0, Code::InvalidFile);
+        assert_eq!(classify(&anyhow::anyhow!("user.nami: unknown key `pakages`")).0, Code::InvalidFile);
+        assert_eq!(classify(&anyhow::anyhow!("system.nami:12: true or false, not the text \"yes\"")).0, Code::InvalidFile);
         assert_eq!(classify(&anyhow::anyhow!("writing it erases it: run in a terminal to say yes, or pass --yes")).0, Code::NeedsInput);
         assert_eq!(classify(&anyhow::anyhow!("something odd")).0, Code::Failed);
     }
@@ -695,13 +695,13 @@ mod tests {
 
     #[test]
     fn needs_a_person_says_what_to_ask() {
-        let e = coded_hint(Code::NeedsPerson, "claude-code may not do this without a person: install docker. Nothing was changed", "Ask an administrator with `nami propose` (they approve it), or ask the person to make the change. The rules: /etc/nami/agents.nami.yaml.");
+        let e = coded_hint(Code::NeedsPerson, "claude-code may not do this without a person: install docker. Nothing was changed", "Ask an administrator with `nami propose` (they approve it), or ask the person to make the change. The rules: /etc/nami/agents.nami.");
         let v = json_with_args(&e, &args("install --system docker --json"));
         assert_eq!((v["error"]["code"].as_str(), v["error"]["reason"].as_str()), (Some("needs_person"), Some("agent_not_allowed")));
         assert_eq!(v["error"]["fix"]["ask"], "May I install docker?");
         assert_eq!(v["error"]["fix"]["command"], r#"nami propose '{"add":{"path":["packages"],"value":"docker"}}' --reason "<why, in a sentence>""#);
         // The person's own file: what to ask them, nothing to run.
-        let e = coded_hint(Code::NeedsPerson, "claude-code may not do this without a person: change settings (env). Nothing was changed", "Ask the person to make the change, or to allow it with `allow:` or `sources:` in ~/.config/nami/agents.nami.yaml.");
+        let e = coded_hint(Code::NeedsPerson, "claude-code may not do this without a person: change settings (env). Nothing was changed", "Ask the person to make the change, or to allow it with `allow` or `sources` in ~/.config/nami/agents.nami.");
         let v = json_with_args(&e, &args("apply --user --json"));
         assert_eq!(v["error"]["fix"]["ask"], "May I change settings (env)?");
         assert!(v["error"]["fix"].get("command").is_none());

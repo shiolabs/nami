@@ -63,7 +63,7 @@ pub fn from_source(store: &Store, index: &Index, what: &str, opts: &Options) -> 
     });
     let version = if origin.version.is_empty() { w.version.clone().unwrap_or_else(|| "0.1.0".into()) } else { origin.version.clone() };
     let dir = opts.out.clone().unwrap_or_else(|| PathBuf::from(&name));
-    let file = dir.join("package.nami.yaml");
+    let file = dir.join("package.nami");
     ensure!(!crate::oldnames::exists(&file), "{} is there already: remove it, or pass --out <dir>", crate::oldnames::find(&file).display());
 
     let mut m = Mapper::new(store, index);
@@ -93,7 +93,7 @@ pub fn from_source(store: &Store, index: &Index, what: &str, opts: &Options) -> 
         Source::Folder(path) => text += &format!("  path: {}\n", super::relative_to(path, &base).display()),
     }
     if w.kind.is_none() {
-        text += "# nami couldn't tell how it's built (no CMakeLists.txt, meson.build, configure, Makefile,\n# Cargo.toml, go.mod, pyproject.toml or package.json at its top): say how with\n# build: and install: (or build-system:)\n";
+        text += "# nami couldn't tell how it's built (no CMakeLists.txt, meson.build, configure, Makefile,\n# Cargo.toml, go.mod, pyproject.toml or package.json at its top): say how with\n# `build` and `install` (or `build-system`)\n";
     }
     let width = found.build_deps.keys().chain(found.deps.keys()).chain(found.optional.keys()).map(|a| a.len()).max().unwrap_or(0).max(12);
     let list = |key: &str, items: &BTreeMap<String, Vec<String>>| {
@@ -112,13 +112,13 @@ pub fn from_source(store: &Store, index: &Index, what: &str, opts: &Options) -> 
         text += &format!("make-flags: [{}]   # it installs to /usr/local otherwise\n", w.make_flags.join(", "));
     }
     if !found.optional.is_empty() {
-        text += "# It can also use these, if you want them (add them to deps):\n";
+        text += "# It can also use these, if you want them (add them to `requires`):\n";
         for (attr, from) in &found.optional {
             text += &format!("#   {attr:<width$}   # {}\n", from.join(", "));
         }
     }
     if !found.missing.is_empty() {
-        text += "# NOT FOUND in the catalog: add these to deps by hand if the build asks:\n";
+        text += "# NOT FOUND in the catalog: add these to `requires` by hand if the build asks:\n";
         for x in &found.missing {
             text += &format!("#   {x}\n");
         }
@@ -126,7 +126,7 @@ pub fn from_source(store: &Store, index: &Index, what: &str, opts: &Options) -> 
     for n in &w.notes {
         text += &format!("# {n}\n");
     }
-    fs::write(&file, &text)?;
+    fs::write(&file, crate::convert::text_of(&file, &text).unwrap_or(text))?;
     if let (Some(sha256), Source::Url(url)) = (&fetched, &origin.source) {
         let mut pins = crate::lock::Pins::load(&base)?;
         pins.set(url, sha256);

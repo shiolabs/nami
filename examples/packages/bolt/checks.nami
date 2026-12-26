@@ -1,0 +1,5 @@
+// How to tell bolt works, on a computer nami made (tests/usb.sh runs these).
+test "Thunderbolt: bolt answers" {
+	command "timeout 30 busctl --system get-property org.freedesktop.bolt /org/freedesktop/bolt org.freedesktop.bolt1.Manager Version"
+	expect "^u [0-9]"
+}

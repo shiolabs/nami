@@ -17,6 +17,9 @@ mod file_diff;
 // nami's strict reader of nami files (Developer mode writes out what it leaves out), and for
 // the tests its writer, as `nami config json` changes a file: what Settings writes is checked
 // with both.
+#[allow(dead_code)]
+#[path = "../../src/lang.rs"]
+mod lang;
 #[path = "../../src/yaml_text.rs"]
 #[allow(dead_code)]
 mod yaml_text;
@@ -113,7 +116,7 @@ fn asked_page() -> Option<String> {
     Some(text)
 }
 
-/// Your user.nami.yaml, read directly so the window looks right from its first frame.
+/// Your user.nami, read directly so the window looks right from its first frame.
 fn own_file() -> Value {
     let text = std::fs::read_to_string(crate::nami::user_file()).ok();
     text.and_then(|t| crate::nami::yaml(&t).ok()).and_then(|v| serde_json::to_value(v).ok()).unwrap_or(Value::Null)

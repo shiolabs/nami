@@ -1,0 +1,16 @@
+// cowsay-python (https://github.com/VaasuDevanS/cowsay-python)
+// By `nami recipe from-url https://github.com/VaasuDevanS/cowsay-python --version 6.1`: a Python app, its dependencies the catalog's Python packages.
+// Its sha256 is in nami.lock, next to this file. Check it, then: nami build ./python-cowsay
+from nixpkgs import {
+	python3Packages.setuptools
+	python3Packages.wheel
+}
+
+package cowsay-python {
+	version 6.1
+	source https://github.com/VaasuDevanS/cowsay-python/archive/refs/tags/v6.1.tar.gz
+	requires {
+		python3Packages.setuptools  // pyproject.toml: build-system
+		python3Packages.wheel  // pyproject.toml: build-system
+	}
+}

@@ -217,9 +217,9 @@ pub struct Target {
     pub file: Option<std::path::PathBuf>,
     pub pick: Option<String>,
     pub listed: Vec<Value>,
-    /// system.nami.yaml from Your Apps: the app's everyone's already, or sets up the computer.
+    /// system.nami from Your Apps: the app's everyone's already, or sets up the computer.
     pub for_system: bool,
-    /// A package folder's file your file lists, as said (`dev/go/package.nami.yaml`), when it's
+    /// A package folder's file your file lists, as said (`dev/go/package.nami`), when it's
     /// the one that lists the app.
     pub folder: Option<String>,
 }
@@ -228,7 +228,7 @@ impl Target {
     pub fn of(g: &Shell, system: bool) -> Target {
         let dir = g.file(system).and_then(|f| f.parent().map(|p| p.to_path_buf()));
         if let Some(pick) = g.own_target.clone().filter(|_| system) {
-            let file = dir.map(|d| nami::existing(d.join("../packages").join(&pick).join("package.nami.yaml")));
+            let file = dir.map(|d| nami::existing(d.join("../packages").join(&pick).join("package.nami")));
             let listed = file.as_ref().and_then(|f| nami::get(f).ok()).map(|v| packages(&v)).unwrap_or_default();
             return Target { file, pick: Some(pick), listed, for_system: false, folder: None };
         }
@@ -252,16 +252,16 @@ impl Target {
         })
     }
 
-    /// The file it's in, as said: `user.nami.yaml`, `system.nami.yaml`, `dev/go/package.nami.yaml`.
+    /// The file it's in, as said: `user.nami`, `system.nami`, `dev/go/package.nami`.
     pub fn said(&self, g: &Shell) -> String {
         match &self.folder {
             Some(f) => f.clone(),
-            None if self.file.is_some() && self.file == g.file(true) => "system.nami.yaml".into(),
-            None => "user.nami.yaml".into(),
+            None if self.file.is_some() && self.file == g.file(true) => "system.nami".into(),
+            None => "user.nami".into(),
         }
     }
 
-    /// On Apps, system.nami.yaml. On Your Apps, yours, unless it's everyone's already or sets up
+    /// On Apps, system.nami. On Your Apps, yours, unless it's everyone's already or sets up
     /// the computer.
     pub fn for_app(g: &Shell, attr: &str) -> Target {
         if g.computer_page() {
@@ -350,7 +350,7 @@ pub fn put_approved(g: &mut Shell, t: Target, attr: &str, approved: String, cx: 
 /// computer's folder before it's listed. Whether it's there.
 pub fn copy_setup(g: &mut Shell, attr: &str, cx: &mut Context<Shell>) -> bool {
     let Some(dir) = g.file(true).and_then(|f| f.parent().map(|p| p.to_path_buf())) else { return false };
-    if !g.sets_up_system(attr) || crate::nami::existing(dir.join("../packages").join(attr).join("package.nami.yaml")).exists() {
+    if !g.sets_up_system(attr) || crate::nami::existing(dir.join("../packages").join(attr).join("package.nami")).exists() {
         return true;
     }
     let out = std::process::Command::new(std::env::var_os("NAMI").unwrap_or_else(|| "nami".into())).arg("new").arg(&dir).args(["--from", attr]).output();
@@ -954,12 +954,23 @@ fn install_line(g: &Shell, f: &Found) -> (bool, bool, &'static str) {
     }
 }
 
+/// The lines an install adds to `file`: the import, and the name in `packages`; or its line in a
+/// file that's in YAML.
 pub fn file_lines(file: &str, attr: &str, version: Option<&str>) -> String {
+    if file.ends_with(".yaml") || file.ends_with(".yml") {
+        return format!("{file}\npackages:\n  - {attr}{}", version.map(|v| format!(": \"{v}\"")).unwrap_or_default());
+    }
     let entry = match version {
-        Some(v) => format!("  - {attr}: \"{v}\""),
-        None => format!("  - {attr}"),
+        Some(v) => json!({ attr: v }),
+        None => json!(attr),
     };
-    format!("{file}\npackages:\n{entry}")
+    let whole = crate::nami::in_language("user", "me", "", &serde_yaml::to_value(json!({ "packages": [entry] })).unwrap_or_default());
+    let mut out = format!("{file}\n");
+    for l in whole.lines().filter(|l| !l.starts_with("user ") && *l != "}") {
+        out += l.strip_prefix('\t').unwrap_or(l);
+        out.push('\n');
+    }
+    out.trim_end().to_string()
 }
 
 pub fn command_for(attr: &str, version: Option<&str>, for_system: bool) -> String {
@@ -1581,14 +1592,14 @@ mod tests {
         let user = "packages:\n  - ./dev  # coding\n  - nixpkgs:gimp\n";
         let dev = "packages:\n  - ./go\n";
         let go = "# Go\npackages:\n  - nixpkgs:air\n  - nixpkgs:go  # the compiler\n  - nixpkgs:gopls:\n      version: \"0.20\"\n      ~/.config/gopls.json: {}\n\nenv:\n  GOPATH: x  # mine\n";
-        std::fs::write(dir.join("user.nami.yaml"), user).unwrap();
-        std::fs::write(dir.join("dev/package.nami.yaml"), dev).unwrap();
-        std::fs::write(dir.join("dev/go/package.nami.yaml"), go).unwrap();
-        let value = crate::folders::read(&dir.join("user.nami.yaml")).unwrap();
-        let folders = crate::folders::walk(&dir.join("user.nami.yaml"), &value, &dir, &crate::folders::read);
+        std::fs::write(dir.join("user.nami"), user).unwrap();
+        std::fs::write(dir.join("dev/package.nami"), dev).unwrap();
+        std::fs::write(dir.join("dev/go/package.nami"), go).unwrap();
+        let value = crate::folders::read(&dir.join("user.nami")).unwrap();
+        let folders = crate::folders::walk(&dir.join("user.nami"), &value, &dir, &crate::folders::read);
         let switch = |attr: &str, to: &str| {
             let t = Target::in_folders(&folders, attr).expect("listed in a folder");
-            assert_eq!(t.folder.as_deref(), Some("dev/go/package.nami.yaml"));
+            assert_eq!(t.folder.as_deref(), Some("dev/go/package.nami"));
             let old = t.entry(attr).unwrap();
             let with = crate::pages::written_value(&switched(&old, to), false);
             let op = json!({ "replace": { "path": ["packages"], "value": old, "with": with } });
@@ -1647,7 +1658,7 @@ mod tests {
     #[test]
     fn install_writes_the_source_and_the_terminal_says_the_same() {
         let shell_line = |attr: &str| crate::pages::written(attr, false);
-        assert_eq!(file_lines("~/user.nami.yaml", &shell_line("gimp"), Some("3.0")), "~/user.nami.yaml\npackages:\n  - nixpkgs:gimp: \"3.0\"");
+        assert_eq!(file_lines("~/user.nami", &shell_line("gimp"), Some("3.0")), "~/user.nami\nfrom nixpkgs import gimp\n\npackages {\n\tgimp 3.0\n}");
         assert_eq!(command_for(&shell_line("gimp"), None, false), "nami install nixpkgs:gimp");
         assert_eq!(command_for(&shell_line("flathub:org.gimp.GIMP"), None, false), "nami install flathub:org.gimp.GIMP");
     }
@@ -1696,8 +1707,9 @@ mod tests {
 
     #[test]
     fn the_file_and_the_command_say_the_same() {
-        assert_eq!(file_lines("~/user.nami.yaml", "gimp", None), "~/user.nami.yaml\npackages:\n  - gimp");
-        assert_eq!(file_lines("/etc/nami/system.nami.yaml", "gimp", Some("2.10")), "/etc/nami/system.nami.yaml\npackages:\n  - gimp: \"2.10\"");
+        assert_eq!(file_lines("~/user.nami", "gimp", None), "~/user.nami\nfrom nixpkgs import gimp\n\npackages {\n\tgimp\n}");
+        assert_eq!(file_lines("~/user.nami.yaml", "gimp", Some("2.10")), "~/user.nami.yaml\npackages:\n  - gimp: \"2.10\"");
+        assert_eq!(file_lines("/etc/nami/system.nami", "gimp", Some("2.10")), "/etc/nami/system.nami\nfrom nixpkgs import gimp\n\npackages {\n\tgimp 2.10\n}");
         assert_eq!(command_for("gimp", None, false), "nami install gimp");
         assert_eq!(command_for("gimp", Some("2.10"), true), "nami install --system gimp@2.10");
     }

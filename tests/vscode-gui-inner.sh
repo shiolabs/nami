@@ -6,14 +6,26 @@ set -eu
 . /etc/profile.d/nami.sh
 nami update --from /i.xz --unsigned >/dev/null
 cat > /tmp/user.nami <<EOF
-caches:
-  - url: file:///cache/c
-    key: $(cat /cache/test.public)
-packages:
-  /ex/vscode:
-  - xvfb-run
-  - imagemagick
-  - xdotool
+from nixpkgs import {
+	xvfb-run
+	imagemagick
+	xdotool
+}
+
+user root {
+	caches [
+		{
+			url "file:///cache/c"
+			key "$(cat /cache/test.public)"
+		}
+	]
+	packages {
+		/ex/vscode
+		xvfb-run
+		imagemagick
+		xdotool
+	}
+}
 EOF
 nami apply /tmp/user.nami 2>&1 | grep -E "downloading|^\+|generation|error"
 nami doctor | grep -E "Graphics|apps with windows"

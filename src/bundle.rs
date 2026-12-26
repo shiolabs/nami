@@ -39,14 +39,14 @@ pub struct Options {
     pub update_url: Option<String>,
     pub publish_dir: Option<PathBuf>,
     pub previous: Option<String>,
-    /// Shown with the key that signs it; else project.nami.yaml's `bundle: developer:`.
+    /// Shown with the key that signs it; else project.nami's `bundle: developer:`.
     pub developer: Option<String>,
-    /// Else project.nami.yaml's `bundle: sandbox:` (src/bundle_sandbox.rs).
+    /// Else project.nami's `bundle: sandbox:` (src/bundle_sandbox.rs).
     pub sandbox: Option<format::Sandbox>,
     pub arch: String,
 }
 
-/// project.nami.yaml's `bundle: developer:` and `bundle: sandbox:`; the rest of `bundle:` is
+/// project.nami's `bundle: developer:` and `bundle: sandbox:`; the rest of `bundle:` is
 /// bundle_project.rs's.
 fn developer_and_sandbox(what: &str) -> Result<(Option<String>, Option<format::Sandbox>)> {
     let dir = Path::new(what);
@@ -56,7 +56,7 @@ fn developer_and_sandbox(what: &str) -> Result<(Option<String>, Option<format::S
     let developer = match b.get("developer") {
         None | Some(serde_yaml::Value::Null) => None,
         Some(serde_yaml::Value::String(d)) if !d.trim().is_empty() => Some(d.trim().to_string()),
-        Some(_) => bail!("{what}: bundle: developer: your name, as people know you (`developer: Ada Lovelace`)"),
+        Some(_) => bail!("{what}: bundle: `developer` is your name, as people know you (`developer \"Ada Lovelace\"`)"),
     };
     let sandbox = match b.get("sandbox") {
         Some(v) => crate::bundle_sandbox::from_value(&serde_json::to_value(v)?, &what).map_err(|e| anyhow::anyhow!(e))?,

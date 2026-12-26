@@ -1,0 +1,23 @@
+// Git. Its config file is kept in your setup, in home/ next to your
+// user.nami, and linked back: once git writes it, or now with
+//
+//   nami home adopt ~/.config/git/config
+//
+// `nami import` writes Home Manager's programs.git there too, and its ignores
+// to home/.config/git/ignore.
+from nixpkgs import git
+
+package git {
+	extends git
+	// Where git reads its files, for nami to keep them and `nami import`.
+	settings-files {
+		config {
+			path "~/.config/git/config"
+			format "gitconfig"
+		}
+		ignore {
+			path "~/.config/git/ignore"
+			format "lines"
+		}
+	}
+}

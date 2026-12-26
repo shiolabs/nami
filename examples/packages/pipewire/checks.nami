@@ -1,0 +1,20 @@
+// How to tell pipewire works, on a computer nami made (tests/usb.sh runs these).
+test "pipewire: ALSA's default is PipeWire" {
+	command "aplay -L | grep -A1 -x default | tail -1"
+	expect "PipeWire"
+}
+
+test "in the desktop: pipewire: ALSA programs play through it" {
+	command "timeout 10 aplay -q -D pipewire -f cd -d 1 /dev/zero; echo played=$?"
+	expect "^played=0$"
+}
+
+test "pipewire: laptops' sound described (ALSA's UCM), as PipeWire reads it: their microphones found" {
+	command "a=$(ldd /run/current-system/sw/lib/spa-0.2/alsa/libspa-alsa.so | grep -o '/nix/store/[^/]*-alsa-lib-[^/]*'); ls $a/share/alsa/ucm2/conf.d | grep -cxE 'sof-hda-dsp|sof-soundwire|HDA-Intel|acp-pdm-mach' | sed 's/^/N=/'"
+	expect "^N=4$"
+}
+
+test "pipewire: the Framework Laptop 13 (Ryzen AI 300)'s unwired microphone left out" {
+	command "udevadm verify /etc/udev/rules.d/60-nami-framework-microphone.rules >/dev/null && grep -c 'acp_asoc_acp70.*Laptop 13 (AMD Ryzen AI 300 Series).*driver_override' /etc/udev/rules.d/60-nami-framework-microphone.rules | sed 's/^/N=/'"
+	expect "^N=1$"
+}

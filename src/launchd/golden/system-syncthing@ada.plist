@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Made by nami from /etc/nami/system.nami.yaml (services.syncthing@ada); changes here are replaced on the next apply. -->
+<!-- Made by nami from /etc/nami/system.nami (services.syncthing@ada); changes here are replaced on the next apply. -->
 <!-- Syncthing - Open Source Continuous File Synchronization for ada -->
 <plist version="1.0">
 <dict>

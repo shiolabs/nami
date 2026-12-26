@@ -7,7 +7,7 @@
 //! made in nami's cache, the checks run against them, and the scratch place goes. The profile,
 //! the home, the services and history stay as they were.
 //!
-//! The checks: each new or changed package's `checks.nami.yaml`, its program starting
+//! The checks: each new or changed package's `checks.nami`, its program starting
 //! (`--version`, then `--help`) without a missing library, each new unit file passing
 //! `systemd-analyze verify`, and each file written parsing in its format. What can't be tried
 //! without touching the computer (starting services, /etc, groups, Flathub's apps) is listed
@@ -89,7 +89,7 @@ pub struct Tried {
 pub enum Want {
     /// A program of the package starts.
     Program { package: String, program: String, path: String },
-    /// A check from the package's checks.nami.yaml.
+    /// A check from the package's checks.nami.
     Package { package: String, name: String, run: String, expect: String },
     /// A unit file passes `systemd-analyze verify`.
     Unit { unit: String, file: PathBuf, user: bool },
@@ -101,7 +101,7 @@ pub enum Want {
 const CHECK_TIME: Duration = Duration::from_secs(120);
 const START_TIME: Duration = Duration::from_secs(30);
 
-/// A checks.nami.yaml's checks: name, run, expect.
+/// A checks.nami's checks: name, run, expect.
 pub fn checks_of(text: &str) -> Result<Vec<(String, String, String)>, String> {
     let v: serde_yaml::Value = crate::yaml_text::from_str(text).map_err(|e| format!("{e:#}"))?;
     let Some(m) = v.as_mapping() else { return Ok(Vec::new()) };
@@ -235,11 +235,11 @@ pub fn not_tried_of(plan: &Plan) -> Vec<NotTried> {
     out
 }
 
-/// The checks of a package the plan adds or changes, from its checks.nami.yaml: in its folder
+/// The checks of a package the plan adds or changes, from its checks.nami: in its folder
 /// here, in its community repo as fetched, or nami's own for a catalog name.
 pub fn package_checks(entry: &str, base: &Path) -> Result<Vec<Want>, NotTried> {
     let read = |dir: &Path| -> Option<(String, String)> {
-        let checks = std::fs::read_to_string(crate::oldnames::find_in(dir, "checks.nami.yaml")).ok()?;
+        let checks = std::fs::read_to_string(crate::oldnames::find_in(dir, "checks.nami")).ok()?;
         let package = std::fs::read_to_string(crate::oldnames::find_in(dir, crate::build::RECIPE_FILE)).unwrap_or_default();
         Some((checks, package))
     };
@@ -261,7 +261,7 @@ pub fn package_checks(entry: &str, base: &Path) -> Result<Vec<Want>, NotTried> {
     if sets_up(&package) {
         return Err(NotTried { what: format!("{entry}'s checks"), why: "its package sets up the computer (services, files, groups), so its checks need a computer it has set up".into() });
     }
-    let list = checks_of(&checks).map_err(|e| NotTried { what: format!("{entry}'s checks"), why: format!("its checks.nami.yaml doesn't read: {e}") })?;
+    let list = checks_of(&checks).map_err(|e| NotTried { what: format!("{entry}'s checks"), why: format!("its checks.nami doesn't read: {e}") })?;
     // Named by the folder that has them, when a folder sets up the catalog's program.
     let label = crate::config::folder_of(entry).filter(|_| crate::config::is_plain_entry(entry)).map_or_else(|| entry.to_string(), |(path, _)| path);
     Ok(list.into_iter().map(|(name, run, expect)| Want::Package { package: label.clone(), name, run, expect }).collect())
@@ -664,7 +664,7 @@ pub fn require(dir: &Path, plan: &Plan, gate: &Gate) -> Result<Tried> {
                 Gate::Flag => "--tried asks for a passing try".to_string(),
                 Gate::TryFirst { agent, rules, .. } => {
                     let file = rules.as_ref().map_or_else(|| crate::agents::person_file().display().to_string(), |f| f.display().to_string());
-                    format!("{agent}'s rules ask for one (try-first: true in {file})")
+                    format!("{agent}'s rules ask for one (try-first true in {file})")
                 }
             };
             let command = format!("nami apply{sys} --try --plan-hash {}", plan.hash);
@@ -704,7 +704,7 @@ mod tests {
 
     fn a_plan() -> Plan {
         Plan {
-            file: "/home/ada/.config/nami/user.nami.yaml".into(),
+            file: "/home/ada/.config/nami/user.nami".into(),
             scope: "user".into(),
             packages: Packages {
                 add: vec![
@@ -717,8 +717,8 @@ mod tests {
             services: vec!["start web.service".into(), "(services won't start or stop here: no running systemd)".into()],
             files: vec!["write /etc/caddy/Caddyfile".into()],
             effects: vec![
-                Planned { file: "user.nami.yaml".into(), package: Some("docker".into()), text: "group docker created".into(), effect: crate::effects::Effect::Group { name: "docker".into(), members: String::new() } },
-                Planned { file: "user.nami.yaml".into(), package: None, text: "shell init (zsh): x".into(), effect: crate::effects::Effect::Shell { shells: vec!["zsh".into()], lines: Default::default() } },
+                Planned { file: "user.nami".into(), package: Some("docker".into()), text: "group docker created".into(), effect: crate::effects::Effect::Group { name: "docker".into(), members: String::new() } },
+                Planned { file: "user.nami".into(), package: None, text: "shell init (zsh): x".into(), effect: crate::effects::Effect::Shell { shells: vec!["zsh".into()], lines: Default::default() } },
             ],
             ..Default::default()
         }
@@ -775,22 +775,22 @@ mod tests {
         let d = std::env::temp_dir().join(format!("nami-try-checks-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("packages/hi")).unwrap();
-        std::fs::write(d.join("packages/hi/package.nami.yaml"), "extends: hello\n").unwrap();
-        std::fs::write(d.join("packages/hi/checks.nami.yaml"), "format: 1\n\"says hello\":\n  run: hello\n  expect: ^Hello\n").unwrap();
+        std::fs::write(d.join("packages/hi/package.nami"), "extends: hello\n").unwrap();
+        std::fs::write(d.join("packages/hi/checks.nami"), "format: 1\n\"says hello\":\n  run: hello\n  expect: ^Hello\n").unwrap();
         let w = package_checks("./packages/hi", &d).unwrap();
         assert_eq!(w, vec![Want::Package { package: "./packages/hi".into(), name: "says hello".into(), run: "hello".into(), expect: "^Hello".into() }]);
         // Listed by its folder, it's the catalog's hello: the folder's checks, by the folder's name.
-        crate::config::merged("packages:\n  - ./packages/hi\n", "user.nami.yaml", &d).unwrap();
+        crate::config::merged("packages:\n  - ./packages/hi\n", "user.nami", &d).unwrap();
         assert_eq!(package_checks("hello", &d).unwrap(), vec![Want::Package { package: "./packages/hi".into(), name: "says hello".into(), run: "hello".into(), expect: "^Hello".into() }]);
         // One that sets up the computer: its checks need that computer.
         std::fs::create_dir_all(d.join("packages/web")).unwrap();
-        std::fs::write(d.join("packages/web/package.nami.yaml"), "extends: caddy\nservices:\n  - caddy:\n      run: caddy run\n").unwrap();
-        std::fs::write(d.join("packages/web/checks.nami.yaml"), "up:\n  run: curl localhost\n  expect: ok\n").unwrap();
+        std::fs::write(d.join("packages/web/package.nami"), "extends: caddy\nservices:\n  - caddy:\n      run: caddy run\n").unwrap();
+        std::fs::write(d.join("packages/web/checks.nami"), "up:\n  run: curl localhost\n  expect: ok\n").unwrap();
         let n = package_checks("./packages/web", &d).unwrap_err();
         assert!(n.why.contains("sets up the computer"), "{n:?}");
         // No checks file: none.
         assert!(package_checks("./packages/none", &d).unwrap().is_empty());
-        std::fs::write(d.join("packages/hi/checks.nami.yaml"), "broken:\n  run: x\n").unwrap();
+        std::fs::write(d.join("packages/hi/checks.nami"), "broken:\n  run: x\n").unwrap();
         assert!(package_checks("./packages/hi", &d).unwrap_err().why.contains("needs run: and expect:"));
         // nami's own: the printing checks need a computer it has set up.
         assert!(package_checks("cups", &d).is_err());
@@ -847,9 +847,9 @@ mod tests {
         let d = std::env::temp_dir().join(format!("nami-try-first-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         let plan = a_plan();
-        let gate = Gate::TryFirst { agent: "claude-code".into(), rules: Some("/home/ada/.config/nami/agents.nami.yaml".into()), editing: false };
+        let gate = Gate::TryFirst { agent: "claude-code".into(), rules: Some("/home/ada/.config/nami/agents.nami".into()), editing: false };
         let e = require(&d, &plan, &gate).unwrap_err();
-        assert!(e.to_string().contains("claude-code's rules ask for one (try-first: true in /home/ada/.config/nami/agents.nami.yaml)"), "{e}");
+        assert!(e.to_string().contains("claude-code's rules ask for one (try-first true in /home/ada/.config/nami/agents.nami)"), "{e}");
         // An install's edit is put back: the fix is to make it with nami config, then plan.
         let gate = Gate::TryFirst { agent: "claude-code".into(), rules: None, editing: true };
         let v = errors::json_of(&require(&d, &plan, &gate).unwrap_err());

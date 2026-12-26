@@ -1,0 +1,11 @@
+// How to tell secure-boot works, on a computer nami made (tests/usb.sh runs these).
+// (Its folder can be root's only too: then nobody else gets as far as the key.)
+test "Secure Boot: the computer's own key, root's only" {
+	command "stat -c '%n %a' /nix/var/nami/os/secure-boot/key.pem 2>&1"
+	expect "key.pem 600|key.pem.*Permission denied"
+}
+
+test "Secure Boot: mokutil says what it is" {
+	command "mokutil --sb-state 2>&1"
+	expect "Secure ?Boot"
+}

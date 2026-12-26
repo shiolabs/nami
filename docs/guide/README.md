@@ -10,7 +10,7 @@ How to use nami, on Linux or a Mac. The same pages are at
 
 ## Your setup
 
-- [user.nami.yaml](user-nami.md)
+- [user.nami](user-nami.md)
 - [Changes and undo](changes.md)
 - [Your exact setup, later](keep.md)
 - [Sync](sync.md)
@@ -32,7 +32,7 @@ How to use nami, on Linux or a Mac. The same pages are at
 
 - [The nami app](nami-app.md)
 - [Agents](agents.md)
-- [system.nami.yaml](system-nami.md)
+- [system.nami](system-nami.md)
 - [Your editor](editor.md)
 - [Scripts and agents](scripts-and-agents.md)
 - [Troubleshooting](troubleshooting.md)

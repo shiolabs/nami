@@ -1,0 +1,9 @@
+// sudo: acts as root for whoever runs it (admins, per /etc/sudoers).
+package sudo {
+	setuid {
+		bin/sudo
+	}
+	authentication {
+		sudo "su"
+	}
+}

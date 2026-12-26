@@ -17,29 +17,61 @@ as_alice() { su - alice -c "$1"; }
 as_alice 'printf "[user]\n\tname = Old Me\n" > ~/.gitconfig'
 as_alice 'mkdir -p ~/dotfiles/nvim/lua && echo "vim.o.number = true" > ~/dotfiles/nvim/init.lua && echo "-- plugins" > ~/dotfiles/nvim/lua/plugins.lua'
 as_alice 'cat > ~/user.nami' <<'EOF'
-packages: [git, jq, python3]
-env:
-  EDITOR: nvim
-  PAGER: less -R
-aliases:
-  ll: ls -la
-  gs: git status
-files:
-  ~/.gitconfig:
-    user: { name: Alice, email: alice@example.org }
-    alias: { co: checkout, lg: "log --oneline --graph" }
-    remote:
-      origin: { url: "git@example.org:alice/dotfiles.git" }
-  ~/.config/starship.toml:
-    add_newline: false
-    character: { success_symbol: "[➜](bold green)" }
-  ~/.config/Code/User/settings.json:
-    editor.fontSize: 14
-    files.autoSave: afterDelay
-  ~/.vimrc: |
-    set number
-    syntax on
-  ~/.config/nvim: { source: ./dotfiles/nvim }
+from nixpkgs import {
+	git
+	jq
+	python3
+}
+
+user alice {
+	packages {
+		git
+		jq
+		python3
+	}
+	environment {
+		EDITOR "nvim"
+		PAGER "less -R"
+	}
+	aliases {
+		ll "ls -la"
+		gs "git status"
+	}
+	files {
+		~/.gitconfig {
+			user {
+				name "Alice"
+				email "alice@example.org"
+			}
+			alias {
+				co "checkout"
+				lg "log --oneline --graph"
+			}
+			remote {
+				origin {
+					url "git@example.org:alice/dotfiles.git"
+				}
+			}
+		}
+		~/.config/starship.toml {
+			add_newline false
+			character {
+				success_symbol "[➜](bold green)"
+			}
+		}
+		~/.config/Code/User/settings.json {
+			editor.fontSize 14
+			files.autoSave "afterDelay"
+		}
+		~/.vimrc `
+			set number
+			syntax on
+			`
+		~/.config/nvim {
+			source "./dotfiles/nvim"
+		}
+	}
+}
 EOF
 
 echo "== apply"
@@ -60,7 +92,7 @@ check "env for the graphical session" "as_alice 'cat ~/.config/environment.d/60-
 check "fish config" "as_alice 'cat ~/.config/fish/conf.d/nami-home.fish' | grep 'alias gs'"
 
 echo "== change it"
-as_alice "sed -i 's/alice@example.org/alice@nami.dev/; /.vimrc: |/,/syntax on/d' ~/user.nami"
+as_alice "sed -i 's/alice@example.org/alice@nami.dev/; /.vimrc \`/,/^\t\t\t\`\$/d' ~/user.nami"
 check "apply the change" "as_alice 'nami apply ~/user.nami'"
 cp /tmp/out /tmp/apply.out
 grep -E '~/' /tmp/apply.out | sed 's/^/       /'
@@ -75,13 +107,13 @@ check "old email back" "as_alice 'git config --global user.email' | grep -x alic
 check ".vimrc back" "as_alice 'grep -x \"syntax on\" ~/.vimrc'"
 
 echo "== stop managing the gitconfig"
-as_alice "nami rollback 2 >/dev/null 2>&1; sed -i '/.gitconfig:/,/url:/d' ~/user.nami"
+as_alice "nami rollback 2 >/dev/null 2>&1; sed -i '/.gitconfig {/,/^\t\t}/d' ~/user.nami"
 check "apply without it" "as_alice 'nami apply ~/user.nami'"
 check "her original gitconfig is restored" "as_alice 'git config --global user.name' | grep -x 'Old Me'"
 check "no backup left behind" "as_alice '! test -e ~/.gitconfig.nami-backup'"
 
 echo "== a user.nami without files: unlinks everything"
-as_alice 'mkdir -p ~/bare && printf "packages: [git]\n" > ~/bare/user.nami'
+as_alice 'mkdir -p ~/bare && printf "from nixpkgs import git\n\nuser alice {\n\tpackages {\n\t\tgit\n\t}\n}\n" > ~/bare/user.nami'
 check "apply" "as_alice 'nami apply ~/bare/user.nami'"
 check "managed files are gone" "as_alice '! test -e ~/.config/starship.toml && ! test -e ~/.config/nvim'"
 check "her own files stay" "as_alice 'test -d ~/dotfiles/nvim && grep Old ~/.gitconfig'"
@@ -89,7 +121,7 @@ check "the ~/.bashrc line is removed again" "as_alice '! grep -q nami/env.sh ~/.
 
 echo "== mutable: apps may edit their own settings"
 S='~/.config/Code/User/settings.json'
-write_m() { as_alice "mkdir -p ~/m && printf 'packages: [jq]\nfiles:\n  ~/.config/Code/User/settings.json:\n    mutable: true\n    content: { editor.fontSize: $1 }\n' > ~/m/user.nami"; }
+write_m() { as_alice "mkdir -p ~/m && printf 'from nixpkgs import jq\n\nuser alice {\n\tpackages {\n\t\tjq\n\t}\n\tfiles {\n\t\t~/.config/Code/User/settings.json {\n\t\t\tmutable true\n\t\t\tcontent {\n\t\t\t\teditor.fontSize $1\n\t\t\t}\n\t\t}\n\t}\n}\n' > ~/m/user.nami"; }
 app_edits() { as_alice "jq '. + {\"workbench.colorTheme\": \"Dark\"}' $S > /tmp/s.json && cat /tmp/s.json > $S"; }
 write_m 14
 check "apply" "as_alice 'nami apply ~/m/user.nami'"
@@ -105,7 +137,7 @@ check "user.nami wins" "as_alice 'jq .\\\"editor.fontSize\\\" $S' | grep -x 16"
 check "and the app's own edit is merged in, not lost" "as_alice 'jq -r .\\\"workbench.colorTheme\\\" $S' | grep -x Dark"
 check "rollback (file untouched since) restores the old one" "as_alice 'nami rollback' && as_alice 'jq .\\\"editor.fontSize\\\" $S' | grep -x 14"
 app_edits
-as_alice "printf 'packages: [jq]\n' > ~/m/user.nami"
+as_alice "printf 'from nixpkgs import jq\n\nuser alice {\n\tpackages {\n\t\tjq\n\t}\n}\n' > ~/m/user.nami"
 check "stop managing it after an edit" "as_alice 'nami apply ~/m/user.nami'"
 cp /tmp/out /tmp/unmanage.out
 check "says it's yours now" "grep 'yours now' /tmp/unmanage.out"

@@ -1,5 +1,5 @@
 //! How a file's keys are read: old names and formats, a computer's file and a
-//! package.nami.yaml into nami's own keys, names looked up in packages/, login screens.
+//! package.nami into nami's own keys, names looked up in packages/, login screens.
 
 use super::*;
 
@@ -7,7 +7,7 @@ thread_local! {
     static SAID: std::cell::RefCell<std::collections::BTreeSet<String>> = Default::default();
     /// While `nami check` reads a file, which says notices as warnings.
     static QUIET: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// Each package folder's package.nami.yaml (as merge names it) -> the package whose
+    /// Each package folder's package.nami (as merge names it) -> the package whose
     /// programs its `setuid:` may name. None there for nami's own packages, which may name
     /// one of a package they list (other-linuxes-desktop's bin/fusermount, fuse's).
     pub(super) static SETUID_OWNER: std::cell::RefCell<std::collections::BTreeMap<String, String>> = Default::default();
@@ -224,32 +224,37 @@ pub fn unknown_key_hint(close: Option<&str>) -> String {
 }
 
 pub(super) fn is_package_nami(name: &str) -> bool {
-    Path::new(name).file_name().is_some_and(|f| crate::oldnames::is_named(f, "package.nami.yaml"))
+    Path::new(name).file_name().is_some_and(|f| crate::oldnames::is_named(f, "package.nami"))
 }
 
-/// What's not for a computer's file or a package.nami.yaml: old format keys, a package's keys
+/// What's not for a computer's file or a package.nami: old format keys, a package's keys
 /// in a computer's file, and `desktop:` in a package, since listing a login screen makes one.
 pub(super) fn check_keys(own: &Value, name: &str, scope: Scope) -> anyhow::Result<()> {
     if scope == Scope::User {
         return Ok(());
     }
     let Some(m) = own.as_mapping() else { return Ok(()) };
+    anyhow::ensure!(!m.contains_key("distribution"), "{name}: `distribution` comes with a package that says so, `provides distribution` in its package.nami");
     for (k, now) in FORMER_KEYS {
+        // (A computer's own file picks one by its package: provides.rs.)
+        if *k == "kernel" && !is_package_nami(name) {
+            continue;
+        }
         anyhow::ensure!(!m.contains_key(*k), "{name}: {k}: is {now}");
     }
     if is_package_nami(name) {
         anyhow::ensure!(
             !m.contains_key("desktop"),
-            "{name}: desktop: a package that lists a login screen (gdm, namios-greeter) is a desktop by itself; which desktops a computer has is its system.nami.yaml's desktop:"
+            "{name}: desktop: a package that lists a login screen (gdm, namios-greeter) is a desktop by itself; which desktops a computer has is `desktop` in its system.nami"
         );
     } else if let Some(k) = PACKAGE_KEYS.iter().find(|k| m.contains_key(**k)) {
-        anyhow::bail!("{name}: {k}: is a package's, for the parts of Linux many packages add to: put it in a package.nami.yaml of your own (packages/<name>/package.nami.yaml) and list that");
+        anyhow::bail!("{name}: {k}: is a package's, for the parts of Linux many packages add to: put it in a package.nami of your own (packages/<name>/package.nami) and list that");
     }
     Ok(())
 }
 
-/// A computer's file or a package.nami.yaml in nami's own keys ([`COMPUTER_KEYS`]). A package
-/// also brings its checks.nami.yaml, and one that lists a login screen is a desktop.
+/// A computer's file or a package.nami in nami's own keys ([`COMPUTER_KEYS`]). A package
+/// also brings its checks.nami, and one that lists a login screen is a desktop.
 pub(super) fn read_keys(mut own: Value, name: &str, base: &Path, scope: Scope) -> anyhow::Result<Value> {
     if scope == Scope::User {
         return Ok(own);
@@ -257,6 +262,10 @@ pub(super) fn read_keys(mut own: Value, name: &str, base: &Path, scope: Scope) -
     let package = is_package_nami(name);
     let Some(m) = own.as_mapping_mut() else { return Ok(own) };
     let mut put = serde_yaml::Mapping::new();
+    // (The package it names says which kernel: provides.rs. Here the file's alone, without it.)
+    if !package {
+        m.remove("kernel");
+    }
     if let Some(v) = m.remove("env") {
         put.insert("environment".into(), v);
     }
@@ -290,6 +299,12 @@ pub(super) fn read_keys(mut own: Value, name: &str, base: &Path, scope: Scope) -
         let paths: Vec<String> = serde_yaml::from_value(v).map_err(|_| anyhow::anyhow!("{name}: setuid: a list of paths in the packages, like bin/sudo"))?;
         let owner = SETUID_OWNER.with(|o| o.borrow().get(name).cloned());
         put.insert("wrappers".into(), Value::Sequence(paths.iter().map(|p| Value::from(setuid_wrapper(owner.as_deref(), p))).collect()));
+    }
+    if let Some(v) = m.remove("provides") {
+        super::provides::check(&v, name)?;
+        if let Some(set) = v.get("kernel").and_then(|k| k.get("package-set")) {
+            put.insert("kernel".into(), set.clone());
+        }
     }
     // Only nami doctor and nami check use it.
     if let Some(v) = m.remove("hardware") {
@@ -325,7 +340,7 @@ pub(super) fn read_keys(mut own: Value, name: &str, base: &Path, scope: Scope) -
                         }
                     }
                     if let Some(extra) = v.as_mapping().and_then(|o| o.keys().filter_map(Value::as_str).find(|x| !["script", "tools"].contains(x))) {
-                        anyhow::bail!("{name}: files: {path}: {extra}: a file made by a script has script: and tools:");
+                        anyhow::bail!("{name}: files: {path}: {extra}: a file made by a script has `script` and `tools`");
                     }
                     built.insert(k, script.clone());
                 } else {
@@ -341,14 +356,14 @@ pub(super) fn read_keys(mut own: Value, name: &str, base: &Path, scope: Scope) -
                 put.insert("build-tools".into(), Value::Sequence(tools));
             }
         }
-        let found = crate::oldnames::find_in(base, "checks.nami.yaml");
+        let found = crate::oldnames::find_in(base, "checks.nami");
         if let Ok(text) = std::fs::read_to_string(&found) {
             let file = found.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
             let checks = match name.rsplit_once('/') {
                 Some((dir, _)) => format!("{dir}/{file}"),
                 None => file,
             };
-            let mut value: Value = serde_yaml::from_str(&text).map_err(|e| anyhow::anyhow!("{checks}: {e}"))?;
+            let mut value: Value = crate::lang::read(&text).map_err(|e| anyhow::anyhow!("{checks}: {e}"))?;
             // Its keys are checks' names: a number `format:` is its format, a check called format is a map.
             if let Some(m) = value.as_mapping_mut().filter(|m| m.get("format").is_some_and(Value::is_number)) {
                 format_is_known(&m.remove("format").unwrap_or_default(), &checks)?;
@@ -357,11 +372,12 @@ pub(super) fn read_keys(mut own: Value, name: &str, base: &Path, scope: Scope) -
                 put.insert("checks".into(), value);
             }
         }
-        // A package that lists a login screen is a desktop, its session on the login screen,
-        // unless it lists a desktop too (with_login_screen).
+        // Someone's own package that lists a login screen is a desktop, its session on the login
+        // screen, unless it lists a desktop too (with_login_screen): the way before `provides:`,
+        // which nami's own say.
         if lists_login_screen(m) || LISTED_UNUSED.with(|l| l.borrow().contains(name)) {
             let me = base.canonicalize().ok().and_then(|d| d.file_name().map(|f| f.to_string_lossy().into_owned()));
-            if let Some(me) = me {
+            if let Some(me) = me.filter(|me| !crate::new::is_package(me)) {
                 put.insert("desktop".into(), Value::Sequence(vec![Value::from(me)]));
             }
         }
@@ -381,6 +397,7 @@ pub(super) fn complete(value: Value, name: &str, mine: &Value) -> anyhow::Result
 
 /// A `packages:` entry's name: a folder's own name (../gdm is gdm), or the catalog name without a version.
 pub fn entry_name(entry: &str) -> &str {
+    let entry = entry.strip_prefix(OWN_PREFIX).or_else(|| entry.strip_prefix(CATALOG_PREFIX)).unwrap_or(entry);
     if crate::build::Builder::is_recipe(entry) {
         entry.trim_end_matches('/').rsplit('/').next().unwrap_or(entry)
     } else {
@@ -471,7 +488,7 @@ pub(super) fn inside(mut value: Value, mine: &Value, name: &str) -> anyhow::Resu
         }
         Scope::User => {
             if let Some(k) = COMPUTER_KEYS.iter().find(|k| m.contains_key(**k)) {
-                anyhow::bail!("{name}: {k}: is the computer's, in system.nami.yaml");
+                anyhow::bail!("{name}: {k}: is the computer's, in system.nami");
             }
             // namiOS's desktop reads it from the file itself.
             m.remove("namios");
@@ -485,7 +502,7 @@ pub(super) fn inside(mut value: Value, mine: &Value, name: &str) -> anyhow::Resu
                 let mut mine = serde_yaml::Mapping::new();
                 for (path, v) in files.as_mapping().cloned().unwrap_or_default() {
                     let p = path.as_str().unwrap_or_default();
-                    let rel = p.strip_prefix("~/").ok_or_else(|| anyhow::anyhow!("{name}: files: {p}: a person's files are in their home, ~/...; the computer's are in system.nami.yaml"))?;
+                    let rel = p.strip_prefix("~/").ok_or_else(|| anyhow::anyhow!("{name}: files: {p}: a person's files are in their home, ~/...; the computer's are in system.nami"))?;
                     mine.insert(rel.into(), v);
                 }
                 home.insert("files".into(), Value::Mapping(mine));
@@ -517,10 +534,11 @@ pub fn packages_dir(base: &Path) -> Option<std::path::PathBuf> {
 
 /// A bare name in `packages:` is the catalog's package, set up by the folder of its name
 /// in the nearest packages/ when there is one. Rewritten here into that folder's path, so
-/// the rest of nami sees it written so. A package.nami.yaml's own name is the catalog's program.
+/// the rest of nami sees it written so. A package.nami's own name is the catalog's program.
 /// One of nami's own packages no catalog program is called (`- sync`), with no folder of that
 /// name in a packages/ folder, is its copy in the cache ([`crate::new::built_in_package`]).
 pub(crate) fn resolve_names(value: &mut Value, base: &Path) {
+    resolve_own(value, base);
     resolve_names_with(value, base, crate::new::cache_home().as_deref());
 }
 
@@ -552,9 +570,9 @@ pub(crate) fn resolve_names_with(value: &mut Value, base: &Path, cache: Option<&
         }
         let Some(n) = p.as_str().filter(|n| is_bare_name(n)) else { continue };
         // tray's name for one of its own, like `- trayos`: the package it is now, when that's there.
-        if let Some(now) = crate::oldnames::package(n).filter(|now| crate::oldnames::is_file(&dir.join(now).join("package.nami.yaml"))) {
+        if let Some(now) = crate::oldnames::package(n).filter(|now| crate::oldnames::is_file(&dir.join(now).join("package.nami")) && !(n == "desktop" && dir.join(n).is_dir())) {
             *p = Value::String(format!("{rel}/{now}"));
-        } else if crate::oldnames::is_file(&dir.join(n).join("package.nami.yaml")) && dir.join(n) != here {
+        } else if crate::oldnames::is_file(&dir.join(n).join("package.nami")) && dir.join(n) != here {
             *p = Value::String(format!("{rel}/{n}"));
         } else if let Some(d) = built_in(n) {
             *p = d;
@@ -562,13 +580,27 @@ pub(crate) fn resolve_names_with(value: &mut Value, base: &Path, cache: Option<&
     }
 }
 
-/// A package.nami.yaml's own `packages:`: a bare name is the catalog's package, even with a
+/// A package.nami's own `packages:`: a bare name is the catalog's package, even with a
 /// folder of that name beside it; another package is named by its path (`../git`). nami's own
 /// packages (the ones it ships, copied into a computer's packages/) list each other by name:
 /// those are rewritten into the folder's path, as [`resolve_names`] does, and returned.
 /// `from_repo`: a community package, read from its repo.
 pub(crate) fn resolve_package_names(value: &mut Value, base: &Path, from_repo: bool) -> Vec<String> {
     let mut by_name = Vec::new();
+    if from_repo {
+        // (Nothing beside it is nami's: as this nami has it.)
+        for p in value.get_mut("packages").and_then(Value::as_sequence_mut).into_iter().flatten() {
+            let own = p.as_str().and_then(|n| n.strip_prefix(OWN_PREFIX)).map(|n| crate::oldnames::package(n).unwrap_or(n)).filter(|n| crate::new::is_package(n));
+            if let Some(d) = own.and_then(|n| crate::new::any_own_package(n, &crate::new::cache_home()?)) {
+                by_name.push(d.display().to_string());
+                *p = Value::String(d.display().to_string());
+            }
+        }
+    } else {
+        let had: Vec<Option<usize>> = value.get("packages").and_then(Value::as_sequence).into_iter().flatten().enumerate().map(|(i, p)| p.as_str().filter(|n| n.starts_with(OWN_PREFIX)).map(|_| i)).collect();
+        resolve_own(value, base);
+        by_name.extend(had.into_iter().flatten().filter_map(|i| value["packages"][i].as_str().filter(|p| !p.starts_with(OWN_PREFIX)).map(String::from)));
+    }
     let dir = packages_dir(base);
     let here = absolute(base);
     let ours = !from_repo && here.file_name().and_then(|f| f.to_str()).is_some_and(|f| crate::new::is_package(&crate::oldnames::package(f).map(String::from).unwrap_or_else(|| f.to_string())));
@@ -580,8 +612,8 @@ pub(crate) fn resolve_package_names(value: &mut Value, base: &Path, from_repo: b
         let (Some(dir), true) = (&dir, ours) else { continue };
         let Some(n) = p.as_str().filter(|n| is_bare_name(n)).map(String::from) else { continue };
         let now = crate::oldnames::package(&n).unwrap_or(&n).to_string();
-        if crate::new::is_package(&now) && crate::oldnames::is_file(&dir.join(&now).join("package.nami.yaml")) && dir.join(&now) != here {
-            let path = super::merge::relative_to(&dir.join(&now), &here);
+        if let Some(folder) = crate::oldnames::package_folder(dir, &n).filter(|d| crate::new::is_package(&now) && *d != here) {
+            let path = super::merge::relative_to(&folder, &here);
             by_name.push(path.clone());
             *p = Value::String(path);
         }
@@ -589,7 +621,7 @@ pub(crate) fn resolve_package_names(value: &mut Value, base: &Path, from_repo: b
     by_name
 }
 
-/// The names in a package.nami.yaml's `packages:` that are the catalog's while a folder of
+/// The names in a package.nami's `packages:` that are the catalog's while a folder of
 /// that name is beside it: `nami check` says which path names the folder.
 pub(crate) fn names_beside(text: &str, base: &Path) -> Vec<(String, String)> {
     let Ok(v) = crate::yaml_text::from_str(text) else { return Vec::new() };
@@ -598,7 +630,7 @@ pub(crate) fn names_beside(text: &str, base: &Path) -> Vec<(String, String)> {
     let mut copy = v.clone();
     let by_name = resolve_package_names(&mut copy, base, false);
     v.get("packages").and_then(Value::as_sequence).into_iter().flatten().filter_map(Value::as_str)
-        .filter(|n| is_bare_name(n) && crate::oldnames::is_file(&dir.join(n).join("package.nami.yaml")) && dir.join(n) != here)
+        .filter(|n| is_bare_name(n) && crate::oldnames::is_file(&dir.join(n).join("package.nami")) && dir.join(n) != here)
         .map(|n| (n.to_string(), super::merge::relative_to(&dir.join(n), &here)))
         .filter(|(_, path)| !by_name.contains(path))
         .collect()
@@ -607,6 +639,29 @@ pub(crate) fn names_beside(text: &str, base: &Path) -> Vec<(String, String)> {
 /// `nixpkgs:<name>`: the catalog's package alone, where a folder of that name would set up
 /// more. niri's folder is the desktop; a login screen only wants the program.
 pub const CATALOG_PREFIX: &str = "nixpkgs:";
+/// `nami:<name>`: nami's own package, wherever the file is: the one in packages/ beside it, else
+/// as this nami has it. (`from nami import base`, in someone's package.)
+pub const OWN_PREFIX: &str = "nami:";
+
+/// Where nami's own `name` is, for a file at `base`: a path to its folder.
+fn own_package(name: &str, base: &Path) -> Option<String> {
+    let name = crate::oldnames::package(name).unwrap_or(name);
+    if !crate::new::is_package(name) {
+        return None;
+    }
+    match packages_dir(base).and_then(|d| crate::oldnames::package_folder(&d, name)) {
+        Some(d) => Some(super::merge::relative_to(&d, &absolute(base))),
+        None => crate::new::any_own_package(name, &crate::new::cache_home()?).map(|d| d.display().to_string()),
+    }
+}
+
+fn resolve_own(value: &mut Value, base: &Path) {
+    for p in value.get_mut("packages").and_then(Value::as_sequence_mut).into_iter().flatten() {
+        if let Some(at) = p.as_str().and_then(|n| n.strip_prefix(OWN_PREFIX)).and_then(|n| own_package(n, base)) {
+            *p = Value::String(at);
+        }
+    }
+}
 
 pub(crate) fn is_bare_name(n: &str) -> bool {
     !n.is_empty() && !n.contains(['/', ':', '@']) && !crate::oldnames::ends_with_extension(n)
@@ -653,15 +708,39 @@ fn with_login_screen(mut value: Value, mine: &Value) -> anyhow::Result<Value> {
     if let Some(list) = value.get_mut("desktop").and_then(Value::as_sequence_mut) {
         list.retain(|d| !d.as_str().is_some_and(picks_only));
     }
-    if value.get("login-screen").is_some() {
+    let texts = |v: &Value, k: &str| -> Vec<String> { v.get(k).and_then(Value::as_sequence).into_iter().flatten().filter_map(Value::as_str).map(|p| entry_name(p).to_string()).collect() };
+    let all = texts(&value, "desktop");
+    let sessions = super::provides::sessions(all.clone(), &texts(mine, "desktop"), &texts(mine, "packages"));
+    // In the flat view, a session is of the file that lists the package providing it.
+    for (package, session) in super::provides::providers("desktop").iter().filter(|(_, s)| sessions.contains(s)) {
+        if let Some(who) = crate::flat::lister(package) {
+            let mark = crate::flat::mark();
+            let own = Value::Mapping([("desktop".into(), Value::Sequence(vec![session.as_str().into()]))].into_iter().collect());
+            crate::flat::record(&who, &own, Default::default(), None);
+            crate::flat::to_front(mark);
+        }
+    }
+    if let (Some(who), Some(m)) = (super::provides::distribution()?, value.as_mapping_mut()) {
+        m.insert("distribution".into(), who);
+    }
+    if let Some(m) = value.as_mapping_mut().filter(|_| sessions != all) {
+        m.insert("desktop".into(), sessions.into_iter().map(Value::from).collect::<Vec<_>>().into());
+    }
+    // Picked by the package's name, it's known by its service.
+    if let Some(picked) = value.get("login-screen").and_then(Value::as_str).map(String::from) {
+        if let Some(m) = value.as_mapping_mut() {
+            m.insert("login-screen".into(), super::provides::known_by("login-screen", &picked).into());
+        }
         return Ok(value);
     }
     let found = listed_login_screens(&value);
-    if let Some(&(d, p, dm)) = found.first() {
-        let tied: Vec<&str> = found.iter().filter(|f| f.0 == d).map(|f| f.2).collect();
-        anyhow::ensure!(tied.len() == 1, "two login screens are listed as near ({}): say which, login-screen: {}", tied.join(", "), tied[0]);
+    if let Some((d, p, dm)) = found.first() {
+        let d = *d;
+        let (p, dm) = (p.clone(), dm.clone());
+        let tied: Vec<&str> = found.iter().filter(|f| f.0 == d).map(|f| f.1.as_str()).collect();
+        anyhow::ensure!(tied.len() == 1, "two login screens are listed as near ({}): say which: `login-screen {}`", tied.join(", "), tied[0]);
         // In the flat view, it's the file that lists that login screen.
-        if let Some(who) = crate::flat::lister(p) {
+        if let Some(who) = crate::flat::lister(&p) {
             let mark = crate::flat::mark();
             crate::flat::record(&who, &serde_yaml::from_str(&format!("login-screen: {dm}")).unwrap_or_default(), Default::default(), None);
             crate::flat::to_front(mark);
@@ -674,12 +753,12 @@ fn with_login_screen(mut value: Value, mine: &Value) -> anyhow::Result<Value> {
 }
 
 /// The login screens a computer's packages list, as (depth, package, display manager), nearest first.
-fn listed_login_screens(value: &Value) -> Vec<(usize, &'static str, &'static str)> {
+fn listed_login_screens(value: &Value) -> Vec<(usize, String, String)> {
     let listed: Vec<&str> = value.get("packages").and_then(Value::as_sequence).into_iter().flatten().filter_map(Value::as_str).collect();
-    let mut found: Vec<(usize, &str, &str)> = LOGIN_SCREENS
-        .iter()
-        .filter(|(p, _)| listed.contains(p))
-        .map(|(p, dm)| (depth_of(p).unwrap_or(usize::MAX), *p, *dm))
+    let mut found: Vec<(usize, String, String)> = super::provides::providers("login-screen")
+        .into_iter()
+        .filter(|(p, _)| listed.iter().any(|l| entry_name(l) == p))
+        .map(|(p, dm)| (depth_of(&p).unwrap_or(usize::MAX), p, dm))
         .collect();
     found.sort();
     found
@@ -689,17 +768,18 @@ fn listed_login_screens(value: &Value) -> Vec<(usize, &'static str, &'static str
 /// own: left out with all they set up. One the file lists itself stays.
 pub(super) fn unused_login_screens(value: &Value, mine: &Value) -> Vec<String> {
     let found = listed_login_screens(value);
+    let own: Vec<&str> = mine.get("packages").and_then(Value::as_sequence).into_iter().flatten().filter_map(Value::as_str).map(entry_name).collect();
+    // (The others are left out already when it's picked by its package: provides.rs.)
     let picked = match value.get("login-screen").and_then(Value::as_str) {
-        Some(dm) => dm.to_string(),
+        Some(dm) => super::provides::known_by("login-screen", dm),
         None => match found.as_slice() {
             [] => return Vec::new(),
-            [(d, _, dm), rest @ ..] if !rest.iter().any(|r| r.0 == *d && r.2 != *dm) => dm.to_string(),
+            [(d, _, dm), rest @ ..] if !rest.iter().any(|r| r.0 == *d && r.2 != *dm) => dm.clone(),
             // Two as near: with_login_screen asks which.
             _ => return Vec::new(),
         },
     };
-    let own: Vec<&str> = mine.get("packages").and_then(Value::as_sequence).into_iter().flatten().filter_map(Value::as_str).map(entry_name).collect();
-    found.iter().filter(|(_, p, dm)| *dm != picked && !own.contains(p) && is_package_file(p)).map(|(_, p, _)| p.to_string()).collect()
+    found.iter().filter(|(_, p, dm)| *dm != picked && !own.contains(&p.as_str()) && is_package_file(p)).map(|(_, p, _)| p.to_string()).collect()
 }
 
 /// `boot: kernel-options:`, one word each. Where the system and its disk are is nami's own.
@@ -714,7 +794,7 @@ fn kernel_options(name: &str, v: &Value) -> anyhow::Result<()> {
 }
 
 /// A package folder in a person's file: its packages and their part of its setup. The
-/// computer's part comes when system.nami.yaml lists it.
+/// computer's part comes when system.nami lists it.
 pub(super) fn personal_part(mut value: Value, label: &str) -> Value {
     let Some(m) = value.as_mapping_mut() else { return value };
     let mut left: Vec<String> = Vec::new();
@@ -762,22 +842,32 @@ pub(super) fn personal_part(mut value: Value, label: &str) -> Value {
     }
     if !left.is_empty() {
         let folder = Path::new(label).parent().and_then(|p| p.file_name()).map_or_else(|| label.to_string(), |f| f.to_string_lossy().into_owned());
-        crate::say!("{folder}: {} {} the computer's, set up when system.nami.yaml lists {folder}", left.join(", "), if left.len() == 1 { "is" } else { "are" });
+        crate::say!("{folder}: {} {} the computer's, set up when system.nami lists {folder}", left.join(", "), if left.len() == 1 { "is" } else { "are" });
     }
     value
 }
 
-const LOGIN_SCREENS: &[(&str, &str)] = &[("gdm", "gdm"), ("namios-greeter", "greetd")];
+/// The login screens a package is a desktop by listing: the way before `provides: desktop:`.
+const LOGIN_SCREENS: [&str; 2] = ["gdm", "namios-greeter"];
+
+pub(super) fn is_login_screen(package: &str) -> bool {
+    LOGIN_SCREENS.contains(&package)
+}
 
 pub fn folder_desktops() -> Vec<String> {
     let names = |m: &serde_yaml::Mapping| -> Vec<String> { m.get("packages").and_then(Value::as_sequence).into_iter().flatten().filter_map(Value::as_str).map(|p| entry_name(p).to_string()).collect() };
     FOLDERS.with(|f| {
-        let screens: Vec<(String, Vec<String>)> = f.borrow().iter().filter(|(_, m)| lists_login_screen(m)).map(|(n, m)| (n.clone(), names(m))).collect();
+        let screens: Vec<(String, Vec<String>)> = f.borrow().iter().filter(|(n, m)| lists_login_screen(m) && !crate::new::is_package(n)).map(|(n, m)| (n.clone(), names(m))).collect();
         // One that lists a desktop too only picks the login screen; niri listing niri is itself.
         screens.iter().filter(|(n, listed)| !listed.iter().any(|l| l != n && screens.iter().any(|(s, _)| s == l))).map(|(n, _)| n.clone()).collect()
     })
 }
 
+/// Whether the package folder `name` here brings a login screen itself.
+pub(super) fn folder_is_whole(name: &str) -> bool {
+    FOLDERS.with(|f| f.borrow().get(name).is_some_and(lists_login_screen))
+}
+
 fn lists_login_screen(m: &serde_yaml::Mapping) -> bool {
-    m.get("packages").and_then(Value::as_sequence).into_iter().flatten().filter_map(Value::as_str).any(|p| LOGIN_SCREENS.iter().any(|(l, _)| *l == entry_name(p)))
+    m.get("packages").and_then(Value::as_sequence).into_iter().flatten().filter_map(Value::as_str).any(|p| is_login_screen(entry_name(p)))
 }

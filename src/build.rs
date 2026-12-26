@@ -1,8 +1,8 @@
-//! `nami build`: build packages from YAML recipes, the way nixpkgs does.
+//! `nami build`: build packages from their package.nami, the way nixpkgs does.
 //!
 //! A nixpkgs build is bash, `stdenv/setup` and environment variables; stdenv,
 //! its hooks and the compilers are ordinary store paths in the binary cache.
-//! So nami writes the variables from YAML and runs `genericBuild` in bubblewrap:
+//! So nami writes the variables from the file and runs `genericBuild` in bubblewrap:
 //! only the inputs' closure visible, read-only, no network, and an output path
 //! that hashes the recipe and every input.
 
@@ -49,12 +49,12 @@ use crate::store::{base_name, remove_tree, store_path, valid_store_name, Store, 
 #[cfg(test)]
 const SYSTEM: &str = crate::index::SYSTEM;
 const BUILDER_VERSION: u32 = 1;
-pub const RECIPE_FILE: &str = "package.nami.yaml";
+pub const RECIPE_FILE: &str = "package.nami";
 
 pub const RECIPE_KEYS: &[&str] = &[
     "extends", "name", "version", "prerelease", "source", "bundle", "build-system", "deps", "build-deps", "runtime-deps", "patches",
     "configure-flags", "cmake-flags", "meson-flags", "make-flags", "cargo-flags", "go-flags", "unpack", "configure", "build", "check",
-    "install", "build-env",
+    "install", "build-env", "test",
 ];
 /// Keys that make it a build of its own; without them it's nixpkgs' package, set up.
 const BUILD_KEYS: &[&str] = &["extends", "source", "bundle", "unpack", "configure", "build", "install"];
@@ -64,8 +64,9 @@ pub const FORKED_FROM: &str = "forked-from";
 
 /// How it's built (None: it's the catalog's package of its name) and its setup.
 pub fn split_package(text: &str) -> Result<(Option<serde_yaml::Mapping>, serde_yaml::Mapping)> {
+    crate::lang::ours_are(crate::new::is_package, crate::new::sets_up, crate::new::in_nixpkgs);
     let mut value: serde_yaml::Value = crate::yaml_text::from_str(text)?;
-    crate::config::modern_quietly(&mut value, "package.nami.yaml")?;
+    crate::config::modern_quietly(&mut value, "package.nami")?;
     let mut recipe = serde_yaml::Mapping::new();
     let mut setup = serde_yaml::Mapping::new();
     for (k, v) in value.as_mapping().cloned().unwrap_or_default() {
@@ -82,12 +83,13 @@ pub fn split_package(text: &str) -> Result<(Option<serde_yaml::Mapping>, serde_y
     // version, `extends: syncthing@2.1`) for the setup to go with, as a package of that name.
     let changes = recipe.keys().filter_map(|k| k.as_str()).any(|k| BUILD_KEYS.contains(&k) && k != "extends")
         || (recipe.contains_key("extends") && !build_changes(&recipe).is_empty());
+    ensure!(changes || !recipe.contains_key("test"), "test: is run on what a package builds, and this one builds nothing: what to check on the computer goes in a checks.nami next to it");
     Ok((changes.then_some(recipe), setup))
 }
 
 /// The keys of a package file that change how `extends:`'s program is built.
 pub fn build_changes(recipe: &serde_yaml::Mapping) -> Vec<String> {
-    recipe.keys().filter_map(|k| k.as_str()).filter(|k| !["extends", "name", "version"].contains(k)).map(String::from).collect()
+    recipe.keys().filter_map(|k| k.as_str()).filter(|k| !["extends", "name", "version", "test"].contains(k)).map(String::from).collect()
 }
 
 /// The catalog's program a package file names for its setup alone: `extends:` with no build
@@ -178,6 +180,56 @@ pub struct Recipe {
     pub install: Option<String>,
     #[serde(default)]
     pub build_env: BTreeMap<String, String>,
+    /// What it has to do once built, by name: one that doesn't is no package ([`tested`]).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub test: BTreeMap<String, Test>,
+}
+
+/// A command run with the package's programs, and what it has to say (a regular expression).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Test {
+    pub run: String,
+    pub expect: String,
+}
+
+/// Where a build leaves what its failed tests said, for [`Builder::sandbox`] to say.
+const FAILED_TESTS: &str = ".failed-tests";
+
+/// `job` with its package's tests after the build, in the same sandbox (no network), with its
+/// programs, those of what it lists, and the usual tools. They're part of the job, so of its
+/// path too: what's in the store has passed them. One fails, and nothing is kept.
+fn tested(mut job: Job, tests: &BTreeMap<String, Test>, with: &[String], tools: Vec<String>) -> Job {
+    if tests.is_empty() {
+        return job;
+    }
+    let quote = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
+    let bash = job.command.first().and_then(|c| c.rsplit_once('/')).map(|(d, _)| d.to_string());
+    let path: Vec<String> = job.outputs.iter().map(|o| placeholder(o)).chain(with.iter().cloned()).chain(tools.iter().cloned()).map(|p| format!("{p}/bin")).chain(bash).collect();
+    let mut script = format!(
+        r#""$@" || exit $?
+set +e
+export PATH={path}
+mkdir -p /build/.tests && cd /build/.tests || exit 1
+failed=
+t() {{
+  said=$(env -i PATH="$PATH" HOME=/build/.tests TMPDIR=/build/.tests LANG=C.UTF-8 TERM=dumb timeout 120 bash -c "$2" 2>&1 </dev/null)
+  if printf '%s\n' "$said" | grep -qE -- "$3"; then echo "test passed: $1"; return; fi
+  failed=1
+  {{ printf '%s\n  ran:       %s\n  expected:  %s\n' "$1" "$2" "$3"; printf '%s\n' "${{said:-(nothing)}}" | head -n 8 | cut -c1-300 | sed '1s/^/  it said:   /; 1!s/^/             /'; }} | tee -a /build/{FAILED_TESTS}
+}}
+"#,
+        path = quote(&path.join(":")),
+    );
+    for (name, t) in tests {
+        script += &format!("t {} {} {}\n", quote(name), quote(&t.run), quote(&t.expect));
+    }
+    script += "[ -z \"$failed\" ]\n";
+    let builder = std::mem::take(&mut job.command);
+    job.command = [builder[0].clone(), "/build/.tested.sh".into()].into_iter().chain(builder).collect();
+    job.files.push((".tested.sh".into(), script));
+    job.inputs.extend(with.iter().cloned().chain(tools));
+    job
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -341,11 +393,17 @@ pub struct Builder<'a> {
     /// `nami upgrade`, `--upgrade`: a package that follows its releases moves to the newest.
     pub upgrade: bool,
     stack: Mutex<Vec<PathBuf>>,
+    /// Only planning ([`Builder::plan_of`]): the jobs it comes to, none run.
+    planned: Mutex<Option<Vec<Job>>>,
+    /// `--check`: built again though it's there, and compared with it.
+    pub check: bool,
+    /// The one being compared now, not what it needs.
+    checking: std::sync::atomic::AtomicBool,
 }
 
 impl<'a> Builder<'a> {
     pub fn new(store: &'a Store, index: &'a Index) -> Self {
-        Builder { store, index, keep_failed: false, allow_unfree: true, upgrade: false, stack: Mutex::new(Vec::new()) }
+        Builder { store, index, keep_failed: false, allow_unfree: true, upgrade: false, stack: Mutex::new(Vec::new()), planned: Mutex::new(None), check: false, checking: Default::default() }
     }
 
     pub fn store(&self) -> &'a Store {
@@ -354,6 +412,29 @@ impl<'a> Builder<'a> {
 
     pub fn is_recipe(reference: &str) -> bool {
         reference.starts_with("./") || reference.starts_with("../") || reference.starts_with('/')
+    }
+
+    /// The build at `at` as its plan, with nothing built. (Its sources are fetched: what they are
+    /// is part of it.)
+    pub fn plan_of(&self, at: &Path) -> Result<crate::build_plan::Plan> {
+        *self.planned.lock().unwrap() = Some(Vec::new());
+        let done = self.build(at);
+        let jobs = self.planned.lock().unwrap().take().unwrap_or_default();
+        done?;
+        let store = self.store;
+        // What the catalog has is in a cache, or is built from the catalog's own definitions.
+        let catalog: std::collections::HashSet<String> = self.index.iter().flat_map(|(_, p)| p.outputs.values().flatten().cloned().collect::<Vec<_>>()).collect();
+        crate::build_plan::Plan::of(jobs, |p| catalog.contains(p) || store.substitutable(std::slice::from_ref(&p.to_string())))
+    }
+
+    /// A plan's builds, in their order.
+    pub fn build_plan(&self, plan: &crate::build_plan::Plan) -> Result<Built> {
+        crate::build_plan::fetch(self.store, plan)?;
+        let mut last = None;
+        for (i, b) in plan.builds.iter().enumerate() {
+            last = Some(self.run_as(b.job.clone(), self.check && i + 1 == plan.builds.len())?);
+        }
+        last.context("this build plan has no builds")
     }
 
     pub fn build(&self, at: &Path) -> Result<Built> {
@@ -385,10 +466,14 @@ impl<'a> Builder<'a> {
         // Built before, here or where this computer's image was made: nothing to fetch.
         let key = self.built_key(&recipe, dir)?;
         let memo = crate::layout::built(&self.store.var_dir()).join(&key);
-        if let Some(built) = read_built(&memo).filter(|b| b.outputs.values().all(|p| self.store.is_valid(base_name(p)))) {
+        let anew = self.planned.lock().unwrap().is_some() || self.check && self.stack.lock().unwrap().len() == 1;
+        if let Some(built) = read_built(&memo).filter(|_| !anew).filter(|b| b.outputs.values().all(|p| self.store.is_valid(base_name(p)))) {
             return Ok(built);
         }
         let built = self.build_recipe(&recipe, dir)?;
+        if self.planned.lock().unwrap().is_some() {
+            return Ok(built);
+        }
         if fs::create_dir_all(memo.parent().unwrap()).is_ok() {
             let _ = fs::write(&memo, serde_json::json!({ "name": built.name, "outputs": built.outputs }).to_string());
         }
@@ -460,7 +545,7 @@ impl<'a> Builder<'a> {
         let sources = recipe.source.as_ref().map(|s| s.here(&recipe.name)).transpose()?.unwrap_or_default();
         let deb = !sources.is_empty() && sources.iter().all(Source::is_deb);
         ensure!(deb || sources.len() <= 1, "source: several sources must all be Debian packages");
-        ensure!(deb || recipe.bundle.is_empty(), "bundle: needs a Debian package as the source");
+        ensure!(deb || recipe.bundle.is_empty(), "`bundle` needs a Debian package as the source");
         let mut build_deps = recipe.build_deps.clone();
         if deb && !build_deps.iter().any(|d| d == "autoPatchelfHook") {
             // A .deb's programs look for libraries in /usr/lib: point them at nixpkgs'.
@@ -522,7 +607,7 @@ impl<'a> Builder<'a> {
                     env.insert(key.into(), default.into());
                 }
             }
-            ensure!(!env.contains_key("preFixup"), "build-env: preFixup is set by nami for a .deb");
+            ensure!(!env.contains_key("preFixup"), "build-environment: preFixup is set by nami for a .deb");
             env.insert("preFixup".into(), deb_fixup(&redirects));
             // What its programs and libraries load as they run (dlopen.rs): its runtime-deps,
             // and what its files name that its deps have, or what they need.
@@ -543,7 +628,8 @@ impl<'a> Builder<'a> {
         inputs.extend(src);
         inputs.extend(patches);
         inputs.extend(kind_inputs);
-        self.run_own(Job {
+        let tools = self.test_tools(&recipe.test, dir)?;
+        let job = Job {
             name: full_name,
             outputs: vec!["out".into()],
             // stdenv's traps expect a file, not `bash -c`.
@@ -551,7 +637,16 @@ impl<'a> Builder<'a> {
             env,
             files: vec![(".builder.sh".into(), "source \"$stdenv/setup\"\ngenericBuild\n".into())],
             inputs,
-        })
+        };
+        self.run_own(tested(job, &recipe.test, &deps, tools))
+    }
+
+    /// What tests are written with besides the package's own: `echo`, `cat`, `grep`, `sed`...
+    fn test_tools(&self, tests: &BTreeMap<String, Test>, dir: &Path) -> Result<Vec<String>> {
+        if tests.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.resolve_inputs(&["coreutils", "gnugrep", "gnused", "gawk", "findutils", "diffutils"].map(String::from), dir)
     }
 
     /// Rebuild a nixpkgs package with changes: only this package is built, its
@@ -673,14 +768,16 @@ impl<'a> Builder<'a> {
         }
         inputs.extend(mentioned.into_iter().map(|b| format!("{STORE_DIR}/{b}")));
 
-        self.run_own(Job {
+        let tools = self.test_tools(&recipe.test, dir)?;
+        let job = Job {
             name: full_name,
             outputs: old_outputs.keys().cloned().collect(),
             command,
             env,
             files: vec![(".attrs.json".into(), serde_json::to_string(&attrs)?), (".attrs.sh".into(), attrs_sh(&attrs))],
             inputs,
-        })
+        };
+        self.run_own(tested(job, &recipe.test, &deps, tools))
     }
 
     /// A package's own build (its package file's): on a Mac, only when it's ready-built
@@ -699,15 +796,29 @@ impl<'a> Builder<'a> {
     }
 
     pub fn run(&self, job: Job) -> Result<Built> {
+        self.run_as(job, self.check && self.stack.lock().unwrap().len() <= 1)
+    }
+
+    /// `check`: it's there (or in a cache), and is built again to compare.
+    fn run_as(&self, job: Job, check: bool) -> Result<Built> {
         job.check_inputs()?;
         let outputs = job.output_paths()?;
         let built = Built { name: job.name.clone(), outputs: outputs.clone() };
+        if let Some(jobs) = self.planned.lock().unwrap().as_mut() {
+            if !jobs.iter().any(|j| j.name == job.name && j.output_paths().is_ok_and(|o| o == outputs)) {
+                jobs.push(job);
+            }
+            return Ok(built);
+        }
+        if check {
+            return self.check_again(job, &outputs).map(|()| built);
+        }
         if outputs.values().all(|p| self.store.is_valid(base_name(p))) {
             crate::say!("{}: already built", job.name);
             return Ok(built);
         }
         if let Some(socket) = self.store.daemon() {
-            let got = crate::daemon::client::build(socket, &job)?;
+            let got = crate::daemon::client::build(socket, &job, false)?;
             ensure!(got == outputs, "the daemon built different paths than expected");
             return Ok(built);
         }
@@ -719,9 +830,28 @@ impl<'a> Builder<'a> {
         }
         let to_fetch: Vec<String> = job.inputs.iter().filter(|p| !self.store.is_valid(base_name(p))).cloned().collect();
         self.store.realise(&to_fetch)?;
-        let job = job.materialize(&outputs);
-        self.sandbox(&job, &outputs, None, false)?;
+        self.sandbox(&job.materialize(&outputs), &outputs, None, false)?;
+        crate::build_plan::keep(self.store, &job);
         Ok(built)
+    }
+
+    /// Builds what's in the store (or a cache) again, beside it, and says whether it's the same.
+    /// What's there stays as it is.
+    pub fn check_again(&self, job: Job, outputs: &BTreeMap<String, String>) -> Result<()> {
+        if let Some(socket) = self.store.daemon() {
+            return crate::daemon::client::build(socket, &job, true).map(|_| ());
+        }
+        let outs: Vec<String> = outputs.values().cloned().collect();
+        if !outs.iter().all(|p| self.store.is_valid(base_name(p))) {
+            ensure!(self.store.substitutable(&outs), "{} isn't built yet, so there's nothing to check it against: build it first (without --check)", job.name);
+            self.store.realise(&outs)?;
+        }
+        let to_fetch: Vec<String> = job.inputs.iter().filter(|p| !self.store.is_valid(base_name(p))).cloned().collect();
+        self.store.realise(&to_fetch)?;
+        self.checking.store(true, std::sync::atomic::Ordering::Relaxed);
+        let done = self.sandbox(&job.materialize(outputs), outputs, None, false);
+        self.checking.store(false, std::sync::atomic::Ordering::Relaxed);
+        done
     }
 
     /// A fixed-output build (a download) gets the network, and its result must
@@ -828,6 +958,17 @@ impl<'a> Builder<'a> {
             tmp_outs.values().any(|t| t.read_dir().map(|mut d| d.next().is_some()).unwrap_or(false))
         };
         if !(status.success() && produced) {
+            let failed_tests = fs::read_to_string(build_dir.join(FAILED_TESTS)).ok().filter(|t| !status.success() && !t.trim().is_empty());
+            if let Some(said) = failed_tests {
+                if !self.keep_failed {
+                    remove_tree(&work)?;
+                }
+                for t in tmp_outs.values() {
+                    let _ = remove_tree(t);
+                }
+                let _ = remove_tree(&stage);
+                bail!("{} built, but doesn't pass its test, so it isn't kept: {}\nfull log: {}", job.name, said.trim_end(), log_path.display());
+            }
             let explained = (!status.success()).then(|| tail_of(&log_path, 4 << 20)).flatten().and_then(|log| crate::build_errors::explain(self.store, self.index, &log));
             let shown = match &explained {
                 Some(e) => e.lines.clone(),
@@ -869,6 +1010,10 @@ impl<'a> Builder<'a> {
         if nix_outputs {
             remove_tree(&stage)?;
         }
+        if self.checking.load(std::sync::atomic::Ordering::Relaxed) {
+            crate::say!("{} comes out the same", job.name);
+            return Ok(());
+        }
         crate::say!("built {}", outputs.values().cloned().collect::<Vec<_>>().join(" "));
         Ok(())
     }
@@ -876,6 +1021,20 @@ impl<'a> Builder<'a> {
     /// What a build made, into the store: each output made canonical (modes, times), a
     /// download checked against its hash, the store paths it refers to found.
     fn finish_outputs(&self, job: &Job, outputs: &BTreeMap<String, String>, closure: &std::collections::BTreeSet<String>, tmp_outs: &BTreeMap<String, PathBuf>, fixed: Option<(&str, &str)>) -> Result<()> {
+        if self.checking.load(std::sync::atomic::Ordering::Relaxed) {
+            let mut said = Vec::new();
+            for (o, tmp) in tmp_outs {
+                canonicalize(tmp)?;
+                said.extend(crate::build_plan::differences(&self.store.phys(&outputs[o]), tmp)?.into_iter().map(|d| if tmp_outs.len() > 1 { format!("{o}: {d}") } else { d }));
+                remove_tree(tmp)?;
+            }
+            if said.is_empty() {
+                return Ok(());
+            }
+            let (n, more) = (said.len(), if said.len() > 20 { format!("\n  and {} more", said.len() - 20) } else { String::new() });
+            said.truncate(20);
+            return Err(crate::errors::coded(crate::errors::Code::Failed, format!("{} doesn't come out the same: {n} file{} built now {} from what's there:\n  {}{more}", job.name, if n == 1 { "" } else { "s" }, if n == 1 { "differs" } else { "differ" }, said.join("\n  "))));
+        }
         let mut candidates: Vec<String> = closure.iter().cloned().collect();
         candidates.extend(outputs.values().map(|p| base_name(p).to_string()));
         for (o, tmp) in tmp_outs {
@@ -900,8 +1059,8 @@ impl<'a> Builder<'a> {
             return Err(crate::errors::reasoned(
                 crate::errors::Code::Denied,
                 "unfree_blocked",
-                format!("{attr} isn't free software, and your file says `unfree: false` (remove that line to allow it)"),
-                format!("Take {attr} out, or take `unfree: false` out of the file."),
+                format!("{attr} isn't free software, and your file says `unfree false` (remove that line to allow it)"),
+                format!("Take {attr} out, or take `unfree false` out of the file."),
                 serde_json::json!({}),
             ));
         }
@@ -1230,7 +1389,7 @@ impl<'a> Builder<'a> {
     }
 
     fn unpack_debs(&self, sources: &[Source], bundle: &[Source], dir: &Path, name: &str, version: &str) -> Result<String> {
-        ensure!(bundle.iter().all(Source::is_deb), "bundle: only Debian packages");
+        ensure!(bundle.iter().all(Source::is_deb), "`bundle` takes only Debian packages");
         let mut debs = Vec::new();
         for (s, only_libs) in sources.iter().map(|s| (s, false)).chain(bundle.iter().map(|s| (s, true))) {
             let path = self.fetch_source(s, dir, name, version)?;
@@ -1282,7 +1441,7 @@ impl<'a> Builder<'a> {
             crate::say!("recorded what it fetched in {}", pins.path().display());
         }
         let plan = plan.with_context(|| format!("a {} project", kind.name()))?;
-        crate::say!("{}: a {} project", recipe.name, kind.name());
+        crate::say!("{}: {} {} project", recipe.name, if kind.name().starts_with(['a', 'e', 'i', 'o']) { "an" } else { "a" }, kind.name());
         Ok(Some(plan))
     }
 
@@ -1348,6 +1507,7 @@ pub(crate) fn fetch_url(store: &Store, url: &str, file_name: &str, want: Option<
         if let Ok(path) = fs::read_to_string(&marker)
             && store.is_valid(base_name(&path)) {
                 crate::keep::note_fetched(url, &hex(want));
+                crate::build_plan::note_download(&path, url, file_name, &hex(want));
                 if crate::keep::with_current(|k| k.writable() && !k.has(&hex(want))) == Some(true) {
                     crate::keep::keep_file(&store.phys(&path), &hex(want), url, "source", &name);
                 }
@@ -1361,6 +1521,7 @@ pub(crate) fn fetch_url(store: &Store, url: &str, file_name: &str, want: Option<
             fs::remove_file(&tmp)?;
             fs::write(&marker, &path)?;
             crate::keep::note_fetched(url, &hex(want));
+            crate::build_plan::note_download(&path, url, file_name, &hex(want));
             return Ok(Fetched::Ok { path, sha256: *want });
         }
     }
@@ -1402,6 +1563,7 @@ pub(crate) fn fetch_url(store: &Store, url: &str, file_name: &str, want: Option<
     crate::keep::note_fetched(url, &hex(&got));
     let path = store.add_path(&tmp, &name)?;
     fs::remove_file(&tmp)?;
+    crate::build_plan::note_download(&path, url, file_name, &hex(&got));
     fs::write(cache.join(format!("{}-{name}", hex(&got))), &path)?;
     Ok(Fetched::Ok { path, sha256: got })
 }
@@ -1687,7 +1849,7 @@ pub(crate) fn build_env(
         env.insert("doCheck".into(), "1".into());
     }
     for (k, v) in &recipe.build_env {
-        ensure!(!env.contains_key(k), "build-env: {k} is set by nami and can't be overridden");
+        ensure!(!env.contains_key(k), "build-environment: {k} is set by nami and can't be overridden");
         env.insert(k.clone(), v.clone());
     }
     Ok(env)
@@ -1934,7 +2096,7 @@ fn walk(path: &Path, f: &mut dyn FnMut(&Path, &fs::Metadata) -> Result<()>) -> R
     Ok(())
 }
 
-fn parse_sha256(s: &str) -> Result<[u8; 32]> {
+pub(crate) fn parse_sha256(s: &str) -> Result<[u8; 32]> {
     use base64::Engine;
     let bytes = if let Some(b64) = s.strip_prefix("sha256-") {
         base64::engine::general_purpose::STANDARD.decode(b64)?
@@ -1946,7 +2108,7 @@ fn parse_sha256(s: &str) -> Result<[u8; 32]> {
     bytes.try_into().map_err(|_| anyhow!("sha256 has the wrong length"))
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -2062,7 +2224,7 @@ mod tests {
         let bin = tmp.join("work/pkg/bin/tool");
         fs::write(&bin, "one").unwrap();
         let text = "name: pkg\nversion: 0.1.0\nsource:\n  path: ../../work/pkg\ninstall: cp -r . $out\n";
-        fs::write(recipe_dir.join("package.nami.yaml"), text).unwrap();
+        fs::write(recipe_dir.join("package.nami"), text).unwrap();
         let dir = recipe_dir.canonicalize().unwrap();
         let key = || {
             let recipe: Recipe = serde_yaml::from_value(serde_yaml::Value::Mapping(split_package(text).unwrap().0.unwrap())).unwrap();
