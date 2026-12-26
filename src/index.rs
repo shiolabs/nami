@@ -170,6 +170,8 @@ fn from_history(base: &Package, found: &Version) -> Result<&'static Package> {
         p.output_name = None;
     }
     (p.drv, p.closure) = (None, None);
+    // (Said of the catalog's own version, not of this one.)
+    p.uncached = false;
     Ok(Box::leak(Box::new(p)))
 }
 
@@ -1005,6 +1007,31 @@ impl Index {
         Ok(out)
     }
 
+    /// The newest version of `name` before the catalog's own that is here or in a binary cache: for
+    /// one whose newest nixpkgs couldn't build. Within its version constraint (`nodejs@22`), newer
+    /// than `than`. None when there is none, or its earlier versions can't be looked up.
+    pub fn newest_had(&self, store: &Store, name: &str, than: Option<&str>) -> Option<&Package> {
+        /// (Each asks the caches: a package that hasn't been built for this long isn't worth more.)
+        const TRIES: usize = 10;
+        let name = strip_nixpkgs(name);
+        let (attr, wanted) = split_version(name);
+        let own = crate::query::version_of(&self.get(name).ok()?.name);
+        let versions = self.versions(attr).ok()?;
+        let earlier = versions
+            .iter()
+            .filter(|v| !v.3.is_empty() && v.0 != own && version_key(&v.0) < version_key(&own))
+            .filter(|v| wanted.is_none_or(|w| version_matches(&v.0, w)))
+            .filter(|v| than.is_none_or(|t| version_key(&v.0) > version_key(t)));
+        for v in earlier.take(TRIES) {
+            let Ok(p) = self.get(&format!("{attr}@{}", v.0)) else { continue };
+            let paths = p.install_paths();
+            if !paths.is_empty() && paths.iter().all(|p| store.is_valid(crate::store::base_name(p)) || store.in_a_cache(crate::store::base_name(p)).unwrap_or(false)) {
+                return Some(p);
+            }
+        }
+        None
+    }
+
     /// Without the network, for tab completion.
     pub fn versions_here(&self, attr: &str) -> Option<Vec<Version>> {
         let earlier = self.history.list_here(attr)?;
@@ -1203,6 +1230,44 @@ mod tests {
         let index = Index::load(&store).unwrap();
         assert!(format!("{:#}", index.get("hello@2.10").unwrap_err()).contains("signature check failed"));
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn the_newest_that_can_be_had() {
+        let root = std::env::temp_dir().join(format!("nami-newest-had-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let store = Store::open_direct(&root, false).unwrap();
+        let key = crate::push::keygen(&store, "tray-1").unwrap();
+        crate::catalog::trust(&store, &key).unwrap();
+        // No cache has 16.0 (the catalog's) or 15.9; 15.2.0 is in one, and 14.0 in none.
+        let path = |hash: &str, v: &str| format!("/nix/store/{hash}-ripgrep-{v}");
+        let (b, c, d) = ("b".repeat(32), "c".repeat(32), "d".repeat(32));
+        let versions = root.join(format!("cat/{}", crate::index::beside("versions")));
+        fs::create_dir_all(&versions).unwrap();
+        let history = serde_json::json!({"ripgrep": [
+            ["15.9", "2026-05-31", "aaaa", {"out": path(&c, "15.9")}],
+            ["15.2.0", "2026-01-31", "bbbb", {"out": path("knhpzwcavw3d68lcq14f71d4ag8ykgz1", "15.2.0")}],
+            ["14.0", "2025-01-31", "cccc", {"out": path(&d, "14.0")}],
+        ]});
+        fs::write(versions.join(format!("{}.json", &crate::catalog::sha256_hex(b"ripgrep")[..3])), history.to_string()).unwrap();
+        crate::catalog::sign(&store, &versions, Some("tray-1")).unwrap();
+        let file = root.join(format!("cat/index-{}.json", crate::index::SYSTEM));
+        fs::write(&file, serde_json::json!({"ripgrep": {"name": "ripgrep-16.0", "uncached": true, "outputs": {"out": path(&b, "16.0")}}}).to_string()).unwrap();
+        crate::catalog::sign(&store, &file, Some("tray-1")).unwrap();
+        Index::update(&store, file.to_str().unwrap(), false).unwrap();
+        let mirror = root.join("mirror");
+        fs::create_dir_all(&mirror).unwrap();
+        fs::write(mirror.join("knhpzwcavw3d68lcq14f71d4ag8ykgz1.narinfo"), crate::narinfo::tests::RIPGREP).unwrap();
+        fs::write(crate::layout::nixos_mirror(&store.var_dir()), format!("file://{}", mirror.display())).unwrap();
+        store.reload_caches().unwrap();
+        let index = Index::load(&store).unwrap();
+        let had = |name: &str, than: Option<&str>| index.newest_had(&store, name, than).map(|p| (p.name.clone(), p.uncached));
+        assert_eq!(had("ripgrep", None), Some(("ripgrep-15.2.0".into(), false)));
+        assert_eq!(had("nixpkgs:ripgrep", Some("15.1")), Some(("ripgrep-15.2.0".into(), false)));
+        assert_eq!(had("ripgrep", Some("15.2.0")), None, "the one installed is as new");
+        assert_eq!(had("ripgrep@16", None), None, "none within its constraint");
+        assert_eq!(had("nosuch", None), None);
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -1006,7 +1006,7 @@ fn how_its_had(pkg: &crate::index::Package, p: &str, line: usize) -> Option<Diag
     let why = if pkg.unfree { "it isn't free software, so no binary cache has it" } else { "no binary cache has nixpkgs' build of it" };
     Some(match pkg.closure {
         Some(_) => diag(line, Severity::Note, format!("{p}: built on this computer the first time ({why}): a few minutes or more"), None),
-        None => diag(line, Severity::Warning, format!("{p}: it'll be left out: {why}, and this catalog can't build it"), Some("a later catalog may have it".into())),
+        None => diag(line, Severity::Warning, format!("{p}: {} can't be installed: {why}, and this catalog can't build it", crate::query::version_of(&pkg.name)), Some("nami keeps the version you have, or installs the newest one a cache has".into())),
     })
 }
 

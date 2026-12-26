@@ -687,7 +687,7 @@ fn packages_no_cache_has() {
     }
     assert_eq!(said.len(), 3, "{said:?}");
     assert!(said[0].starts_with("Note steam: built on this computer"), "{said:?}");
-    assert!(said[1].starts_with("Warning steam-run: it'll be left out"), "{said:?}");
+    assert!(said[1].starts_with("Warning steam-run: 1"), "{said:?}");
     assert!(said[2].starts_with("Note lutris: built on this computer"), "{said:?}");
     std::fs::remove_dir_all(&tmp).unwrap();
 }

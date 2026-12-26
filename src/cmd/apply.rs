@@ -130,6 +130,19 @@ pub(crate) fn layers_command(file: Option<PathBuf>, update: bool, json: bool) ->
     Ok(())
 }
 
+/// Instead of `new`, a catalog package's newest version that can't be had: the newest that can, or
+/// the one installed (by nami.lock, or in the profile when the lock has moved on) if that's as new.
+fn instead_of(store: &Store, index: &Index, new: &Entry, old_lock: &lock::Lock, installed: &[Entry]) -> Option<lock::Locked> {
+    let here = |name: &str, paths: &[String]| name != new.name && !paths.is_empty() && paths.iter().all(|p| store.is_valid(store::base_name(p)));
+    let version = |name: &str| index::version_key(&crate::query::version_of(name));
+    let locked = old_lock.packages.get(&new.attr).filter(|l| here(&l.name, &l.paths)).cloned();
+    let had = installed.iter().find(|e| e.attr == new.attr && here(&e.name, &e.paths)).map(|e| lock::Locked { name: e.name.clone(), paths: e.paths.clone(), rev: None, inputs: Vec::new() });
+    let had = locked.into_iter().chain(had).max_by_key(|l| version(&l.name));
+    let than = had.as_ref().map(|l| crate::query::version_of(&l.name));
+    let newer = index.newest_had(store, &new.attr, than.as_deref()).map(|p| lock::Locked { name: p.name.clone(), paths: p.install_paths(), rev: None, inputs: Vec::new() });
+    newer.or(had)
+}
+
 /// What `name` was made from outside nixpkgs, for nami.lock: what it fetched now, else (made
 /// before, the same) what the lock had.
 fn record_downloads(now: &mut std::collections::BTreeMap<String, Vec<lock::Download>>, name: &str, paths: &[String], old: &lock::Lock) {
@@ -697,13 +710,16 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
         record_downloads(&mut downloads_now, name, &entry.paths, &old_lock);
         wanted.push(entry);
     }
-    // What can be neither downloaded nor built here is left out too, not the whole setup.
+    // What can be neither downloaded nor built here isn't put in: the version there is stays, or
+    // the newest that can be had is taken. With neither it's left out, not the whole setup.
     let mut unavailable = Vec::new();
+    let mut held = Vec::new();
+    let installed_now = profiles.current_packages().unwrap_or_default();
     if let Some(index) = index.as_ref() {
         // A cache that can't be asked, or answers badly signed, stops here: leaving the package
         // out would hide that.
         let mut keep = Vec::with_capacity(wanted.len());
-        for e in &wanted {
+        for e in &mut wanted {
             let from_catalog = !Builder::is_recipe(&e.attr) && !ops::is_remote(&e.attr) && !crate::aur::is_aur(&e.attr) && !crate::langs::is_lang(&e.attr);
             let buildable = index.get(&e.attr).is_ok_and(|p| p.closure.is_some());
             let mut ok = !from_catalog || buildable;
@@ -716,8 +732,23 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
                     }
                 }
             }
+            if !ok && !locked && let Some(l) = instead_of(store, index, e, &old_lock, &installed_now) {
+                let version = |name: &str| crate::query::version_of(name);
+                let said = format!("{} is at {}: {} can't be downloaded yet (no binary cache has it), and nami can't build it here", e.attr, version(&l.name), version(&e.name));
+                eprintln!("{}: {said}", file.display());
+                held.push(said);
+                (e.name, e.paths) = (l.name.clone(), l.paths.clone());
+                locked_now.insert(e.attr.clone(), l);
+                ok = true;
+            }
             if !ok {
+                // `nami install` of it fails, and puts the file back.
+                if tell::installing().contains(&e.attr) {
+                    anyhow::bail!("{} wasn't installed: no binary cache has {} (nixpkgs couldn't build it), and the catalog has no way to build it here", e.attr, e.name);
+                }
                 eprintln!("{}: leaving out {}: no binary cache has {} (nixpkgs couldn't build it), and the catalog has no way to build it here", file.display(), e.attr, e.name);
+                // (Not locked to what can't be had: the next apply looks again.)
+                locked_now.remove(&e.attr);
                 unavailable.push(e.attr.clone());
             }
             keep.push(ok);
@@ -773,6 +804,9 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
             warnings.push(serde_json::json!({ "reason": "warning", "file": shown_file, "severity": "warning", "message": format!("leaving out {p}: {why}") }));
         }
         if planning {
+            for said in &held {
+                warnings.push(serde_json::json!({ "reason": "warning", "file": shown_file, "severity": "warning", "message": said }));
+            }
             for p in &unavailable {
                 warnings.push(serde_json::json!({ "reason": "warning", "file": shown_file, "severity": "warning", "message": format!("leaving out {p}: no binary cache has it, and the catalog has no way to build it here") }));
             }
