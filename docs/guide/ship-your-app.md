@@ -3,7 +3,7 @@ title: "Ship your app"
 description: "Make your program one file that runs on Ubuntu, Fedora, Debian, Arch, openSUSE and other distributions, old and new, with nothing to install first."
 ---
 
-What a bundle gives you, at a glance: [nami bundle](https://namios.dev/bundle).
+For a summary of what a bundle gives you, see [nami bundle](https://namios.dev/bundle).
 
 ## Bundle your project
 
@@ -288,7 +288,7 @@ project myapp {
 }
 ```
 
-For one run, use `--developer "Ada Lovelace"`. nami doesn't guess it from git: the last commit's author is often someone else, and a wrong name beside a key is worse than none.
+For one run, use `--developer "Ada Lovelace"`. nami doesn't guess it from git, because the last commit's author is often someone else.
 
 ```sh
 ./myapp-x86_64 --nami-bundle-info
@@ -365,7 +365,7 @@ Each part is checked against the hash the bundle names. A thin bundle needs the 
 nami bundle jq --arch aarch64     # writes jq-aarch64
 ```
 
-A project is built for the computer nami runs on, so bundle it for ARM on an ARM computer, or on GitHub's `ubuntu-24.04-arm` runner. A bundle for the other kind of computer says so, rather than failing in some other way.
+A project is built for the computer nami runs on, so bundle it for ARM on an ARM computer, or on GitHub's `ubuntu-24.04-arm` runner. Started on the other kind of computer, a bundle says so.
 
 ## Use the bundle's own options
 

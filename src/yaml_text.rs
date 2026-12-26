@@ -188,8 +188,9 @@ fn wants_text(path: &[Seg]) -> bool {
     let own = |p: &[Seg]| match p {
         [v] => k(v, "version"),
         [e, Key(_)] => k(e, "env") || k(e, "exports") || k(e, "environment"),
-        [p, Item, Key(_)] => k(p, "packages"),
-        [p, Item, Key(_), v] => k(p, "packages") && k(v, "version"),
+        // (In a source's group too: `- nixpkgs:`, and `- python3: 3.10` under it.)
+        [p, Item, Key(_)] | [p, Item, Key(_), Item, Key(_)] => k(p, "packages"),
+        [p, Item, Key(_), v] | [p, Item, Key(_), Item, Key(_), v] => k(p, "packages") && k(v, "version"),
         _ => false,
     };
     own(inner) || matches!(path, [b, v] if k(b, "bundle") && k(v, "version"))

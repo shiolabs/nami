@@ -74,7 +74,7 @@ Apps
   Go forward again with nami undo 13
 ```
 
-Undo goes back to the change you made this one from: if you undo, then install something, then undo again, you're back where you were before the install, and what you undid first stays undone. `nami undo 11` goes to any change, earlier or later.
+Undo goes back to the change you made this one from. If you undo, install something and undo again, you're back where you were before the install. What you undid first stays undone. `nami undo 11` goes to any change, earlier or later.
 
 Undo doesn't change the files in `home/`, or files you link with `source`. Keep those in git. With [Sync](sync.md#undo-a-sync), `nami sync undo` takes back what a sync changed in `home/`.
 
@@ -180,7 +180,7 @@ nami status
 ```text
 ada · only you
   ✓ Change 13 is in use · 22 apps
-  ✓ Catalog · 98,213 packages · updated 2 days ago
+  ✓ Catalog · 147,997 packages · updated 2 days ago
   ⚠ user.nami has changes not applied yet · nami apply
 ```
 
@@ -213,4 +213,4 @@ The copies from outside are still there. To remove them:
   npm uninstall -g prettier
 ```
 
-`nami adopt htop` brings in only that one, and `nami undo` takes the change back. With `sudo`, they go into the system's system.nami. Of apt's packages, nami counts those you asked for by name, not the system as it was installed or what they pulled in. A program nami's sources don't have is said and left as it is.
+`nami adopt htop` brings in only that one, and `nami undo` takes the change back. With `sudo`, they go into the system's system.nami. Of apt's packages, nami counts those you asked for by name, not the system as it was installed or what they pulled in. nami names any program its sources don't have and leaves it alone.

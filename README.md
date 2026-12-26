@@ -16,7 +16,7 @@
   <a href="CHANGELOG.md">What's new</a>
 </p>
 
-**nami is a declarative package manager for Linux and macOS.** You list the apps you want in one plain file, your user.nami, and nami makes your computer match it. One small language, made for this and nothing else. You can read it in a minute. It works on the distribution you already have (Ubuntu, Fedora, Debian, Mint, Arch and the others), next to apt or dnf, and on a Mac, and you can undo every change.
+**nami is a declarative package manager for Linux and macOS.** You list the apps you want in one plain file, your user.nami, and nami makes your computer match it. The file is in a small language made for this, which you can read in a minute. It works on the distribution you already have (Ubuntu, Fedora, Debian, Mint, Arch and the others), next to apt or dnf, and on a Mac. You can undo every change.
 
 **Every source in one file:** nixpkgs' 140,000 packages in the version you ask for, Flathub apps, AUR packages, tools from PyPI, npm and six other registries, GitHub releases and your own downloads. On a Mac, Homebrew's casks and formulae and App Store apps too. Each install is ready-built and checked against its signature or checksum.
 
@@ -36,7 +36,7 @@ For Linux on x86_64 or ARM, and for Macs with Apple silicon or Intel and macOS 1
 
 <img src="docs/readme/distros.png" width="100%" alt="Tested on Ubuntu, Debian, Fedora, Arch, openSUSE, Alpine and Void, runs on NixOS, and on macOS.">
 
-On a Linux desktop or a Mac it also adds the nami app. Don't want the app? Add `-s -- --no-app` after `sh`. To remove the app later: `sudo nami remove nami-gui` on Linux, or drag nami from Applications to the Trash on a Mac.
+On a Linux desktop or a Mac it also adds the nami app. To leave the app out, add `-s -- --no-app` after `sh`. To remove the app later: `sudo nami remove nami-gui` on Linux, or drag nami from Applications to the Trash on a Mac.
 
 On a Mac, Homebrew installs it too: `brew trust --cask shiolabs/tap/nami && brew install shiolabs/tap/nami`. nami updates itself every day.
 
@@ -320,7 +320,7 @@ You can [read the script first](docs/guide/install.md#read-the-script-first). It
 <details>
 <summary><b>Why not Flatpak, or Homebrew on Linux?</b></summary>
 
-nami installs Flathub apps too (`nami install flathub:org.gnome.Calculator`) and keeps them in the same file. It goes further: command-line tools, libraries, any version, dotfiles, settings, services and each project's tools, all in your files, and every change can be undone.
+nami installs Flathub apps too (`nami install flathub:org.gnome.Calculator`) and keeps them in the same file. It also covers command-line tools, libraries, any version, dotfiles, settings, services and each project's tools, all in your files, and every change can be undone.
 </details>
 
 <details>

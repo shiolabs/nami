@@ -95,6 +95,8 @@ impl Store {
 
     pub fn open_direct(root: &Path, lock: bool) -> Result<Self> {
         let store = root.join("nix/store");
+        // (Read-only for everyone else: store_lock.rs.)
+        crate::store_lock::write(&store)?;
         // migrate.rs: /nami, or /nix/var/nami where `/` can't hold it.
         let var = crate::migrate::make(root).with_context(|| format!("can't create {} (nami needs root to manage /nix)", crate::migrate::var_dir(root).display()))?;
         // Sorted into its layout once (layout.rs), before anything's read from it.
@@ -336,12 +338,14 @@ impl Store {
         if crate::agents::download_limited() && !paths.iter().all(|p| self.is_valid(base_name(p))) {
             crate::agents::check_download(self.download_size(paths))?;
         }
-        if let Some(socket) = &self.daemon {
+        // (Someone who only looks needs a program for it too: git, to read an AUR package.)
+        let looking = || self.own_cache.then(|| daemon_socket(&self.root)).filter(|s| s.exists());
+        if let Some(socket) = self.daemon.clone().or_else(looking) {
             if paths.iter().all(|p| self.is_valid(base_name(p))) {
                 return Ok(());
             }
             self.can_download(paths)?;
-            return crate::daemon::client::realise(socket, paths);
+            return crate::daemon::client::realise(&socket, paths);
         }
         if let Some(nix) = &self.nix {
             return self.realise_with_nix(nix, paths);

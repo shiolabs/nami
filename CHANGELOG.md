@@ -3,6 +3,10 @@
 What's new in each release of nami, newest first. Each version links to its
 full notes, the ones the nami app shows in Updates.
 
+## [0.41.0](docs/releases/0.41.0.md) · 2026-12-26
+
+The programs nami installs can't be changed by anything but nami.
+
 ## [0.40.0](docs/releases/0.40.0.md) · 2026-12-26
 
 nami's files have a language of their own. Your YAML files keep working.

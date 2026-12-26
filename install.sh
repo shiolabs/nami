@@ -257,6 +257,24 @@ MemoryMax=80%
 [Install]
 WantedBy=multi-user.target
 EOF
+  # The store read-only for everyone but nami. Not beside Nix, whose store it is too.
+  if [ ! -e /nix/var/nix/db ]; then
+    cat > /etc/systemd/system/nami-store.service <<EOF
+[Unit]
+Description=The program store, read-only for everyone but nami
+DefaultDependencies=no
+RequiresMountsFor=/nix/store
+Before=sysinit.target nami-daemon.service
+[Service]
+Type=oneshot
+RemainAfterExit=true
+ExecStart=$V/bin/nami store-lock
+ExecStop=$V/bin/nami store-lock --off
+[Install]
+WantedBy=sysinit.target
+EOF
+    systemctl daemon-reload && systemctl enable --now nami-store.service
+  fi
   systemctl daemon-reload && systemctl enable nami-daemon.service
   # Run by setup.sh (a release's install, `nami self-update`): it restarts the
   # daemon itself, last, once everything is in place. Run by itself: now.

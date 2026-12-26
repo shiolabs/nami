@@ -126,6 +126,7 @@ mod services;
 mod show;
 mod storage;
 mod store;
+mod store_lock;
 mod style;
 mod sys;
 mod tell;
@@ -440,6 +441,14 @@ fn run(cli: Parsed) -> Result<()> {
         Command::Layers { file, update, json } if !changes_system(&Command::Layers { file: file.clone(), update, json }) || profile::is_root() || !profile::is_admin() => {
             return layers_command(file, update, json);
         }
+        #[cfg(target_os = "linux")]
+        Command::StoreLock { off } => {
+            anyhow::ensure!(profile::is_root(), "locking the store takes root");
+            let store = root.join("nix/store");
+            return if off { store_lock::unlock(&store) } else { store_lock::lock(&store) };
+        }
+        #[cfg(not(target_os = "linux"))]
+        Command::StoreLock { .. } => anyhow::bail!("the store is locked on Linux alone"),
         Command::Daemon => {
             anyhow::ensure!(profile::is_root(), "the daemon must run as root");
             return daemon::serve(&root);
@@ -614,7 +623,7 @@ fn run(cli: Parsed) -> Result<()> {
         Command::SystemInit { from } => cmd::setup::system_init(&store, &profiles, from)?,
         Command::Doctor { json, .. } => cmd::misc::doctor(&store, &profiles, json)?,
         Command::Gc { old, keep, older_than, now, .. } => cmd::generations::gc(&store, &profiles, old, keep, older_than, now)?,
-        Command::AttachBundleRuntime { .. } | Command::Completions { .. } | Command::Backup { .. } | Command::Sync { .. } | Command::Desktop(_) | Command::Skill { .. } | Command::Mcp | Command::Proposals { .. } | Command::Propose { .. } | Command::Daemon | Command::Secret { .. } | Command::Config { .. } | Command::Check { .. } | Command::Options { .. } | Command::Show { .. } | Command::Import { .. } | Command::Libraries { .. } | Command::Start { .. } | Command::AddToLauncher { .. } | Command::PackageInfo { .. } | Command::OpenPackage { .. } | Command::FileApps { .. } | Command::Search { .. } | Command::Info { .. } | Command::Versions { .. } | Command::Project { .. } | Command::Hook { .. } | Command::Try { .. } | Command::HookEnv { .. } | Command::Allow { .. } | Command::Up { .. } | Command::Down { .. } | Command::Logs { .. } | Command::Storage { .. } | Command::Keep { .. } | Command::Why { .. } | Command::State { .. } | Command::Adopt { .. } => unreachable!(),
+        Command::AttachBundleRuntime { .. } | Command::Completions { .. } | Command::Backup { .. } | Command::Sync { .. } | Command::Desktop(_) | Command::Skill { .. } | Command::Mcp | Command::Proposals { .. } | Command::Propose { .. } | Command::Daemon | Command::StoreLock { .. } | Command::Secret { .. } | Command::Config { .. } | Command::Check { .. } | Command::Options { .. } | Command::Show { .. } | Command::Import { .. } | Command::Libraries { .. } | Command::Start { .. } | Command::AddToLauncher { .. } | Command::PackageInfo { .. } | Command::OpenPackage { .. } | Command::FileApps { .. } | Command::Search { .. } | Command::Info { .. } | Command::Versions { .. } | Command::Project { .. } | Command::Hook { .. } | Command::Try { .. } | Command::HookEnv { .. } | Command::Allow { .. } | Command::Up { .. } | Command::Down { .. } | Command::Logs { .. } | Command::Storage { .. } | Command::Keep { .. } | Command::Why { .. } | Command::State { .. } | Command::Adopt { .. } => unreachable!(),
     }
     Ok(())
 }

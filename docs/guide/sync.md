@@ -73,13 +73,13 @@ nami sync off       # stop syncing this computer
 - A file the sync brought in is taken out. Its link in your home goes too.
 - A file the sync took out comes back, linked again.
 
-A file you changed again after that sync is merged setting by setting. Where your later change and the undo touch the same setting, your later change wins. When nami can't merge that file, it stays unchanged. `nami sync undo` says which file stayed. The next sync takes the undo to your other computers.
+A file you changed again after that sync is merged setting by setting. Where your later change and the undo touch the same setting, your later change wins. When nami can't merge that file, it stays unchanged and `nami sync undo` names it. The next sync takes the undo to your other computers.
 
 When you turn sync off, this computer keeps its apps and settings, and your other computers go on syncing.
 
 ## Sync folders of files
 
-The `sync` package uses Syncthing to send files straight between your computers, encrypted, with no cloud and no account. It comes with nami. List it in your user.nami, on namiOS or any other distribution. No administrator is needed. In a [config repo](config-repos.md), a `packages/sync` folder you keep there is used instead.
+The `sync` package uses Syncthing to send files straight between your computers, encrypted, without a cloud or an account. It comes with nami and needs no administrator. List it in your user.nami, on namiOS or any other distribution. In a [config repo](config-repos.md), a `packages/sync` folder you keep there is used instead.
 
 ```nami file="~/.config/nami/user.nami"
 from nami import sync
@@ -102,7 +102,7 @@ user ada {
 }
 ```
 
-Apply it, or run `nami install sync`. Syncthing then runs as your own systemd user service. It starts now and each time you log in. `nami-sync` sets up the folders and computers your file lists, and again each time the file changes. In the nami app, **Set Up Sync** on the Sync page does all of this.
+Apply it, or run `nami install sync`. Syncthing then runs as your own systemd user service, now and each time you log in. `nami-sync` sets up the folders and computers your file lists, and again each time the file changes. In the nami app, **Set Up Sync** on the Sync page does all of this.
 
 ## Pair your computers
 

@@ -559,16 +559,24 @@ pub fn fetch_repo(store: &Store, git: &Path, base: &str, commit: &str, want: Opt
 
 /// A git to read with: nixpkgs' (got through the store where it can be), else the computer's.
 fn reading_git(store: &Store, index: Option<&Index>) -> Result<PathBuf> {
-    if let Some(out) = index.and_then(|i| i.get("git").ok()).and_then(|p| p.outputs.get("out").cloned().flatten())
-        && (store.is_valid(base_name(&out)) || store.realise(std::slice::from_ref(&out)).is_ok())
-    {
-        let g = store.phys(&out).join("bin/git");
-        if g.is_file() {
-            return Ok(g);
+    let mut why = None;
+    if let Some(out) = index.and_then(|i| i.get("git").ok()).and_then(|p| p.outputs.get("out").cloned().flatten()) {
+        match if store.is_valid(base_name(&out)) { Ok(()) } else { store.realise(std::slice::from_ref(&out)) } {
+            Ok(()) => {
+                let g = store.phys(&out).join("bin/git");
+                if g.is_file() {
+                    return Ok(g);
+                }
+            }
+            Err(e) => why = Some(e),
         }
     }
     let path = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&path).map(|d| d.join("git")).find(|g| g.is_file()).and_then(|g| g.canonicalize().ok()).context("reading an AUR package needs git, and nami couldn't get one")
+    if let Some(g) = std::env::split_paths(&path).map(|d| d.join("git")).find(|g| g.is_file()).and_then(|g| g.canonicalize().ok()) {
+        return Ok(g);
+    }
+    let said = "nami needs git for AUR packages, and couldn't get it";
+    Err(why.map_or_else(|| anyhow::anyhow!("{said}"), |e| e.context(said)))
 }
 
 // ---------- building ----------

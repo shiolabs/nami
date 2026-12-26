@@ -268,7 +268,7 @@ pub(crate) enum Command {
     /// Change a nami file, keeping its comments
     ///
     /// Change a nami file in place, keeping its comments
-    /// (e.g. `nami config set env.EDITOR nvim`, `nami config add packages tree`)
+    /// (e.g. `nami config set environment.EDITOR nvim`, `nami config add packages tree`)
     Config {
         #[command(subcommand)]
         command: ConfigCommand,
@@ -1155,6 +1155,13 @@ pub(crate) enum Command {
     /// Serve users without root (run as root; install.sh sets up a service)
     #[command(hide = true)]
     Daemon,
+    /// Make the store read-only for all but nami
+    #[command(hide = true)]
+    StoreLock {
+        /// Writable again, until the computer starts next
+        #[arg(long)]
+        off: bool,
+    },
     /// Ask an administrator to change system.nami
     ///
     /// Ask an administrator to change system.nami: for agents and other tools, without the password

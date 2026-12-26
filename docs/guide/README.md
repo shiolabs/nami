@@ -11,6 +11,7 @@ How to use nami, on Linux or a Mac. The same pages are at
 ## Your setup
 
 - [user.nami](user-nami.md)
+- [The language](language.md)
 - [Changes and undo](changes.md)
 - [Your exact setup, later](keep.md)
 - [Sync](sync.md)

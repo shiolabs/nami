@@ -34,7 +34,7 @@ Secrets are encrypted with [age](https://age-encryption.org) for everyone in the
 
 ## Know where secrets can go
 
-A secret is one value, text or a number. In a settings file, seal just the setting that's secret.
+A secret is one value, text or a number. In a settings file, seal only the setting that's secret.
 
 ```nami file="~/.config/nami/user.nami"
 user ada {
@@ -59,7 +59,7 @@ user ada {
 | File | Where |
 |---|---|
 | your user.nami | `environment` values and `files` |
-| `project.nami` | `environment` values, and a service's `env` and `exports` |
+| `project.nami` | `environment` values, and a service's `environment` and `exports` |
 
 In user.nami, secret variables and files are written for you alone each time you apply. A project's secrets go only into the environment of `nami shell`, `nami run` and `nami up` ([Projects](projects.md)).
 

@@ -1,6 +1,6 @@
 ---
 title: "The nami app"
-description: "Use nami without a terminal: find apps, keep your setup, run projects and go back to an earlier change, all in one window."
+description: "Use nami without a terminal: find apps, keep your setup, run projects and go back to an earlier change."
 ---
 
 The nami app reads and edits the same files as the `nami` command, keeping your comments, so you can switch between the window, the terminal and your editor at any time. Each section below names the command the app runs.
@@ -99,4 +99,4 @@ On **Sync**, **Keep This Setup on All Your Computers** puts your user.nami in a 
 
 ## Uninstall nami
 
-Click **Apps**, then **Installed**, then **Uninstall nami…** at the bottom. On a Mac, it's also in the menu bar: **nami > Uninstall nami…**. The app tells you what it removes, every app you installed with nami included, and what stays, then asks for your password ([Uninstall nami](install.md#uninstall-nami)). On namiOS, nami is the system itself, so there's nothing to uninstall.
+Click **Apps**, then **Installed**, then **Uninstall nami…** at the bottom. On a Mac, it's also in the menu bar: **nami > Uninstall nami…**. The app tells you what it removes (including every app you installed with nami) and what stays, then asks for your password ([Uninstall nami](install.md#uninstall-nami)). On namiOS, nami is the system itself, so there's nothing to uninstall.

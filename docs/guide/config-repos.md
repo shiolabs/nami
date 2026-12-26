@@ -73,7 +73,7 @@ user ada {
 }
 ```
 
-A file listed this way is a set. One that's no one's system.nami or user.nami has any name and starts `setup work {`. A set can list a set of its own, up to eight deep, but each file builds on one set at most, so it's always clear which one wins. Paths are read from the file they're written in.
+A file listed this way is a set. A set that isn't anyone's system.nami or user.nami can have any name, and starts `setup work {`. A set can list a set of its own, up to eight deep, but each file builds on one set at most, so it's always clear which one wins. Paths are read from the file they're written in.
 
 ## Share your dotfiles
 
@@ -157,7 +157,7 @@ nami apply github:ada/nami-config
 nami apply github:ada/nami-config/laptop@main    # a computer's folder, on a branch
 ```
 
-nami picks the folder named after this computer's hostname unless you name one. If you're an admin, that folder's `system.nami` becomes the computer's file. Your `<login>/user.nami` is linked as `~/.config/nami/user.nami` and applied. A repo that still has a `user.nami` gets a `~/.config/nami/user.nami` link. A user.nami of your own that's already there stays, and nami says so. To install nami and set up in one go, see [Install nami](install.md).
+nami picks the folder named after this computer's hostname unless you name one. If you're an admin, that folder's `system.nami` becomes the computer's file. Your `<login>/user.nami` is linked as `~/.config/nami/user.nami` and applied. A user.nami of your own that's already there stays, and nami says so. To install nami and set up in one go, see [Install nami](install.md).
 
 ## Change and push
 

@@ -163,7 +163,10 @@ try:
                 t = min(s.get("thumbnails") or [], key=lambda i: abs(int(i.get("width") or 0) - 752), default=None)
                 url = (t or {}).get("url")
                 if url:
-                    url = url if url.startswith("http") else f"{(s.get('source-image') or {}).get('url', '').split('/screenshots/')[0] or SHOTS}/{url}"
+                    # (One image, or a list of them: Debian's data has both.)
+                    source = s.get("source-image") or {}
+                    source = source[0] if isinstance(source, list) else source
+                    url = url if url.startswith("http") else f"{source.get('url', '').split('/screenshots/')[0] or SHOTS}/{url}"
                     (shots.insert(0, url) if s.get("default") else shots.append(url))
             desc = (d.get("Description") or {}).get("C") or ""
             m = {

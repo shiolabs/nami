@@ -1,6 +1,6 @@
 ---
 title: "Tools from PyPI, npm, crates.io, Go, RubyGems, NuGet, Hackage and LuaRocks"
-description: "Install command-line tools from a language's registry in place of pipx, npm -g, cargo install, go install, gem install, dotnet tool install, cabal install and luarocks install: built into the store, pinned in nami.lock, kept with keep:."
+description: "Install command-line tools from a language's registry in place of pipx, npm -g, cargo install, go install, gem install, dotnet tool install, cabal install and luarocks install: built into the store, pinned in nami.lock."
 ---
 
 ## Install one

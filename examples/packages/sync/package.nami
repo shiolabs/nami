@@ -53,6 +53,8 @@ package sync {
 		[Service]
 		Type=oneshot
 		ExecStart=$out/bin/nami-sync apply
+		# (Stopped as its person logs out: no failure, it runs again at the next login.)
+		SuccessExitStatus=SIGTERM
 		[Install]
 		WantedBy=default.target
 		UNIT

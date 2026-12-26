@@ -172,7 +172,7 @@ user ada {
 
 ## Edit the file, then apply
 
-You can edit your user.nami in any editor and make the computer match it.
+You can also edit your user.nami yourself, in any editor:
 
 ```sh
 nami apply --dry-run   # show what would change
@@ -202,7 +202,7 @@ nami search --flathub calculator
 nami install flathub:org.gnome.Calculator
 ```
 
-Flathub apps need your distribution's `flatpak` package, and they're always just for you. `nami upgrade` updates them too.
+Flathub apps need your distribution's `flatpak` package, and they're always installed for you alone. `nami upgrade` updates them too.
 
 ## Install an app made with nami bundle
 
@@ -226,7 +226,7 @@ nami install ./myapp-x86_64
   }
 ```
 
-`key` is the key its developer signs it with, written the first time. On another computer, `nami apply` installs the app only if it's signed with that key. The app updates itself, and it's just for you.
+`key` is the key its developer signs it with, written the first time. On another computer, `nami apply` installs the app only if it's signed with that key. The app updates itself. It's installed for you alone.
 
 ## Allow or refuse apps that aren't free
 

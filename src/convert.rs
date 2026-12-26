@@ -190,6 +190,7 @@ pub fn convert_in(yaml: &str, kind: &str, title: &str, base: Option<&Path>) -> R
         value = Value::Mapping(Mapping::new());
     }
     secrets(&mut value);
+    ungroup(&mut value, title)?;
     crate::lang::normal(&mut value);
     let Value::Mapping(m) = &mut value else { bail!("a nami file is settings: `key: value` lines") };
     let mut moved = HashMap::new();
@@ -219,6 +220,20 @@ pub fn convert_in(yaml: &str, kind: &str, title: &str, base: Option<&Path>) -> R
     let new = with_comments(yaml, &new, &moved, &from)?;
     same(&new)?;
     Ok(new)
+}
+
+/// `- cask:` with a list under it: each is imported from there here, as every package is.
+fn ungroup(v: &mut Value, title: &str) -> Result<()> {
+    let Some(m) = v.as_mapping_mut() else { return Ok(()) };
+    if let Some(l) = m.get_mut("packages").and_then(Value::as_sequence_mut) {
+        crate::config::ungroup(l, title)?;
+    }
+    for s in m.get_mut("services").and_then(Value::as_sequence_mut).into_iter().flatten().filter_map(Value::as_mapping_mut).flat_map(|s| s.values_mut()) {
+        if let Some(l) = s.get_mut("packages").and_then(Value::as_sequence_mut) {
+            crate::config::ungroup(l, title)?;
+        }
+    }
+    Ok(())
 }
 
 /// `{ "!secret": x }`, YAML's plain way to write one, is a secret here as with its tag.
@@ -286,6 +301,12 @@ fn with_comments(yaml: &str, new: &str, moved: &HashMap<String, String>, from: &
         let mut p = p.to_vec();
         if let Some(to) = p.first().and_then(|k| moved.get(k)) {
             p[0] = to.clone();
+        }
+        // (One in a group, `- cask:` and `- ghostty` under it: cask:ghostty.)
+        if let [k, source, name, ..] = p.as_slice() {
+            if let Some(one) = source.strip_prefix("- ").filter(|s| k == "packages" && crate::config::sources().contains(s)).and_then(|s| Some(format!("- {s}:{}", name.strip_prefix("- ")?))) {
+                p.splice(1..3, [one]);
+            }
         }
         // (A package by where it's from: `- nami:base`.)
         if p.first().is_some_and(|k| k == "packages" || k == "services") {
@@ -488,6 +509,8 @@ fn places(yaml: &str) -> Result<(Vec<Place>, Vec<(usize, usize)>)> {
 /// A list whose items are names here: `packages`, not another program's.
 fn is_set(path: &[String]) -> bool {
     match path {
+        // (A source's group: `- cask:`.)
+        [k, g] if k == "packages" && g.strip_prefix("- ").is_some_and(|g| crate::config::sources().contains(&g)) => true,
         [k] => ["packages", "without", "desktop", "services", "deps", "build-deps", "runtime-deps", "setuid", "patches", "name-lookup", "configure-flags", "cargo-flags", "cmake-flags", "go-flags", "make-flags", "meson-flags", "allow", "sources"].contains(&k.as_str()),
         [f, _, k] => f == "files" && (k == "tools" || k == "packages"),
         _ => false,
@@ -514,6 +537,14 @@ mod tests {
         let plain = |v: Value| serde_json::to_string(&v).unwrap().replace("nixpkgs:", "");
         assert_eq!(plain(read(&std::fs::read_to_string(&f).unwrap(), "system.nami.yaml")), plain(read(&t, "system.nami")));
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Grouped by source in YAML, each imported from there here.
+    #[test]
+    fn a_group_is_imports() {
+        let yaml = "packages:\n  - cask:\n      - ghostty  # the terminal\n      - zed\n  - nixpkgs:\n      - ripgrep\n      # The one the site needs.\n      - nodejs: 22\n      - python3: 3.10\n  - ./dev\n";
+        let t = convert(yaml, "user", "ada").unwrap();
+        assert_eq!(t, "from cask import {\n\tghostty\n\tzed\n}\nfrom nixpkgs import {\n\tripgrep\n\tnodejs\n\tpython3\n}\nfrom . import dev\n\nuser ada {\n\tpackages {\n\t\tghostty  // the terminal\n\t\tzed\n\t\tripgrep\n\t\t// The one the site needs.\n\t\tnodejs 22\n\t\tpython3 3.10\n\t\tdev\n\t}\n}\n");
     }
 
     #[test]

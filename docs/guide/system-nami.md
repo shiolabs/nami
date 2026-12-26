@@ -27,7 +27,7 @@ nami's daemon asks for your password and makes the change as root. `nami status`
 
 ## Edit the file, then apply
 
-The command above only writes a line in the file. You can write it yourself:
+That command writes a line in the file and applies it. You can write the line yourself:
 
 ```nami file="/etc/nami/system.nami"
 from nixpkgs import htop
@@ -76,7 +76,7 @@ Settings under an entry go into a drop-in, and nami doesn't change the package's
 system {
 	services {
 		syncthing@ada {
-			env {
+			environment {
 				STNORESTART "1"
 			}
 			after {
@@ -99,7 +99,7 @@ system {
 	services {
 		myapp {
 			run "myapp-server --port 8080"  // one command line
-			env {
+			environment {
 				RUST_LOG "info"
 			}
 			after {
@@ -191,7 +191,7 @@ user ada {
 }
 ```
 
-`macos` takes the same settings as the service. On a Mac they replace the service's own, except that `env` and `systemd` add to them. Linux ignores them. A program that won't run as root, such as PostgreSQL, gets `user "nobody"` there.
+`macos` takes the same settings as the service. On a Mac they replace the service's own, except that `environment` and `systemd` add to them. Linux ignores them. A program that won't run as root, such as PostgreSQL, gets `user "nobody"` there.
 
 ## Write a file in /etc
 

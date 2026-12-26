@@ -26,6 +26,17 @@ for u in /etc/systemd/system /etc/systemd/system.control; do  # (system.control:
     rm -f $u/nami-update.timer $u/nami-update.service $u/timers.target.wants/nami-update.timer
   fi
 done
+if [ -f /etc/systemd/system/nami-store.service ]; then  # (stopped, the store is writable: it's taken out below)
+  systemctl disable --now nami-store.service 2>/dev/null || true
+  rm -f /etc/systemd/system/nami-store.service
+  # The lock mounted the store over itself: that mount goes, or its folder couldn't. (Only that
+  # one: not a disk or a folder of someone's own, mounted there.)
+  at=$(findmnt -no TARGET -T /nix 2>/dev/null | tail -1); from=$(findmnt -no FSROOT -T /nix 2>/dev/null | tail -1)
+  rest=/nix; [ "$at" = / ] || rest=${rest#"$at"}
+  if [ -n "$at" ] && [ "$(findmnt -no FSROOT /nix/store 2>/dev/null | tail -1)" = "${from%/}$rest/store" ]; then
+    umount /nix/store 2>/dev/null || umount -l /nix/store 2>/dev/null || true
+  fi
+fi
 if [ -f /etc/systemd/system/nami-daemon.service ]; then
   systemctl disable --now nami-daemon.service 2>/dev/null || true
   rm -f /etc/systemd/system/nami-daemon.service

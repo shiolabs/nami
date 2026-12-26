@@ -108,7 +108,7 @@ Read its `project.nami`, then run `nami allow` in its folder. nami remembers the
 
 ## Run a task
 
-A task is a named command. Give it a description and the tasks it needs first when it says more than one line.
+A task is a named command. In a block, it can also have a description and the tasks to run first.
 
 ```nami file="project.nami"
 from nixpkgs import {
@@ -217,7 +217,7 @@ project shop {
 		postgres
 		worker {
 			run "npm run worker"
-			env {
+			environment {
 				QUEUE "default"
 			}
 		}

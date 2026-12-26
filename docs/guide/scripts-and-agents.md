@@ -274,7 +274,7 @@ Each try is kept beside the plans, by the plan's hash. `nami apply --plan-hash <
 
 ## Handle errors
 
-With `--json`, a command that fails prints an error object on stdout. Its plain message goes to stderr as always:
+With `--json`, a command that fails prints an error object on stdout. Its plain message goes to stderr:
 
 ```json
 {
@@ -305,7 +305,7 @@ With `--json`, a command that fails prints an error object on stdout. Its plain 
 }
 ```
 
-An agent the rules for agents don't allow gets `needs_person`. Its fix is what to ask the person:
+When the rules for agents don't allow a change, the agent gets `needs_person`. The fix is what to ask the person:
 
 ```json
 {
@@ -477,7 +477,7 @@ nami report                       # needs_input: pass --message "..."
 nami report --message "It froze"  # needs_input: pass --yes
 ```
 
-Without a terminal, nami asks nothing in one either, but a change to the computer's file can still bring up a password box on the desktop. With `NAMI_NONINTERACTIVE` set, no box comes up: the command fails with `needs_admin`, unless an administrator's password was given in the last few minutes.
+Without a terminal, nami asks no questions there either, but a change to the computer's file can still bring up a password box on the desktop. With `NAMI_NONINTERACTIVE` set, no box comes up: the command fails with `needs_admin`, unless an administrator's password was given in the last few minutes.
 
 
 ## Tell your agent about nami

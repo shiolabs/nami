@@ -43,7 +43,7 @@ nami skill show                              # prints it
 
 The agent sets `NAMI_NONINTERACTIVE=1`, so nami never waits for an answer and no password box comes up. It sets `NAMI_AGENT` and `NAMI_AGENT_SESSION`, so each change says who made it. It reads nami's `--json` output and its [error codes](scripts-and-agents.md#handle-errors).
 
-Changes to your own file need no approval, as when you run `nami install` yourself. Each apply is a [change](changes.md) you can undo. With `--user`, an install never reaches `system.nami`: what would go there, such as Docker, is refused with the `nami propose` command that asks for it.
+Changes to your own file need no approval. Each apply is a [change](changes.md) you can undo. With `--user`, an install never reaches `system.nami`: what would go there, such as Docker, is refused with the `nami propose` command that asks for it.
 
 ## Say which agent it is
 
@@ -64,7 +64,7 @@ Other agents set `NAMI_AGENT` themselves.
 
 ## What an agent may change
 
-An agent's change is checked before anything changes. What it may do without a person is in a small file of its own:
+nami checks an agent's change before making it. What an agent may do without a person is in a file of its own:
 
 ```nami file="~/.config/nami/agents.nami"
 agents {
@@ -111,9 +111,9 @@ Two files hold the rules:
 - `~/.config/nami/agents.nami` is yours. It decides for your own setup.
 - `/etc/nami/agents.nami` is an administrator's. It decides for the computer's file. It also decides for your setup while you have no file of your own.
 
-With neither file, an agent may change your own setup from the five sources above. It never changes `system.nami`. It never adds services, a setuid program, login rules or software that isn't free. `nami check ~/.config/nami/agents.nami` finds mistakes in the file, by line.
+With neither file, an agent may change your own setup from the five sources above. It never changes `system.nami` or adds services, a setuid program, login rules or software that isn't free. `nami check ~/.config/nami/agents.nami` finds mistakes in the file, by line.
 
-A change the rules don't allow is refused. Nothing changes. The error's code is `needs_person`, and its hint says what to ask:
+nami refuses a change the rules don't allow and changes nothing. The error's code is `needs_person`, and its hint says what to ask:
 
 ```sh
 NAMI_AGENT=claude-code nami install --user --json spotify
@@ -127,7 +127,7 @@ The exit code is `77`. For the computer's file, the hint names `nami propose`: t
 
 ## Try before it applies
 
-With `try-first true`, an agent applies only a plan it tried. `nami apply --try` builds the plan and runs its checks in a scratch profile and home. Your own profile, home, services and history stay the same. An apply without a passing try of that plan fails with `needs_try`. Nothing changes:
+With `try-first true`, an agent applies only a plan it tried. `nami apply --try` builds the plan and runs its checks in a scratch profile and home. Your own profile, home, services and history stay the same. An apply without a passing try of that plan fails with `needs_try` and changes nothing:
 
 ```sh
 NAMI_AGENT=test nami apply --plan-hash 0eae7dbf83ee --json
@@ -137,7 +137,7 @@ NAMI_AGENT=test nami apply --plan-hash 0eae7dbf83ee --json
 {"error": {"code": "denied", "fix": {"command": "nami apply --try --plan-hash 0eae7dbf83eee7c099881ee68d496f65e5312931f1ae0491130280e3de73fcaa --json", "description": "Try the plan; apply it if it passes"}, "hash": "0eae7dbf83eee7c099881ee68d496f65e5312931f1ae0491130280e3de73fcaa", "hint": "Try it: `nami apply --try --plan-hash 0eae7dbf83eee7c099881ee68d496f65e5312931f1ae0491130280e3de73fcaa`. If it passes, apply it again.", "message": "plan 0eae7dbf83ee hasn't been tried, and test's rules ask for one (try-first true in /home/ada/.config/nami/agents.nami); nothing was changed", "reason": "needs_try"}}
 ```
 
-The fix runs the try. When it passes, the same apply goes ahead. When a check fails, the apply fails with `try_failed`, and `failed` names the checks. An agent's `nami install` and `nami remove` need a try too: the agent makes the change with `nami config`, then plans it, tries it and applies the hash. `try-first` holds for agents only. You apply as always.
+The fix runs the try. When it passes, the same apply goes ahead. When a check fails, the apply fails with `try_failed`, and `failed` names the checks. An agent's `nami install` and `nami remove` need a try too: the agent makes the change with `nami config`, then plans it, tries it and applies the hash. `try-first` holds for agents only.
 
 The rules hold for an agent that says who it is. An agent runs as you, with your rights, so they aren't a lock. `sudo` clears the environment: under `sudo`, nami sees a person.
 
@@ -246,7 +246,7 @@ The status is `applied`, `rejected`, `stale`, `failed`, or `pending` if `--timeo
 
 ## What keeps it safe
 
-- **Only you approve.** A request is only a note in your `~/.local/state/nami/proposals`. Applying it asks for an administrator's password, there and then.
+- **Only you approve.** A request is only a note in your `~/.local/state/nami/proposals`. Applying it asks for an administrator's password.
 - **It's checked twice.** At apply time, nami checks the change again, against the file at that moment.
 - **Stale requests are refused.** If `system.nami` changed after the agent asked, Apply refuses: "system.nami changed since Claude asked: nothing was changed. Ask for the change again."
 - **No secrets.** A request can't carry a secret. Add one yourself, as in [Secrets](secrets.md).

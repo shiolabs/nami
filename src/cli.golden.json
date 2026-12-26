@@ -419,7 +419,7 @@
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
     "hidden": false,
-    "long_about": "Change a nami file, keeping its comments\n\nChange a nami file in place, keeping its comments (e.g. `nami config set env.EDITOR nvim`, `nami config add packages tree`)",
+    "long_about": "Change a nami file, keeping its comments\n\nChange a nami file in place, keeping its comments (e.g. `nami config set environment.EDITOR nvim`, `nami config add packages tree`)",
     "subcommands": {
       "add": {
         "about": "Add to a list",
@@ -2241,6 +2241,19 @@
     ],
     "hidden": false,
     "long_about": "See how full the disk is and what nami takes\n\nThe disk nami's store is on (on a Mac, the APFS container the Nix Store volume shares), what nami takes, in parts: your apps, apps for everyone, projects' tools, older changes kept for undo, what nothing uses any more and nami's own files. Then the apps that take the most (what removing each would free) and what cleaning up now frees (the nami app's Clean Up: your own old changes, `nami gc --now --user`, then the computer's and what nothing uses, `nami gc --now`). Each store path is counted once, in the first part that uses it; sizes are what the store records for each path (as `nix path-info -S` adds them up), not walked file by file",
+    "subcommands": {}
+  },
+  "store-lock": {
+    "about": "Make the store read-only for all but nami",
+    "after_help": null,
+    "aliases": [],
+    "args": [
+      "Arg { id: \"off\", help: Some(StyledStr(\"Writable again, until the computer starts next\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"off\"), disp_ord: Some(0), val_names: [\"OFF\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+      "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
+      "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
+    ],
+    "hidden": true,
+    "long_about": null,
     "subcommands": {}
   },
   "sync": {

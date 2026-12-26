@@ -42,7 +42,7 @@ nami apply
 
 Each apply is a [change](changes.md) you can undo.
 
-A nami file has one thing to a line: a name, with a value or a `{ }` block after it. Text goes in `"..."` or between backticks, and `//` starts a comment. When a line is wrong, nami names it and shows how to write it.
+A nami file has one thing to a line: a name, with a value or a `{ }` block after it. Text goes in `"..."` or between backticks, and `//` starts a comment. When a line is wrong, nami names it and shows how to write it. [The language](language.md) has every rule and word.
 
 If you set `XDG_CONFIG_HOME`, your file is in `$XDG_CONFIG_HOME/nami/user.nami` instead. A `~/user.nami` you already have keeps working: nami uses it and moves nothing. `nami config path` prints which file nami uses.
 
@@ -90,7 +90,7 @@ nami reads three files with the same keys. The file decides whose setup it is.
 | `system.nami` | `/etc/nami/system.nami` | admins | apps for everyone, services, `/etc` files ([more](system-nami.md)) |
 | `project.nami` | a project's folder | anyone with the code | a project's tools, tasks and services ([more](projects.md)) |
 
-`nami apply` applies your user.nami, and `nami undo` takes back your last change, admin or not. `sudo nami apply` and `sudo nami undo` are for system.nami. `nami apply <file>` applies just that file.
+`nami apply` applies your user.nami, and `nami undo` takes back your last change, admin or not. `sudo nami apply` and `sudo nami undo` are for system.nami. `nami apply <file>` applies only that file.
 
 ## Keep your dotfiles
 
@@ -336,14 +336,14 @@ These commands keep your file's comments and layout.
 ```sh
 nami install ripgrep              # add it and apply
 nami config add packages tree     # add it, apply nothing
-nami config set env.EDITOR nvim   # change one value, apply nothing
+nami config set environment.EDITOR nvim   # change one value, apply nothing
 ```
 
 ```text
-✓ env.EDITOR is nvim in user.nami · nami apply to use it
+✓ environment.EDITOR is nvim in user.nami · nami apply to use it
 ```
 
-`nami config remove packages tree` and `nami config unset env.EDITOR` take them out again, and `nami config get packages` prints what's there. A key with dots in it goes in brackets: `nami config set 'files["~/.gitconfig"].user.name' Ada`. With `sudo`, the same commands change system.nami. Your first `nami install` writes your user.nami, with the apps you already had.
+`nami config remove packages tree` and `nami config unset environment.EDITOR` take them out again, and `nami config get packages` prints what's there. A key with dots in it goes in brackets: `nami config set 'files["~/.gitconfig"].user.name' Ada`. With `sudo`, the same commands change system.nami. Your first `nami install` writes your user.nami, with the apps you already had.
 
 ## Check your file
 
@@ -367,16 +367,13 @@ Your file can list other files, called sets. `nami show --flat` prints it merged
 nami show --flat ~/.config/nami/user.nami
 ```
 
-```text
-packages:
-  - htop  # work.nami
-  - ripgrep  # user.nami
+```nami
+user ada {
+	packages {
+		htop  // work.nami
+		ripgrep  // user.nami
+	}
+}
 ```
 
 How files build on each other is in [Config repos and sets](config-repos.md).
-
-## Files from before
-
-Older nami files are in YAML: `user.nami.yaml`, or a `user.nami` with YAML in it. They keep working, and nami goes on writing to them in YAML. New files are in nami's language.
-
-To switch, run `nami migrate`. It converts your file, the files it lists by path and the project's in the folder you're in: all of them or none, and only if they still mean the same. The old files stay beside the new ones as `<name>.old`. In a git repository, a file git already has is renamed there without a copy, and the commit is yours to make. For system.nami, run `sudo nami migrate`.

@@ -20,7 +20,7 @@ nami check       # problems in your file, line by line
 ```text
 ada · only you
   ✓ Change 13 is in use · 22 apps
-  ✓ Catalog · 98,213 packages · updated 2 days ago
+  ✓ Catalog · 147,997 packages · updated 2 days ago
   ⚠ system.nami has changes not applied yet · sudo nami apply
 ```
 
@@ -59,7 +59,7 @@ Without systemd, start the daemon with `sudo rc-service nami-daemon start` (Open
 
 ## Fix an app that won't install
 
-nami doesn't let one package hold up the rest: it leaves out what it can't install and names it at the end.
+nami leaves out what it can't install, sets up the rest, and names what's missing at the end.
 
 | What you see | What to do |
 |---|---|

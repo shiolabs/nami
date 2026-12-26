@@ -25,7 +25,7 @@ nami runs on 64-bit ARM computers with Linux: a Raspberry Pi 4 or 5 with a 64-bi
 
 Some things aren't on ARM yet:
 
-- A package the binary cache has no ARM build of says it isn't ready-built for ARM Linux. That includes apps that aren't free software, which nami builds on x86_64 computers. Package files that change an `extends` build don't build on ARM yet.
+- If the binary cache has no ARM build of a package, nami says it isn't ready-built for ARM Linux. That includes apps that aren't free software, which nami builds on x86_64 computers. Package files that change an `extends` build don't build on ARM yet.
 - Earlier versions, like `nami install nodejs@22`, and app icons in `nami search` aren't in the ARM catalog yet.
 - Bundles you make on ARM are for ARM computers. `--update-url` and `--appimage` are for x86_64 bundles so far, and `nami bundle --test` leaves out Arch Linux and Linux Mint, which have no ARM images.
 - The offline installer and the .deb and .rpm downloads are for x86_64.
@@ -59,7 +59,7 @@ Apps with a window, like Alacritty or IINA, go in a folder named **nami Apps** i
 
 What's different on a Mac:
 
-- Packages come ready-built from the binary cache. Apps that aren't free software aren't in it, so nami builds them on your Mac from their makers' downloads, in a sandbox. Any other package without a Mac build, or a package of your own, says it isn't ready-built for Mac. nami then names Homebrew's cask or formula of it, if Homebrew has one. A plain name with a cask of that name installs the cask, and nami says so.
+- Packages come ready-built from the binary cache. Apps that aren't free software aren't in it, so nami builds them on your Mac from their makers' downloads, in a sandbox. For any other package without a Mac build, or a package of your own, nami says it isn't ready-built for Mac. It then names Homebrew's cask or formula of it, if Homebrew has one. A plain name with a cask of that name installs the cask, and nami says so.
 - Tools from [language registries](language-tools.md) (PyPI, npm, crates.io, Go and the others) are built on your Mac in the same sandbox.
 - Desktop `settings`, Flathub apps and bundles are Linux features. nami leaves them out and says so, so one user.nami works on both.
 - Earlier versions, like `nami install nodejs@22`, aren't in the Mac catalog yet.
@@ -82,7 +82,7 @@ nami downloads each app from its developer and checks it against the checksum in
 - Casks have only the newest version of an app, so `nami install cask:rectangle@0.80` doesn't work.
 - `nami upgrade` and the daily update move casks to the newest version. They skip apps that update themselves, like Chrome or Rectangle.
 - Command-line programs inside an app come with it: `code` for Visual Studio Code.
-- A cask that needs its own installer, other casks, or a newer macOS says why when you try. It names the part nami doesn't install, like `installer` or `qlplugin`. `nami info cask:<token>` says it too.
+- If a cask needs its own installer, other casks or a newer macOS, nami says why when you try. It names the part it doesn't install, like `installer` or `qlplugin`. `nami info cask:<token>` says it too.
 
 #### Casks that run steps
 
@@ -379,7 +379,7 @@ firefox@162  -- 162.0, since Dec 10, 2026
 firefox@161  -- 161.0.1, Nov 27 – Dec 10, 2026
 ```
 
-The installer sets it up for bash, zsh and fish, if you have them. Open a new terminal after you install. In bash it needs the `bash-completion` package, and in zsh it needs `compinit` in your `~/.zshrc`, which most setups already have. On namiOS it works out of the box.
+The installer sets it up for bash, zsh and fish, if you have them. Open a new terminal after you install. In bash it needs the `bash-completion` package, and in zsh it needs `compinit` in your `~/.zshrc`, which most setups already have. On namiOS it's already set up.
 
 If you keep your own shell files, load it there instead:
 

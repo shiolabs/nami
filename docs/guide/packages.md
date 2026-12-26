@@ -150,7 +150,7 @@ package bat-bin {
 }
 ```
 
-If a library is missing, the build names it (`could not satisfy dependency libfoo.so.1`). Find its package with `nami search` and add it to `deps`. The [vscode example](https://namios.dev/docs/reference/examples#packages-vscode) is a full one.
+If a library is missing, the build names it (`could not satisfy dependency libfoo.so.1`). Find its package with `nami search` and add it to `requires`. The [vscode example](https://namios.dev/docs/reference/examples#packages-vscode) is a full one.
 
 A finished program is made for one kind of processor. To package it for x86_64 and ARM computers both, give a download for each under `source`. Each computer builds from its own, and one that isn't listed says so.
 
@@ -314,7 +314,7 @@ On namiOS, all of a package's setup applies. On another Linux with systemd, such
 
 ### List other packages in a package
 
-A package can list other packages under `packages`. Each one brings all of its setup, the same as a line in your file. So do the packages they list. Each package applies once. Packages that list each other in a circle are refused. Each is imported, as in any nami file ([user.nami](user-nami.md#import-packages-from-any-source)).
+A package can list other packages under `packages`. Each one brings all of its setup, the same as a line in your file, and so do the packages it lists. Each package applies once. nami refuses packages that list each other in a circle. Import each one, as in any nami file ([user.nami](user-nami.md#import-packages-from-any-source)).
 
 ```nami file="packages/stack/package.nami"
 from .. import {
@@ -405,7 +405,7 @@ nami installs the commit you were shown and pins it in `nami.lock` ([sets from a
 
 ## Make a copy to change
 
-To change someone else's package, make a copy of your own. There are three ways to make one.
+To change someone else's package, make a copy of your own, in one of three ways.
 
 **In your packages/ folder.** `nami package fork` copies the package into your own `packages/` folder (your config repo's, or `~/.config/nami/packages`). Your file then lists the copy in place of the original:
 
