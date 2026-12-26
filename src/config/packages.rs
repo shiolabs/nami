@@ -285,11 +285,14 @@ pub fn add_package(text: &str, name: &str) -> anyhow::Result<Vec<crate::config_e
     let said = if crate::lang::is(text) { crate::new::from_nixpkgs(name) } else { name.to_string() };
     let given = said.as_str();
     let name = crate::index::strip_nixpkgs(given);
-    let (plain, version) = crate::index::split_version(name);
+    let split = |n: &str| version_said(text, n);
+    let (plain, version) = split(name);
+    let plain = plain.as_str();
+    let version = version.as_deref();
     let mut removes = Vec::new();
     let mut at = None;
     for (have, written, path) in listed_at(text) {
-        if crate::index::split_version(&have).0 != plain {
+        if split(&have).0 != plain {
             continue;
         }
         if have == name {
@@ -322,6 +325,16 @@ pub fn add_package(text: &str, name: &str) -> anyhow::Result<Vec<crate::config_e
     Ok(if in_group { std::iter::once(add).chain(removes).collect() } else { removes.into_iter().chain([add]).collect() })
 }
 
+/// An entry's name and version: in nami's language one from npm and the like has it after the
+/// name too, so another version takes the place of the one there.
+fn version_said(text: &str, name: &str) -> (String, Option<String>) {
+    let (n, v) = match crate::index::split_version(name) {
+        (n, None) if n.contains(':') && crate::lang::is(text) => crate::lang::versioned(n).map_or((n, None), |(n, v)| (n, Some(v))),
+        other => other,
+    };
+    (n.to_string(), v.map(String::from))
+}
+
 /// The group `- cask:` (in the file's own `packages:`) an entry with that prefix goes in.
 fn group_path(text: &str, entry: &str) -> Option<Vec<String>> {
     let source = source_of(entry)?;
@@ -333,10 +346,10 @@ fn group_path(text: &str, entry: &str) -> Option<Vec<String>> {
 /// The edits that take package `name`, at any version, out of a file with what's under it.
 pub fn remove_package(text: &str, name: &str) -> Vec<crate::config_edit::Op> {
     let name = crate::index::strip_nixpkgs(name);
-    let plain = crate::index::split_version(name).0;
+    let plain = version_said(text, name).0;
     listed_at(text)
         .into_iter()
-        .filter(|(have, _, _)| have == name || crate::index::split_version(have).0 == plain)
+        .filter(|(have, _, _)| have == name || version_said(text, have).0 == plain)
         .map(|(_, written, path)| crate::config_edit::Op::Remove { path, value: written })
         .collect()
 }
@@ -364,10 +377,10 @@ pub fn same_package(have: &str, name: &str, base: &Path) -> bool {
 /// [`remove_package`] by name or path: `nami remove nami-gui` takes out `./packages/nami-gui`.
 pub fn remove_package_in(text: &str, name: &str, base: &Path) -> Vec<crate::config_edit::Op> {
     let name = crate::index::strip_nixpkgs(name);
-    let plain = crate::index::split_version(name).0;
+    let plain = version_said(text, name).0;
     listed_at(text)
         .into_iter()
-        .filter(|(have, _, _)| crate::index::split_version(have).0 == plain || same_package(have, name, base))
+        .filter(|(have, _, _)| version_said(text, have).0 == plain || same_package(have, name, base))
         .map(|(_, written, path)| crate::config_edit::Op::Remove { path, value: written })
         .collect()
 }

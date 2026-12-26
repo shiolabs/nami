@@ -2029,3 +2029,41 @@ fn an_older_namis_packages_folder_still_counts() {
     assert_eq!(v["login-screen"], "gdm", "{v:?}");
     std::fs::remove_dir_all(&d).unwrap();
 }
+
+/// What's after a package's `@`: a version, which takes the place of the one before; in a cask's
+/// name it's part of the name.
+#[test]
+fn a_version_added_in_the_language() {
+    let add = |text: &str, name: &str| {
+        let mut t = text.to_string();
+        for op in add_package(text, name).unwrap() {
+            t = crate::config_edit::apply(&t, &op).unwrap_or_else(|e| panic!("adding {name}: {e}\n{t}"));
+        }
+        t
+    };
+    let names = |t: &str| listed_packages(t).into_iter().map(|(n, _)| n).collect::<Vec<_>>();
+    let casks = "from cask import rectangle\n\nuser ada {\n\tpackages {\n\t\trectangle\n\t}\n}\n";
+    for other in ["cask:rectangle@0.80", "cask:rectangle@beta"] {
+        let t = add(casks, other);
+        assert_eq!(names(&t), ["cask:rectangle", other], "{t}");
+        let t = add(&t, "cask:rectangle@17");
+        assert_eq!(names(&t), ["cask:rectangle", other, "cask:rectangle@17"], "{t}");
+        assert_eq!(names(&remove_package(&t, other).iter().fold(t.clone(), |t, op| crate::config_edit::apply(&t, op).unwrap())), ["cask:rectangle", "cask:rectangle@17"], "{t}");
+    }
+    // Homebrew's own names, written by hand and by nami.
+    let t = add("user ada {\n}\n", "formula:openssl@3");
+    let t = add(&add(&t, "cask:temurin@21"), "cask:temurin@17");
+    assert_eq!(names(&t), ["formula:openssl@3", "cask:temurin@21", "cask:temurin@17"], "{t}");
+    assert!(t.contains("temurin@21 as temurin-21") && t.contains("temurin@17 as temurin-17") && t.contains("openssl@3 as openssl-3"), "{t}");
+    let t = "from cask import {\n\ttemurin\n\ttemurin@21 as java\n}\n\nuser ada {\n\tpackages {\n\t\ttemurin\n\t\tjava\n\t}\n}\n";
+    assert_eq!(names(t), ["cask:temurin", "cask:temurin@21"]);
+    for source in ["npm", "pypi", "crates"] {
+        let text = format!("from {source} import prettier\n\nuser ada {{\n\tpackages {{\n\t\tprettier\n\t}}\n}}\n");
+        let t = add(&text, &format!("{source}:prettier@3"));
+        assert_eq!(names(&t), [format!("{source}:prettier@3")], "{t}");
+        let t = add(&t, &format!("{source}:prettier@4"));
+        assert_eq!(names(&t), [format!("{source}:prettier@4")], "{t}");
+        let t = remove_package(&t, &format!("{source}:prettier")).iter().fold(t, |t, op| crate::config_edit::apply(&t, op).unwrap());
+        assert!(names(&t).is_empty(), "{t}");
+    }
+}

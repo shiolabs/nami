@@ -136,10 +136,13 @@ pub fn normal(v: &mut Value) {
     go(v, &mut Vec::new());
 }
 
+/// Homebrew's: what's after an `@` is part of the name (`temurin@21` and `temurin` are two casks).
+const AT_IN_NAMES: [&str; 2] = ["cask", "formula"];
+
 /// A package's name or address, and the version after its `@`. (`npm:@scope/tool` has none; a
-/// repository's `@ref`, and a folder's name, are something else.)
+/// repository's `@ref`, a folder's name and Homebrew's names are something else.)
 pub fn versioned(s: &str) -> Option<(&str, &str)> {
-    let source = s.split_once(':').is_none_or(|(from, _)| SOURCES.contains(&from));
+    let source = s.split_once(':').is_none_or(|(from, _)| SOURCES.contains(&from) && !AT_IN_NAMES.contains(&from));
     s.rsplit_once('@').filter(|(n, v)| source && !n.is_empty() && !n.ends_with([':', '/']) && !n.starts_with(['.', '/', '~']) && !v.is_empty() && !v.contains(['/', ':', '#']))
 }
 
@@ -474,7 +477,9 @@ pub fn import_of(address: &str) -> Option<(String, String, String)> {
     }
     // org.gimp.GIMP is gimp; @scope/tool@3, golang.org/x/tools/gopls and owner/tap/app their last part.
     let last = name.rsplit('/').next().unwrap_or(name);
-    let last = last.split('@').next().unwrap_or(last);
+    // (Homebrew's temurin@21 is temurin-21.)
+    let last = if AT_IN_NAMES.contains(&from.as_str()) { last.replace('@', "-") } else { last.split('@').next().unwrap_or(last).to_string() };
+    let last = last.as_str();
     let here = if from == "flathub" { last.rsplit('.').next().unwrap_or(last).to_lowercase() } else { last.to_string() };
     Some((from, name.to_string(), if bare(&here) { here } else { name.to_string() }))
 }
@@ -511,7 +516,7 @@ fn import(r: &mut Reader, line: usize) -> Result<Vec<(String, String, usize)>, M
         };
         // (One place for a version, whichever name it goes with.)
         let version = |name: &str, v: &str| hinted(at, "an import has no version", format!("It goes where the package is listed: {name} {v}"));
-        if let Some((n, v)) = versioned(&name) {
+        if let Some((n, v)) = versioned(&name).filter(|_| !AT_IN_NAMES.contains(&source.as_str())) {
             return Err(version(n.rsplit('/').next().unwrap_or(n), v));
         }
         let mut here = name.clone();
