@@ -41,12 +41,12 @@ With Homebrew: `brew trust --cask shiolabs/tap/nami && brew install shiolabs/tap
 
 Open a new terminal after installing.
 
-```sh
-nami search ripgrep     # search the catalog, offline
-nami install ripgrep    # install it and add it to user.nami
-nami list               # list installed packages
-nami undo               # roll back the last change
-```
+| Command | Description |
+|---|---|
+| `nami search ripgrep` | Search the catalog, offline |
+| `nami install ripgrep` | Install it and add it to user.nami |
+| `nami list` | List installed packages |
+| `nami undo` | Roll back the last change |
 
 Tools it replaces:
 
@@ -58,43 +58,36 @@ Tools it replaces:
 
 <img src="docs/readme/flow.png" width="100%" alt="Configuration: ~/.config/nami/user.nami lists firefox, nodejs 22 and ripgrep. nami apply installs them in /nix, separate from apt and dnf. Generations 1 to 3; nami undo rolls back from 3 to 2.">
 
+`~/.config/nami/user.nami`:
+
 ```hcl
-// ~/.config/nami/user.nami
 from nixpkgs import {
-    ripgrep
-    nodejs
-    git
+  ripgrep
+  nodejs
 }
 from aur import google-chrome
 
 user ada {
-    packages {
-        google-chrome
-        ripgrep
-        nodejs 22  // the newest 22.x
-        git {
-            ~/.gitconfig {  // git's settings, kept with git
-                user {
-                    name "Ada"
-                }
-            }
-        }
-    }
-    aliases {
-        ll "eza -l --git"
-    }
-    environment {
-        EDITOR "hx"
-    }
+  packages {
+    ripgrep
+    nodejs 22
+    google-chrome
+  }
+  aliases {
+    ll "ls -l"
+  }
+  environment {
+    EDITOR "nvim"
+  }
 }
 ```
 
 An import binds each package name to its source. `packages` lists what to install. `nami install` writes both.
 
-```sh
-nami apply              # make the computer match user.nami
-nami history            # list generations
-```
+| Command | Description |
+|---|---|
+| `nami apply` | Make the computer match user.nami |
+| `nami history` | List generations |
 
 ## macOS
 
@@ -107,12 +100,12 @@ from formula import blueutil
 from appstore import xcode
 
 user ada {
-    packages {
-        ripgrep  // nixpkgs
-        visual-studio-code  // Homebrew's cask
-        blueutil  // Homebrew's formula, from its bottle
-        xcode  // from the App Store
-    }
+  packages {
+    ripgrep
+    visual-studio-code
+    blueutil
+    xcode
+  }
 }
 ```
 
@@ -122,10 +115,10 @@ App Store apps require a signed-in App Store account. nami never asks for the Ap
 
 Every install, removal, upgrade and apply creates a generation. A rollback switches a symlink, downloads nothing, and restores `user.nami` and `nami.lock` with it.
 
-```sh
-nami undo               # the previous generation
-nami undo 2             # any kept generation, older or newer
-```
+| Command | Description |
+|---|---|
+| `nami undo` | Restore the previous generation |
+| `nami undo 2` | Restore generation 2, older or newer |
 
 ## Files and scope
 
@@ -147,50 +140,51 @@ Files in `home/`, next to `user.nami`, are symlinked to the same path in the hom
 
 ```txt
 ~/.config/nami/
-├── user.nami                      # git, helix and zed-editor in packages
+├── user.nami
 └── home/
-    ├── .gitconfig                 # linked at ~/.gitconfig
+    ├── .gitconfig
     └── .config/
-        ├── helix/config.toml      # linked at ~/.config/helix/config.toml
-        └── zed/settings.json      # linked at ~/.config/zed/settings.json
+        ├── helix/config.toml
+        └── zed/settings.json
 ```
 
-```sh
-nami home adopt                    # list candidates on this computer
-nami home adopt ~/.config/helix    # add files or directories
-nami import ~/dotfiles             # import a dotfiles repository or a Stow directory
-```
+| Command | Description |
+|---|---|
+| `nami home adopt` | List candidates on this computer |
+| `nami home adopt ~/.config/helix` | Add files or directories |
+| `nami import ~/dotfiles` | Import a dotfiles repository or a Stow directory |
 
 When a program writes a new settings file, nami adds it to `home/`. `nami sync` replicates `home/` to other computers and merges it per setting. Secrets are sealed before they reach git or sync. See [Dotfiles and program settings](docs/guide/program-settings.md).
 
 ## Project environments
 
-`project.nami` declares a directory's tools, tasks and services. `nami.lock` pins the versions. Nothing is installed outside the project.
+`project.nami` declares a directory's tools, tasks and services. `nami.lock` pins the versions. Nothing is installed outside the project. Services run without containers or root.
+
+`project.nami`:
 
 ```hcl
-// project.nami
 from nixpkgs import nodejs
 from ./services import postgres
 
 project hello {
-    packages {
-        nodejs 22
-    }
-    tasks {
-        dev "npm run dev"
-        test "npm test"
-    }
-    services {
-        postgres  // runs without containers or root
-    }
+  packages {
+    nodejs 22
+  }
+  tasks {
+    dev "npm run dev"
+    test "npm test"
+  }
+  services {
+    postgres
+  }
 }
 ```
 
-```sh
-nami shell              # a shell with the project's tools
-nami run test           # run a task
-nami up                 # start its services
-```
+| Command | Description |
+|---|---|
+| `nami shell` | A shell with the project's tools |
+| `nami run test` | Run a task |
+| `nami up` | Start its services |
 
 See [Projects](docs/guide/projects.md).
 
@@ -221,10 +215,10 @@ An immutable, declarative Linux distribution built on nami. `system.nami` declar
 
 <img src="docs/readme/bundle.png" width="100%" alt="Source in Rust, Go, C/C++, Python, Node, Electron, Zig, Flutter or .NET; nami bundle . builds one executable, myapp-x86_64, 25 MB, with all dependencies down to glibc; --test runs it on Ubuntu 20.04 and 24.04, Debian 12, Fedora, Arch, openSUSE Tumbleweed and Linux Mint. Signed updates. Runs without nami, Nix or root.">
 
-```sh
-nami bundle .           # build the bundle
-nami bundle . --test    # run it on seven distributions, in clean containers
-```
+| Command | Description |
+|---|---|
+| `nami bundle .` | Build the bundle |
+| `nami bundle . --test` | Run it on seven distributions, in clean containers |
 
 See [Ship your app](docs/guide/ship-your-app.md).
 
@@ -253,10 +247,10 @@ nami is alpha software. Behaviour can change between releases.
 
 ## Contributing
 
-```sh
-./build.sh              # the static binary, target/release/nami, built in a container
-cargo test --release    # the unit tests, without root
-```
+| Command | Description |
+|---|---|
+| `./build.sh` | The static binary, target/release/nami, built in a container |
+| `cargo test --release` | The unit tests, without root |
 
 Do not run a locally built nami with `sudo` on your own computer. Use a container.
 
