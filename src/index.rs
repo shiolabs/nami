@@ -1012,17 +1012,20 @@ impl Index {
     /// than `than`. None when there is none, or its earlier versions can't be looked up.
     pub fn newest_had(&self, store: &Store, name: &str, than: Option<&str>) -> Option<&Package> {
         /// (Each asks the caches: a package that hasn't been built for this long isn't worth more.)
-        const TRIES: usize = 10;
+        const TRIES: usize = 30;
         let name = strip_nixpkgs(name);
         let (attr, wanted) = split_version(name);
         let own = crate::query::version_of(&self.get(name).ok()?.name);
         let versions = self.versions(attr).ok()?;
-        let earlier = versions
+        let mut earlier: Vec<&Version> = versions
             .iter()
             .filter(|v| !v.3.is_empty() && v.0 != own && version_key(&v.0) < version_key(&own))
             .filter(|v| wanted.is_none_or(|w| version_matches(&v.0, w)))
-            .filter(|v| than.is_none_or(|t| version_key(&v.0) > version_key(t)));
-        for v in earlier.take(TRIES) {
+            .filter(|v| than.is_none_or(|t| version_key(&v.0) > version_key(t)))
+            .collect();
+        // (A history is by date, and an older line can have the newest date.)
+        earlier.sort_by_key(|v| std::cmp::Reverse(version_key(&v.0)));
+        for v in earlier.into_iter().take(TRIES) {
             let Ok(p) = self.get(&format!("{attr}@{}", v.0)) else { continue };
             let paths = p.install_paths();
             if !paths.is_empty() && paths.iter().all(|p| store.is_valid(crate::store::base_name(p)) || store.in_a_cache(crate::store::base_name(p)).unwrap_or(false)) {
@@ -1245,9 +1248,9 @@ mod tests {
         let versions = root.join(format!("cat/{}", crate::index::beside("versions")));
         fs::create_dir_all(&versions).unwrap();
         let history = serde_json::json!({"ripgrep": [
+            ["14.0", "2026-06-30", "cccc", {"out": path(&d, "14.0")}],
             ["15.9", "2026-05-31", "aaaa", {"out": path(&c, "15.9")}],
             ["15.2.0", "2026-01-31", "bbbb", {"out": path("knhpzwcavw3d68lcq14f71d4ag8ykgz1", "15.2.0")}],
-            ["14.0", "2025-01-31", "cccc", {"out": path(&d, "14.0")}],
         ]});
         fs::write(versions.join(format!("{}.json", &crate::catalog::sha256_hex(b"ripgrep")[..3])), history.to_string()).unwrap();
         crate::catalog::sign(&store, &versions, Some("tray-1")).unwrap();
