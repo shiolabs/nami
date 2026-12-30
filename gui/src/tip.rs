@@ -160,8 +160,14 @@ fn watch_where(key: String, said: Said, only_if_cut: bool) -> impl IntoElement {
             });
             let (pressed_key, pressed_hitbox) = (key.clone(), hitbox.clone());
             window.on_mouse_event(move |_: &MouseDownEvent, phase, window, cx| {
-                if phase == DispatchPhase::Capture && pressed_hitbox.is_hovered(window) {
+                if phase != DispatchPhase::Capture || !pressed_hitbox.is_hovered(window) {
+                    return;
+                }
+                // (A finger isn't there afterwards, as a pointer is, so it never leaves.)
+                if window.is_window_hovered() {
                     quieten(&pressed_key, cx);
+                } else {
+                    hide(cx);
                 }
             });
             let (gone_key, gone_on) = (key.clone(), on.clone());

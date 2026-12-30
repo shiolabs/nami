@@ -368,10 +368,11 @@ fn a_view_shown_once_has_no_access_and_answers() {
     read_shown(sends).unwrap();
     let answers = src("from desktop import answer\n", "", "answer.send name");
     assert_eq!(first(read_shown(&answers)), Ok(()));
-    // The guide's.
+    // The guide's (namiOS's part of it, which nami's own repo doesn't have).
     let guide = include_str!("../../../docs/guide/scripts-and-agents.md");
-    let form = guide.split("file=\"form.nami\"\n").nth(1).unwrap().split("```").next().unwrap();
-    assert_eq!(first(read_shown(form)), Ok(()));
+    if let Some(form) = guide.split("file=\"form.nami\"\n").nth(1) {
+        assert_eq!(first(read_shown(form.split("```").next().unwrap())), Ok(()));
+    }
     // One that stays has nobody to answer.
     let stays = src("from desktop import answer\n", "\tplaces {\n\t\tsettings\n\t}\n", "answer.send name");
     assert_eq!(first(read(&stays, &|_| None)), Err("answer.send is for a view shown with nami desktop show".into()));

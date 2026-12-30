@@ -354,7 +354,7 @@ mod tests {
     }
 
     #[test]
-    fn each_is_a_design_its_words_can_be_read_and_its_fonts_are_here() {
+    fn each_is_a_design_and_its_words_can_be_read() {
         let all = built_in();
         assert_eq!(all.len(), BUILT_IN.len());
         let light = |c: u32| [16, 8, 0].iter().zip([0.2126, 0.7152, 0.0722]).map(|(s, w)| { let v = f64::from(c >> s & 0xff) / 255.; w * if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) } }).sum::<f64>() + 0.05;
@@ -368,6 +368,13 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// (With the text system namiOS has: a Mac's is its own.)
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn each_ones_fonts_are_here() {
+        let all = built_in();
         let system = gpui_wgpu::CosmicTextSystem::new_without_system_fonts("Geist");
         use gpui::PlatformTextSystem;
         system.add_fonts([std::borrow::Cow::Borrowed(&include_bytes!("../fonts/Geist-Regular.ttf")[..])].into_iter().chain(fonts()).collect()).unwrap();

@@ -228,7 +228,7 @@ mod tests {
 
     #[test]
     fn what_it_changes_on_the_desktop_is_said() {
-        let layout = include_str!("../../namios/packages/namios-bar/components/layout/component.nami");
+        let layout = "from desktop import keyboard\n\ncomponent \"Keyboard Layout\" {\n\tabout \"The layout in use.\"\n\tplaces {\n\t\tbar\n\t}\n\tdata {\n\t\tnow keyboard.layout\n\t}\n\tbar {\n\t\ttext now\n\t\tclick {\n\t\t\tkeyboard.next-layout\n\t\t}\n\t}\n}\n";
         assert_eq!(said("layout", layout, "~/.local/share/nami/components/keys", "./component"), ["component for namiOS's desktop: Keyboard Layout, an item in the bar", "component changes the keyboard layout, at a press"]);
     }
 
