@@ -1,0 +1,38 @@
+// White lines on drafting blue, labels in monospace.
+design "Blueprint" {
+	surface solid
+	line strong
+	shadow none
+	corners 0.15
+	font "Barlow"
+	headings "Geist Mono"
+	buttons outlined
+	switches outlined
+	sliders thin
+	fields line
+	lists plain
+	colors {
+		light {
+			panel "#eef4fb"
+			ground "#e2ecf8"
+			soft "#d3e1f2"
+			line "#8fb0d6"
+			text "#0d2f5e"
+			muted "#41608a"
+			fill "#14509c"
+			on-text "#ffffff"
+			switch "#14509c"
+		}
+		dark {
+			panel "#123a6b"
+			ground "#0d2f5a"
+			soft "#1b4a83"
+			line "#5c8abf"
+			text "#eef5ff"
+			muted "#a9c6e8"
+			fill "#ffffff"
+			on-text "#0d2f5a"
+			switch "#6fa3dd"
+		}
+	}
+}

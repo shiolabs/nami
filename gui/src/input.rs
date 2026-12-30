@@ -813,8 +813,8 @@ impl Render for TextInput {
             .when(self.pill, |d| d.h(px(30.)).text_size(px(text::SECTION)).line_height(px(20.)))
             .when(self.small, |d| d.h(px(26.)).text_size(px(text::BODY)).line_height(px(20.)))
             .when(self.tiny, |d| d.h(px(18.)).text_size(px(text::META)).line_height(px(15.)))
-            .when(boxed && !inset, |d| d.h(px(crate::look::shape::BUTTON)).px(px(10.)).text_size(px(text::BODY)).line_height(px(20.)).rounded(px(crate::look::shape::CONTROL)).border_1())
-            .when(boxed && inset, |d| d.h(px(crate::look::shape::PUSH + 2.)).px(px(9.)).text_size(px(text::BODY)).line_height(px(20.)).rounded(px(crate::look::shape::ROW)).border_1())
+            .when(boxed && !inset, |d| d.h(px(crate::look::shape::BUTTON)).px(px(10.)).text_size(px(text::BODY)).line_height(px(20.)).rounded(crate::look::round(crate::look::shape::CONTROL)).border_1())
+            .when(boxed && inset, |d| d.h(px(crate::look::shape::PUSH + 2.)).px(px(9.)).text_size(px(text::BODY)).line_height(px(20.)).rounded(crate::look::round(crate::look::shape::ROW)).border_1())
             .items_center()
             .border_color(match (self.focus_handle.is_focused(window), inset) {
                 (true, _) => rgb(crate::ui::color::accent()),
@@ -823,6 +823,11 @@ impl Render for TextInput {
             })
             .when(boxed && !inset, |d| d.bg(rgb(crate::ui::color::panel())))
             .when(boxed && inset, |d| d.bg(crate::ui::color::push()))
+            .when(boxed, |d| match (crate::look::kit().fields, self.focus_handle.is_focused(window)) {
+                (crate::look::Fields::Boxed, _) => d,
+                (crate::look::Fields::Filled, focused) => d.bg(crate::ui::color::push()).when(!focused, |d| d.border_color(gpui::rgba(0))),
+                (crate::look::Fields::Line, _) => d.bg(gpui::rgba(0)).border_0().border_b_1().rounded(px(0.)).px(px(2.)),
+            })
             // On the text, not on its eye.
             .child(div().flex_1().min_w_0().h_full().flex().items_center().on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down)).child(TextElement { input: cx.entity() }))
             .children(eye)
@@ -844,7 +849,7 @@ impl TextInput {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(crate::look::shape::SMALL))
+            .rounded(crate::look::round(crate::look::shape::SMALL))
             .cursor(CursorStyle::PointingHand)
             .press_row()
             .border_1()

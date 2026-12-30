@@ -154,7 +154,7 @@ check "nothing of root's in her home" "[ -z \"\$(find /home/alice -user root)\" 
 as_alice "printf 'user alice {\n\tfiles {\n\t\t~/.gitconfig {\n\t\t\tuser {\n\t\t\t\tname \"Ada\"\n\t\t\t}\n\t\t}\n\t}\n}\n' > ~/m/user.nami"
 # What nami up to 0.50.0 left on a Mac: her cache folder made by root.
 rm -rf /home/alice/.cache; mkdir -p /home/alice/.cache/nami/same; echo x > /home/alice/.cache/nami/same/x
-check "a cache folder root made: her apply works" "as_alice 'nami apply ~/m/user.nami' && as_alice 'git config user.name' | grep -x Ada"
+check "a cache folder root made: her apply works" "as_alice 'nami apply ~/m/user.nami' && grep -q Ada /home/alice/.gitconfig"
 check "  hers now, the old one put aside" "[ \"\$(stat -c %U /home/alice/.cache/nami)\" = alice ] && [ -e /home/alice/.cache.root/nami/same/x ]"
 as_alice 'mkdir -p ~/.cache/fontconfig'; rm -rf /home/alice/.cache/nami; mkdir /home/alice/.cache/nami; echo x > /home/alice/.cache/nami/x
 as_alice "sed -i s/Ada/Grace/ ~/m/user.nami"

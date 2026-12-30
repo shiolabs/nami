@@ -753,22 +753,53 @@ system laptop {
     },
     Option_ {
         key: "provides (package.nami)",
-        kind: "desktop, login-screen, kernel or distribution, each { what it needs }",
-        summary: "In a package.nami: a part of the computer this package can be, picked by its name in system.nami (`desktop`, `login-screen`, `kernel`). A `distribution` is whose computer it is, on the boot menu and in os-release: its `id`, `name` and `homepage`; it comes with its package, and one built on another's is its own. A `login-screen` says its systemd `service`, and a `kernel` its `package-set` in the catalog (linux_zen). A `desktop` says its `session` (the <name> of its wayland-sessions/<name>.desktop) and the `lock-command` that locks its screen. A computer picks one with `desktop <package>` in its system.nami: the package needn't be listed as well, and the other packages that provide a desktop are left out with all they bring.",
+        kind: "desktop, compositor, shell, lock-screen, notifications, login-screen, kernel or distribution, each { what it needs }",
+        summary: "In a package.nami: the roles this package fills. system.nami picks a `desktop`, `login-screen` or `kernel` by its package's name; the other packages that provide one are left out with all they bring. A `desktop` is a package that lists what it's made of, and needs each of four roles filled once, by itself or by a package it lists: `compositor` (`session`: the <name> of its wayland-sessions/<name>.desktop; `unit`: the systemd user unit its session starts, if it has one of its own), `shell` (`service`: the systemd user service that runs the bar and launcher), `lock-screen` (`command`: what locks the screen) and `notifications` (it owns org.freedesktop.Notifications). `desktop` and `notifications` take nothing. The four roles are unstable: a later nami may change them. A `login-screen` says its systemd `service`, and a `kernel` its `package-set` in the catalog (linux_zen). A `distribution` is whose computer it is, on the boot menu and in os-release: its `id`, `name` and `homepage`.",
         example: r#"from nixpkgs import {
 	hyprland
 	hyprlock
+	mako
+	waybar
 }
 
 package my-tool {
-	provides desktop {
-		session "hyprland"
-		lock-command "hyprlock"
+	provides {
+		desktop
+		compositor {
+			session "hyprland"
+		}
+		shell {
+			service "waybar"
+		}
+		lock-screen {
+			command "hyprlock"
+		}
+		notifications
 	}
 	packages {
 		hyprland
 		hyprlock
+		mako
+		waybar
 	}
+}"#,
+    },
+    Option_ {
+        key: "compositor / shell / lock-screen / notifications (system.nami)",
+        kind: "the name of a package that provides it",
+        summary: "The package for one of the desktop's four roles, in place of the desktop's own, which is left out with all it brings. It needn't be listed as well. When the one left out filled other roles too, those need a package: the new one's, or one picked here (nami check says which). Unstable: a later nami may change the roles.",
+        example: r#"from nami import {
+	namios-base
+	namios-desktop
+}
+from ./packages import dux
+
+system laptop {
+	packages {
+		namios-base
+	}
+	desktop namios-desktop
+	shell dux
 }"#,
     },
     Option_ {

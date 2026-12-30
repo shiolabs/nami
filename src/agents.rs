@@ -41,6 +41,7 @@ pub enum Kind {
     Unfree,
     Setuid,
     Login,
+    Access,
 }
 
 /// Each kind, its word in the file, and what it lets an agent do.
@@ -54,6 +55,7 @@ pub const KINDS: &[(Kind, &str, &str)] = &[
     (Kind::Unfree, "unfree", "Install software that isn't free software."),
     (Kind::Setuid, "setuid", "Add a program that runs as root for whoever starts it (setuid)."),
     (Kind::Login, "login", "Change login (PAM) rules."),
+    (Kind::Access, "access", "Allow a component of the desktop its access (`nami desktop allow`)."),
 ];
 
 impl Kind {
@@ -708,6 +710,24 @@ pub fn may_write_system() -> anyhow::Result<()> {
     if no.is_empty() { Ok(()) } else { Err(needs_person(&agent, &no, &policy, true)) }
 }
 
+/// Before a component of the desktop is allowed what it asks for: an agent needs `access`.
+pub fn may_allow_access(component: &str) -> anyhow::Result<()> {
+    let Some(agent) = agent() else { return Ok(()) };
+    access_refused(&agent, component, &policy_for(false)?).map_or(Ok(()), Err)
+}
+
+fn access_refused(agent: &str, component: &str, policy: &Policy) -> Option<anyhow::Error> {
+    let mut change = Change::default();
+    change.add(Kind::Access, component);
+    let no = refused(policy, &change);
+    if no.is_empty() {
+        return None;
+    }
+    let message = format!("{agent} may not do this without a person: {}. Nothing was changed", no.join("; "));
+    let hint = format!("Ask the person to allow it in Settings, at Components, or to add `access` to `allow` in {}.", rules_said(policy, false));
+    Some(crate::errors::coded_hint(crate::errors::Code::NeedsPerson, message, hint))
+}
+
 /// Before the computer's packages, or the versions in its nami.lock, move with its file unchanged
 /// (`nami upgrade --system`, `nami os-update`, an apply of a nami.lock that says others): an agent
 /// needs `system`. The daily update has no agent in its environment. A plan changes nothing.
@@ -767,6 +787,7 @@ fn said(kind: Kind, what: &[String]) -> String {
         Kind::Unfree => format!("install software that isn't free ({list})"),
         Kind::Setuid => format!("add a setuid program ({list})"),
         Kind::Login => format!("change login rules ({list})"),
+        Kind::Access => format!("allow {list} its access"),
     }
 }
 
@@ -906,6 +927,14 @@ mod tests {
         assert_eq!(p.sources.iter().map(String::as_str).collect::<Vec<_>>(), ["appstore", "cask", "flathub", "formula", "nixpkgs"]);
         assert_eq!(p.max_download, Some(4_000_000_000));
         assert!(!p.try_first);
+    }
+
+    #[test]
+    fn a_components_access_is_the_persons_unless_the_rules_say() {
+        let e = access_refused("claude-code", "orbit", &Policy::default()).unwrap();
+        assert_eq!(crate::errors::classify(&e).0, crate::errors::Code::NeedsPerson);
+        assert!(e.to_string().contains("allow orbit its access"), "{e}");
+        assert!(access_refused("claude-code", "orbit", &parse("allow: [settings, access]\n", None).unwrap()).is_none());
     }
 
     #[test]

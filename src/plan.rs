@@ -214,11 +214,11 @@ pub fn package_effects(entry: &str, base: &Path, system: bool) -> Vec<Effect> {
     if crate::build::Builder::is_recipe(entry) {
         let at = base.join(entry);
         let (dir, text) = if at.is_dir() { (at.clone(), read(&at)) } else { (at.parent().unwrap_or(base).to_path_buf(), std::fs::read_to_string(&at).ok()) };
-        return text.map(|t| with_plugins(&dir, &t, scope)).unwrap_or_default();
+        return text.map(|t| with_components(&dir, &t, scope)).unwrap_or_default();
     }
     if crate::community::is_recipe_address(entry) {
         let Some((dir, rev)) = crate::community::fetched(entry) else { return Vec::new() };
-        let mut out = read(&dir).map(|t| with_plugins(&dir, &t, scope)).unwrap_or_default();
+        let mut out = read(&dir).map(|t| with_components(&dir, &t, scope)).unwrap_or_default();
         out.push(Effect::Source { address: entry.to_string(), commit: rev, reviewed: false });
         return out;
     }
@@ -228,9 +228,9 @@ pub fn package_effects(entry: &str, base: &Path, system: bool) -> Vec<Effect> {
     Vec::new()
 }
 
-fn with_plugins(dir: &Path, text: &str, scope: crate::effects::Scope) -> Vec<Effect> {
+fn with_components(dir: &Path, text: &str, scope: crate::effects::Scope) -> Vec<Effect> {
     let mut out = crate::effects::of_text(text, scope, crate::index::MAC);
-    out.extend(crate::plugins::effects(dir, text));
+    out.extend(crate::components::effects(dir, text));
     out
 }
 

@@ -37,7 +37,8 @@
 //
 // A new version: the newest in Anthropic's signed index,
 //   https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-amd64/Packages
-// (its InRelease is signed by 31DD DE24 DDFA B679 F42D 7BD2 BAA9 29FF 1A7E CACE);
+// (its Release, with Release.gpg, is signed by 31DD DE24 DDFA B679 F42D 7BD2 BAA9 29FF 1A7E
+// CACE; the signature in InRelease was bad on 2026-12-29);
 // its Filename, Version and SHA256 go below.
 from nixpkgs import {
 	qemu_kvm
@@ -89,10 +90,10 @@ from nixpkgs import {
 }
 
 package claude-desktop {
-	version 19.9903.1
+	version 20.3155.2
 	source {
-		url "https://downloads.claude.ai/claude-desktop/apt/stable/pool/main/c/claude-desktop/claude-desktop_19.9903.1_amd64.deb"
-		sha256 "8b615bee7356063648abccaf8e8213bfd0bea095f57fb25415d0ab207a333ae3"
+		url "https://downloads.claude.ai/claude-desktop/apt/stable/pool/main/c/claude-desktop/claude-desktop_20.3155.2_amd64.deb"
+		sha256 "e99991bef3885b50237c0abd65259d2c501f1d4f86638efc708320f0e9dbcdd0"
 	}
 	// What Chromium opens by name as it runs (dlopen).
 	runtime-requires {

@@ -389,7 +389,7 @@ fn status(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     // A newer namiOS that couldn't start: the computer is the one before, whatever nami is now.
     let current = g.updates.didnt_start.as_ref().and_then(|(_, (_, v))| v.clone()).unwrap_or(current);
     let mark = |turning: bool| {
-        div().size(px(44.)).flex_none().rounded(px(12.)).bg(crate::ui::ink(0x10)).flex().items_center().justify_center().child(if turning {
+        div().size(px(44.)).flex_none().rounded(crate::look::round(12.)).bg(crate::ui::ink(0x10)).flex().items_center().justify_center().child(if turning {
             crate::motion::spinner("updates-spin", 22., color::muted(), true)
         } else {
             crate::icons::glyph("updates", 22., color::muted()).into_any_element()
@@ -402,7 +402,7 @@ fn status(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
             .flex()
             .flex_col()
             .gap(px(2.))
-            .child(div().text_size(px(text::HEADLINE)).font_weight(FontWeight::SEMIBOLD).child(title))
+            .child(div().text_size(px(text::HEADLINE)).font_family(crate::look::headings()).font_weight(FontWeight::SEMIBOLD).child(title))
             // Always a line's room, so nothing under it jumps as the words change.
             .child(div().min_h(px(18.)).text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).child(line))
     };

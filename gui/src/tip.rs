@@ -192,7 +192,7 @@ fn drawn_width(text: &SharedString, window: &Window) -> Pixels {
 }
 
 fn width_of(text: &SharedString, window: &Window) -> Pixels {
-    let run = TextRun { len: text.len(), font: font("Geist"), color: gpui::black(), background_color: None, underline: None, strikethrough: None };
+    let run = TextRun { len: text.len(), font: font(crate::look::font()), color: gpui::black(), background_color: None, underline: None, strikethrough: None };
     window.text_system().shape_line(text.clone(), px(TEXT), &[run], None).width
 }
 
@@ -388,7 +388,7 @@ impl Render for Card {
             .flex()
             .items_center()
             .gap(px(KEY_GAP))
-            .font_family("Geist")
+            .font_family(crate::look::font())
             .text_size(px(TEXT))
             .font_weight(FontWeight::NORMAL)
             .text_color(rgb(color::text()))

@@ -1074,7 +1074,7 @@ mod tests {
         new(&shop, "postgres", true).unwrap();
         assert_eq!(std::fs::read_to_string(shop.join("project.nami")).unwrap().matches("\t\tpostgres\n").count(), 1, "listed once");
         assert!(new(&shop, "node", false).is_err(), "it's there");
-        assert!(new(&shop, &from[..from.len() - 1], false).unwrap_err().to_string().contains(&format!("did you mean `{from}`?")));
+        assert!(new(&shop, &format!("{from}e"), false).unwrap_err().to_string().contains(&format!("did you mean `{from}`?")));
         std::fs::remove_dir_all(&d).ok();
     }
 }

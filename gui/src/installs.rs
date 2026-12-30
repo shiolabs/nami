@@ -24,6 +24,28 @@ pub struct Told {
     pub file: PathBuf,
     #[serde(default)]
     pub ops: Vec<Value>,
+    /// The Settings that does it; 0 from one before it was said.
+    #[serde(default)]
+    pub pid: u32,
+}
+
+/// What's said of an install whose Settings ended before it did.
+pub const ENDED: &str = "Settings closed before it finished";
+
+impl Told {
+    /// Failed, when it's still to do and `alive` says its Settings is gone.
+    fn settled(mut self, alive: impl Fn(u32) -> bool) -> Told {
+        if matches!(self.state.as_str(), "waiting" | "going") && !alive(self.pid) {
+            self.state = "failed".into();
+            self.said = ENDED.into();
+        }
+        self
+    }
+}
+
+/// Whether process `pid` is a Settings still: its number may be another program's by now.
+fn is_settings(pid: u32) -> bool {
+    pid != 0 && std::fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|c| c.trim().starts_with("nami-gui") || c.trim().starts_with(".nami-gui"))
 }
 
 /// An older line is from a Settings that never started, so it's dropped.
@@ -72,7 +94,8 @@ fn asked_in(text: &str, now: u64) -> Vec<String> {
 
 pub fn read() -> Vec<Told> {
     let Some(file) = runtime("nami-gui-jobs.json") else { return Vec::new() };
-    std::fs::read_to_string(file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    let all: Vec<Told> = std::fs::read_to_string(file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    all.into_iter().map(|t| t.settled(is_settings)).collect()
 }
 
 /// Written to a temporary file and renamed, so readers never see half.
@@ -87,6 +110,22 @@ pub fn write(all: &[Told]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_whose_settings_ended_failed() {
+        let told = |state: &str, pid| Told { attr: "gimp".into(), kind: "install".into(), state: state.into(), said: String::new(), asked: 1, file: PathBuf::new(), ops: Vec::new(), pid };
+        let alive = |pid| pid == 7;
+        for state in ["waiting", "going"] {
+            assert_eq!(told(state, 7).settled(alive).state, state);
+            let t = told(state, 8).settled(alive);
+            assert_eq!((t.state.as_str(), t.said.as_str()), ("failed", ENDED));
+        }
+        assert_eq!(told("done", 8).settled(alive).state, "done");
+        assert!(!is_settings(0) && !is_settings(std::process::id()) || std::env::current_exe().is_ok_and(|e| e.file_name().is_some_and(|n| n.to_string_lossy().starts_with("nami"))));
+        // One written before it said whose.
+        let old: Told = serde_json::from_str(r#"{"attr":"gimp","kind":"install","state":"going","asked":1}"#).unwrap();
+        assert_eq!(old.settled(alive).state, "failed");
+    }
 
     #[test]
     fn only_whats_fresh_and_a_name_is_asked() {

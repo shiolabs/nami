@@ -98,6 +98,13 @@ pub(crate) fn share_config_with_admins() -> Result<()> {
     walk(&top, &dir, None)
 }
 
+/// Which of the links in a copied folder lead out of it, or nowhere: root would read what they
+/// lead to. (Asked of the copy, which is root's: nobody swaps a link meanwhile.)
+fn links_out_of(top: &std::path::Path, links: Vec<PathBuf>) -> Vec<PathBuf> {
+    let Ok(real) = top.canonicalize() else { return links };
+    links.into_iter().filter(|l| std::fs::read_link(l).map_or(true, |t| t.is_absolute()) || !l.canonicalize().is_ok_and(|to| to.starts_with(&real))).collect()
+}
+
 /// `system-use`: a config repo's computer folder and the folders it lists become
 /// /etc/nami-config, laid out as in the repo. The file it replaces is kept as <name>.before.
 pub(crate) fn system_use(from: &std::path::Path) -> Result<PathBuf> {
@@ -142,7 +149,7 @@ pub(crate) fn system_use(from: &std::path::Path) -> Result<PathBuf> {
         eprintln!("system.nami was {}: kept as {}", ours.display(), before.display());
     }
     // `private`: someone's folder, root's alone until it's made theirs below.
-    fn copy(from: &std::path::Path, to: &std::path::Path, private: bool) -> Result<()> {
+    fn copy(from: &std::path::Path, to: &std::path::Path, private: bool, links: &mut Vec<PathBuf>) -> Result<()> {
         for e in std::fs::read_dir(from)? {
             let e = e?;
             let (src, dst) = (e.path(), to.join(e.file_name()));
@@ -154,7 +161,11 @@ pub(crate) fn system_use(from: &std::path::Path) -> Result<PathBuf> {
                 let theirs = private || config::person_of(&src).is_some();
                 std::fs::create_dir_all(&dst)?;
                 share_with_admins(&dst, if theirs { 0o2775 } else { 0o2755 })?;
-                copy(&src, &dst, theirs)?;
+                copy(&src, &dst, theirs, links)?;
+            } else if kind.is_symlink() {
+                let _ = std::fs::remove_file(&dst);
+                std::os::unix::fs::symlink(std::fs::read_link(&src)?, &dst)?;
+                links.push(dst);
             } else if kind.is_file() {
                 let exec = std::fs::metadata(&src)?.permissions().mode() & 0o111;
                 let _ = std::fs::remove_file(&dst);
@@ -174,7 +185,12 @@ pub(crate) fn system_use(from: &std::path::Path) -> Result<PathBuf> {
     for f in &used.folders {
         let to = cfg.join(used.rel(f));
         make(&to)?;
-        copy(f, &to, config::person_of(f).is_some())?;
+        let mut links = Vec::new();
+        copy(f, &to, config::person_of(f).is_some(), &mut links)?;
+        for l in links_out_of(&to, links) {
+            std::fs::remove_file(&l)?;
+            eprintln!("leaving out {}: a link to outside {}, or to nothing", used.rel(f).join(l.strip_prefix(&to).unwrap_or(&l)).display(), used.rel(f).display());
+        }
     }
     // The computer's file under the other name, the same as the repo's: it would be read
     // before the repo's.
@@ -273,4 +289,29 @@ pub(crate) fn system_init(store: &Store, profiles: &Profiles, from: PathBuf) -> 
     }
     edit_and_apply(&store, &profiles, &file, &ops, false)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_links_that_stay_in_the_copied_folder_are_kept() {
+        use std::os::unix::fs::symlink;
+        let top = std::env::temp_dir().join(format!("nami-links-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        let lib = top.join("cfg/lib");
+        std::fs::create_dir_all(&lib).unwrap();
+        std::fs::write(top.join("secret"), "s").unwrap();
+        std::fs::write(lib.join("libx.so.1.2"), "x").unwrap();
+        // The last goes out through another link, though its own words stay in.
+        let made = [("libx.so.1", "libx.so.1.2"), ("libx.so", "libx.so.1"), ("up", "../lib/libx.so"), ("out", "../../secret"), ("whole", "/etc/hostname"), ("gone", "nothing"), ("far", "../.."), ("by", "far/secret")];
+        for (name, to) in made {
+            symlink(to, lib.join(name)).unwrap();
+        }
+        let out = links_out_of(&top.join("cfg"), made.iter().map(|(n, _)| lib.join(n)).collect());
+        let names: Vec<_> = out.iter().map(|l| l.file_name().unwrap().to_str().unwrap()).collect();
+        assert_eq!(names, ["out", "whole", "gone", "far", "by"]);
+        std::fs::remove_dir_all(&top).unwrap();
+    }
 }

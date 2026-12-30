@@ -24,14 +24,14 @@ from nixpkgs import {
 }
 
 package niri {
-	version 26.04-nami.3
+	version 26.04-nami.4
 	source {
 		x86_64-linux {
-			url "https://namios.dev/releases/0.50.0/niri-26.04-nami.3-x86_64-linux.tar.gz"
+			url "https://namios.dev/releases/0.51.0/niri-26.04-nami.3-x86_64-linux.tar.gz"
 			sha256 "16dae109c3b4e16fcc0d8945927eb298ed0140a43b62d84dc5164a09c22db9f3"
 		}
 		aarch64-linux {
-			url "https://namios.dev/releases/0.50.0/niri-26.04-nami.3-aarch64-linux.tar.gz"
+			url "https://namios.dev/releases/0.51.0/niri-26.04-nami.3-aarch64-linux.tar.gz"
 			sha256 "76f38fe0b6730c83ee1eaf27d565755b569db4209d2f118f6324cab688098171"
 		}
 	}

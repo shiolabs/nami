@@ -150,7 +150,7 @@ pub fn overlay(g: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
     let pick = g.history_view.pick.clone()?;
     let steps: Vec<Step> = g.history.as_ref().and_then(|h| h.as_ref().ok()).map(|s| s.iter().take(4).cloned().collect()).unwrap_or_default();
     let body = |t: &str| div().text_size(px(text::BODY)).text_color(rgb(color::muted())).child(t.to_string());
-    let title = div().text_size(px(text::HEADLINE)).font_weight(FontWeight::SEMIBOLD).child("Start an Earlier Version");
+    let title = div().text_size(px(text::HEADLINE)).font_family(crate::look::headings()).font_weight(FontWeight::SEMIBOLD).child("Start an Earlier Version");
     let chosen = match &pick {
         Pick::Choosing(c) | Pick::Failed(c, _) => *c,
         Pick::Restarting(n) => Some(*n),
@@ -289,7 +289,7 @@ pub fn raw_lines(raw: &str) -> Div {
         .flex_col()
         .px(px(12.))
         .py(px(10.))
-        .rounded(px(crate::look::shape::ROW))
+        .rounded(crate::look::round(crate::look::shape::ROW))
         .bg(color::push())
         .font_family("Geist Mono")
         .text_size(px(text::META))

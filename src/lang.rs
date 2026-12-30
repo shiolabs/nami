@@ -13,9 +13,9 @@ pub mod all;
 #[path = "lang/edit.rs"]
 mod edit;
 #[allow(unused_imports)] // (nami's apps use some of them.)
-pub use edit::{bare, name, places, put, put_raw, quote};
-#[path = "lang/plugin.rs"]
-pub mod plugin;
+pub use edit::{bare, desktop_roles, name, places, put, put_raw, quote};
+#[path = "lang/component.rs"]
+pub mod component;
 #[path = "lang/on.rs"]
 mod on;
 #[allow(unused_imports)] // (nami's apps use some of them.)
@@ -27,13 +27,13 @@ use serde_yaml::{Mapping, Value};
 use crate::yaml_text::Mistake;
 
 /// The blocks a file has one of (of `test`, any number): a computer, a person on it, a package, a
-/// `setup` that several of those list, a project and a service of one, a plugin or a theme of
+/// `setup` that several of those list, a project and a service of one, a component or a theme of
 /// namiOS's desktop, and what agents may do.
-const KINDS: [&str; 10] = ["system", "user", "package", "setup", "project", "service", "plugin", "theme", "agents", "test"];
+const KINDS: [&str; 11] = ["system", "user", "package", "setup", "project", "service", "component", "theme", "design", "agents", "test"];
 /// Words whose block is a set of names.
 const SETS: [&str; 7] = ["packages", "exclude", "services", "requires", "runtime-requires", "setuid", "libraries"];
 /// nami's own lists whose order counts, in `[ ]`: text, which may come twice (`--features a --features b`).
-const LISTS: [&[&str]; 15] = [
+const LISTS: [&[&str]; 17] = [
     &["patches"],
     &["name-lookup"],
     &["configure-flags"],
@@ -48,11 +48,13 @@ const LISTS: [&[&str]; 15] = [
     &["namios", "keyboard", "layouts"],
     &["namios", "controls", "order"],
     &["namios", "widgets", "cities"],
-    &["namios", "bar", "order"],
+    &["namios", "bar", "left"],
+    &["namios", "bar", "center"],
+    &["namios", "bar", "right"],
 ];
 /// And further in, by where they are (`*`: whichever name): every list of nami's own. A list in
 /// another program's settings is in `[ ]`.
-const INNER_SETS: [&[&str]; 31] = [
+const INNER_SETS: [&[&str]; 32] = [
     &["packages", "*", "with"],
     &["services", "*", "packages"],
     &["services", "*", "after"],
@@ -80,6 +82,8 @@ const INNER_SETS: [&[&str]; 31] = [
     &["bundle", "sandbox", "files"],
     &["bundle", "sandbox", "devices"],
     &["namios", "startup"],
+    &["namios", "components"],
+    // (Its name until 0.52.)
     &["namios", "plugins"],
     &["namios", "notifications", "off"],
     &["namios", "backups", "leave-out"],
@@ -88,7 +92,7 @@ const INNER_SETS: [&[&str]; 31] = [
 const FILE_SETS: [&str; 2] = ["tools", "packages"];
 /// An agents file's: what they may do, and from where they may install.
 const AGENT_SETS: [&str; 2] = ["allow", "sources"];
-const PACKAGES: [&str; 9] = ["packages", "exclude", "requires", "runtime-requires", "desktop", "login-screen", "kernel", "extends", "tools"];
+const PACKAGES: [&str; 12] = ["packages", "exclude", "requires", "runtime-requires", "desktop", "login-screen", "kernel", "compositor", "lock-screen", "notifications", "extends", "tools"];
 /// Where a package can come from besides a folder and a repository, by the name it's imported
 /// from: nami's own, nixpkgs, and the others, which YAML has in front (`flathub:org.gimp.GIMP`).
 const SOURCES: [&str; 20] = ["nami", "nixpkgs", "flathub", "aur", "cask", "formula", "appstore", "pypi", "npm", "crates", "go", "gem", "dotnet", "hackage", "luarocks", "swift", "conda", "github", "gitlab", "forgejo"];
@@ -238,8 +242,8 @@ pub fn kind(text: &str) -> Option<&'static str> {
     if !is(text) {
         return None;
     }
-    if plugin::starts(text) {
-        return Some("plugin");
+    if component::starts(text) {
+        return Some("component");
     }
     file(text).ok()?.sections.first().and_then(|s| KINDS.into_iter().find(|k| *k == s.kind))
 }
@@ -288,7 +292,7 @@ pub fn is(text: &str) -> bool {
     match (words.next(), words.next()) {
         (Some("from"), Some(_)) => words.next() == Some("import"),
         (Some(k), Some("{")) => NAMELESS.contains(&k),
-        (Some(k), Some(title)) => KINDS.contains(&k) && !title.starts_with(':') && first.ends_with(['{', '}', '"', '`']),
+        (Some(k), Some(title)) => (KINDS.contains(&k) || component::WORDS.contains(&k)) && !title.starts_with(':') && first.ends_with(['{', '}', '"', '`']),
         _ => false,
     }
 }
@@ -436,7 +440,7 @@ struct Reader {
     /// How many blocks in it is, and whether the file's own can have an `on`; those it had.
     deep: usize,
     takes_on: bool,
-    /// Whether a line can have more than two values: a plugin's calls (lang/plugin.rs).
+    /// Whether a line can have more than two values: a component's calls (lang/component.rs).
     long: bool,
     on: Vec<on::Branch>,
 }
@@ -573,10 +577,10 @@ pub fn import_of(address: &str) -> Option<(String, String, String)> {
 /// The names an import brings: as it has them here, their addresses, and their lines.
 fn import(r: &mut Reader, line: usize) -> Result<Vec<(String, String, usize)>, Mistake> {
     let Token::Word(source) = r.next().0 else { return Err(mistake(line, "from needs a folder or an address")) };
-    if source == "std" && !r.long {
-        return Err(hinted(line, "std is for a plugin that says what it shows", "Only plugin.nami has data, view and functions."));
+    if component::FROM.contains(&source.as_str()) && !r.long {
+        return Err(hinted(line, format!("{source} is for a component that says what it shows"), "Only component.nami has data, view and functions."));
     }
-    let address = |name: &str| if source == "std" || SOURCES.contains(&source.as_str()) {
+    let address = |name: &str| if component::FROM.contains(&source.as_str()) || SOURCES.contains(&source.as_str()) {
         Some(format!("{source}:{name}"))
     } else { match source.split_once('/').or(Some((source.as_str(), ""))) {
         _ if source == "." || source == ".." || source.starts_with("./") || source.starts_with("../") => Some(format!("{}/{name}", source.trim_end_matches('/'))),
@@ -772,7 +776,7 @@ fn word(kind: &str, name: &str, n: &Node, line: usize) -> Result<Value, Mistake>
         ("desktop", Node::Rows(_)) => set(&[name], n, line),
         _ if kind == "agents" && AGENT_SETS.contains(&name) => set(&[name], n, line),
         ("functions", _) if kind == "package" => {
-            let all = plugin::functions_in(std::slice::from_ref(n), line, "")?;
+            let all = component::functions_in(std::slice::from_ref(n), line, "")?;
             serde_yaml::to_value(all).map_err(|e| mistake(line, e.to_string()))
         }
         ("version", Node::Word(v)) => Ok(v.as_str().into()),
@@ -888,11 +892,11 @@ fn file(src: &str) -> Result<File, Mistake> {
         if let Node::Rows(rows) = &mut body {
             on::not_in(&kind, rows)?;
             if let Some(r) = rows.iter().find(|r| kind != "test" && matches!(r.values.last(), Some(Node::Rows(_))) && matches!(&r.name, Node::Word(w) if ["if", "else", "for", "data", "view"].contains(&w.as_str()))) {
-                return Err(hinted(r.line, format!("a {kind} has no {}", text(&r.name).unwrap_or_default()), "Only a plugin has data, view, if, else and for. nami's other files say how things are, and nothing is worked out in them."));
+                return Err(hinted(r.line, format!("a {kind} has no {}", text(&r.name).unwrap_or_default()), "Only a component has data, view, if, else and for. nami's other files say how things are, and nothing is worked out in them."));
             }
-            rows.iter_mut().for_each(by_name);
+            rows.iter_mut().for_each(|r| by_name(&kind, r));
         }
-        on.iter_mut().for_each(|b| b.rows.iter_mut().for_each(by_name));
+        on.iter_mut().for_each(|b| b.rows.iter_mut().for_each(|r| by_name(&kind, r)));
         if kind != "test" && !matches!(body, Node::Rows(_)) {
             return Err(mistake(line, format!("{kind} {title} needs a {{ on its line")));
         }
@@ -914,8 +918,16 @@ fn file(src: &str) -> Result<File, Mistake> {
     }
 }
 
-/// `provides desktop { ... }` is `provides { desktop { ... } }`, a level less to read.
-fn by_name(r: &mut Row) {
+/// `provides kernel { ... }` is `provides { kernel { ... } }`, a level less to read. A package's role
+/// that needs nothing said is its name alone, there and in a `provides { ... }` of several.
+fn by_name(kind: &str, r: &mut Row) {
+    if text(&r.name) == Some("provides") && kind == "package" {
+        if matches!(r.values.as_slice(), [Node::Word(_)]) {
+            r.values.push(Node::Rows(Vec::new()));
+        } else if let [Node::Rows(roles)] = r.values.as_mut_slice() {
+            roles.iter_mut().filter(|r| r.values.is_empty()).for_each(|r| r.values.push(Node::Rows(Vec::new())));
+        }
+    }
     if text(&r.name) == Some("provides") && matches!(r.values.as_slice(), [Node::Word(_), Node::Rows(_)]) {
         let block = r.values.pop();
         let name = r.values.pop();
@@ -930,7 +942,8 @@ fn by_name(r: &mut Row) {
 /// wrong in an `on` block is said on every computer.
 pub fn from_str(src: &str) -> Result<Value, Mistake> {
     // One that says what it shows has a language of its own in its block.
-    if plugin::starts(src) && let Some(p) = plugin::first_mistake(src)? {
+    if component::starts(src) {
+        let p = component::first_mistake(src)?;
         let places: Vec<Value> = p.places.into_iter().map(Value::from).collect();
         return Ok(Value::Mapping([("name".into(), Value::from(p.name)), ("about".into(), p.about.into()), ("places".into(), places.into())].into_iter().collect()));
     }
@@ -987,7 +1000,7 @@ fn mapping_of(kind: &str, title: &str, rows: &[Row]) -> Result<Mapping, Mistake>
 fn titled(kind: &str, has: impl Fn(&str) -> bool) -> Option<&'static str> {
     match kind {
         "system" => Some("hostname"),
-        "plugin" | "theme" => Some("name"),
+        "component" | "theme" | "design" => Some("name"),
         "package" if ["source", "install", "build", "patches", "version", "requires"].iter().any(|k| has(k)) => Some("name"),
         _ => None,
     }
@@ -1170,7 +1183,8 @@ pub fn named_in(text: &str, name: &str) -> String {
 
 /// Whether what's in `word` is imported: packages, and the files a project's services are.
 fn is_imported(kind: &str, word: &str) -> bool {
-    PACKAGES.contains(&word) || kind == "project" && word == "services"
+    // (`shell`: a computer's is a package, a person's has lines in it.)
+    PACKAGES.contains(&word) || kind == "project" && word == "services" || kind == "system" && word == "shell"
 }
 
 /// The address of what YAML has as `name` there.
@@ -1410,6 +1424,53 @@ system laptop {
     }
 
     #[test]
+    fn a_package_has_several_roles() {
+        let p = "package bar {\n\tprovides {\n\t\tdesktop\n\t\tshell {\n\t\t\tservice bar\n\t\t}\n\t\tnotifications\n\t}\n}\n";
+        let v = from_str(p).unwrap();
+        assert_eq!(v, yaml("provides:\n  desktop: {}\n  shell:\n    service: bar\n  notifications: {}\n"));
+        assert_eq!(edit::put(p, &v).unwrap(), p, "as it was");
+        let mut w = v.clone();
+        w["provides"].as_mapping_mut().unwrap().insert("lock-screen".into(), yaml("command: lock it"));
+        let got = edit::put(p, &w).unwrap();
+        assert_eq!(from_str(&got).unwrap(), w, "{got}");
+        assert!(got.contains("\t\tnotifications\n") && got.contains("\t\tlock-screen {\n\t\t\tcommand \"lock it\"\n\t\t}\n"), "{got}");
+        assert_eq!(from_str("package d {\n\tprovides desktop\n}\n").unwrap(), yaml("provides:\n  desktop: {}\n"));
+        // Only a role is its name alone.
+        assert!(from_str("package d {\n\tprovides {\n\t\tshell {\n\t\t\tservice\n\t\t}\n\t}\n}\n").unwrap_err().to_string().contains("has no value"));
+    }
+
+    #[test]
+    fn a_computer_picks_a_role() {
+        let t = "from nami import namios-desktop\nfrom ./packages import dux\n\nsystem x {\n\tdesktop namios-desktop\n\tshell dux\n\tlock-screen dux\n}\n";
+        let v = from_str(t).unwrap();
+        assert_eq!((v["shell"].as_str(), v["lock-screen"].as_str()), (Some("./packages/dux"), Some("./packages/dux")));
+        // A person's shell is their lines.
+        let mine = "user ada {\n\tshell {\n\t\tzsh \"echo\"\n\t}\n}\n";
+        assert_eq!(from_str(mine).unwrap(), yaml("shell:\n  zsh: echo\n"));
+        assert_eq!(edit::put(mine, &from_str(mine).unwrap()).unwrap(), mine);
+        // Written with its import, as `nami config` does.
+        let mut w = from_str("from nixpkgs import firefox\n\nsystem x {\n\tpackages {\n\t\tfirefox\n\t}\n}\n").unwrap();
+        w.as_mapping_mut().unwrap().insert("shell".into(), "./packages/dux".into());
+        let got = edit::put("from nixpkgs import firefox\n\nsystem x {\n\tpackages {\n\t\tfirefox\n\t}\n}\n", &w).unwrap();
+        assert!(got.contains("from ./packages import dux\n") && got.contains("shell") && got.lines().any(|l| l.split_whitespace().eq(["shell", "dux"])), "{got}");
+    }
+
+    #[test]
+    fn a_desktop_of_before_is_written_as_roles() {
+        let old = "from nixpkgs import sway\n\n// Ours.\npackage d {\n\tprovides desktop {\n\t\tsession      sway\n\t\tlock-command \"swaylock -f\"\n\t}\n\tpackages {\n\t\tsway // a compositor\n\t}\n}\n";
+        let now = edit::desktop_roles(old).unwrap().unwrap();
+        assert_eq!(now, "from nixpkgs import sway\n\n// Ours.\npackage d {\n\tprovides {\n\t\tdesktop\n\t\tcompositor {\n\t\t\tsession \"sway\"\n\t\t}\n\t\tlock-screen {\n\t\t\tcommand \"swaylock -f\"\n\t\t}\n\t}\n\tpackages {\n\t\tsway // a compositor\n\t}\n}\n");
+        assert_eq!(edit::desktop_roles(&now).unwrap(), None, "once");
+        assert_eq!(edit::desktop_roles("package k {\n\tprovides kernel {\n\t\tpackage-set linux_zen\n\t}\n}\n").unwrap(), None);
+        // Its comments stay with what they're about.
+        let old = "package d {\n\tprovides desktop {\n\t\t// As sway.desktop has it.\n\t\tsession sway  // sway's\n\t\tlock-command \"x http://y\"  // locks\n\t\t// The end.\n\t}\n}\n";
+        let now = edit::desktop_roles(old).unwrap().unwrap();
+        assert!(now.contains("\t\tcompositor {\n\t\t\t// As sway.desktop has it.\n\t\t\tsession \"sway\"  // sway's\n"), "{now}");
+        assert!(now.contains("\t\tlock-screen {\n\t\t\t// The end.\n\t\t\tcommand \"x http://y\"  // locks\n"), "{now}");
+        assert!(from_str(&now).is_ok());
+    }
+
+    #[test]
     fn a_package_provides_a_desktop_and_a_computer_picks_it() {
         let p = "from nixpkgs import hyprland\n\npackage hyprland-desktop {\n\tprovides desktop {\n\t\tsession      hyprland\n\t\tlock-command \"hyprlock\"\n\t}\n\tpackages {\n\t\thyprland\n\t}\n}\n";
         let v = from_str(p).unwrap();
@@ -1524,9 +1585,9 @@ system laptop {
 
     /// The other files nami has, each a block of its own.
     #[test]
-    fn projects_services_plugins_agents_and_setups() {
-        let plugin = yaml("plugin \"DNS\" {\n\tplaces {\n\t\tsettings\n\t}\n\tdata {\n\t\ton true\n\t}\n\tview {\n\t\tswitch \"On\" on\n\t}\n}\n");
-        assert_eq!(serde_json::to_string(&plugin).unwrap(), r#"{"name":"DNS","about":"","places":["settings"]}"#);
+    fn projects_services_components_agents_and_setups() {
+        let component = yaml("component \"DNS\" {\n\tplaces {\n\t\tsettings\n\t}\n\tdata {\n\t\ton true\n\t}\n\tview {\n\t\tswitch \"On\" on\n\t}\n}\n");
+        assert_eq!(serde_json::to_string(&component).unwrap(), r#"{"name":"DNS","about":"","places":["settings"]}"#);
         let same = |text: &str, y: &str| {
             assert!(is(text), "{text}");
             let v = from_str(text).unwrap_or_else(|m| panic!("{m}\n{text}"));
@@ -1538,7 +1599,6 @@ system laptop {
         };
         same("from nixpkgs import {\n\trustc\n\tcargo\n}\n\nproject shop {\n\tpackages {\n\t\trustc\n\t\tcargo\n\t}\n\tenvironment {\n\t\tPORT \"8080\"\n\t}\n\ttasks {\n\t\tbuild \"cargo build\"\n\t\tci {\n\t\t\trun     \"cargo test\"\n\t\t\tdepends {\n\t\t\t\tbuild\n\t\t\t}\n\t\t}\n\t}\n\tservices {\n\t\tpostgres\n\t\t./services/queue.nami {\n\t\t\tport 5433\n\t\t}\n\t}\n}\n", "packages:\n  - rustc\n  - cargo\nenv:\n  PORT: \"8080\"\ntasks:\n  build: cargo build\n  ci:\n    run: cargo test\n    depends:\n      - build\nservices:\n  - postgres\n  - ./services/queue.nami:\n      port: 5433\n");
         same("from nixpkgs import postgresql\n\nservice postgres {\n\tabout    \"PostgreSQL, the database\"\n\tpackages {\n\t\tpostgresql\n\t}\n\tport     5432\n\trun      `postgres -D {state}/data`\n\tas-root  false\n\texports {\n\t\tPGPORT \"{port}\"\n\t}\n}\n", "about: PostgreSQL, the database\npackages:\n  - postgresql\nport: 5432\nrun: postgres -D {state}/data\nas-root: false\nexports:\n  PGPORT: \"{port}\"\n");
-        same("plugin \"Free space\" {\n\tabout \"What's left\"\n\tbar {\n\t\trun   \"df -h /\"\n\t\tevery 60\n\t}\n}\n", "name: Free space\nabout: What's left\nbar:\n  run: df -h /\n  every: 60\n");
         same("agents {\n\tallow {\n\t\tinstall\n\t\tremove\n\t}\n\tsources {\n\t\tnixpkgs\n\t}\n\tmax-download \"4 GB\"\n\ttry-first    true\n}\n", "allow:\n  - install\n  - remove\nsources:\n  - nixpkgs\nmax-download: 4 GB\ntry-first: true\n");
         same("from nixpkgs import jq\n\nsetup work {\n\ttimezone UTC\n\tpackages {\n\t\tjq\n\t}\n}\n", "timezone: UTC\npackages:\n  - jq\n");
         same("from nixpkgs import {\n\tglib\n\tgtk4\n}\n\npackage app {\n\tversion 1.0\n\trequires {\n\t\tglib\n\t}\n\truntime-requires {\n\t\tgtk4\n\t}\n}\n", "name: app\nversion: \"1.0\"\ndeps:\n  - glib\nruntime-deps:\n  - gtk4\n");

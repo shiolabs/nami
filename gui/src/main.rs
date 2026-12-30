@@ -12,6 +12,9 @@ mod bounded;
 mod clock;
 mod early;
 mod editor;
+#[cfg(feature = "namios")]
+#[path = "../../src/bar_items.rs"]
+mod bar_items;
 #[path = "../../src/file_diff.rs"]
 mod file_diff;
 // nami's strict reader of nami files (Developer mode writes out what it leaves out), and for
@@ -37,6 +40,7 @@ mod file_lines;
 mod folders;
 mod icons;
 #[allow(dead_code)]
+mod designs;
 mod themes;
 mod input;
 mod installs;
@@ -143,16 +147,19 @@ fn dock_room(user: &Value) -> f32 {
 /// (`glass-in-apps`), as the desktop's settings.rs has it.
 fn glass_of(user: &Value) -> crate::look::Glass {
     let look = &user["namios"]["appearance"];
-    let glass = crate::look::Glass::read(look["glass"].as_str(), look["blur"].as_str(), look["reduce-transparency"].as_bool() == Some(true), look["theme"].as_str() == Some(themes::HIGH_CONTRAST));
+    let glass = crate::look::Glass::read(look["glass"].as_str(), look["blur"].as_str(), designs::solid(look["design"].as_str(), look["reduce-transparency"].as_bool()), look["theme"].as_str() == Some(themes::HIGH_CONTRAST));
     glass.in_apps(look["glass-in-apps"].as_bool())
 }
 
 fn follow_look(user: &Value, cx: &mut App) {
     let look = &user["namios"]["appearance"];
-    themes::apply(look["theme"].as_str(), look["accent"].as_str());
+    themes::apply(look["theme"].as_str(), look["accent"].as_str(), look["design"].as_str());
+    designs::apply(look["design"].as_str());
+    #[cfg(feature = "namios")]
+    component_run::follow_clock(user["namios"]["bar"]["clock"].as_str());
     crate::look::set_glass(glass_of(user));
     crate::look::set_scale(crate::look::scale_of(look["text-size"].as_str()));
-    cx.set_reduce_motion(look["animations"].as_bool() == Some(false));
+    cx.set_reduce_motion(crate::designs::still(look["design"].as_str(), look["animations"].as_bool() == Some(false)));
     crate::motion::set_reduced(look["reduce-motion"].as_bool() == Some(true));
 }
 
@@ -353,8 +360,8 @@ fn main() {
         })
         .detach();
         // Geist is bundled so it's the same everywhere (the usual variable fonts lose their bold in gpui).
-        let fonts = [&include_bytes!("../fonts/Geist-Regular.ttf")[..], include_bytes!("../fonts/Geist-Medium.ttf"), include_bytes!("../fonts/Geist-SemiBold.ttf"), include_bytes!("../fonts/Geist-Bold.ttf"), include_bytes!("../fonts/GeistMono-Regular.otf")];
-        cx.text_system().add_fonts(fonts.into_iter().map(std::borrow::Cow::Borrowed).collect()).expect("nami-gui's fonts");
+        let fonts = [&include_bytes!("../fonts/Geist-Regular.ttf")[..], include_bytes!("../fonts/Geist-Medium.ttf"), include_bytes!("../fonts/Geist-Light.ttf"), include_bytes!("../fonts/Geist-SemiBold.ttf"), include_bytes!("../fonts/Geist-Bold.ttf")];
+        cx.text_system().add_fonts(fonts.into_iter().map(std::borrow::Cow::Borrowed).chain(crate::designs::fonts()).collect()).expect("nami-gui's fonts");
         input::bind_keys(cx);
         editor::bind_keys(cx);
         cx.bind_keys([KeyBinding::new("tab", FocusNext, None), KeyBinding::new("shift-tab", FocusPrev, None)]);

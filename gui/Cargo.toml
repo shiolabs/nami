@@ -65,8 +65,8 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std"
 # out beside shiolabs/nami): Settings' own pages and windows in nami-gui, nami-desktop, and the
 # namiOS USB Writer. Off in nami's public repo alone, which hasn't it: nami's window alone.
 namios = ["dep:rustls", "dep:rcgen", "dep:ring"]
-# `nami plugin preview --screenshot`: gpui drawing into a picture, which it has for its tests.
-plugin-preview = ["gpui/test-support", "gpui_platform/test-support", "gpui_wgpu/test-support"]
+# `nami component preview --screenshot`: gpui drawing into a picture, which it has for its tests.
+component-preview = ["gpui/test-support", "gpui_platform/test-support", "gpui_wgpu/test-support"]
 
 [[bin]]
 name = "nami-gui"

@@ -19,7 +19,7 @@ pub fn tick(id: ElementId, on: bool) -> Stateful<Div> {
         .id(id)
         .size(px(18.))
         .flex_none()
-        .rounded(px(shape::SMALL))
+        .rounded(crate::look::round(shape::SMALL))
         .border_1()
         .border_color(if on { rgb(color::accent_fill()) } else { color::switch_off() })
         .when(on, |d| d.bg(rgb(color::accent_fill())))
@@ -43,7 +43,7 @@ pub fn choice(id: impl Into<ElementId>, title: impl Into<gpui::SharedString>, ab
         .gap(px(12.))
         .items_start()
         .p(px(shape::MODULE_INSET))
-        .rounded(px(shape::MODULE))
+        .rounded(crate::look::round(shape::MODULE))
         .border_1()
         .border_color(if picked { rgb(color::accent_fill()) } else { color::module_line() })
         .bg(color::module())
@@ -86,18 +86,7 @@ pub fn pill(id: ElementId, label: impl Into<gpui::SharedString>, on: bool) -> St
 
 /// A switch's look (the caller handles the press); on, the accent fades in as the knob slides.
 pub fn switch_look(id: impl Into<gpui::SharedString>, on: bool) -> Div {
-    use gpui::AnimationExt;
-    let id = id.into();
-    let t = if on { 1f32 } else { 0f32 };
-    div()
-        .relative()
-        .w(px(34.))
-        .h(px(20.))
-        .flex_none()
-        .rounded_full()
-        .bg(color::switch_off())
-        .child(div().absolute().top_0().left_0().size_full().rounded_full().bg(rgb(color::accent_fill())).with_spring(ElementId::NamedInteger(id.clone(), 1), crate::motion::spring(crate::motion::SNAP).to(t), |el, t| el.opacity(t.clamp(0., 1.))))
-        .child(div().absolute().top(px(2.)).size(px(16.)).rounded_full().bg(rgb(color::level_knob())).shadow(knob_shadow()).with_spring(ElementId::NamedInteger(id, 2), crate::motion::spring(crate::motion::SNAP).to(t), |el, t| el.left(px(2. + 14. * t))))
+    crate::look::switch_drawn(id.into(), on, color::switch_off())
 }
 
 thread_local! {
@@ -119,7 +108,7 @@ pub fn popup(id: impl Into<gpui::SharedString>, label: impl Into<gpui::SharedStr
         .flex()
         .items_center()
         .gap(px(6.))
-        .rounded(px(shape::ROW))
+        .rounded(crate::look::round(shape::ROW))
         .bg(color::push())
         .text_size(px(text::CALLOUT))
         .cursor_pointer()
@@ -216,7 +205,7 @@ pub fn pick_frame(id: ElementId, on: bool) -> Stateful<Div> {
         .flex_col()
         .gap(px(10.))
         .p(px(12.))
-        .rounded(px(shape::MODULE))
+        .rounded(crate::look::round(shape::MODULE))
         .border_1()
         .border_color(if on { rgb(color::accent_fill()) } else { color::module_line() })
         .bg(color::module())
@@ -257,7 +246,7 @@ pub fn app_chip(id: ElementId, attr: &str, label: &str, on: bool) -> Stateful<Di
         .pl(px(4.))
         .pr(px(10.))
         .h(px(28.))
-        .rounded_full()
+        .rounded(crate::look::ends(28.))
         .border_1()
         .border_color(if on { rgb(color::accent_fill()) } else { color::hairline() })
         .bg(color::module())
@@ -322,7 +311,7 @@ pub fn addon(id: ElementId, title: &str, line: &str, on: bool) -> Stateful<Div> 
         .items_start()
         .gap(px(10.))
         .p(px(12.))
-        .rounded(px(shape::MODULE))
+        .rounded(crate::look::round(shape::MODULE))
         .border_1()
         .border_color(if on { rgb(color::accent_fill()) } else { color::module_line() })
         .bg(color::module())
@@ -470,7 +459,7 @@ pub fn app_row(id: ElementId, f: &crate::nami::Found, action: Result<Stateful<Di
 /// "system files", "shell init", "builds"), or "Community" where a trust word is needed.
 pub fn effect_tag(label: impl Into<gpui::SharedString>) -> Div {
     let label = tag_said(label.into());
-    div().flex_none().h(px(18.)).px(px(6.)).flex().items_center().rounded(px(5.)).border_1().border_color(color::hairline()).text_size(px(text::CAPTION)).font_weight(FontWeight::MEDIUM).text_color(rgb(color::muted())).child(label)
+    div().flex_none().h(px(18.)).px(px(6.)).flex().items_center().rounded(crate::look::round(5.)).border_1().border_color(color::hairline()).text_size(px(text::CAPTION)).font_weight(FontWeight::MEDIUM).text_color(rgb(color::muted())).child(label)
 }
 
 /// A tag as it's shown: nami's word.
@@ -530,7 +519,7 @@ pub fn tags_line(tags: impl IntoIterator<Item = Div>) -> Div {
 
 /// The small label on an app from Flathub.
 pub fn flathub_label() -> Div {
-    div().flex_none().text_size(px(text::CAPTION)).px(px(6.)).rounded(px(4.)).border_1().border_color(color::hairline()).text_color(rgb(color::muted())).child("Flathub")
+    div().flex_none().text_size(px(text::CAPTION)).px(px(6.)).rounded(crate::look::round(4.)).border_1().border_color(color::hairline()).text_color(rgb(color::muted())).child("Flathub")
 }
 
 pub fn app_row_with(id: ElementId, f: &crate::nami::Found, line: Option<gpui::AnyElement>, action: gpui::AnyElement) -> Stateful<Div> {
@@ -547,7 +536,7 @@ pub fn app_row_picking(id: ElementId, f: &crate::nami::Found, line: Option<gpui:
         .gap(px(12.))
         .px(px(8.))
         .py(px(8.))
-        .rounded(px(crate::look::shape::ROW))
+        .rounded(crate::look::round(crate::look::shape::ROW))
         .cursor_pointer()
         .hover(|s| s.bg(color::hover_pill()))
         .press_row()
@@ -564,36 +553,71 @@ pub fn app_row_picking(id: ElementId, f: &crate::nami::Found, line: Option<gpui:
                         .when(!f.flathub() && f.title.as_ref().is_some_and(|t| !t.eq_ignore_ascii_case(&f.attr)), |d| d.child(div().text_size(px(text::META)).text_color(rgb(color::muted())).child(f.attr.clone())))
                         .child(marks_picking("row", f, pick))
                         // (An AUR package may be an app or a command: the AUR doesn't say.)
-                        .when(!f.app && !f.community() && !f.aur(), |d| d.child(div().text_size(px(text::CAPTION)).px(px(6.)).rounded(px(4.)).bg(color::push()).text_color(rgb(color::muted())).child("command"))),
+                        .when(!f.app && !f.community() && !f.aur(), |d| d.child(div().text_size(px(text::CAPTION)).px(px(6.)).rounded(crate::look::round(4.)).bg(color::push()).text_color(rgb(color::muted())).child("command"))),
                 )
                 .child(div().text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).min_w_0().child(line)),
         )
         .child(action)
 }
 
-/// A level's track, as Control Center's sliders: its size, and the glyph's room at its left.
+/// A slider: a line with a round knob on it, in a box that's easier to press. Its glyph is beside
+/// the line, at the box's left (`GLYPH_ROOM`; 0 for one without).
 pub const TRACK: f32 = 22.;
 pub const TRACK_LONG: f32 = 220.;
 pub const GLYPH_ROOM: f32 = 26.;
+pub const KNOB: f32 = 16.;
+pub const LINE: f32 = 4.;
 
-/// Where the knob's middle is at `percent`: from just past the glyph to the right end.
-pub fn knob_at(percent: f32) -> f32 {
-    GLYPH_ROOM + TRACK / 2. + percent.clamp(0., 100.) / 100. * (TRACK_LONG - GLYPH_ROOM - TRACK)
+/// Where the knob's middle is at `percent`.
+pub fn knob_at(percent: f32, room: f32) -> f32 {
+    room + KNOB / 2. + percent.clamp(0., 100.) / 100. * (TRACK_LONG - room - KNOB)
 }
 
-/// The inverse: the level a press at `x` sets, so the knob lands where pressed.
-pub fn percent_at(x: f32) -> u32 {
-    (((x - GLYPH_ROOM - TRACK / 2.) / (TRACK_LONG - GLYPH_ROOM - TRACK)).clamp(0., 1.) * 100.).round() as u32
+/// The inverse, in a slider with these bounds: the level a press at `x` sets, so the knob lands
+/// where pressed.
+pub fn percent_in(bounds: gpui::Bounds<gpui::Pixels>, x: gpui::Pixels, room: f32) -> u32 {
+    let (x, long) = (f32::from(x - bounds.left()) / scale(), f32::from(bounds.size.width) / scale());
+    (((x - room - KNOB / 2.) / (long - room - KNOB).max(1.)).clamp(0., 1.) * 100.).round() as u32
 }
 
-pub fn percent_in(bounds: gpui::Bounds<gpui::Pixels>, x: gpui::Pixels) -> u32 {
-    percent_at(f32::from(x - bounds.left()) / scale())
+/// How thick a slider's line is.
+fn thick() -> f32 {
+    match kit().sliders {
+        Sliders::Knob => LINE,
+        Sliders::Thick => 12.,
+        Sliders::Bar => 16.,
+        Sliders::Thin => 2.,
+    }
 }
 
-/// A level drawn at `percent`, as Control Center's. The press, glyph and keys are the caller's
-/// (it's `TRACK_LONG` by `TRACK`, `.relative()`).
-pub fn level(id: impl Into<ElementId>, percent: f32) -> Stateful<Div> {
-    let knob = knob_at(percent);
+/// A line's ends: round, or less by a design with less rounding.
+fn line_round() -> gpui::Pixels {
+    if kit().sliders == Sliders::Knob { px(LINE / 2.) } else { ends(thick()) }
+}
+
+/// The line, filled for `fill` of it from its left. Its box is the slider's, which places it.
+pub fn slider_line(fill: f32, color: u32) -> Div {
+    let h = thick();
+    div().absolute().top(px((TRACK - h) / 2.)).h(px(h)).rounded(line_round()).bg(color::level_track()).child(div().h_full().w(px(fill)).rounded(line_round()).bg(rgb(color)))
+}
+
+/// The knob, with its middle at `x`.
+pub fn slider_knob(x: f32) -> Div {
+    let at = |w: f32, h: f32| div().absolute().top(px((TRACK - h) / 2.)).left(px(x - w / 2.)).w(px(w)).h(px(h)).rounded(px(w / 2.));
+    match kit().sliders {
+        Sliders::Knob => at(KNOB, KNOB).bg(rgb(color::level_knob())).shadow(knob_shadow()),
+        // (The gap beside it is the card's.)
+        Sliders::Thick => at(10., TRACK).bg(rgb(color::panel())).flex().justify_center().child(div().w(px(4.)).h_full().rounded(px(2.)).bg(rgb(color::accent_fill()))),
+        Sliders::Bar => at(0., 0.),
+        Sliders::Thin => at(10., 10.).bg(rgb(color::accent_fill())),
+    }
+}
+
+/// A level drawn at `percent`, `TRACK_LONG` wide unless the caller gives another width. The press,
+/// glyph and keys are the caller's.
+pub fn level(id: impl Into<ElementId>, percent: f32, room: f32) -> Stateful<Div> {
+    let part = percent.clamp(0., 100.) / 100.;
+    let h = thick();
     div()
         .id(id)
         .relative()
@@ -602,10 +626,14 @@ pub fn level(id: impl Into<ElementId>, percent: f32) -> Stateful<Div> {
         .h(px(TRACK))
         .rounded_full()
         .cursor_pointer()
-        // (Filled in the accent, as a Mac's slider in its settings; Control Center's are grey.)
-        .child(div().absolute().top_0().left_0().size_full().rounded_full().overflow_hidden().bg(color::level_track()).child(div().h_full().w(px(knob + TRACK / 2.)).rounded_full().bg(rgb(color::accent_fill()))))
-        // Beside the track, not in it, so its shadow isn't clipped.
-        .child(div().absolute().top_0().left(px(knob - TRACK / 2.)).size(px(TRACK)).rounded_full().bg(rgb(color::level_knob())).shadow(knob_shadow()))
+        .touch_drags()
+        .child(slider_line(0., color::accent_fill()).left(px(room)).right_0())
+        // Where the knob's middle goes, whatever the width.
+        .child(
+            div().absolute().top_0().h_full().left(px(room + KNOB / 2.)).right(px(KNOB / 2.))
+                .child(div().absolute().top(px((TRACK - h) / 2.)).h(px(h)).left(px(-KNOB / 2.)).right(gpui::relative(1. - part)).rounded(line_round()).bg(rgb(color::accent_fill())))
+                .child(div().absolute().top_0().left(gpui::relative(part)).child(slider_knob(0.))),
+        )
 }
 
 /// A mark at `x` on a level, such as 100% on one that goes on to 150%.
@@ -614,7 +642,7 @@ pub fn level_mark(x: f32) -> Div {
 }
 
 pub fn level_glyph(icon: &str) -> Div {
-    div().absolute().top_0().left_0().w(px(GLYPH_ROOM)).h(px(TRACK)).flex().items_center().justify_center().child(crate::icons::glyph(icon, 14., color::on_accent()))
+    div().absolute().top_0().left_0().w(px(GLYPH_ROOM)).h(px(TRACK)).flex().items_center().justify_center().child(crate::icons::glyph(icon, 14., color::muted()))
 }
 
 // The quiet look, as a Mac's store and settings: the accent only for what's on or picked as a
@@ -663,7 +691,7 @@ pub fn side_row(id: impl Into<ElementId>, picked: bool) -> Stateful<Div> {
         .flex()
         .items_center()
         .gap(px(10.))
-        .rounded(px(shape::ROW))
+        .rounded(crate::look::round(shape::ROW))
         .text_size(px(text::BODY))
         .font_weight(FontWeight::MEDIUM)
         .text_color(rgb(color::text()));
@@ -701,7 +729,7 @@ pub fn badge(n: usize) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .rounded_full()
+        .rounded(crate::look::ends(20.))
         .bg(ink(0x17))
         .text_color(rgb(color::side_muted()))
         .text_size(px(text::META))
@@ -733,7 +761,7 @@ pub fn tag(said: impl Into<gpui::SharedString>) -> Div {
         .h(px(20.))
         .flex()
         .items_center()
-        .rounded_full()
+        .rounded(crate::look::ends(20.))
         .border_1()
         .border_color(ink(0x26))
         .text_size(px(text::META))
@@ -775,7 +803,7 @@ pub fn link(id: impl Into<ElementId>, label: impl Into<gpui::SharedString>) -> S
 /// A segmented control: a grey track, the picked one a raised pill. `round` no longer changes
 /// the shape; it's kept for the callers.
 pub fn filters(_round: bool) -> Div {
-    div().flex().flex_none().items_center().p(px(3.)).gap(px(2.)).rounded_full().bg(color::segment_track())
+    div().flex().flex_none().items_center().p(px(3.)).gap(px(2.)).rounded(crate::look::ends(34.)).bg(color::segment_track())
 }
 
 pub fn filter(id: impl Into<ElementId>, label: impl Into<gpui::SharedString>, picked: bool, _round: bool) -> Stateful<Div> {
@@ -787,18 +815,18 @@ pub fn filter(id: impl Into<ElementId>, label: impl Into<gpui::SharedString>, pi
         .flex()
         .items_center()
         .justify_center()
-        .rounded_full()
+        .rounded(crate::look::ends(28.))
         .text_size(px(text::CALLOUT))
         .cursor_pointer()
         .role(gpui::Role::Button)
-        .when(picked, |d| d.bg(rgb(color::segment_on())).shadow(knob_shadow()).font_weight(FontWeight::SEMIBOLD).text_color(rgb(color::text())))
+        .when(picked, |d| d.bg(rgb(color::segment_on())).shadow(pick_shadow()).font_weight(FontWeight::SEMIBOLD).text_color(rgb(color::text())))
         .when(!picked, |d| d.font_weight(FontWeight::MEDIUM).text_color(rgb(color::muted())).hover(|s| s.bg(color::hover_pill())))
         .press_row()
         .child(label.into())
 }
 
 pub fn sheet() -> Div {
-    div().rounded(px(shape::CARD)).bg(rgb(color::panel())).border_1().border_color(ink(0x14)).overflow_hidden()
+    div().rounded(crate::look::round(shape::CARD)).bg(rgb(color::panel())).border_1().border_color(crate::look::line_or(ink(0x14).into())).overflow_hidden()
 }
 
 pub fn sheet_row(first: bool) -> Div {
@@ -812,7 +840,7 @@ pub fn page_title(title: impl Into<gpui::SharedString>, line: Option<gpui::AnyEl
         .flex()
         .flex_col()
         .gap(px(4.))
-        .child(div().text_size(px(24.)).font_weight(FontWeight::BOLD).child(title.into()))
+        .child(div().text_size(px(24.)).font_family(crate::look::headings()).font_weight(FontWeight::BOLD).child(title.into()))
         .children(line.map(|l| div().text_size(px(text::BODY)).text_color(rgb(color::muted())).child(l)))
 }
 
@@ -837,7 +865,7 @@ pub fn code_block(text: impl Into<gpui::SharedString>) -> Div {
     div()
         .px(px(14.))
         .py(px(10.))
-        .rounded(px(shape::CONTROL))
+        .rounded(crate::look::round(shape::CONTROL))
         .bg(rgb(if dark() { 0x0e1117 } else { 0x15181f }))
         .text_color(rgb(0xe4e6eb))
         .font_family("Geist Mono")
@@ -862,7 +890,7 @@ pub fn list_row(id: impl Into<ElementId>, picked: bool) -> Stateful<Div> {
         .gap(px(12.))
         .px(px(12.))
         .py(px(9.))
-        .rounded(px(shape::CONTROL + 1.))
+        .rounded(crate::look::round(shape::CONTROL + 1.))
         .cursor_pointer()
         .when(picked, |d| d.bg(ink(0x12)))
         .when(!picked, |d| d.hover(|s| s.bg(color::hover_pill())))

@@ -754,6 +754,8 @@ fn option_examples_are_valid() {
     crate::new::copy_packages(&dir, &copied).unwrap();
     std::fs::create_dir_all(dir.join("recipes/my-tool")).unwrap();
     std::fs::create_dir_all(dir.join("dotfiles/nvim")).unwrap();
+    std::fs::create_dir_all(dir.join("packages/dux")).unwrap();
+    std::fs::write(dir.join("packages/dux/package.nami"), "provides:\n  shell: { service: dms }\n  lock-screen: { command: dms lock }\n  notifications: {}\npackages: [dux-shell]\n").unwrap();
     std::fs::write(dir.join("recipes/my-tool/package.nami"), "name: my-tool\ninstall: mkdir $out\n").unwrap();
     std::fs::write(dir.join("work.nami"), "packages: [jq]\n").unwrap();
     std::fs::write(dir.join("nami/common.nami"), "env: { A: b }\n").unwrap();
@@ -2191,4 +2193,15 @@ fn a_project_has_namis_where_it_says_nami() {
     let old = serde_json::to_string(&load_project("packages:\n  - hello\n", "project.nami.yaml", &d).unwrap().0).unwrap();
     assert!(old.contains("MINE"), "{old}");
     std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// A setup with a component from before 0.52 still applies: it's a warning, not a mistake.
+#[test]
+fn a_component_that_runs_a_command_is_only_a_warning() {
+    let old: serde_yaml::Value = serde_yaml::from_str("name: Disk\nbar: { run: df -h, every: 60 }").unwrap();
+    for path in ["/etc/namios/components/disk/component.nami", ".local/share/nami/components/disk/component.nami"] {
+        assert!(crate::home::old_component(path, &old) && crate::home::render(path, &old).is_ok_and(|t| t.contains("df -h")));
+    }
+    let now: serde_yaml::Value = serde_yaml::from_str("name: Disk\nbar: { text: a }").unwrap();
+    assert!(!crate::home::old_component("/etc/namios/components/disk/component.nami", &now));
 }

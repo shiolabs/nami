@@ -332,7 +332,7 @@ impl List {
                     .gap(px(8.))
                     .pl(px(6.))
                     .pr(px(10.))
-                    .rounded(px(MENU_ROW_RADIUS))
+                    .rounded(crate::look::round(MENU_ROW_RADIUS))
                     .text_color(rgb(colour))
                     .role(gpui::Role::MenuItem)
                     .aria_label(entry.label.clone())
@@ -725,7 +725,7 @@ pub fn card() -> gpui::Div {
         .flex()
         .flex_col()
         .p(px(PADDING))
-        .rounded(px(crate::look::shape::MENU))
+        .rounded(crate::look::round(crate::look::shape::MENU))
         .border_1()
         .border_color(crate::look::glass_line())
         .bg(crate::look::frosted(color::panel(), crate::look::Pane::Panel))
@@ -733,7 +733,7 @@ pub fn card() -> gpui::Div {
         .text_size(px(TEXT))
         .text_color(rgb(color::text()))
         .font_weight(FontWeight::NORMAL)
-        .font_family("Geist")
+        .font_family(crate::look::font())
 }
 
 #[cfg(test)]

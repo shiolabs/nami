@@ -1,0 +1,37 @@
+// Dyed cloth and washi paper, a vermilion switch, titles in a serif.
+design "Indigo" {
+	surface solid
+	shadow none
+	corners 0.6
+	font "Hanken Grotesk"
+	headings "Source Serif 4"
+	buttons plain
+	switches wide
+	sliders thin
+	fields line
+	spacing roomy
+	colors {
+		light {
+			panel "#fbf9f4"
+			ground "#f1eee6"
+			soft "#e5e3dc"
+			line "#cfccc3"
+			text "#1b2440"
+			muted "#555d75"
+			fill "#2b3f7e"
+			on-text "#ffffff"
+			switch "#c8452c"
+		}
+		dark {
+			panel "#1c2442"
+			ground "#131932"
+			soft "#283157"
+			line "#3a4470"
+			text "#eceaf2"
+			muted "#aab1cf"
+			fill "#b9c5f2"
+			on-text "#141b38"
+			switch "#d9573b"
+		}
+	}
+}

@@ -1,0 +1,36 @@
+// Square, monospaced, in strong lines.
+design "Terminal" {
+	surface solid
+	line strong
+	shadow none
+	corners 0
+	font "Geist Mono"
+	buttons outlined
+	switches square
+	sliders bar
+	fields boxed
+	spacing compact
+	motion none
+	colors {
+		light {
+			panel "#f6f8f6"
+			ground "#eef1ee"
+			soft "#e2e7e2"
+			line "#b9c4b9"
+			text "#10201a"
+			muted "#4a5a50"
+			fill "#0b6b3a"
+			on-text "#ffffff"
+		}
+		dark {
+			panel "#0c110e"
+			ground "#070a08"
+			soft "#17201a"
+			line "#2b3a30"
+			text "#c9f2d4"
+			muted "#86a992"
+			fill "#4ade80"
+			on-text "#06130b"
+		}
+	}
+}

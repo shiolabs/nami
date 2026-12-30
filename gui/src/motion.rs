@@ -448,7 +448,12 @@ pub fn tuned(config: SpringConfig) -> SpringConfig {
 
 /// With Animations off gpui jumps to the end; with Reduce motion it's quick with no overshoot.
 pub fn spring(config: SpringConfig) -> SpringAnimation {
-    SpringAnimation::new(tuned(if reduced() { QUIET } else { config }))
+    use crate::look::Motion;
+    SpringAnimation::new(tuned(match crate::look::kit().motion {
+        _ if reduced() => QUIET,
+        Motion::Calm | Motion::None => config,
+        Motion::Springy => SpringConfig::new(config.stiffness, config.damping * 0.7, config.mass),
+    }))
 }
 
 /// Reduce motion's spring: well under a fifth of a second, no overshoot.

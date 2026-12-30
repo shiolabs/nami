@@ -32,6 +32,7 @@ fn load_all(text: &str, name: &str, base: &Path) -> anyhow::Result<(Value, Value
     }
     let mark = crate::flat::mark();
     SET_ASIDE.with(|o| o.borrow_mut().clear());
+    super::provides::set_aside(&[]);
     let mut value = load_in(text, name, &top_source(name, base), base, 0, &mut layers, None, Kind::Nami, None);
     // The desktop, login screen and kernel it picks: brought when nothing lists them, then the
     // others left out for them.
@@ -52,6 +53,7 @@ fn load_all(text: &str, name: &str, base: &Path) -> anyhow::Result<(Value, Value
         if !others.is_empty() {
             NOT_PICKED.with(|o| *o.borrow_mut() = others.iter().cloned().collect());
             SET_ASIDE.with(|o| *o.borrow_mut() = others.iter().cloned().collect());
+            super::provides::set_aside(&others);
             again(&mut value, &others);
         }
     }
@@ -160,7 +162,7 @@ pub(super) fn written_keys(merged: Value, sources: &[crate::flat::Source]) -> Va
     let build_tools = m.get("build-tools").cloned();
     for (k, v) in m {
         match k.as_str().unwrap_or_default() {
-            "checks" | "build-tools" | "distribution" => {}
+            "checks" | "build-tools" | "distribution" | "desktop-roles" => {}
             "environment" => {
                 out.insert("env".into(), v);
             }
@@ -381,8 +383,12 @@ fn picks(own: &mut Value) {
                 m.insert(part.into(), Value::Sequence(named.iter().map(|n| Value::from(n.as_str())).collect()));
             }
             // The package it is says which kernel.
+            // (A role is each desktop's, worked out from its packages.)
             "kernel" => {
                 m.shift_remove(part);
+            }
+            role if super::provides::ROLES.contains(&role) => {
+                m.shift_remove(role);
             }
             _ => {
                 m.insert(part.into(), named[0].as_str().into());
@@ -432,8 +438,10 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
         PICKED.with(|p| p.borrow_mut().clear());
     }
     if !is_package_nami(name) && kind == Kind::Nami {
-        anyhow::ensure!(depth == 0 || own.get("kernel").is_none(), "{name}: kernel: a computer's own file picks it");
-        if depth == 0 {
+        for part in ["kernel"].iter().chain(&super::provides::ROLES).filter(|p| **p == "kernel" || own.get(**p).is_some_and(Value::is_string)) {
+            anyhow::ensure!(depth == 0 || own.get(*part).is_none(), "{name}: {part}: a computer's own file picks it");
+        }
+        if depth == 0 && (Scope::of(name, &own) == Scope::System || super::provides::ROLES.iter().all(|r| own.get(*r).is_none())) {
             picks(&mut own);
         }
     }
@@ -510,7 +518,7 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
         SET_UP_HERE.with(|s| s.borrow_mut().clear());
         GROUPS.with(|s| s.borrow_mut().clear());
         FOLDER_OF.with(|s| s.borrow_mut().clear());
-        PLUGINS.with(|s| s.borrow_mut().clear());
+        COMPONENTS.with(|s| s.borrow_mut().clear());
     }
     if let Some(list) = own.get_mut("packages").and_then(Value::as_sequence_mut) {
         for p in list.iter_mut() {
@@ -585,8 +593,8 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
                     NAMED.with(|n| n.borrow_mut().insert(real, crate::index::split_version(&pkg).0.to_string()));
                 }
                 let plain = crate::index::split_version(&pkg).0.to_string();
-                if crate::plugins::alone(&text) {
-                    PLUGINS.with(|p| p.borrow_mut().insert(plain.clone()));
+                if crate::components::alone(&text) {
+                    COMPONENTS.with(|p| p.borrow_mut().insert(plain.clone()));
                 }
                 if remote.is_some() {
                     listed.written.push((plain.clone(), path.clone()));
@@ -773,6 +781,13 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
                     clashes.push(format!("{shown}: {a_name} says {}, {b_name} says {}", show_value(x), show_value(y)));
                 }
             });
+        }
+    }
+    // Two packages for one role of a desktop disagree over its files: the role is what to say.
+    if !clashes.is_empty() {
+        let names = |k: &str| -> Vec<String> { read.get(k).and_then(Value::as_sequence).into_iter().flatten().filter_map(Value::as_str).map(|p| super::read::entry_name(p).to_string()).collect() };
+        if let Some(two) = super::provides::two_for_a_role(&names("packages"), &names("without")) {
+            anyhow::bail!("{name}: {}: {two}", if own.get("desktop").is_some() { "desktop" } else { "packages" });
         }
     }
     let which = if kernels { super::provides::providers("kernel").first().map_or("list one kernel".to_string(), |(n, _)| format!("pick one in the computer's file: `kernel {n}`")) } else { format!("write it in {name}") };

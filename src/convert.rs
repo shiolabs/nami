@@ -31,7 +31,7 @@ pub fn text_of(file: &Path, text: &str) -> Result<String> {
         "user" => ("user", file.parent().and_then(crate::config::person_of).or_else(crate::profile::login).unwrap_or_else(|| "me".into())),
         "project" => ("project", folder()),
         "agents" => ("agents", String::new()),
-        "plugin" => ("plugin", folder()),
+        "component" | "plugin" => ("component", folder()),
         // A service of a project (services/postgres), or a setup that others list.
         _ if folder() == "services" || is_service(text) => ("service", stem.clone()),
         _ => ("setup", stem.clone()),
@@ -210,7 +210,7 @@ pub fn convert_in(yaml: &str, kind: &str, title: &str, base: Option<&Path>) -> R
         one_list(m, &mut moved)?;
     }
     let key = if kind == "system" { "hostname" } else { "name" };
-    let has_name = matches!(kind, "system" | "package" | "plugin");
+    let has_name = matches!(kind, "system" | "package" | "component");
     // (Another version of a package in the catalog has that one's name, when it says none.)
     let title = m.get(key).filter(|_| has_name).or_else(|| m.get("extends").filter(|_| kind == "package")).and_then(Value::as_str).unwrap_or(title).to_string();
     let named = m.contains_key(key);

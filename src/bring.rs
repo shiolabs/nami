@@ -125,10 +125,18 @@ pub fn bring(starts: &[PathBuf], root: &Path) -> Result<Vec<String>> {
             continue;
         }
         let was = std::fs::read_to_string(&real).with_context(|| format!("reading {}", real.display()))?;
-        if crate::lang::is(&was) && real == new_name(&real) || name_of(&real).contains(".flat.") {
+        if name_of(&real).contains(".flat.") {
             continue;
         }
         let new = if crate::lang::is(&was) { was.clone() } else { crate::convert::text_of(&real, &was).with_context(|| real.display().to_string())? };
+        // A package that's a desktop, from before one was four roles.
+        let new = match name_of(&real).starts_with("package.").then(|| crate::lang::desktop_roles(&new)).transpose().map_err(|e| anyhow::anyhow!("{}: {e}", real.display()))?.flatten() {
+            Some(roles) => roles,
+            None => new,
+        };
+        if new == was && real == new_name(&real) {
+            continue;
+        }
         all.push(One { listed, real, was, new });
     }
     if all.is_empty() {
@@ -215,7 +223,7 @@ fn write(one: &One, git: &mut Option<Option<Git>>, root: &Path, done: &mut Vec<D
             done.last_mut().unwrap().links.push((one.listed.clone(), target, at));
         }
     }
-    let kept = kept.map(|k| format!(" (the YAML is kept as {})", name_of(&k))).unwrap_or(how);
+    let kept = kept.map(|k| format!(" (the {} is kept as {})", if crate::lang::is(&one.was) { "one before" } else { "YAML" }, name_of(&k))).unwrap_or(how);
     Ok(format!("{}{kept}", to.display()))
 }
 
@@ -300,6 +308,28 @@ mod tests {
         assert!(crate::lang::is(&read(&d.join("more.nami"))));
         assert_eq!(whole(&d.join("user.nami")).unwrap(), before);
         assert!(bring(&[d.join("user.nami")], Path::new("/")).unwrap().is_empty(), "done: nothing more");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A desktop's package from before it was four roles, in the language or in YAML.
+    #[test]
+    fn a_desktop_of_before_has_its_roles() {
+        let d = tmp("roles");
+        std::fs::create_dir_all(d.join("packages/a")).unwrap();
+        std::fs::create_dir_all(d.join("packages/b")).unwrap();
+        let (a, b) = (d.join("packages/a/package.nami"), d.join("packages/b/package.nami.yaml"));
+        std::fs::write(&a, "from nixpkgs import sway\n\n// Mine.\npackage a {\n\tprovides desktop {\n\t\tsession sway\n\t\tlock-command \"swaylock -f\"\n\t}\n\tpackages {\n\t\tsway  // the compositor\n\t}\n}\n").unwrap();
+        std::fs::write(&b, "provides:\n  desktop:\n    session: river\n    lock-command: waylock\npackages:\n  - river\n").unwrap();
+        assert_eq!(bring(&[a.clone(), b], Path::new("/")).unwrap().len(), 2);
+        assert_eq!(read(&a), "from nixpkgs import sway\n\n// Mine.\npackage a {\n\tprovides {\n\t\tdesktop\n\t\tcompositor {\n\t\t\tsession \"sway\"\n\t\t}\n\t\tlock-screen {\n\t\t\tcommand \"swaylock -f\"\n\t\t}\n\t}\n\tpackages {\n\t\tsway  // the compositor\n\t}\n}\n");
+        let b = read(&d.join("packages/b/package.nami"));
+        assert!(b.contains("compositor {") && b.contains("lock-screen {") && !b.contains("lock-command"), "{b}");
+        assert!(bring(std::slice::from_ref(&a), Path::new("/")).unwrap().is_empty(), "done: nothing more");
+        // From the computer's file that picks it.
+        std::fs::write(&a, "from nixpkgs import sway\n\npackage a {\n\tprovides desktop {\n\t\tsession sway\n\t\tlock-command swaylock\n\t}\n\tpackages {\n\t\tsway\n\t}\n}\n").unwrap();
+        std::fs::write(d.join("system.nami"), "from ./packages import a\n\nsystem pc {\n\tdesktop a\n}\n").unwrap();
+        let said = bring(&[d.join("system.nami")], Path::new("/")).unwrap();
+        assert!(said.len() == 1 && said[0].contains("the one before is kept as") && read(&a).contains("compositor {"), "{said:?}");
         let _ = std::fs::remove_dir_all(&d);
     }
 

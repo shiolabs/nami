@@ -121,8 +121,8 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                 }))),
         );
     page = match &r.sent {
-        Some(Ok(id)) => page.child(div().p(px(14.)).rounded(px(crate::look::shape::CONTROL)).bg(rgb(color::good_soft())).text_size(px(text::BODY)).text_color(rgb(color::good())).child(format!("Report {id} sent. Thank you! Include this number if you follow up."))),
-        Some(Err(why)) => page.child(div().p(px(14.)).rounded(px(crate::look::shape::CONTROL)).bg(rgb(color::bad_soft())).text_size(px(text::CALLOUT)).text_color(rgb(color::bad())).child(format!("Couldn't send the report. {why}"))),
+        Some(Ok(id)) => page.child(div().p(px(14.)).rounded(crate::look::round(crate::look::shape::CONTROL)).bg(rgb(color::good_soft())).text_size(px(text::BODY)).text_color(rgb(color::good())).child(format!("Report {id} sent. Thank you! Include this number if you follow up."))),
+        Some(Err(why)) => page.child(div().p(px(14.)).rounded(crate::look::round(crate::look::shape::CONTROL)).bg(rgb(color::bad_soft())).text_size(px(text::CALLOUT)).text_color(rgb(color::bad())).child(format!("Couldn't send the report. {why}"))),
         None => page,
     };
     if r.showing {
@@ -131,7 +131,7 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
             Some(Ok(t)) => t.clone(),
             Some(Err(why)) => format!("Couldn't show the report contents. {why}"),
         };
-        page = page.child(div().flex().flex_col().gap(px(6.)).child(div().text_size(px(text::CALLOUT)).font_weight(FontWeight::SEMIBOLD).child("Report Contents")).child(div().p(px(12.)).rounded(px(crate::look::shape::ROW)).bg(color::push()).text_size(px(text::META)).font_family("Geist Mono").child(shown)));
+        page = page.child(div().flex().flex_col().gap(px(6.)).child(div().text_size(px(text::CALLOUT)).font_weight(FontWeight::SEMIBOLD).child("Report Contents")).child(div().p(px(12.)).rounded(crate::look::round(crate::look::shape::ROW)).bg(color::push()).text_size(px(text::META)).font_family("Geist Mono").child(shown)));
     }
     page
 }

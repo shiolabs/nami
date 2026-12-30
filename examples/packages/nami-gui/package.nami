@@ -15,15 +15,15 @@ from nixpkgs import {
 }
 
 package nami-gui {
-	version 0.50.0
+	version 0.51.0
 	source {
 		x86_64-linux {
-			url "https://namios.dev/releases/0.50.0/nami-gui-0.50.0-x86_64-linux.tar.gz"
-			sha256 "e75e44f177abb024ae40e0a270913c195a76b16b9d3d13b1623b4d8aa5b47c71"
+			url "https://namios.dev/releases/0.51.0/nami-gui-0.51.0-x86_64-linux.tar.gz"
+			sha256 "0132d75ff570aacca9aec97eb826df19d474c4c11c33388143bee56871f43af6"
 		}
 		aarch64-linux {
-			url "https://namios.dev/releases/0.50.0/nami-gui-0.50.0-aarch64-linux.tar.gz"
-			sha256 "a3c9740a6e56f0097e3637255d4c6b6c17fbf578cfc4e56aff2298f27d7594cd"
+			url "https://namios.dev/releases/0.51.0/nami-gui-0.51.0-aarch64-linux.tar.gz"
+			sha256 "c3270dd7788001b096e2524be393b09c4e6ee0c2d458fa652aa40b7a3a22d802"
 		}
 	}
 	// gpui opens these as it starts: Vulkan to draw, Wayland or X11 to show it.
@@ -42,8 +42,8 @@ package nami-gui {
 		# namiOS's desktop (where it was built with namiOS's part).
 		if [ -e nami-desktop ]; then
 		  install -Dm755 nami-desktop $out/bin/nami-desktop
-		  # What runs a plugin, sealed off. (Releases before it don't have it.)
-		  [ ! -e nami-plugin ] || install -Dm755 nami-plugin $out/bin/nami-plugin
+		  # What runs a component, sealed off. (Releases before it don't have it.)
+		  [ ! -e nami-component ] || install -Dm755 nami-component $out/bin/nami-component
 		fi
 		install -Dm644 nami-gui.desktop $out/share/applications/nami-gui.desktop
 		install -Dm644 nami-gui.svg $out/share/icons/hicolor/scalable/apps/nami-gui.svg

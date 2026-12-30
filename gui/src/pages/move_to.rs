@@ -446,7 +446,7 @@ fn muted(t: impl Into<String>) -> Div {
 }
 
 fn bad(t: impl Into<String>) -> Div {
-    div().p(px(12.)).rounded(px(crate::look::shape::CONTROL)).bg(rgb(color::bad_soft())).text_color(rgb(color::bad())).text_size(px(text::CALLOUT)).child(t.into())
+    div().p(px(12.)).rounded(crate::look::round(crate::look::shape::CONTROL)).bg(rgb(color::bad_soft())).text_color(rgb(color::bad())).text_size(px(text::CALLOUT)).child(t.into())
 }
 
 fn title(t: &str) -> Div {
@@ -506,7 +506,7 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                 .gap(px(8.))
                 .px(px(12.))
                 .py(px(8.))
-                .rounded(px(crate::look::shape::CONTROL))
+                .rounded(crate::look::round(crate::look::shape::CONTROL))
                 .bg(color::push())
                 .child(glyph("computer", 14., color::muted()))
                 .child(muted("Preview: this is how Move to namiOS looks on another distribution. A USB drive is not erased here.")),
@@ -514,7 +514,7 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     }
 
     page = page.child(
-        crate::look::module().flex().flex_row().gap(px(18.)).p(px(16.)).items_center().child(img(picture()).w(px(272.)).h(px(170.)).flex_none().rounded(px(crate::look::shape::CONTROL))).child(
+        crate::look::module().flex().flex_row().gap(px(18.)).p(px(16.)).items_center().child(img(picture()).w(px(272.)).h(px(170.)).flex_none().rounded(crate::look::round(crate::look::shape::CONTROL))).child(
             div()
                 .flex_1()
                 .min_w_0()
@@ -585,7 +585,7 @@ fn usb_part(g: &mut Shell, linux: &str, cx: &mut Context<Shell>) -> Div {
         Some(Ok(r)) => part = part.child(muted(format!("Download size: {}. You need a USB drive of {} or more. All data on it will be erased.", gb(r.size), whole_gb(r.size)))),
     }
     if m.disks.is_empty() {
-        part = part.child(div().p(px(16.)).rounded(px(crate::look::shape::CONTROL)).border_1().border_color(rgb(color::line())).text_size(px(text::BODY)).text_color(rgb(color::muted())).child("Plug in a USB drive."));
+        part = part.child(div().p(px(16.)).rounded(crate::look::round(crate::look::shape::CONTROL)).border_1().border_color(rgb(color::line())).text_size(px(text::BODY)).text_color(rgb(color::muted())).child("Plug in a USB drive."));
     }
     let least = least(&m.release);
     for (i, d) in m.disks.iter().enumerate() {
@@ -615,7 +615,7 @@ fn usb_part(g: &mut Shell, linux: &str, cx: &mut Context<Shell>) -> Div {
                 .flex_col()
                 .gap(px(8.))
                 .p(px(14.))
-                .rounded(px(crate::look::shape::CONTROL))
+                .rounded(crate::look::round(crate::look::shape::CONTROL))
                 .border_1()
                 .border_color(rgb(color::line()))
                 .child(div().text_size(px(text::BODY)).font_weight(FontWeight::SEMIBOLD).child(format!("Erase {}?", asked.named())))

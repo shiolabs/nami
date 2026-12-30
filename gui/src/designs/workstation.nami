@@ -1,0 +1,37 @@
+// Square grey panels, teal and hard edges.
+design "Workstation" {
+	surface solid
+	line strong
+	shadow hard
+	corners 0
+	font "Work Sans"
+	switches square
+	sliders bar
+	lists plain
+	spacing compact
+	motion none
+	colors {
+		light {
+			panel "#d9d9d4"
+			ground "#c9c9c3"
+			soft "#ebebe7"
+			line "#8b8b86"
+			text "#111111"
+			muted "#4a4a47"
+			fill "#0a585b"
+			on-text "#ffffff"
+			switch "#0a585b"
+		}
+		dark {
+			panel "#3a3d3e"
+			ground "#2b2d2e"
+			soft "#4a4e4f"
+			line "#6c7172"
+			text "#f0f0ec"
+			muted "#bfc3c2"
+			fill "#6fc7c4"
+			on-text "#06201f"
+			switch "#3aa19d"
+		}
+	}
+}

@@ -563,8 +563,10 @@ impl Walked {
         let base = real.parent().unwrap_or(Path::new("/")).to_path_buf();
         crate::config::resolve_names(&mut value, &base);
         let mut next = Vec::new();
-        for key in ["packages", "services"] {
-            for entry in value.get(key).and_then(serde_yaml::Value::as_sequence).into_iter().flatten() {
+        // (What fills a computer's desktop, login screen and kernel is picked, one or several, not listed.)
+        for key in ["packages", "services", "desktop", "login-screen", "kernel"] {
+            let picked = value.get(key).filter(|v| v.is_string()).into_iter();
+            for entry in value.get(key).and_then(serde_yaml::Value::as_sequence).into_iter().flatten().chain(picked) {
                 let written = match entry {
                     serde_yaml::Value::String(s) => s.clone(),
                     serde_yaml::Value::Mapping(m) if m.len() == 1 => m.keys().next().and_then(|k| k.as_str()).unwrap_or_default().to_string(),

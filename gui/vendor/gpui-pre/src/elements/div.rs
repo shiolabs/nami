@@ -1065,6 +1065,13 @@ pub trait InteractiveElement: Sized {
         self
     }
 
+    /// namiOS: a finger's drag that begins here is this element's, given it as a drag of the mouse
+    /// (press, moves, release), and scrolls nothing: a slider, a title bar.
+    fn touch_drags(mut self) -> Self {
+        self.interactivity().touch_drags = true;
+        self
+    }
+
     /// Bind the given callback to pinch gesture events during the bubble phase.
     /// The fluent API equivalent to [`Interactivity::on_pinch`].
     ///
@@ -2171,6 +2178,8 @@ pub struct Interactivity {
     pub(crate) file_drop_exit_listeners: Vec<FileDropExitListener>,
     pub(crate) scroll_wheel_listeners: Vec<ScrollWheelListener>,
     pub(crate) pinch_listeners: Vec<PinchListener>,
+    // namiOS: `touch_drags`.
+    pub(crate) touch_drags: bool,
     pub(crate) key_down_listeners: Vec<KeyDownListener>,
     pub(crate) key_up_listeners: Vec<KeyUpListener>,
     pub(crate) modifiers_changed_listeners: Vec<ModifiersChangedListener>,
@@ -2424,6 +2433,7 @@ impl Interactivity {
             || !self.aux_click_listeners.is_empty()
             || !self.scroll_wheel_listeners.is_empty()
             || self.has_pinch_listeners()
+            || self.touch_drags
             || self.drag_listener.is_some()
             || !self.drop_listeners.is_empty()
             || !self.drag_over_styles.is_empty()
@@ -2832,6 +2842,16 @@ impl Interactivity {
             let hitbox = hitbox.clone();
             window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
                 listener(event, phase, &hitbox, window, cx);
+            })
+        }
+
+        // namiOS: `touch_drags`.
+        if self.touch_drags {
+            let hitbox = hitbox.clone();
+            window.on_mouse_event(move |event: &crate::TouchDragEvent, phase, window, _| {
+                if phase.bubble() && event.phase == TouchPhase::Started && hitbox.is_hovered(window) {
+                    window.prevent_default();
+                }
             })
         }
 

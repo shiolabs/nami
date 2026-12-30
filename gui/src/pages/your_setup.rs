@@ -552,7 +552,7 @@ fn save(g: &mut Shell, at: Vec<String>, wrapped: bool, file: String, folder: Opt
 
 fn settings_view(g: &mut Shell, f: &SetupFile, cx: &mut Context<Shell>) -> Div {
     let fields = fields_of(&f.content);
-    let mut list = div().flex().flex_col().rounded(px(11.)).border_1().border_color(ink(0x18)).overflow_hidden();
+    let mut list = div().flex().flex_col().rounded(crate::look::round(11.)).border_1().border_color(ink(0x18)).overflow_hidden();
     let mut section: Option<String> = None;
     let mut first = true;
     for fl in &fields {
@@ -562,7 +562,7 @@ fn settings_view(g: &mut Shell, f: &SetupFile, cx: &mut Context<Shell>) -> Div {
             first = false;
         }
         let label = fl.keys[if fl.section.is_empty() { 0 } else { 1 }..].join(".");
-        let well = |d: Div| d.flex_1().min_w_0().h(px(30.)).px(px(10.)).flex().items_center().rounded(px(7.)).bg(ink(0x0c));
+        let well = |d: Div| d.flex_1().min_w_0().h(px(30.)).px(px(10.)).flex().items_center().rounded(crate::look::round(7.)).bg(ink(0x0c));
         let value: AnyElement = if is_secret(&fl.value) {
             well(div()).gap(px(8.)).text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).child(crate::icons::glyph("lock", 13., color::muted())).child("Secret, encrypted in your file").into_any_element()
         } else if fl.value.is_array() || fl.value.is_object() {
@@ -587,7 +587,7 @@ fn settings_view(g: &mut Shell, f: &SetupFile, cx: &mut Context<Shell>) -> Div {
 
 fn read_only(text: &str) -> Div {
     let text: String = text.lines().take(60).collect::<Vec<_>>().join("\n");
-    div().p(px(14.)).rounded(px(11.)).bg(ink(0x0a)).font_family("Geist Mono").text_size(px(text::META)).line_height(px(19.)).child(text)
+    div().p(px(14.)).rounded(crate::look::round(11.)).bg(ink(0x0a)).font_family("Geist Mono").text_size(px(text::META)).line_height(px(19.)).child(text)
 }
 
 /// The file's nami file: its package folder's, or yours.
@@ -751,7 +751,7 @@ fn file_detail(g: &mut Shell, f: &SetupFile, cx: &mut Context<Shell>) -> Div {
     let settings = f.is_settings();
     let as_text = g.your_setup.as_text || !settings;
     let head = div().flex().items_center().gap(px(10.))
-        .child(div().flex_1().min_w_0().child(div().text_size(px(text::HEADLINE)).font_weight(FontWeight::SEMIBOLD).child(title_of(g, f))).child(div().text_size(px(text::META)).font_family("Geist Mono").text_color(rgb(color::muted())).child(match &f.folder {
+        .child(div().flex_1().min_w_0().child(div().text_size(px(text::HEADLINE)).font_family(crate::look::headings()).font_weight(FontWeight::SEMIBOLD).child(title_of(g, f))).child(div().text_size(px(text::META)).font_family("Geist Mono").text_color(rgb(color::muted())).child(match &f.folder {
             Some((_, shown)) => format!("{} · in {shown}", f.path),
             None => f.path.clone(),
         })))
@@ -821,13 +821,13 @@ fn shell_detail(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     let mut list = div().flex().flex_col().gap(px(12.));
     for (key, title) in [("env", "Variables"), ("aliases", "Aliases")] {
         let these: Vec<&Field> = fields.iter().filter(|f| f.section == key).collect();
-        let mut rows = div().flex().flex_col().rounded(px(11.)).border_1().border_color(ink(0x18)).overflow_hidden();
+        let mut rows = div().flex().flex_col().rounded(crate::look::round(11.)).border_1().border_color(ink(0x18)).overflow_hidden();
         for (i, fl) in these.iter().enumerate() {
             let value: AnyElement = if is_secret(&fl.value) {
                 div().flex_1().text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).child("Secret, encrypted in your file").into_any_element()
             } else {
                 let entity = field(g, field_key("shell", &fl.keys, &fl.value), &shown(&fl.value), cx);
-                div().flex_1().min_w_0().h(px(30.)).px(px(10.)).flex().items_center().rounded(px(7.)).bg(ink(0x0c)).font_family("Geist Mono").child(div().flex_1().min_w_0().child(entity)).into_any_element()
+                div().flex_1().min_w_0().h(px(30.)).px(px(10.)).flex().items_center().rounded(crate::look::round(7.)).bg(ink(0x0c)).font_family("Geist Mono").child(div().flex_1().min_w_0().child(entity)).into_any_element()
             };
             rows = rows.child(div().flex().items_center().gap(px(12.)).px(px(14.)).py(px(8.)).when(i > 0, |d| d.border_t_1().border_color(ink(0x10))).child(div().w(px(150.)).flex_none().truncate().font_family("Geist Mono").text_size(px(text::CALLOUT)).child(fl.keys[1].clone())).child(value));
         }
@@ -837,7 +837,7 @@ fn shell_detail(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
         list = list.child(div().flex().flex_col().gap(px(6.)).child(div().text_size(px(text::CALLOUT)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(color::muted())).child(title)).child(rows));
     }
     sheet().flex_1().min_w_0().flex().flex_col().gap(px(14.)).px(px(20.)).py(px(18.))
-        .child(div().child(div().text_size(px(text::HEADLINE)).font_weight(FontWeight::SEMIBOLD).child("Variables and Aliases")).child(div().text_size(px(text::META)).text_color(rgb(color::muted())).child("In every terminal, and the desktop's variables in its apps too.")))
+        .child(div().child(div().text_size(px(text::HEADLINE)).font_family(crate::look::headings()).font_weight(FontWeight::SEMIBOLD).child("Variables and Aliases")).child(div().text_size(px(text::META)).text_color(rgb(color::muted())).child("In every terminal, and the desktop's variables in its apps too.")))
         .child(list)
         .child(div().flex().child(grey("shell-save", "Save").on_click(cx.listener(move |g, _, _, cx| save(g, Vec::new(), false, "shell".into(), None, fields.clone(), cx)))))
 }
@@ -859,11 +859,11 @@ fn found_detail(g: &Shell, rel: &str, cx: &mut Context<Shell>) -> Div {
     let path = format!("~/{rel}");
     let p = path.clone();
     sheet().flex_1().min_w_0().flex().flex_col().gap(px(14.)).px(px(20.)).py(px(18.))
-        .child(div().flex().items_center().gap(px(10.)).child(div().flex_1().min_w_0().child(div().text_size(px(text::HEADLINE)).font_weight(FontWeight::SEMIBOLD).child(path.clone())).child(div().text_size(px(text::META)).text_color(rgb(color::muted())).child("Not kept by nami yet"))).child(grey("keep-found-detail", "Keep").when(!g.busy(), |b| b.on_click(cx.listener(move |g, _, _, cx| home_cmd(g, format!("Keeping {p}"), &["adopt", &p], cx))))))
+        .child(div().flex().items_center().gap(px(10.)).child(div().flex_1().min_w_0().child(div().text_size(px(text::HEADLINE)).font_family(crate::look::headings()).font_weight(FontWeight::SEMIBOLD).child(path.clone())).child(div().text_size(px(text::META)).text_color(rgb(color::muted())).child("Not kept by nami yet"))).child(grey("keep-found-detail", "Keep").when(!g.busy(), |b| b.on_click(cx.listener(move |g, _, _, cx| home_cmd(g, format!("Keeping {p}"), &["adopt", &p], cx))))))
         // A Mac has no Sync yet.
         .child(quiet(if crate::look::MAC { "Keep moves it into your setup, next to your user.nami. A link to it stays in its place. Every change can be undone." } else { "Keep moves it into your setup, next to your user.nami. A link to it stays in its place. Every change can be undone. Sync brings it to your other computers." }))
         .when(!secrets.is_empty(), |d| d.child(quiet(format!("It has a secret in it ({}). The file in your home keeps it; it's sealed before it goes anywhere else.", secrets.join("; "))).text_size(px(text::META))))
-        .child(div().p(px(14.)).rounded(px(11.)).bg(ink(0x0a)).font_family("Geist Mono").text_size(px(text::META)).line_height(px(19.)).child(text))
+        .child(div().p(px(14.)).rounded(crate::look::round(11.)).bg(ink(0x0a)).font_family("Geist Mono").text_size(px(text::META)).line_height(px(19.)).child(text))
 }
 
 /// The line under the title: where your file is.

@@ -943,7 +943,7 @@ pub fn said(text: &str, colour: u32) -> gpui::StyledText {
     let words: String = parts.iter().map(|(p, _)| p.as_str()).collect();
     let runs = parts
         .iter()
-        .map(|(p, code)| TextRun { len: p.len(), font: gpui::font(if *code { "Geist Mono" } else { "Geist" }), color: rgb(colour).into(), background_color: None, underline: None, strikethrough: None })
+        .map(|(p, code)| TextRun { len: p.len(), font: gpui::font(if *code { "Geist Mono".into() } else { crate::look::font() }), color: rgb(colour).into(), background_color: None, underline: None, strikethrough: None })
         .collect();
     gpui::StyledText::new(words).with_runs(runs)
 }
@@ -1164,11 +1164,11 @@ impl Editor {
             .min_h(px(if self.plain { 140. } else { 320. }))
             .py(px(10.))
             .when(self.plain, |d| d.pl(px(12.)))
-            .rounded(px(crate::look::shape::CONTROL))
+            .rounded(crate::look::round(crate::look::shape::CONTROL))
             .border_1()
             .border_color(rgb(if focused { crate::ui::color::accent() } else { crate::ui::color::line() }))
             .bg(rgb(crate::ui::color::panel()))
-            .font_family(if self.plain { "Geist" } else { "Geist Mono" })
+            .font_family(if self.plain { crate::look::font() } else { "Geist Mono".into() })
             .text_size(px(if self.plain { text::BODY } else { text::CALLOUT }))
             .line_height(px(LINE))
             .when(!self.plain, |d| {
@@ -1223,7 +1223,7 @@ impl Editor {
                 .gap(px(12.))
                 .h(px(ROW))
                 .px(px(8.))
-                .rounded(px(crate::look::shape::MENU - INSET))
+                .rounded(crate::look::round(crate::look::shape::MENU - INSET))
                 .when(i == p.picked, |d| d.bg(color::row_picked()))
                 .when(i != p.picked, |d| d.hover(|s| s.bg(color::row_hover())))
                 .on_mouse_down(
@@ -1234,7 +1234,7 @@ impl Editor {
                     }),
                 )
                 .child(div().flex_none().w(label).truncate().font_family("Geist Mono").text_size(px(text::META)).text_color(rgb(color::text())).child(item.label.clone()))
-                .child(div().flex_1().min_w_0().truncate().font_family("Geist").text_size(px(text::META)).text_color(rgb(color::muted())).child(item.about.clone()))
+                .child(div().flex_1().min_w_0().truncate().font_family(crate::look::font()).text_size(px(text::META)).text_color(rgb(color::muted())).child(item.about.clone()))
         });
         let menu = div()
             .id("editor-popup")
@@ -1243,7 +1243,7 @@ impl Editor {
             .p(px(INSET))
             .flex()
             .flex_col()
-            .rounded(px(crate::look::shape::MENU))
+            .rounded(crate::look::round(crate::look::shape::MENU))
             .border_1()
             .border_color(rgb(color::line()))
             .bg(rgb(color::panel()))
@@ -1265,7 +1265,7 @@ impl Editor {
                         .mt(px(2.))
                         .px(px(8.))
                         .py(px(6.))
-                        .rounded(px(crate::look::shape::SMALL))
+                        .rounded(crate::look::round(crate::look::shape::SMALL))
                         .bg(rgb(color::soft()))
                         .flex()
                         .flex_col()
@@ -1293,7 +1293,7 @@ impl Editor {
                         .items_center()
                         .justify_between()
                         .gap(px(12.))
-                        .rounded(px(crate::look::shape::SMALL))
+                        .rounded(crate::look::round(crate::look::shape::SMALL))
                         .cursor_pointer()
                         .hover(|s| s.bg(color::row_hover()))
                         .on_mouse_down(
@@ -1319,8 +1319,8 @@ impl Editor {
             .flex()
             .flex_col()
             .gap(px(4.))
-            .font_family("Geist")
-            .rounded(px(crate::look::shape::ROW))
+            .font_family(crate::look::font())
+            .rounded(crate::look::round(crate::look::shape::ROW))
             .border_1()
             .border_color(rgb(color::line()))
             .bg(rgb(color::panel()))

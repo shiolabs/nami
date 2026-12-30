@@ -208,7 +208,7 @@ A file contains one block, or any number of [tests](#tests).
 | `service` | A project service. |
 | `setup` | Shared configuration ([more](config-repos.md)). |
 | `agents` | Permissions for AI agents ([more](agents.md)). |
-| `plugin`, `theme` | A plugin or theme for the namiOS desktop. |
+| `component`, `theme` | A component or theme for the namiOS desktop. |
 
 ## Keywords
 
@@ -262,7 +262,7 @@ A file contains one block, or any number of [tests](#tests).
 | `unpack`, `configure`, `build`, `check`, `install` | Commands that replace the standard build phase. |
 | `configure-flags`, `cmake-flags`, `meson-flags`, `make-flags`, `cargo-flags`, `go-flags` | Build flags, in order. |
 | `build-environment` | Environment variables for the build. |
-| `provides` | A role the package fills, with its parameters: `provides desktop { session ... lock-command ... }`, `provides login-screen { service ... }`, `provides kernel { package-set ... }`, `provides distribution { id ... name ... }`. |
+| `provides` | A role the package fills, with its parameters: `provides shell { service ... }`, `provides login-screen { service ... }`, `provides kernel { package-set ... }`, `provides distribution { id ... name ... }`. Several roles go in one `provides { ... }`; a role without parameters is its name. |
 | `authentication` | PAM rules. |
 | `setuid` | Programs installed setuid root. |
 | `groups` | Group membership for `everyone` or `admins`. |
@@ -271,6 +271,46 @@ A file contains one block, or any number of [tests](#tests).
 | `boot` | Early boot: `microcode`, `initrd-programs`, `initrd-modules` and `kernel-options`. |
 | `drivers` | Driver packages: `firmware`, `graphics`, `graphics-32bit` and `kernel-modules`. |
 | `hardware` | Supported devices, by `pci` and `usb` ID. |
+
+#### Desktop roles
+
+The role contract is unstable: names and parameters can change in any release.
+
+| Role | Parameters | Definition |
+|---|---|---|
+| `desktop` | none | A named combination of the four roles below. `desktop <package>` in system.nami selects it. |
+| `compositor` | `session`, `unit` (optional) | Starts the session that the login screen lists: the name of `wayland-sessions/<session>.desktop`. `unit` is the systemd user unit that the session starts, with its suffix; the default is `graphical-session.target`. |
+| `shell` | `service` | The systemd user service that runs the bar and launcher, without `.service`. nami starts it with the compositor's `unit`. |
+| `lock-screen` | `command` | The command that locks the screen. |
+| `notifications` | none | Owns the D-Bus name `org.freedesktop.Notifications`. |
+
+A desktop has exactly one package for each of the four roles. The package can fill them itself or list packages that do. nami rejects a role with no package or with two before it installs anything. The packages that system.nami lists count too.
+
+In system.nami, `compositor`, `shell`, `lock-screen` and `notifications` select the package for one role in place of the desktop's own. nami installs that package and omits the one it replaces, with the dependencies only that one needs. If the omitted package filled other roles, those need a package too:
+
+```hcl
+from nami import namios-desktop
+from ./packages import dux
+
+system laptop {
+  desktop namios-desktop
+  shell dux
+}
+```
+
+A package's roles:
+
+```hcl
+package my-desktop {
+  provides {
+    desktop
+    notifications
+    shell {
+      service "waybar"
+    }
+  }
+}
+```
 
 ### `project`
 
@@ -339,7 +379,7 @@ source    = "nixpkgs" | "nami" | "flathub" | "aur" | "cask" | "formula" | "appst
 
 block     = kind [ name ] body ;          (* only system and agents can go without a name *)
 kind      = "system" | "user" | "package" | "setup" | "project"
-          | "service" | "plugin" | "theme" | "agents" ;
+          | "service" | "component" | "theme" | "agents" ;
 test      = "test" text ( text | body ) ;
 
 body      = "{" { ( line | on ) newline } "}" ;

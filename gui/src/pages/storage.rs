@@ -362,7 +362,7 @@ fn tone(what: &str) -> gpui::Rgba {
 fn disk_sheet(s: &Seen) -> Div {
     let total = (s.disk.used + s.disk.free).max(1) as f32;
     let shares = shares(s);
-    let bar = div().flex().w_full().h(px(14.)).rounded(px(4.)).overflow_hidden().bg(color::level_track()).children(shares.iter().filter(|(b, w)| *b > 0 && *w != "free").map(|(b, w)| div().h_full().min_w(px(3.)).w(relative((*b as f32 / total).min(1.))).bg(tone(w))));
+    let bar = div().flex().w_full().h(px(14.)).rounded(crate::look::round(4.)).overflow_hidden().bg(color::level_track()).children(shares.iter().filter(|(b, w)| *b > 0 && *w != "free").map(|(b, w)| div().h_full().min_w(px(3.)).w(relative((*b as f32 / total).min(1.))).bg(tone(w))));
     let legend = [("nami", "nami", s.total.min(s.disk.used)), ("freeable", "Can be freed", shares[1].0), ("other", "Everything else", shares[2].0), ("free", "Available", s.disk.free)];
     let legend = div().flex().flex_wrap().gap_x(px(16.)).gap_y(px(6.)).children(legend.into_iter().filter(|(w, _, b)| *b > 0 || *w == "free").map(|(w, label, b)| {
         div().flex().items_center().gap(px(6.)).child(div().size(px(9.)).rounded_full().bg(tone(w))).child(div().text_size(px(text::META)).text_color(rgb(color::muted())).child(format!("{label} {}", size(b))))
@@ -474,7 +474,7 @@ pub fn overlay(g: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
     let (title, goes, stays) = ask_words(&s.cleanup, bytes_of(s, "unused"), crate::look::MAC);
     let body = |t: String| div().text_size(px(text::BODY)).text_color(rgb(color::muted())).child(t);
     let card = div()
-        .child(div().text_size(px(text::HEADLINE)).font_weight(FontWeight::SEMIBOLD).child(title))
+        .child(div().text_size(px(text::HEADLINE)).font_family(crate::look::headings()).font_weight(FontWeight::SEMIBOLD).child(title))
         .when(!goes.is_empty(), |d| d.child(body(goes)))
         .child(body(stays))
         .child(

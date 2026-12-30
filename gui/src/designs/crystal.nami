@@ -1,0 +1,36 @@
+// Clear glass that bends the picture behind it.
+design "Crystal" {
+	surface clear
+	shadow deep
+	corners 1.6
+	font "Inter"
+	switches wide
+	fields filled
+	lists separate
+	spacing roomy
+	motion springy
+	colors {
+		light {
+			panel "#fafcfe"
+			ground "#eef3f7"
+			soft "#e2eaf0"
+			line "#cfdae2"
+			text "#0e1a22"
+			muted "#4d5f6b"
+			fill "#0b6a86"
+			on-text "#ffffff"
+			switch "#1a93b5"
+		}
+		dark {
+			panel "#18222a"
+			ground "#0f171d"
+			soft "#24313b"
+			line "#33434f"
+			text "#eef6fa"
+			muted "#a3b6c2"
+			fill "#7fd3ea"
+			on-text "#062530"
+			switch "#2a93b3"
+		}
+	}
+}

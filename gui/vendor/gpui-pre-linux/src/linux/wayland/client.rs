@@ -37,7 +37,7 @@ use wayland_client::protocol::{
 use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle, delegate_noop,
     protocol::{
-        wl_buffer, wl_compositor, wl_keyboard, wl_pointer, wl_registry, wl_seat, wl_shm,
+        wl_buffer, wl_compositor, wl_keyboard, wl_pointer, wl_registry, wl_seat, wl_shm, wl_touch,
         wl_shm_pool, wl_surface,
     },
 };
@@ -113,7 +113,7 @@ use gpui::{
     KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent, MouseButton, MouseDownEvent,
     MouseExitEvent, MouseMoveEvent, MouseUpEvent, NavigationDirection, Pixels, PlatformDisplay,
     PlatformFrameSignal, PlatformInput, PlatformKeyboardLayout, PlatformWindow, Point, ScrollDelta,
-    ScrollWheelEvent, SharedString, Size, TouchPhase, WindowButtonLayout, WindowKind, WindowParams,
+    ScrollWheelEvent, SharedString, Size, TouchEvent, TouchId, TouchPhase, WindowButtonLayout, WindowKind, WindowParams,
     point, px, size,
 };
 use gpui_wgpu::{CompositorGpuHint, GpuContext};
@@ -377,6 +377,9 @@ pub(crate) struct WaylandClientState {
     pub compositor_gpu: Option<CompositorGpuHint>,
     wl_seat: wl_seat::WlSeat, // TODO: Multi seat support
     wl_pointer: Option<wl_pointer::WlPointer>,
+    // namiOS: a touchscreen, and the fingers on it now.
+    wl_touch: Option<wl_touch::WlTouch>,
+    touches: Touches,
     pinch_gesture: Option<zwp_pointer_gesture_pinch_v1::ZwpPointerGesturePinchV1>,
     pinch_scale: f32,
     wl_keyboard: Option<wl_keyboard::WlKeyboard>,
@@ -1091,6 +1094,8 @@ impl WaylandConnection {
             compositor_gpu,
             wl_seat: seat,
             wl_pointer: None,
+            wl_touch: None,
+            touches: Touches::default(),
             wl_keyboard: None,
             pinch_gesture: None,
             pinch_scale: 1.0,
@@ -2116,6 +2121,21 @@ impl Dispatch<wl_seat::WlSeat, ()> for WaylandClientStatePtr {
 
                 state.wl_pointer = Some(pointer);
             }
+            // namiOS: touch. (Said again as another device comes: one wl_touch is enough.)
+            if capabilities.contains(wl_seat::Capability::Touch) {
+                if state.wl_touch.is_none() {
+                    state.wl_touch = Some(seat.get_touch(qh, ()));
+                }
+            } else if let Some(touch) = state.wl_touch.take() {
+                if touch.version() >= wl_touch::REQ_RELEASE_SINCE {
+                    touch.release();
+                }
+                let lost = state.touches.cancel();
+                drop(state);
+                for (window, event) in lost {
+                    window.handle_input(PlatformInput::Touch(event));
+                }
+            }
         }
     }
 }
@@ -2495,6 +2515,94 @@ fn linux_button_to_gpui(button: u32) -> Option<MouseButton> {
         BTN_FORWARD | BTN_EXTRA => MouseButton::Navigate(NavigationDirection::Forward),
         _ => return None,
     })
+}
+
+/// namiOS: the fingers on the touchscreen, each with the window it began on: a finger's later
+/// events name no surface, and stay that window's when it leaves it.
+struct Touches<W = WaylandWindowStatePtr> {
+    on: HashMap<i32, (W, TouchEvent)>,
+    next: u64,
+}
+
+impl<W> Default for Touches<W> {
+    fn default() -> Self {
+        Self { on: HashMap::default(), next: 0 }
+    }
+}
+
+impl<W: Clone> Touches<W> {
+    /// Wayland uses a finger's number again once it's lifted, gpui's ids are used once.
+    fn down(&mut self, finger: i32, window: W, position: Point<Pixels>) -> (W, TouchEvent) {
+        self.next += 1;
+        let event = TouchEvent {
+            id: TouchId(self.next),
+            phase: TouchPhase::Started,
+            position,
+            predicted_position: None,
+            force: None,
+        };
+        self.on.insert(finger, (window.clone(), event.clone()));
+        (window, event)
+    }
+
+    fn moved(&mut self, finger: i32, position: Point<Pixels>) -> Option<(W, TouchEvent)> {
+        let (window, event) = self.on.get_mut(&finger)?;
+        event.phase = TouchPhase::Moved;
+        event.position = position;
+        Some((window.clone(), event.clone()))
+    }
+
+    fn up(&mut self, finger: i32) -> Option<(W, TouchEvent)> {
+        let (window, mut event) = self.on.remove(&finger)?;
+        event.phase = TouchPhase::Ended;
+        Some((window, event))
+    }
+
+    /// The compositor took them (its own gesture), or the touchscreen is gone.
+    fn cancel(&mut self) -> Vec<(W, TouchEvent)> {
+        self.on
+            .drain()
+            .map(|(_, (window, mut event))| {
+                event.phase = TouchPhase::Cancelled;
+                (window, event)
+            })
+            .collect()
+    }
+}
+
+impl Dispatch<wl_touch::WlTouch, ()> for WaylandClientStatePtr {
+    fn event(
+        this: &mut Self,
+        _: &wl_touch::WlTouch,
+        event: wl_touch::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let client = this.get_client();
+        let mut state = client.borrow_mut();
+        let at = |x: f64, y: f64| point(px(x as f32), px(y as f32));
+        let said = match event {
+            wl_touch::Event::Down { serial, surface, id, x, y, .. } => {
+                // What a popup's grab names, as a press of a button.
+                state.serial_tracker.update(SerialKind::MousePress, serial);
+                let Some(window) = get_window(&mut state, &surface.id()) else {
+                    return;
+                };
+                vec![state.touches.down(id, window, at(x, y))]
+            }
+            wl_touch::Event::Motion { id, x, y, .. } => {
+                state.touches.moved(id, at(x, y)).into_iter().collect()
+            }
+            wl_touch::Event::Up { id, .. } => state.touches.up(id).into_iter().collect(),
+            wl_touch::Event::Cancel => state.touches.cancel(),
+            _ => return,
+        };
+        drop(state);
+        for (window, event) in said {
+            window.handle_input(PlatformInput::Touch(event));
+        }
+    }
 }
 
 impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
