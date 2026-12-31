@@ -409,7 +409,8 @@ mod tests {
         let own = |name: String, theme: Option<&str>, accent: Option<&str>| (name, built_in()[0].clone(), theme.map(String::from), accent.map(String::from));
         let looks = built_in().into_iter().map(|d| (d.name.clone(), d, None, None))
             .chain(crate::themes::built_in_ids().map(|t| own(format!("theme {t}"), Some(t), None)))
-            .chain(crate::themes::ACCENTS.iter().map(|a| own(format!("accent {}", a.0), None, Some(a.0))));
+            // (On a Mac the default accent is the one picked in macOS, whose contrast is macOS's.)
+            .chain(crate::themes::ACCENTS.iter().filter(|a| !crate::look::MAC || a.0 != "slate").map(|a| own(format!("accent {}", a.0), None, Some(a.0))));
         for (name, d, theme, accent) in looks {
             let _as = as_if(&d);
             if theme.is_some() || accent.is_some() {
