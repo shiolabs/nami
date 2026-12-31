@@ -325,7 +325,16 @@ mod tests {
         assert_eq!((of("nami"), of("terminal")), (18., 0.));
     }
 
+    /// (The look is one for the whole program, and the other tests have it: this has a program of its own.)
     #[test]
+    fn a_look_is_put_back() {
+        let out = std::process::Command::new(std::env::current_exe().unwrap()).args(["another_design_is_put_back", "--ignored", "--nocapture"]).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success() && said.contains("1 passed"), "{said}");
+    }
+
+    #[test]
+    #[ignore = "a_look_is_put_back runs it"]
     fn another_design_is_put_back() {
         let had = (crate::look::kit(), crate::look::color::accent_fill());
         {
