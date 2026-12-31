@@ -1,0 +1,38 @@
+// A printed page: fine lines, no shadow, titles in a serif.
+design "Paper" {
+	surface solid
+	line fine
+	shadow none
+	corners 0.3
+	font "Geist"
+	headings "Source Serif 4"
+	buttons outlined
+	sliders thin
+	fields line
+	lists plain
+	motion calm
+	colors {
+		light {
+			panel "#fdfaf3"
+			ground "#f7f2e8"
+			soft "#efe8da"
+			line "#d9cfbd"
+			text "#2b2620"
+			muted "#6b6152"
+			fill "#7a4a21"
+			on-text "#ffffff"
+			switch "#7a4a21"
+		}
+		dark {
+			panel "#26221c"
+			ground "#1c1915"
+			soft "#322d25"
+			line "#4a4336"
+			text "#efe8da"
+			muted "#b3a994"
+			fill "#dcae7d"
+			on-text "#26221c"
+			switch "#a9743f"
+		}
+	}
+}

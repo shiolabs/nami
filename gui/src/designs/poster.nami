@@ -1,0 +1,38 @@
+// Thick outlines, hard shadows and warm yellow.
+design "Poster" {
+	surface solid
+	line strong
+	shadow hard
+	corners 0.7
+	font "Bricolage Grotesque"
+	buttons outlined
+	switches square
+	sliders thick
+	lists separate
+	spacing roomy
+	motion springy
+	colors {
+		light {
+			panel "#fffdf5"
+			ground "#ffd95a"
+			soft "#ffeeb0"
+			line "#1a1712"
+			text "#1a1712"
+			muted "#5a5242"
+			fill "#1a1712"
+			on-text "#ffe27a"
+			switch "#2f7d4f"
+		}
+		dark {
+			panel "#25211a"
+			ground "#1a1712"
+			soft "#3a3325"
+			line "#ffe9a8"
+			text "#fff4d0"
+			muted "#c9bc97"
+			fill "#ffd95a"
+			on-text "#241e08"
+			switch "#4a9b68"
+		}
+	}
+}

@@ -472,7 +472,7 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
         Some(size),
         Some(last),
     ].into_iter().flatten().collect();
-    page = page.child(div().flex().rounded(px(crate::look::shape::CONTROL)).border_1().border_color(color::hairline()).children(facts.into_iter().enumerate().map(|(i, d)| d.when(i > 0, |d| d.border_l_1().border_color(color::hairline())))));
+    page = page.child(div().flex().rounded(crate::look::round(crate::look::shape::CONTROL)).border_1().border_color(color::hairline()).children(facts.into_iter().enumerate().map(|(i, d)| d.when(i > 0, |d| d.border_l_1().border_color(color::hairline())))));
 
     if let State::Failed(e) = &state {
         page = page.child(note_box("file-failed", &format!("Couldn't install {}", info.name), e, true));
@@ -524,7 +524,7 @@ fn note_box(id: impl Into<ElementId>, title: &str, text: &str, bad: bool) -> gpu
         .gap(px(12.))
         .px(px(14.))
         .py(px(12.))
-        .rounded(px(crate::look::shape::CONTROL))
+        .rounded(crate::look::round(crate::look::shape::CONTROL))
         .bg(rgb(bg))
         .child(div().mt(px(5.)).size(px(8.)).flex_none().rounded_full().bg(rgb(fg)))
         .child(
@@ -595,7 +595,7 @@ pub fn rows(g: &Shell, cx: &mut Context<Shell>) -> Vec<gpui::Stateful<Div>> {
             .child(icon(a.icon.as_deref().map(Path::new), &a.name, 36.))
             .child(
                 div().flex_1().min_w_0().flex().flex_col()
-                    .child(div().flex().items_center().gap(px(8.)).child(div().text_size(px(text::BODY)).font_weight(FontWeight::SEMIBOLD).child(a.name.clone())).when(a.main_entry.is_none() && !a.commands.is_empty(), |d| d.child(div().text_size(px(text::CAPTION)).px(px(6.)).rounded(px(4.)).bg(color::push()).text_color(rgb(color::muted())).child("command"))))
+                    .child(div().flex().items_center().gap(px(8.)).child(div().text_size(px(text::BODY)).font_weight(FontWeight::SEMIBOLD).child(a.name.clone())).when(a.main_entry.is_none() && !a.commands.is_empty(), |d| d.child(div().text_size(px(text::CAPTION)).px(px(6.)).rounded(crate::look::round(4.)).bg(color::push()).text_color(rgb(color::muted())).child("command"))))
                     .child(div().text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).child(crate::tip::cut(line)))
                     .child(div().text_size(px(text::META)).text_color(rgb(if bad { color::bad() } else { color::muted() })).child(update_line))
                     // Not for a bundle made without updates.

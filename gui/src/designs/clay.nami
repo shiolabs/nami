@@ -1,0 +1,38 @@
+// Very round, soft shadows and terracotta.
+design "Clay" {
+	surface solid
+	line none
+	shadow deep
+	corners 2
+	font "Nunito"
+	buttons tonal
+	switches wide
+	fields filled
+	lists separate
+	spacing roomy
+	motion springy
+	colors {
+		light {
+			panel "#fff8f2"
+			ground "#f6e9df"
+			soft "#f0ddcf"
+			line "#e3cbb9"
+			text "#3a2a22"
+			muted "#75594b"
+			fill "#a8472a"
+			on-text "#ffffff"
+			switch "#cf6b48"
+		}
+		dark {
+			panel "#332722"
+			ground "#261c18"
+			soft "#443530"
+			line "#5a473f"
+			text "#f7e8de"
+			muted "#c8ab9c"
+			fill "#f3a184"
+			on-text "#3a1408"
+			switch "#d9764f"
+		}
+	}
+}

@@ -1,0 +1,37 @@
+// Black and white, one font, no shadows, no motion.
+design "Minimal" {
+	surface solid
+	line none
+	shadow none
+	corners 0.5
+	font "Hanken Grotesk"
+	buttons plain
+	switches outlined
+	sliders thin
+	fields line
+	lists plain
+	spacing roomy
+	motion none
+	colors {
+		light {
+			panel "#ffffff"
+			ground "#ffffff"
+			soft "#f2f2f2"
+			line "#e2e2e2"
+			text "#000000"
+			muted "#5e5e5e"
+			fill "#000000"
+			on-text "#ffffff"
+		}
+		dark {
+			panel "#000000"
+			ground "#000000"
+			soft "#1a1a1a"
+			line "#2c2c2c"
+			text "#ffffff"
+			muted "#a3a3a3"
+			fill "#ffffff"
+			on-text "#000000"
+		}
+	}
+}

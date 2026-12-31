@@ -36,7 +36,7 @@ pub fn shown(store: &Store, index: &Index, root: &Path, path: &str, r: &Recipe) 
         Ok(Theirs { commit: Some(s.commit), effects: s.effects, includes: s.includes })
     };
     s.effects = of(&text);
-    s.effects.extend(crate::plugins::effects(&dir, &text));
+    s.effects.extend(crate::components::effects(&dir, &text));
     s.includes = included(&mut remote, &of, &r.address, &dir, root, &text)?;
     s.blocked = blocked;
     Ok(s)

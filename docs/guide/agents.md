@@ -105,6 +105,7 @@ Values of `allow`:
 | `unfree` | Installing unfree software. |
 | `setuid` | Adding a program that runs as root for any user who starts it. |
 | `login` | Changing login (PAM) rules. |
+| `access` | Allowing a namiOS desktop component its access, with `nami desktop allow <component>`. |
 
 Values of `sources`: `nixpkgs`, `flathub`, `cask`, `formula`, `appstore`, `aur`, `github` (releases, and packages in a GitHub repository, including community packages), `gitlab`, `forgejo`, `conda`, `folder` (a local package folder), `bundle`, and each registry (`pypi`, `npm`, `crates`, `swift` and the others).
 
@@ -124,7 +125,7 @@ nami compares the whole setup with the one last applied. The rules therefore als
 
 If a change made by nami 0.46 or older is in use and one of these files was edited since, everything in the setup counts as changed for the next apply by an agent. An apply by a person resolves this.
 
-With neither file, the defaults apply: an agent may change `user.nami` from the five default sources. It may not change `system.nami` or add services, setuid programs, login rules or unfree software. `nami check ~/.config/nami/agents.nami` reports errors by line.
+With neither file, the defaults apply: an agent may change `user.nami` from the five default sources. It may not change `system.nami` or add services, setuid programs, login rules or unfree software, or allow a component its access. `nami check ~/.config/nami/agents.nami` reports errors by line.
 
 A change that the rules do not permit is refused, and nothing changes. The error code is `needs_person`, and the hint states what to ask:
 

@@ -20,6 +20,10 @@ pub struct Os {
     pub login_screen: Option<String>,
     /// Whose computer it is, as a package it lists says (`provides: distribution:`).
     pub distribution: Option<Distribution>,
+    /// Which package fills each of a desktop's roles, by its session: what its packages say
+    /// (`provides`). Not one that's a desktop by listing a login screen.
+    #[serde(default, rename = "desktop-roles")]
+    pub roles: BTreeMap<String, Roles>,
     pub hostname: Option<String>,
     pub timezone: Option<String>,
     pub language: Option<String>,
@@ -132,6 +136,48 @@ pub struct Download {
     pub from: Vec<String>,
     pub sha256: String,
     pub file: String,
+}
+
+/// A desktop's four parts, each by the package that is it (config/provides.rs).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Roles {
+    /// The desktop's own.
+    pub package: String,
+    pub compositor: Compositor,
+    pub shell: DesktopShell,
+    pub lock_screen: LockScreen,
+    pub notifications: Notifications,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Compositor {
+    pub package: String,
+    pub session: String,
+    /// The user unit its session starts: the shell's is wanted by it.
+    pub unit: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DesktopShell {
+    pub package: String,
+    /// Without `.service`.
+    pub service: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LockScreen {
+    pub package: String,
+    pub command: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Notifications {
+    pub package: String,
 }
 
 /// What a distribution made with nami is called: on the boot menu, in os-release and in Settings.

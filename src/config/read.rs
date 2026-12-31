@@ -235,6 +235,7 @@ pub(super) fn check_keys(own: &Value, name: &str, scope: Scope) -> anyhow::Resul
     }
     let Some(m) = own.as_mapping() else { return Ok(()) };
     anyhow::ensure!(!m.contains_key("distribution"), "{name}: `distribution` comes with a package that says so, `provides distribution` in its package.nami");
+    anyhow::ensure!(!m.contains_key("desktop-roles"), "{name}: `desktop-roles` is what a desktop's packages say, `provides shell` and the like in their package.nami");
     for (k, now) in FORMER_KEYS {
         // (A computer's own file picks one by its package: provides.rs.)
         if *k == "kernel" && !is_package_nami(name) {
@@ -419,6 +420,12 @@ pub(super) fn inside(mut value: Value, mine: &Value, name: &str) -> anyhow::Resu
     }
     match Scope::of(name, mine) {
         Scope::System => {
+            // (What it picks for a desktop's roles is worked out by now, or is said where it is.)
+            for role in super::provides::ROLES.iter().filter(|r| mine.get(**r).is_none_or(Value::is_string)) {
+                if m.get(*role).is_some_and(Value::is_string) {
+                    m.shift_remove(*role);
+                }
+            }
             if let Some(k) = USER_KEYS.iter().find(|k| m.contains_key(**k)) {
                 anyhow::bail!("{name}: {k}: is a person's, in their {USER_FILE}");
             }
@@ -821,6 +828,10 @@ fn with_login_screen(mut value: Value, mine: &Value) -> anyhow::Result<Value> {
     }
     if let (Some(who), Some(m)) = (super::provides::distribution()?, value.as_mapping_mut()) {
         m.insert("distribution".into(), who);
+    }
+    let roles = super::provides::roles(&sessions, &texts(mine, "packages"), &texts(mine, "without")).map_err(|e| anyhow::anyhow!("{}: {e}", if mine.get("desktop").is_some() { "desktop" } else { "packages" }))?;
+    if let Some(m) = value.as_mapping_mut().filter(|_| roles.as_mapping().is_some_and(|r| !r.is_empty())) {
+        m.insert("desktop-roles".into(), roles);
     }
     if let Some(m) = value.as_mapping_mut().filter(|_| sessions != all) {
         m.insert("desktop".into(), sessions.into_iter().map(Value::from).collect::<Vec<_>>().into());

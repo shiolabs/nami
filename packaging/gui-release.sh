@@ -29,15 +29,15 @@ export NIX_LDFLAGS NIX_DONT_SET_RPATH=1 "NIX_DONT_SET_RPATH_$(uname -m)_unknown_
 # namiOS's part, when it's beside nami (its paths as /namios).
 features= remap_namios=
 if [ -d ../namios ]; then
-  features="--features namios,plugin-preview" remap_namios="--remap-path-prefix=$(cd ../namios && pwd -P)=/namios"
+  features="--features namios,component-preview" remap_namios="--remap-path-prefix=$(cd ../namios && pwd -P)=/namios"
 fi
 # shellcheck disable=SC2086
 NAMI_VERSION=$version RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$cargo_home=/cargo --remap-path-prefix=$(pwd -P)=/nami $remap_namios" \
   cargo build --release --manifest-path gui/Cargo.toml $features
-# What runs the desktop's plugins: a program of its own, small, with none of gpui's libraries.
+# What runs the desktop's components: a program of its own, small, with none of gpui's libraries.
 [ -z "$features" ] || RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$cargo_home=/cargo --remap-path-prefix=$(pwd -P)=/nami $remap_namios" \
-  CARGO_TARGET_DIR="$(pwd -P)/gui/target" cargo build --release --locked --manifest-path ../namios/plugin/Cargo.toml
-for b in gui/target/release/nami-gui gui/target/release/nami-desktop gui/target/release/nami-plugin; do
+  CARGO_TARGET_DIR="$(pwd -P)/gui/target" cargo build --release --locked --manifest-path ../namios/component/Cargo.toml
+for b in gui/target/release/nami-gui gui/target/release/nami-desktop gui/target/release/nami-component; do
   [ -e "$b" ] || continue
   ! readelf -d "$b" | grep -q 'R\(UN\)\?PATH' || { echo "$b has a library search path ($(readelf -d "$b" | grep -o 'path: \[.*'))"; exit 1; }
   ! grep -aq "$HOME" "$b" || { echo "$b still has $HOME in it: not shipping it"; exit 1; }
@@ -46,7 +46,7 @@ stage=$(mktemp -d); trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/nami-gui-$version" dist
 cp gui/target/release/nami-gui gui/nami-gui.desktop gui/nami.desktop gui/nami-gui.svg gui/nami.svg gui/nami-monitor.svg gui/nami-settings.svg "$stage/nami-gui-$version/"
 # namiOS's desktop, where this nami-gui is built with namiOS's part.
-[ -z "$features" ] || cp gui/target/release/nami-desktop gui/target/release/nami-plugin "$stage/nami-gui-$version/"
+[ -z "$features" ] || cp gui/target/release/nami-desktop gui/target/release/nami-component "$stage/nami-gui-$version/"
 tar=dist/nami-gui-$version-$system.tar.gz
 # The same bytes for the same build: no dates or owners in it.
 tar -C "$stage" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - "nami-gui-$version" | gzip -n > "$tar"

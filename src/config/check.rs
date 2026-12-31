@@ -543,7 +543,9 @@ fn check_file_in(text: &str, name: &str, base: &Path, index: Option<&Index>) -> 
         // (Nor is a repository's that isn't here, for another computer: it's fetched there.)
         if !msg.starts_with("no package at ") && !(reading_for_another() && crate::layers::isnt_here(&msg)) {
             let about = super::provides::PARTS.iter().find(|p| msg.starts_with(&format!("{p}: "))).unwrap_or(&"packages");
-            out.push(diag(find_line(text, None, about), Severity::Error, msg, None));
+            // A package of the list that's wrong: its own line there.
+            let whose = msg.strip_prefix("packages: ").and_then(|m| m.split_whitespace().next()).map_or(0, |p| find_line(text, Some("packages"), p));
+            out.push(diag(if whose > 0 { whose } else { find_line(text, None, about) }, Severity::Error, msg, None));
         }
     }
     let brought: Vec<String> = whole.ok().and_then(|c| c.os).map(|o| o.desktop).unwrap_or_default();
@@ -681,6 +683,9 @@ fn check_file_in(text: &str, name: &str, base: &Path, index: Option<&Index>) -> 
                 }
             }
             Ok((ref content @ (Value::Mapping(_) | Value::Sequence(_)), _)) => {
+                if home::old_component(rel, content) {
+                    out.push(diag(line(), Severity::Warning, format!("files.{path}: {}", home::OLD_COMPONENT), Some(home::OLD_COMPONENT_HINT.into())));
+                }
                 if let Err(e) = home::render(rel, content) {
                     out.push(diag(line(), Severity::Error, format!("files.{path}: {e}"), None));
                 }
@@ -751,6 +756,9 @@ fn check_file_in(text: &str, name: &str, base: &Path, index: Option<&Index>) -> 
                         }
                 }
                 Value::Mapping(_) | Value::Sequence(_) => {
+                    if home::old_component(&rel, content) {
+                        out.push(diag(line, Severity::Warning, format!("files: ~/{rel}: {}", home::OLD_COMPONENT), Some(home::OLD_COMPONENT_HINT.into())));
+                    }
                     if let Err(e) = home::render(&rel, content) {
                         out.push(diag(line, Severity::Error, format!("files: ~/{rel}: {e}"), None));
                     }
@@ -766,7 +774,7 @@ fn check_file_in(text: &str, name: &str, base: &Path, index: Option<&Index>) -> 
 /// The settings namiOS's desktop reads from `namios:`; nami-gui writes them.
 pub const NAMIOS_KEYS: &[&str] = &[
     "accessibility", "airpods", "all-apps", "appearance", "backups", "bar", "clipboard", "controls", "default-apps", "desktop", "displays", "dock",
-    "hot-corners", "keyboard", "launcher", "lock", "minimize", "mouse", "night", "notifications", "nvidia", "plugins", "power", "screenshots",
+    "hot-corners", "keyboard", "launcher", "lock", "minimize", "mouse", "night", "notifications", "nvidia", "components", "plugins", "power", "screenshots",
     "shortcuts", "sound", "startup", "trackpad", "weather", "widgets", "windows",
 ];
 
@@ -805,6 +813,12 @@ fn check_namios(text: &str, out: &mut Vec<Diagnostic>) {
             let hint = closest(k, NAMIOS_KEYS).map(|c| format!("did you mean `{c}`?")).unwrap_or_else(|| "nami options namios lists them".into());
             out.push(diag(find_line(text, Some("namios"), k).max(line), Severity::Warning, format!("namios: {k}: not a setting namiOS's desktop has"), Some(hint)));
         }
+    }
+    let bar = &namios["bar"];
+    let lists = crate::bar_items::SIDES.map(|side| bar.get(side).and_then(Value::as_sequence).map(|l| l.iter().filter_map(|n| n.as_str().map(String::from)).collect::<Vec<_>>()));
+    let switched: Vec<&str> = crate::bar_items::SWITCHES.into_iter().filter(|s| bar.get(*s).is_some()).collect();
+    for (name, said) in crate::bar_items::problems(&lists, &switched) {
+        out.push(diag(find_line(text, Some("namios"), &name).max(line), Severity::Error, format!("namios: bar: {said}"), Some("take it out".into())));
     }
     if !crate::nami_os::here() {
         let here = if crate::index::MAC { "on a Mac" } else { "on this distribution" };

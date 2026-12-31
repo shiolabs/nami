@@ -6,7 +6,7 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::Result;
@@ -134,6 +134,35 @@ pub enum DesktopCommand {
         #[arg(long)]
         app: Option<String>,
     },
+    /// Show a view and print the person's answer: a component's file, from a file or stdin
+    ///
+    /// It ends when the person answers (answer.send in a click) or closes the view: then nothing
+    /// is printed and the exit code is 1 (--json: {"answer": null}). The view has no access to
+    /// files, programs or the network.
+    Show {
+        /// The file; - or none: stdin
+        view: Option<PathBuf>,
+        /// Who it's from (default: Terminal)
+        #[arg(long)]
+        app: Option<String>,
+    },
+    /// Open Appearance: describe a look or a part of the desktop, and your agent writes it
+    Build,
+    /// Put the component, design or theme you're writing on the desktop; it follows the file as it's saved
+    ///
+    /// It takes a folder with component.nami, design.nami or theme.nami (a package's too), or a
+    /// design's or theme's file, links it in ~/.local/share/nami and turns it on in user.nami.
+    Use {
+        #[arg(default_value = ".", value_hint = clap::ValueHint::AnyPath)]
+        what: PathBuf,
+        /// Turn it off again, and remove the link
+        #[arg(long)]
+        off: bool,
+    },
+    /// Allow a component what it asks for (its folder's name); without one: those that ask, and for what
+    ///
+    /// An agent needs `access` in `allow` of its rules (agents.nami).
+    Allow { component: Option<String> },
     /// Lock the screen
     Lock,
 }
@@ -164,7 +193,7 @@ pub enum BluetoothCommand {
 /// `nami-gui`'s page names.
 pub const PAGES: &[&str] = &[
     "appearance", "network", "bluetooth", "dock", "menubar", "notifications", "sound", "power", "privacy", "displays", "keyboard", "mouse", "shortcuts", "accessibility",
-    "startup", "default-apps", "printers", "widgets", "plugins", "datetime", "storage", "sharing", "general", "terminal", "about", "updates", "backups", "people", "history",
+    "startup", "default-apps", "printers", "widgets", "components", "datetime", "storage", "sharing", "general", "terminal", "about", "updates", "backups", "people", "history",
     "apps", "installed", "sync", "projects",
 ];
 
@@ -178,7 +207,7 @@ pub fn ask(request: Value, wait: Duration) -> Result<Value> {
     let not_running = || coded_hint(Code::NotRunning, "The namiOS desktop isn't running in this session.", "nami desktop works in a namiOS session, as the person logged in (with XDG_RUNTIME_DIR set).");
     let mut stream = UnixStream::connect(&path).map_err(|_| not_running())?;
     stream.set_write_timeout(Some(Duration::from_secs(2)))?;
-    stream.set_read_timeout(Some(wait))?;
+    stream.set_read_timeout(Some(wait).filter(|w| !w.is_zero()))?;
     stream.write_all(format!("{request}\n").as_bytes())?;
     let mut line = String::new();
     match BufReader::new(stream).read_line(&mut line) {
@@ -299,10 +328,12 @@ pub fn request_of(command: &DesktopCommand) -> Result<(Value, Duration)> {
             (json!({ "do": "wallpaper", "path": path }), QUICK)
         }
         DesktopCommand::Settings { page } => {
-            if let Some(p) = page {
-                anyhow::ensure!(PAGES.contains(&p.as_str()), coded_hint(Code::NotFound, format!("Settings has no page called \"{p}\"."), format!("Pages: {}.", PAGES.join(", "))));
+            // (Components were called plugins until 0.52.)
+            let page = page.as_ref().map(|p| page_now(p));
+            if let Some(p) = &page {
+                anyhow::ensure!(PAGES.contains(&p.as_str()) || p.strip_prefix("component:").is_some_and(|id| !id.is_empty()), coded_hint(Code::NotFound, format!("Settings has no page called \"{p}\"."), format!("Pages: {}.", PAGES.join(", "))));
             }
-            (json!({ "do": "settings", "page": page.clone().unwrap_or_default() }), QUICK)
+            (json!({ "do": "settings", "page": page.unwrap_or_default() }), QUICK)
         }
         DesktopCommand::Screenshot { file, window, pointer } => {
             let path = std::path::absolute(file)?;
@@ -319,8 +350,47 @@ pub fn request_of(command: &DesktopCommand) -> Result<(Value, Duration)> {
         DesktopCommand::Focus { window } => (json!({ "do": "window-focus", "window": window }), QUICK),
         DesktopCommand::Close { window } => (json!({ "do": "window-close", "window": window }), QUICK),
         DesktopCommand::Notify { title, body, app } => (json!({ "do": "notify", "title": title, "body": body, "app": app }), QUICK),
+        DesktopCommand::Show { view, app } => {
+            let text = match view.as_ref().filter(|v| v.as_os_str() != "-") {
+                Some(at) => std::fs::read_to_string(at).map_err(|e| coded(Code::NotFound, format!("{} can't be read: {e}", at.display())))?,
+                None => std::io::read_to_string(std::io::stdin())?,
+            };
+            let folder = view.as_ref().filter(|v| v.as_os_str() != "-").and_then(|v| v.parent()).map(PathBuf::from).unwrap_or_default();
+            // (As long as the person takes.)
+            (json!({ "do": "show", "view": text, "app": app, "pictures": pictures(&text, &folder)? }), Duration::ZERO)
+        }
+        DesktopCommand::Build => (json!({ "do": "build" }), QUICK),
+        // (Its files are linked first: crate::desktop_use.)
+        DesktopCommand::Use { .. } => return Err(coded(Code::InvalidArgs, "nami desktop use takes a folder or a file")),
+        DesktopCommand::Allow { component } => {
+            if let Some(c) = component {
+                crate::agents::may_allow_access(c)?;
+            }
+            (json!({ "do": "allow", "component": component }), QUICK)
+        }
         DesktopCommand::Lock => (json!({ "do": "lock" }), QUICK),
     })
+}
+
+/// The most all of a view's pictures are, which go through the desktop's socket.
+const PICTURES: u64 = 16 * 1024 * 1024;
+
+/// The pictures a view names, which are in its folder: this command reads them, as the desktop
+/// gives a view no file. What's wrong in the view the desktop says.
+fn pictures(text: &str, folder: &Path) -> Result<serde_json::Map<String, Value>> {
+    use base64::Engine as _;
+    let mut named = Vec::new();
+    if let Ok(p) = crate::lang::component::read_shown(text) {
+        crate::lang::component::program::pictures(&p.program.view, &mut named);
+    }
+    let (mut out, mut all) = (serde_json::Map::new(), 0);
+    for name in named.into_iter().flatten() {
+        let at = folder.join(&name);
+        all += std::fs::metadata(&at).map_err(|e| coded(Code::NotFound, format!("{} can't be read: {e}", at.display())))?.len();
+        anyhow::ensure!(all <= PICTURES, coded(Code::InvalidArgs, format!("the view's pictures are more than {} MB", PICTURES / 1024 / 1024)));
+        out.insert(name, base64::engine::general_purpose::STANDARD.encode(std::fs::read(&at)?).into());
+    }
+    Ok(out)
 }
 
 fn find_window_id(wanted: &str) -> Result<u64> {
@@ -337,8 +407,18 @@ fn find_window_id(wanted: &str) -> Result<u64> {
 }
 
 pub fn cli(args: DesktopArgs) -> Result<()> {
-    let (request, wait) = request_of(&args.command)?;
-    let answer = ask(request, wait)?;
+    let answer = match &args.command {
+        DesktopCommand::Use { what, off } => crate::desktop_use::run(what, *off, QUICK)?,
+        command => {
+            let (request, wait) = request_of(command)?;
+            ask(request, wait)?
+        }
+    };
+    if let (DesktopCommand::Show { .. }, false) = (&args.command, args.json) {
+        let Some(said) = answer["answer"].as_str() else { std::process::exit(1) };
+        println!("{said}");
+        return Ok(());
+    }
     if args.json {
         println!("{answer}");
     } else {
@@ -474,6 +554,15 @@ pub fn words(command: &DesktopCommand, a: &Value) -> Vec<String> {
         DesktopCommand::Focus { .. } => vec![format!("✓ {} is in front · window {}", s(&a["app_id"]), a["id"])],
         DesktopCommand::Close { .. } => vec![format!("✓ Closed {} · window {}", s(&a["app_id"]), a["id"])],
         DesktopCommand::Notify { .. } => vec![format!("✓ Shown · {}", s(&a["title"]))],
+        DesktopCommand::Build => Vec::new(),
+        DesktopCommand::Use { .. } => crate::desktop_use::words(a),
+        DesktopCommand::Allow { component: Some(_) } => std::iter::once(format!("✓ Allowed {}", s(&a["name"]))).chain(a["access"].as_array().into_iter().flatten().map(|l| format!("  {}", s(l)))).collect(),
+        DesktopCommand::Allow { component: None } => match a["ask"].as_array().filter(|l| !l.is_empty()) {
+            None => vec!["No component asks for access.".to_string()],
+            Some(all) => all.iter().flat_map(|c| std::iter::once(format!("{}  nami desktop allow {}", s(&c["name"]), s(&c["component"]))).chain(c["access"].as_array().into_iter().flatten().map(|l| format!("  {}", s(l)))).collect::<Vec<_>>()).collect(),
+        },
+        // (Its answer is printed as it is.)
+        DesktopCommand::Show { .. } => Vec::new(),
         DesktopCommand::Lock => vec!["✓ Locked".into()],
     }
 }
@@ -504,9 +593,24 @@ fn lower_first(t: &str) -> String {
     }
 }
 
+/// A page of Settings by its name now: `components`, or one component's, `component:<name>`.
+fn page_now(page: &str) -> String {
+    match page.strip_prefix("plugin:") {
+        Some(id) => format!("component:{id}"),
+        None if page == "plugins" => "components".into(),
+        None => page.into(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_by_its_name_before() {
+        assert_eq!([page_now("plugins"), page_now("plugin:dictation"), page_now("component:dictation"), page_now("dock")], ["components", "component:dictation", "component:dictation", "dock"]);
+        assert!(PAGES.contains(&"components"));
+    }
 
     #[test]
     fn volume_levels_and_steps() {
@@ -585,6 +689,8 @@ mod tests {
         assert_eq!(words(&DesktopCommand::Wifi { command: None }, &json!({ "available": true, "on": true, "network": "Home" })), ["Wi-Fi  On · Home"]);
         assert_eq!(words(&DesktopCommand::Wifi { command: Some(WifiCommand::On) }, &json!({ "available": true, "on": true, "network": "Home" })), ["✓ Wi-Fi is on · connected to Home"]);
         assert_eq!(words(&DesktopCommand::Look { look: Some(Look::Dark) }, &json!({ "look": "dark", "dark": true })), ["✓ Dark · kept in user.nami"]);
+        assert_eq!(words(&DesktopCommand::Allow { component: None }, &json!({ "ask": [] })), ["No component asks for access."]);
+        assert_eq!(words(&DesktopCommand::Allow { component: Some("orbit".into()) }, &json!({ "name": "Orbit", "access": ["Opens apps."] })), ["✓ Allowed Orbit", "  Opens apps."]);
         let status = words(&DesktopCommand::Status, &json!({ "sound": { "volume": 40, "muted": false, "output": { "name": "Speakers" } }, "wifi": { "available": true, "on": false }, "bluetooth": { "available": false }, "do_not_disturb": { "on": false }, "appearance": { "look": "dark" }, "night_shift": { "when": "sunset", "warmth": 4000 }, "windows": [] }));
         assert_eq!(status[0], "This desktop");
         assert_eq!(status[1], "  Sound           40% · Speakers");

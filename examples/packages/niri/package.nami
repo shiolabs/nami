@@ -24,7 +24,7 @@ from nixpkgs import {
 }
 
 package niri {
-	version 26.04-nami.3
+	version 26.04-nami.4
 	source {
 		x86_64-linux {
 			url "https://namios.dev/releases/0.51.0/niri-26.04-nami.3-x86_64-linux.tar.gz"

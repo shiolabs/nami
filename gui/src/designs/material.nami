@@ -1,0 +1,37 @@
+// Tonal surfaces without lines or shadows, pill buttons, outlined switches.
+design "Material" {
+	surface solid
+	line none
+	shadow none
+	corners 1.6
+	font "Roboto"
+	buttons tonal
+	switches outlined
+	sliders thick
+	fields filled
+	lists separate
+	spacing roomy
+	motion springy
+	colors {
+		light {
+			panel "#fffbff"
+			ground "#f3edf7"
+			soft "#ece6f0"
+			line "#cac4d0"
+			text "#1d1b20"
+			muted "#49454f"
+			fill "#6750a4"
+			on-text "#ffffff"
+		}
+		dark {
+			panel "#2b2930"
+			ground "#141218"
+			soft "#36343b"
+			line "#49454f"
+			text "#e6e0e9"
+			muted "#cac4d0"
+			fill "#d0bcff"
+			on-text "#381e72"
+		}
+	}
+}

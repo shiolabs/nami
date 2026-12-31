@@ -184,7 +184,7 @@ pub fn overlay(g: &Shell, cx: &mut Context<Shell>) -> Option<gpui::AnyElement> {
     use crate::look::{button, destructive_button};
     let mac = crate::look::MAC;
     let body = |t: String| div().text_size(px(text::BODY)).text_color(rgb(color::muted())).child(t);
-    let title = |t: &str| div().text_size(px(text::HEADLINE)).font_weight(FontWeight::SEMIBOLD).child(t.to_string());
+    let title = |t: &str| div().text_size(px(text::HEADLINE)).font_family(crate::look::headings()).font_weight(FontWeight::SEMIBOLD).child(t.to_string());
     let buttons = || div().flex().justify_end().gap(px(8.)).mt(px(8.));
     let card = match &g.uninstall {
         Uninstall::Idle => return None,
@@ -251,7 +251,7 @@ pub fn dialog(id: &'static str, label: &'static str, card: Div, _cx: &mut Contex
                 .flex_col()
                 .gap(px(10.))
                 .p(px(24.))
-                .rounded(px(crate::look::shape::CARD))
+                .rounded(crate::look::round(crate::look::shape::CARD))
                 .bg(rgb(color::panel()))
                 .border_1()
                 .border_color(rgb(color::line()))

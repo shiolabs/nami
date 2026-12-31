@@ -6,7 +6,7 @@
 use super::*;
 
 /// The words that name the package a part of the computer is.
-const PICKS: [&str; 3] = ["desktop", "login-screen", "kernel"];
+const PICKS: [&str; 7] = ["desktop", "login-screen", "kernel", "compositor", "shell", "lock-screen", "notifications"];
 
 /// Lines `from..to` (from 0) become `with`.
 struct Change {
@@ -41,6 +41,85 @@ pub fn put(text: &str, want: &Value) -> Result<String, Mistake> {
 #[allow(dead_code)] // (nami sync's.)
 pub fn put_raw(text: &str, want: &Value) -> Result<String, Mistake> {
     write(text, want, true)
+}
+
+/// A package from before a desktop was four roles, `provides desktop { session ... lock-command ... }`,
+/// as it's written now: a desktop, that is its own compositor and lock screen. None when it isn't
+/// one. (Which package is its shell and its notifications, the old form didn't say.)
+pub fn desktop_roles(text: &str) -> Result<Option<String>, Mistake> {
+    let mut v = super::raw(text)?;
+    let mut changed = false;
+    let mut split = |m: &mut Mapping| {
+        let Some(Value::Mapping(roles)) = m.get_mut("provides") else { return };
+        let Some(Value::Mapping(was)) = roles.get("desktop").cloned() else { return };
+        if was.is_empty() {
+            return;
+        }
+        let mut now = Mapping::new();
+        for (k, v) in std::mem::take(roles) {
+            if k != "desktop" {
+                now.insert(k, v);
+                continue;
+            }
+            now.insert(k, Value::Mapping(Mapping::new()));
+            for (old, role, new) in [("session", "compositor", "session"), ("lock-command", "lock-screen", "command")] {
+                if let Some(said) = was.get(old) {
+                    now.insert(role.into(), Value::Mapping([(new.into(), said.clone())].into_iter().collect()));
+                }
+            }
+        }
+        *roles = now;
+        changed = true;
+    };
+    if let Value::Mapping(m) = &mut v {
+        split(m);
+        m.iter_mut().filter(|(k, _)| k.as_str().is_some_and(super::is_on)).filter_map(|(_, v)| v.as_mapping_mut()).for_each(split);
+    }
+    if changed { put_raw(text, &v).map(|now| Some(with_comments_of(text, now))) } else { Ok(None) }
+}
+
+/// `now`, with the comments `was` had in its `provides desktop { }`: each on or above the line that
+/// says the same.
+fn with_comments_of(was: &str, now: String) -> String {
+    let mut found: Vec<(&str, Vec<String>, String)> = Vec::new();
+    let (mut inside, mut above) = (false, Vec::new());
+    for l in was.lines() {
+        let said = l.trim();
+        if !inside {
+            inside = said.starts_with("provides desktop {") || said.starts_with("desktop {");
+        } else if said.starts_with("//") {
+            above.push(said.to_string());
+        } else if said.starts_with('}') {
+            inside = false;
+            if let Some(last) = found.last_mut().filter(|_| !above.is_empty()) {
+                last.1.append(&mut above);
+            }
+        } else if let Some(key) = [("session", "session "), ("lock-command", "command ")].iter().find(|(old, _)| said.split_whitespace().next() == Some(old)).map(|k| k.1) {
+            // (After the value: a command can have // in it, as an address has.)
+            let after = said.rfind('"').map_or(0, |i| i + 1);
+            let beside = said[after..].find("//").map(|i| said[after + i..].to_string()).unwrap_or_default();
+            found.push((key, std::mem::take(&mut above), beside));
+        }
+    }
+    if found.iter().all(|f| f.1.is_empty() && f.2.is_empty()) {
+        return now;
+    }
+    let mut out = String::new();
+    let mut within = false;
+    for l in now.lines() {
+        let said = l.trim();
+        within |= said.starts_with("compositor {") || said.starts_with("lock-screen {");
+        let at = found.iter().position(|f| within && said.starts_with(f.0));
+        let Some((_, above, beside)) = at.map(|i| found.remove(i)) else {
+            out += &format!("{l}\n");
+            continue;
+        };
+        within = false;
+        let pad = &l[..l.len() - l.trim_start().len()];
+        above.iter().for_each(|c| out += &format!("{pad}{c}\n"));
+        out += &if beside.is_empty() { format!("{l}\n") } else { format!("{l}  {beside}\n") };
+    }
+    out
 }
 
 fn write(text: &str, want: &Value, raw: bool) -> Result<String, Mistake> {
@@ -467,7 +546,9 @@ impl Editor<'_> {
                 continue;
             }
             let inner: Vec<&str> = path.iter().copied().chain([k]).collect();
-            let many = r.end > r.line;
+            // `provides kernel {` has its role on the same line: another, or one more, is written anew.
+            let short = |rows: &[Row]| kind == "package" && inner == ["provides"] && rows.iter().any(|x| x.line == r.line) && !one(want).is_some_and(|(k, _)| rows.iter().any(|x| text(&x.name) == Some(k)));
+            let many = r.end > r.line && !matches!(node, Node::Rows(rows) if short(rows));
             match (node, want) {
                 (Node::Rows(rows), Value::Sequence(want)) if many && holds_set(path, k) => self.set(&inner, rows, want, r)?,
                 (Node::Rows(rows), Value::Mapping(want)) if many && !want.is_empty() && !holds_set(path, k) => self.rows(kind, &inner, rows, want, r.line, r.end)?,
@@ -672,7 +753,7 @@ impl Editor<'_> {
                 }
             }
         };
-        for word in PACKAGES.iter().filter(|w| **w != "tools") {
+        for word in PACKAGES.iter().filter(|w| **w != "tools").chain((self.kind == "system").then_some(&"shell")) {
             if let Some(v) = want.get(yaml_key(word)) {
                 add(word, v);
             }
@@ -788,10 +869,36 @@ impl Editor<'_> {
     fn setting(&self, kind: &str, path: &[&str], k: &str, v: &Value, pad: &str, was: Option<&Row>) -> Result<Vec<String>, Mistake> {
         let gap = was.filter(|r| r.value_from > r.name_to).map_or(1, |r| r.value_from - r.name_to);
         let head = format!("{pad}{}", name(k));
+        if let (true, [], "provides", Value::Mapping(roles)) = (kind == "package", path, k, v) {
+            // (Several, each on its line: one that needs nothing said is its name.)
+            if roles.len() > 1 {
+                let inner = format!("{pad}{}", self.step);
+                let mut lines = vec![format!("{head} {{")];
+                for (k, v) in roles {
+                    let k = k.as_str().ok_or_else(|| mistake(1, "a role's name is text"))?;
+                    match v {
+                        Value::Mapping(m) if !m.is_empty() => {
+                            let block = self.block(m, &["-"], &inner)?;
+                            lines.push(format!("{inner}{} {}", name(k), block[0]));
+                            lines.extend(block.into_iter().skip(1));
+                        }
+                        _ => lines.push(format!("{inner}{}", name(k))),
+                    }
+                }
+                lines.push(format!("{pad}}}"));
+                return Ok(lines);
+            }
+        }
         if let (true, [], "provides", Some((what, Value::Mapping(m)))) = (kind == "package", path, k, one(v)) {
+            if m.is_empty() {
+                return Ok(vec![format!("{head} {}", name(what))]);
+            }
             let mut lines = self.block(m, &["-"], pad)?;
             lines[0] = format!("{head} {} {}", name(what), lines[0]);
             return Ok(lines);
+        }
+        if self.kind == "package" && matches!(path, ["provides"]) && v.as_mapping().is_some_and(Mapping::is_empty) {
+            return Ok(vec![head]);
         }
         let inside: Vec<&str> = path.iter().copied().chain([k]).collect();
         let lines = match v {
@@ -819,7 +926,7 @@ impl Editor<'_> {
                 let (n, v) = versioned(s).unwrap_or_default();
                 vec![format!("{} {v}", name(&self.here(k, n)))]
             }
-            Value::String(s) if path.is_empty() && !kind.is_empty() && (PICKS.contains(&k) || k == "extends") => vec![name(&self.here(k, s))],
+            Value::String(s) if path.is_empty() && !kind.is_empty() && (PICKS.contains(&k) && (k != "shell" || kind == "system") || k == "extends") => vec![name(&self.here(k, s))],
             // nami's own words take plain ones: `timezone Europe/Copenhagen`.
             Value::String(s) if path.is_empty() && !kind.is_empty() && bare(s) && (k == "version" || plain(s).is_string()) => vec![s.clone()],
             Value::String(s) if matches!(path, ["packages", _]) && k == "version" && bare(s) => vec![s.clone()],

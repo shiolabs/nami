@@ -109,13 +109,13 @@ pub fn search_field(g: &Shell, cx: &mut Context<Shell>) -> Div {
         .gap(px(10.))
         .h(px(40.))
         .px(px(14.))
-        .rounded(px(11.))
+        .rounded(crate::look::round(11.))
         .bg(rgb(color::panel()))
         .border_1()
         .border_color(ink(0x24))
         .child(crate::icons::glyph("search", 16., color::muted()))
         .child(div().flex_1().min_w_0().child(g.search.clone()))
-        .child(div().flex_none().px(px(7.)).py(px(1.)).rounded(px(6.)).border_1().border_color(ink(0x28)).text_size(px(text::META)).text_color(rgb(color::muted())).child(keys))
+        .child(div().flex_none().px(px(7.)).py(px(1.)).rounded(crate::look::round(6.)).border_1().border_color(ink(0x28)).text_size(px(text::META)).text_color(rgb(color::muted())).child(keys))
 }
 
 pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
@@ -161,7 +161,7 @@ fn tile(g: &Shell, id: &str, n: usize, f: &Found, cx: &mut Context<Shell>) -> gp
         .gap(px(12.))
         .p(px(12.))
         .min_w_0()
-        .rounded(px(13.))
+        .rounded(crate::look::round(13.))
         .bg(rgb(color::panel()))
         .border_1()
         .border_color(ink(0x14))
@@ -208,7 +208,7 @@ fn hero(f: &Found, cx: &mut Context<Shell>) -> gpui::Stateful<Div> {
         .flex()
         .when(stacked, |d| d.flex_col())
         .when(!stacked, |d| d.h(px(216.)))
-        .rounded(px(16.))
+        .rounded(crate::look::round(16.))
         .overflow_hidden()
         .bg(rgb(ground))
         .cursor_pointer()
@@ -248,7 +248,7 @@ fn browse(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                 if !apps.is_empty() {
                     out = out.child(
                         div().flex().flex_col().gap(px(12.))
-                            .child(div().text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).child("Popular Apps"))
+                            .child(div().text_size(px(18.)).font_family(crate::look::headings()).font_weight(FontWeight::SEMIBOLD).child("Popular Apps"))
                             .child(grid(apps))
                             .child(crate::ui::quiet(MAC_CASKS)),
                     );
@@ -259,7 +259,7 @@ fn browse(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                 div().flex().flex_col().gap(px(12.))
                     .child(
                         div().flex().items_center().justify_between()
-                            .child(div().text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).child(if mac { "Popular Tools" } else { "Popular" }))
+                            .child(div().text_size(px(18.)).font_family(crate::look::headings()).font_weight(FontWeight::SEMIBOLD).child(if mac { "Popular Tools" } else { "Popular" }))
                             .when(!mac, |d| d.child(crate::ui::link("see-all", "See All").text_size(px(text::CALLOUT)).on_click(cx.listener(|this, _, _, cx| {
                                 this.explore.all = true;
                                 this.explore.shown = PAGE;
@@ -291,7 +291,7 @@ fn browse(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
             let title = if kind.is_none() { "Popular" } else { KINDS.iter().find(|(k, _)| Some(*k) == kind).map_or("", |(_, n)| *n) };
             let n = shown.min(list.len());
             let tiles: Vec<_> = list[..n].iter().enumerate().map(|(i, f)| tile(g, "kind-app", i, f, cx)).collect();
-            out = out.child(div().text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).child(title)).child(grid(tiles));
+            out = out.child(div().text_size(px(18.)).font_family(crate::look::headings()).font_weight(FontWeight::SEMIBOLD).child(title)).child(grid(tiles));
             if list.len() > n {
                 out = out.child(div().flex().child(crate::ui::grey("more-apps", "Show More").on_click(cx.listener(|this, _, _, cx| {
                     this.explore.shown = this.explore.shown.max(PAGE) + PAGE;
@@ -316,7 +316,7 @@ fn results(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
             let line = explore::line_of_app(g, ElementId::NamedInteger(format!("{id}-line").into(), n as u64), &f, false, cx);
             let (found, attr) = (f.clone(), f.attr.clone());
             app_row_picking(ElementId::NamedInteger(id.into(), n as u64), &f, Some(line), action, pick_of(&f, cx))
-                .rounded(px(0.))
+                .rounded(crate::look::round(0.))
                 .px(px(16.))
                 .py(px(10.))
                 .when(n > 0, |r| r.border_t_1().border_color(ink(0x10)))

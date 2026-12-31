@@ -130,7 +130,7 @@ pub fn schema(kind: &str) -> Option<Value> {
 /// nami's keys as written, not the ones it reads them into.
 fn system_keys() -> Vec<&'static str> {
     let mut keys: Vec<&str> = crate::config::TOP_KEYS.iter().copied().filter(|k| *k != "replace-in").collect();
-    keys.extend(["desktop", "login-screen", "kernel", "hostname", "timezone", "language", "keyboard", "users", "without", "wifi", "env", "updates"]);
+    keys.extend(["desktop", "compositor", "shell", "lock-screen", "notifications", "login-screen", "kernel", "hostname", "timezone", "language", "keyboard", "users", "without", "wifi", "env", "updates"]);
     keys
 }
 
@@ -284,7 +284,7 @@ fn value_type(kind: &str, k: &str) -> Map<String, Value> {
         (_, "updates") => json!({ "enum": crate::config::UPDATES }),
         (_, "format") => json!({ "type": "integer", "minimum": 1, "maximum": crate::config::FORMAT }),
         (_, "caches") => json!({ "type": "array" }),
-        (_, "hostname" | "timezone" | "language" | "keyboard" | "login-screen" | "kernel" | "name" | "keep") => json!({ "type": "string" }),
+        (_, "hostname" | "timezone" | "language" | "keyboard" | "login-screen" | "compositor" | "lock-screen" | "notifications" | "kernel" | "name" | "keep") => json!({ "type": "string" }),
         (_, "version") => json!({ "type": ["string", "number"] }),
         (_, "desktop") => json!({ "anyOf": [{ "type": "string" }, strings()] }),
         (_, "without" | "setuid" | "name-lookup" | "libraries" | "deps" | "build-deps" | "runtime-deps" | "patches" | "configure-flags" | "cmake-flags" | "meson-flags" | "make-flags" | "cargo-flags" | "go-flags") => strings(),

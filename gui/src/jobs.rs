@@ -285,12 +285,14 @@ impl Shell {
                 asked: j.asked,
                 file: j.file.clone(),
                 ops: j.ops.clone(),
+                pid: std::process::id(),
             })
             .collect();
         installs::write(&all);
     }
 
-    /// Jobs that failed in a Settings that has closed since (started for the launcher), to retry.
+    /// Jobs that failed in a Settings that has closed since (started for the launcher), or that it
+    /// didn't finish (it ended, or the person logged out), to retry.
     pub fn failed_before(&mut self) {
         let day_ago = installs::now_ms().saturating_sub(24 * 60 * 60 * 1000);
         for t in installs::read() {
@@ -597,12 +599,12 @@ mod tests {
 
     #[test]
     fn the_desktops_settings_changed_setting_by_setting() {
-        let from = json!({ "dock": { "on": true, "size": "small" }, "night": { "when": "off" }, "plugins": ["a"] });
-        let to = json!({ "dock": { "on": false, "size": "small" }, "plugins": ["a", "b"], "weather": { "on": true } });
+        let from = json!({ "dock": { "on": true, "size": "small" }, "night": { "when": "off" }, "components": ["a"] });
+        let to = json!({ "dock": { "on": false, "size": "small" }, "components": ["a", "b"], "weather": { "on": true } });
         assert_eq!(changes(&from, &to, &mut vec!["namios".into()]), [
             json!({ "unset": { "path": ["namios", "night"] } }),
             json!({ "set": { "path": ["namios", "dock", "on"], "value": false } }),
-            json!({ "set": { "path": ["namios", "plugins"], "value": ["a", "b"] } }),
+            json!({ "set": { "path": ["namios", "components"], "value": ["a", "b"] } }),
             json!({ "set": { "path": ["namios", "weather"], "value": { "on": true } } }),
         ]);
         assert_eq!(changes(&from, &from, &mut vec!["namios".into()]), Vec::<Value>::new());

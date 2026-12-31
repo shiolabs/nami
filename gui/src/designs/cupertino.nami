@@ -1,0 +1,39 @@
+// Grouped lists on grey, wide green switches, large corners.
+design "Cupertino" {
+	surface glass
+	line none
+	shadow soft
+	corners 1.4
+	font "Inter"
+	buttons soft
+	switches wide
+	sliders knob
+	fields filled
+	lists grouped
+	spacing roomy
+	motion springy
+	colors {
+		light {
+			panel "#ffffff"
+			ground "#f2f2f7"
+			soft "#e9e9ee"
+			line "#dcdce1"
+			text "#000000"
+			muted "#636368"
+			fill "#0062d1"
+			on-text "#ffffff"
+			switch "#34c759"
+		}
+		dark {
+			panel "#1c1c1e"
+			ground "#000000"
+			soft "#2c2c2e"
+			line "#38383a"
+			text "#ffffff"
+			muted "#98989f"
+			fill "#1272ec"
+			on-text "#ffffff"
+			switch "#30d158"
+		}
+	}
+}

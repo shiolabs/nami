@@ -349,7 +349,7 @@ impl Shell {
                     .h(px(30.))
                     .flex()
                     .items_center()
-                    .rounded(px(crate::look::shape::ROW))
+                    .rounded(crate::look::round(crate::look::shape::ROW))
                     .text_size(px(text::CALLOUT))
                     .font_family("Geist Mono")
                     .when(here == Page::File(i), |d| d.bg(crate::ui::ink(0x16)).font_weight(FontWeight::SEMIBOLD))
@@ -413,7 +413,7 @@ impl Shell {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .rounded(px(crate::look::shape::ROW))
+                    .rounded(crate::look::round(crate::look::shape::ROW))
                     .text_size(px(text::CALLOUT))
                     .cursor_pointer()
                     .press_row()
@@ -470,7 +470,7 @@ impl Shell {
                 .pl(px(fit::gutter() - 6. + fit::spare()))
                 .when(folds, |d| d.child(div().flex().flex_none().items_center().px(px(4.)).mr(px(6.)).child(crate::look::window_controls(zoomed, active))).children(side_button))
                 .children(general)
-                .children(title.map(|title| div().flex_1().min_w_0().pl(px(6.)).truncate().text_size(px(text::SECTION)).font_weight(FontWeight::BOLD).child(title)))
+                .children(title.map(|title| div().flex_1().min_w_0().pl(px(6.)).truncate().text_size(px(text::SECTION)).font_family(crate::look::headings()).font_weight(FontWeight::BOLD).child(title)))
         });
         let uninstall_over = pages::uninstall_nami::overlay(self, cx).or_else(|| pages::community::overlay(self, cx)).or_else(|| pages::storage::overlay(self, cx)).or_else(|| pages::history::overlay(self, cx)).or_else(|| Active::overlay(self, cx));
         let (sidebar, side_over) = if folds { (None, self.side_shown.then_some(sidebar)) } else { (Some(sidebar), None) };
@@ -645,7 +645,7 @@ impl Shell {
                 .rounded(round)
                 .when(!glass, |d| d.bg(rgb(color::panel())))
                 .text_color(rgb(color::text()))
-                .font_family("Geist")
+                .font_family(crate::look::font())
                 .relative()
                 .children(sidebar)
                 .child(
@@ -736,7 +736,7 @@ impl Shell {
             .rounded(round)
             .when(!glass, |d| d.bg(rgb(color::panel())))
             .text_color(rgb(color::text()))
-            .font_family("Geist")
+            .font_family(crate::look::font())
             .relative()
             .children(sidebar)
             .child(

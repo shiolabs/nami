@@ -335,7 +335,7 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
         .w(px(240.))
         .h(px(34.))
         .px(px(12.))
-        .rounded(px(9.))
+        .rounded(crate::look::round(9.))
         .bg(rgb(color::panel()))
         .border_1()
         .border_color(ink(0x24))

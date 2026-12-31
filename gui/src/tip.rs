@@ -160,8 +160,14 @@ fn watch_where(key: String, said: Said, only_if_cut: bool) -> impl IntoElement {
             });
             let (pressed_key, pressed_hitbox) = (key.clone(), hitbox.clone());
             window.on_mouse_event(move |_: &MouseDownEvent, phase, window, cx| {
-                if phase == DispatchPhase::Capture && pressed_hitbox.is_hovered(window) {
+                if phase != DispatchPhase::Capture || !pressed_hitbox.is_hovered(window) {
+                    return;
+                }
+                // (A finger isn't there afterwards, as a pointer is, so it never leaves.)
+                if window.is_window_hovered() {
                     quieten(&pressed_key, cx);
+                } else {
+                    hide(cx);
                 }
             });
             let (gone_key, gone_on) = (key.clone(), on.clone());
@@ -192,7 +198,7 @@ fn drawn_width(text: &SharedString, window: &Window) -> Pixels {
 }
 
 fn width_of(text: &SharedString, window: &Window) -> Pixels {
-    let run = TextRun { len: text.len(), font: font("Geist"), color: gpui::black(), background_color: None, underline: None, strikethrough: None };
+    let run = TextRun { len: text.len(), font: font(crate::look::font()), color: gpui::black(), background_color: None, underline: None, strikethrough: None };
     window.text_system().shape_line(text.clone(), px(TEXT), &[run], None).width
 }
 
@@ -388,7 +394,7 @@ impl Render for Card {
             .flex()
             .items_center()
             .gap(px(KEY_GAP))
-            .font_family("Geist")
+            .font_family(crate::look::font())
             .text_size(px(TEXT))
             .font_weight(FontWeight::NORMAL)
             .text_color(rgb(color::text()))

@@ -1,6 +1,6 @@
 // A small desktop on niri: the login screen, files, a browser, the keyring, X11 apps and the
-// portal around it, with niri's own keys. Its bar and launcher are yours to add. (namiOS's desktop
-// is niri with all of that: namios-desktop.)
+// portal around it, with niri's own keys and what niri's own configuration starts: Waybar, and
+// fuzzel on Super+D. (namiOS's desktop on niri is namios-desktop.)
 from nami import {
 	niri
 	graphical-base
@@ -18,12 +18,26 @@ from nixpkgs import {
 	brightnessctl
 	firefox
 	swaylock
+	waybar
+	fuzzel
+	mako
 }
 
 package niri-desktop {
-	provides desktop {
-		session "niri"
-		lock-command "swaylock"
+	provides {
+		desktop
+		compositor {
+			session "niri"
+			unit "niri.service"
+		}
+		// niri's own configuration starts Waybar.
+		shell {
+			service "niri"
+		}
+		lock-screen {
+			command "swaylock"
+		}
+		notifications
 	}
 	packages {
 		niri
@@ -44,6 +58,10 @@ package niri-desktop {
 		firefox
 		// What niri's own keys lock the screen with.
 		swaylock
+		waybar
+		fuzzel
+		// Notifications, started by D-Bus.
+		mako
 	}
 	authentication {
 		// The password, and nothing else.

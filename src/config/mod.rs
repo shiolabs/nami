@@ -262,8 +262,8 @@ thread_local! {
     static PICKED: std::cell::RefCell<std::collections::BTreeMap<&'static str, Vec<String>>> = Default::default();
     /// Package folders this file and what it lists have, of all in FOLDERS.
     static THIS_FILES: std::cell::RefCell<std::collections::BTreeSet<String>> = Default::default();
-    /// Package folders that are a plugin for namiOS's desktop and nothing else ([`crate::plugins::alone`]).
-    static PLUGINS: std::cell::RefCell<std::collections::BTreeSet<String>> = Default::default();
+    /// Package folders that are a component for namiOS's desktop and nothing else ([`crate::components::alone`]).
+    static COMPONENTS: std::cell::RefCell<std::collections::BTreeSet<String>> = Default::default();
     static BROUGHT: std::cell::RefCell<Vec<String>> = Default::default();
     /// What the packages it lists leave out (a distribution's own `without:`), wherever it's listed
     /// but in the top file itself.
@@ -306,9 +306,9 @@ pub fn package_setup(name: &str) -> Vec<String> {
 }
 
 /// Whether `name` is a set: a package folder with no program or output of that name in the
-/// catalog, or a plugin, which has none whatever the catalog has by its name.
+/// catalog, or a component, which has none whatever the catalog has by its name.
 pub fn is_set(name: &str, index: &Index) -> bool {
-    if PLUGINS.with(|p| p.borrow().contains(name)) {
+    if COMPONENTS.with(|p| p.borrow().contains(name)) {
         return true;
     }
     let program = index.get(name).is_ok() || name.rsplit_once('.').is_some_and(|(n, out)| index.get(n).is_ok_and(|p| p.outputs.contains_key(out)));
@@ -344,7 +344,8 @@ impl Scope {
             Some(USER_FILE) => Scope::User,
             Some(SYSTEM_FILE | "package.nami") => Scope::System,
             _ => {
-                let personal = ["aliases", "shell", "login-shell"].iter().any(|k| value.get(k).is_some())
+                // (`shell dux-shell` picks a computer's; a person's has lines in it.)
+                let personal = ["aliases", "shell", "login-shell"].iter().any(|k| value.get(k).is_some_and(|v| *k != "shell" || !v.is_string()))
                     || value.get("files").and_then(Value::as_mapping).is_some_and(|f| f.keys().any(|k| k.as_str().is_some_and(|p| p.starts_with("~/"))));
                 if personal { Scope::User } else { Scope::System }
             }
@@ -353,7 +354,7 @@ impl Scope {
 }
 
 pub const COMPUTER_KEYS: &[&str] = &[
-    "desktop", "login-screen", "distribution", "hostname", "timezone", "language", "keyboard", "users", "without", "environment", "wrappers",
+    "desktop", "compositor", "lock-screen", "notifications", "desktop-roles", "login-screen", "distribution", "hostname", "timezone", "language", "keyboard", "users", "without", "environment", "wrappers",
     "login", "login-services", "groups", "name-lookup", "units", "mask", "build", "build-tools", "early-boot", "initrd-programs", "initrd-modules",
     "kernel-modules", "firmware", "graphics", "graphics-32bit", "kernel-options", "checks", "secure-boot", "wifi", "kernel", "libraries", "updates",
 ];

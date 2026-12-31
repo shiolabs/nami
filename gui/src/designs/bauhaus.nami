@@ -1,0 +1,38 @@
+// Off-white, black lines and red, in geometric letters.
+design "Bauhaus" {
+	surface solid
+	line strong
+	shadow none
+	corners 0
+	font "Jost"
+	buttons outlined
+	switches square
+	sliders thick
+	fields line
+	lists plain
+	spacing roomy
+	colors {
+		light {
+			panel "#f7f3ea"
+			ground "#efe9dc"
+			soft "#e4dccb"
+			line "#1a1a1a"
+			text "#141414"
+			muted "#55504a"
+			fill "#c8281e"
+			on-text "#ffffff"
+			switch "#1f4fa3"
+		}
+		dark {
+			panel "#1b1a18"
+			ground "#121110"
+			soft "#2a2825"
+			line "#f1ece0"
+			text "#f4efe4"
+			muted "#b5aea2"
+			fill "#ff6a5c"
+			on-text "#2a0703"
+			switch "#4b7fe0"
+		}
+	}
+}

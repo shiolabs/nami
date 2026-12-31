@@ -5904,8 +5904,7 @@ impl Window {
                 self.mouse_position = up.position;
                 cx.propagate_event = true;
                 self.dispatch_mouse_event(&down, cx);
-                cx.propagate_event = true;
-                self.dispatch_mouse_event(&up, cx);
+                self.dispatch_release(&up, cx);
             }
             RecognizedTouchGesture::TouchDrag(touch_drag) => {
                 self.mouse_position = touch_drag.start_position;
@@ -5916,6 +5915,11 @@ impl Window {
                 if started {
                     self.touch_gestures
                         .resolve_touch_drag(self.default_prevented);
+                }
+                // namiOS: what takes a drag by touch (`Window::prevent_default` on its start) is
+                // given it as a drag of the mouse, so a slider needs no second set of handlers.
+                if !started || self.default_prevented {
+                    self.dispatch_touch_drag_as_mouse(&touch_drag, cx);
                 }
             }
             RecognizedTouchGesture::LongPress(long_press) => {
@@ -5931,6 +5935,13 @@ impl Window {
                     long_press.phase,
                     crate::TouchPhase::Ended | crate::TouchPhase::Cancelled
                 );
+                // namiOS: a finger held still is a click of the right button (where Zed's gpui
+                // shows an element's tooltip), and nothing more as it's lifted.
+                if started {
+                    self.dispatch_right_click(long_press.start_position, cx);
+                    self.touch_gestures.resolve_long_press(true);
+                    return;
+                }
                 self.dispatch_mouse_event(&long_press, cx);
                 if started {
                     let claimed = self.default_prevented;
@@ -5942,6 +5953,69 @@ impl Window {
                 if ended {
                     self.long_press_capture = None;
                 }
+            }
+        }
+    }
+
+    /// namiOS: a release, and the app's observer of releases (`App::observe_mouse_ups`).
+    fn dispatch_release(&mut self, up: &MouseUpEvent, cx: &mut App) {
+        cx.propagate_event = true;
+        self.dispatch_mouse_event(up, cx);
+        if let Some(observer) = cx.mouse_up_observer.clone() {
+            observer(up, self, cx);
+        }
+    }
+
+    fn dispatch_right_click(&mut self, position: Point<Pixels>, cx: &mut App) {
+        cx.propagate_event = true;
+        self.default_prevented = false;
+        let down = crate::MouseDownEvent {
+            button: MouseButton::Right,
+            position,
+            modifiers: Modifiers::default(),
+            click_count: 1,
+            first_mouse: false,
+        };
+        self.dispatch_mouse_event(&down, cx);
+        let up = MouseUpEvent {
+            button: MouseButton::Right,
+            position,
+            modifiers: Modifiers::default(),
+            click_count: 1,
+        };
+        self.dispatch_release(&up, cx);
+    }
+
+    fn dispatch_touch_drag_as_mouse(&mut self, drag: &crate::TouchDragEvent, cx: &mut App) {
+        self.mouse_position = drag.position;
+        cx.propagate_event = true;
+        match drag.phase {
+            crate::TouchPhase::Started => {
+                let down = crate::MouseDownEvent {
+                    button: MouseButton::Left,
+                    position: drag.position,
+                    modifiers: Modifiers::default(),
+                    click_count: 1,
+                    first_mouse: false,
+                };
+                self.dispatch_mouse_event(&down, cx);
+            }
+            crate::TouchPhase::Moved => {
+                let moved = MouseMoveEvent {
+                    position: drag.position,
+                    pressed_button: Some(MouseButton::Left),
+                    modifiers: Modifiers::default(),
+                };
+                self.dispatch_mouse_event(&moved, cx);
+            }
+            crate::TouchPhase::Ended | crate::TouchPhase::Cancelled => {
+                let up = MouseUpEvent {
+                    button: MouseButton::Left,
+                    position: drag.position,
+                    modifiers: Modifiers::default(),
+                    click_count: 1,
+                };
+                self.dispatch_release(&up, cx);
             }
         }
     }

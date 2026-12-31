@@ -1,0 +1,39 @@
+// Warm white, pale wood and a muted green, with room around each thing.
+design "Scandi" {
+	surface solid
+	line none
+	shadow soft
+	corners 0.8
+	font "Figtree"
+	buttons tonal
+	switches wide
+	sliders bar
+	fields filled
+	lists grouped
+	spacing roomy
+	motion calm
+	colors {
+		light {
+			panel "#fffdf9"
+			ground "#f3efe6"
+			soft "#e9e0d0"
+			line "#dcd2bf"
+			text "#2d2f2a"
+			muted "#5f6259"
+			fill "#4b6653"
+			on-text "#ffffff"
+			switch "#5d7d66"
+		}
+		dark {
+			panel "#292b27"
+			ground "#1d1f1c"
+			soft "#36352e"
+			line "#45443b"
+			text "#ecebe3"
+			muted "#b0b2a6"
+			fill "#a9c6b0"
+			on-text "#1b2a20"
+			switch "#6b8f76"
+		}
+	}
+}

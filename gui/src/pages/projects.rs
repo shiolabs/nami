@@ -161,7 +161,7 @@ fn task_log(i: usize, n: usize, task: &str, t: &Task, key: (String, String), cx:
         .flex_col()
         .gap(px(6.))
         .p(px(10.))
-        .rounded(px(crate::look::shape::ROW))
+        .rounded(crate::look::round(crate::look::shape::ROW))
         .bg(color::push())
         .border_1()
         .border_color(color::hairline())
@@ -414,7 +414,7 @@ fn detail(g: &Shell, i: usize, p: &Project, cx: &mut Context<Shell>) -> Div {
     // The name cuts short with an ellipsis; the buttons go under it where they don't fit.
     let head = div().flex().flex_wrap().items_center().gap(px(10.))
         .child(div().flex_1().min_w(px(180.)).overflow_hidden()
-            .child(div().text_size(px(text::HEADLINE)).font_weight(FontWeight::SEMIBOLD).truncate().child(p.name.clone()))
+            .child(div().text_size(px(text::HEADLINE)).font_family(crate::look::headings()).font_weight(FontWeight::SEMIBOLD).truncate().child(p.name.clone()))
             .child(div().text_size(px(text::META)).font_family("Geist Mono").text_color(rgb(color::muted())).truncate().child(tilde(&file))))
         .child(div().flex().flex_wrap().items_center().gap(px(10.)).child(show).children(editor).child(open));
 
@@ -430,7 +430,7 @@ fn detail(g: &Shell, i: usize, p: &Project, cx: &mut Context<Shell>) -> Div {
             .gap(px(8.))
             .px(px(11.))
             .h(px(30.))
-            .rounded(px(9.))
+            .rounded(crate::look::round(9.))
             .bg(ink(0x0c))
             .font_family("Geist Mono")
             .text_size(px(text::CALLOUT))
@@ -478,7 +478,7 @@ fn detail(g: &Shell, i: usize, p: &Project, cx: &mut Context<Shell>) -> Div {
 
     let services = g.services_of(&p.dir);
     if !p.services.is_empty() {
-        let mut rows = div().flex().flex_col().rounded(px(11.)).border_1().border_color(ink(0x18)).overflow_hidden();
+        let mut rows = div().flex().flex_col().rounded(crate::look::round(11.)).border_1().border_color(ink(0x18)).overflow_hidden();
         for (n, name) in p.services.iter().enumerate() {
             let s = services.iter().find(|s| &s.name == name);
             let running = s.is_some_and(|s| s.running);
@@ -541,7 +541,7 @@ fn detail(g: &Shell, i: usize, p: &Project, cx: &mut Context<Shell>) -> Div {
                 .px(px(12.))
                 .py(px(10.))
                 .min_w_0()
-                .rounded(px(11.))
+                .rounded(crate::look::round(11.))
                 .border_1()
                 .border_color(ink(0x18))
                 .child(div().flex_1().min_w_0().child(div().font_family("Geist Mono").text_size(px(text::CALLOUT)).font_weight(FontWeight::SEMIBOLD).truncate().child(task.clone())).child(div().font_family("Geist Mono").text_size(px(text::META)).text_color(rgb(color::muted())).truncate().child(first)))
@@ -668,7 +668,7 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                 .flex_col()
                 .gap(px(12.))
                 .p(px(16.))
-                .rounded(px(crate::look::shape::MODULE))
+                .rounded(crate::look::round(crate::look::shape::MODULE))
                 .bg(color::module())
                 .border_1()
                 .border_color(color::module_line())
@@ -685,7 +685,7 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                         .items_center()
                         .gap(px(6.))
                         .py(px(10.))
-                        .rounded(px(crate::look::shape::CONTROL))
+                        .rounded(crate::look::round(crate::look::shape::CONTROL))
                         .border_1()
                         .border_color(if on { rgb(color::accent_fill()) } else { color::hairline() })
                         .bg(rgb(color::panel()))
@@ -784,7 +784,7 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                 })),
         );
     }
-    side = side.child(div().mt(px(8.)).p(px(12.)).rounded(px(11.)).border_1().border_color(ink(0x18)).text_size(px(text::META)).line_height(px(18.)).text_color(rgb(color::muted())).child("Clone a project with a project.nami, and it shows up here, ready to run."));
+    side = side.child(div().mt(px(8.)).p(px(12.)).rounded(crate::look::round(11.)).border_1().border_color(ink(0x18)).text_size(px(text::META)).line_height(px(18.)).text_color(rgb(color::muted())).child("Clone a project with a project.nami, and it shows up here, ready to run."));
     let (i, p) = list.iter().enumerate().find(|(_, p)| p.dir == picked).expect("the picked one is listed");
     page.child(div().flex().when(narrow, |d| d.flex_col()).when(!narrow, |d| d.items_start()).gap(px(16.)).child(side).child(detail(g, i, p, cx)))
 }

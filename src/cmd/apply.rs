@@ -57,11 +57,12 @@ fn check_once(file: &std::path::Path, text: &str, base: Option<PathBuf>, index: 
             Ok(v) => serde_yaml::from_value::<std::collections::BTreeMap<String, config::computer::Check>>(v).err().map(|e| config::Diagnostic { line: 0, column: 0, severity: config::Severity::Error, message: e.to_string(), hint: None }).into_iter().collect(),
         };
     }
-    // The desktop's own files say no more than that they read (its programs know the rest); a
+    // A component says no more than that it reads (`nami component check` knows the rest); a
     // project's service is read as `nami up` does.
     let service = file.parent().and_then(|p| p.file_name()).is_some_and(|d| d == "services");
     match crate::lang::kind(text) {
-        Some("plugin" | "theme") => return Vec::new(),
+        Some("component") => return Vec::new(),
+        Some(kind @ ("theme" | "design")) => return crate::look_files::problems(kind, text),
         kind if kind == Some("service") || kind.is_none() && service && file.is_file() => {
             let base = file.parent().and_then(std::path::Path::parent).unwrap_or(std::path::Path::new("."));
             let at = std::path::absolute(file).unwrap_or_else(|_| file.to_path_buf()).display().to_string();

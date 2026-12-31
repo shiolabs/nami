@@ -286,7 +286,7 @@ impl Render for Choices {
                             .gap(px(8.))
                             .pl(px(6.))
                             .pr(px(10.))
-                            .rounded(px(menu::MENU_ROW_RADIUS))
+                            .rounded(crate::look::round(menu::MENU_ROW_RADIUS))
                             .text_color(rgb(colour))
                             .cursor_pointer()
                             .press()
@@ -329,7 +329,7 @@ impl Render for Choices {
                             .gap(px(6.))
                             .h(px(SEARCH))
                             .px(px(8.))
-                            .rounded(px(menu::MENU_ROW_RADIUS))
+                            .rounded(crate::look::round(menu::MENU_ROW_RADIUS))
                             .bg(color::steadied(color::push()))
                             .child(glyph("search", 13., color::muted()))
                             .child(div().flex_1().min_w_0().child(self.search.clone())),

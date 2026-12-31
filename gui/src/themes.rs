@@ -60,11 +60,17 @@ pub fn own_folder() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(".local/share/nami/themes")
 }
 
-fn hex(v: &serde_yaml::Value) -> Option<u32> {
+/// When its file was last written; None for one that's built in.
+#[allow(dead_code)]
+pub fn changed(id: &str) -> Option<std::time::SystemTime> {
+    std::fs::metadata(own_folder().join(format!("{id}.nami"))).ok()?.modified().ok()
+}
+
+pub fn hex(v: &serde_yaml::Value) -> Option<u32> {
     u32::from_str_radix(v.as_str()?.trim_start_matches('#'), 16).ok()
 }
 
-fn eight(v: &serde_yaml::Value) -> Option<Eight> {
+pub fn eight(v: &serde_yaml::Value) -> Option<Eight> {
     Some([hex(&v["panel"])?, hex(&v["ground"])?, hex(&v["soft"])?, hex(&v["line"])?, hex(&v["text"])?, hex(&v["muted"])?, hex(&v["fill"])?, hex(&v["on-text"])?])
 }
 
@@ -89,18 +95,20 @@ pub fn all() -> Vec<Theme> {
     themes
 }
 
-/// The theme's colours with the accent in use (slate, unless another's picked); None for
+/// The theme's colours, or without one the design's own, with the accent in use (slate,
+/// unless another's picked); None for
 /// namiOS's own colours with slate, which are the look's own (`look::color`).
-pub fn chosen(theme: Option<&str>, accent: Option<&str>) -> Option<(Eight, Eight)> {
+pub fn chosen(theme: Option<&str>, accent: Option<&str>, design: Option<&str>) -> Option<(Eight, Eight)> {
+    let brought = if theme.is_none() { crate::designs::of(design).colors } else { None };
     let accent = accent_or_default(accent);
     let accent = ACCENTS.iter().find(|a| a.0 == accent && a.0 != "slate" && theme != Some(HIGH_CONTRAST));
     let theme = theme.filter(|t| *t != "nami");
-    if theme.is_none() && accent.is_none() {
+    if theme.is_none() && accent.is_none() && brought.is_none() {
         return None;
     }
     let themes = all();
     let found = theme.and_then(|t| themes.iter().find(|x| x.id == t)).or_else(|| themes.first())?;
-    let (mut light, mut dark) = (found.light, found.dark);
+    let (mut light, mut dark) = brought.map_or((found.light, found.dark), |c| (c.light, c.dark));
     if let Some(a) = accent {
         (light[6], light[7]) = (a.2, 0xffffff);
         (dark[6], dark[7]) = (a.3, 0x13161d);
@@ -108,12 +116,54 @@ pub fn chosen(theme: Option<&str>, accent: Option<&str>) -> Option<(Eight, Eight
     Some((light, dark))
 }
 
-pub fn apply(theme: Option<&str>, accent: Option<&str>) {
+pub fn apply(theme: Option<&str>, accent: Option<&str>, design: Option<&str>) {
     color::HIGH_CONTRAST.store(theme == Some(HIGH_CONTRAST), std::sync::atomic::Ordering::Relaxed);
-    let colours = chosen(theme, accent);
-    // namiOS's own colours stay its own with an accent, its fill too (the neutral ink of charts
-    // and levels): only what's in the accent changes.
-    let own = theme.is_none_or(|t| t == "nami");
+    if let Some(d) = DRAFT.read().ok().and_then(|d| *d) {
+        bring(None);
+        return colour(Some(d), false);
+    }
+    let accent = accent.filter(|a| *a != DEFAULT_ACCENT);
+    let colours = chosen(theme, accent, design);
+    let brought = if theme.is_none() { crate::designs::of(design).colors } else { None };
+    colour(colours, theme.is_none_or(|t| t == "nami") && brought.is_none());
+    bring(brought.filter(|_| accent.is_none()));
+    // On a Mac, use the system accent colour unless a theme or accent was picked.
+    if crate::look::MAC && theme.is_none() && accent.is_none() && brought.is_none() {
+        let (light, dark) = mac_accent(mac_accent_setting().as_deref());
+        color::set_slot(false, 11, Some(light));
+        color::set_slot(true, 11, Some(dark));
+    }
+}
+
+/// Whether the accent is a design's, and its switches' color. (An accent that's picked is the
+/// switches' too.)
+fn bring(colors: Option<crate::designs::Colors>) {
+    color::BROUGHT.store(colors.is_some(), std::sync::atomic::Ordering::Relaxed);
+    let switch = colors.and_then(|c| c.switch);
+    color::set_slot(false, 12, switch.map(|s| s.0));
+    color::set_slot(true, 12, switch.map(|s| s.1));
+}
+
+/// Only the design's own colors, or namiOS's.
+#[allow(dead_code)]
+pub fn only(design: &crate::designs::Design) {
+    colour(design.colors.map(|c| (c.light, c.dark)), design.colors.is_none());
+    bring(design.colors);
+}
+
+static DRAFT: std::sync::RwLock<Option<(Eight, Eight)>> = std::sync::RwLock::new(None);
+
+/// One being made, in place of the one picked until it's None again. (`apply` shows it.)
+#[allow(dead_code)]
+pub fn draft(theme: Option<&Theme>) {
+    if let Ok(mut d) = DRAFT.write() {
+        *d = theme.map(|t| (t.light, t.dark));
+    }
+}
+
+/// `own`: namiOS's colours stay its own with an accent, its fill too (the neutral ink of charts
+/// and levels): only what's in the accent changes.
+fn colour(colours: Option<(Eight, Eight)>, own: bool) {
     for (dark, set) in [(false, colours.map(|c| c.0)), (true, colours.map(|c| c.1))] {
         // Text, muted, faint, line, field line, soft, tile, ground, panel, fill, on text, accent.
         let slots: [Option<u32>; 12] = match set {
@@ -125,12 +175,6 @@ pub fn apply(theme: Option<&str>, accent: Option<&str>) {
         for (i, value) in slots.into_iter().enumerate() {
             color::set_slot(dark, i, value);
         }
-    }
-    // On a Mac, use the system accent colour unless a theme or accent was picked.
-    if crate::look::MAC && theme.is_none() && accent.is_none() {
-        let (light, dark) = mac_accent(mac_accent_setting().as_deref());
-        color::set_slot(false, 11, Some(light));
-        color::set_slot(true, 11, Some(dark));
     }
 }
 
@@ -273,14 +317,14 @@ mod tests {
         assert_eq!(accent_or_default(Some("neon")), "slate");
         assert_eq!(accent_or_default(Some("teal")), "teal");
         // None picked: namiOS's own colours, slate.
-        assert!(chosen(None, None).is_none());
-        let (light, dark) = chosen(None, Some("blue")).unwrap();
+        assert!(chosen(None, None, None).is_none());
+        let (light, dark) = chosen(None, Some("blue"), None).unwrap();
         assert_eq!((light[6], dark[6]), (0x2f6fde, 0x7aa7f0));
         // Slate is namiOS's own colours.
-        assert!(chosen(None, Some("slate")).is_none());
-        assert!(chosen(Some("nami"), Some("slate")).is_none());
+        assert!(chosen(None, Some("slate"), None).is_none());
+        assert!(chosen(Some("nami"), Some("slate"), None).is_none());
         // A theme keeps its own with slate.
-        assert_eq!(chosen(Some("nord"), Some("slate")).unwrap().0[6], 0x5e81ac);
+        assert_eq!(chosen(Some("nord"), Some("slate"), None).unwrap().0[6], 0x5e81ac);
     }
 
     #[test]
@@ -329,7 +373,7 @@ mod tests {
 
     #[test]
     fn an_accent_leaves_high_contrast_alone() {
-        let (light, _) = chosen(Some(HIGH_CONTRAST), Some("orange")).unwrap();
+        let (light, _) = chosen(Some(HIGH_CONTRAST), Some("orange"), None).unwrap();
         assert_eq!(light[6], 0x00337a);
     }
 }

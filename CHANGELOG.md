@@ -3,6 +3,10 @@
 What's new in each release of nami, newest first. Each version links to its
 full notes, the ones the nami app shows in Updates.
 
+## [0.52.0](docs/releases/0.52.0.md)
+
+Components that draw any part of the desktop, fifteen designs, dictation, and the desktop as four replaceable packages in namiOS.
+
 ## [0.51.0](docs/releases/0.51.0.md) · 2026-12-29
 
 A Share sheet with apps, Extract Text for the screen, and text that can be selected in images in namiOS.

@@ -344,6 +344,15 @@ pub fn as_settings_hint(rel: &str) -> String {
     format!("{rel} is a format nami writes itself: give its settings in `{{ }}`, or keep the file in your repo and point at it with `source ./...`")
 }
 
+pub const OLD_COMPONENT: &str = "a component's bar and widget can't run a command, so namiOS doesn't show it";
+pub const OLD_COMPONENT_HINT: &str = "Write it with data and functions (nami component new makes one), or take it out.";
+
+/// Whether it's a component whose bar or widget runs a command, as they did before 0.52. namiOS lists
+/// it as one that can't run; a setup that has it still applies.
+pub fn old_component(rel: &str, value: &Value) -> bool {
+    ["/component.nami", "/plugin.nami"].iter().any(|f| rel.ends_with(f)) && ["bar", "widget"].iter().any(|k| value.get(k).and_then(|b| b.get("run")).is_some_and(Value::is_string))
+}
+
 pub fn render(rel: &str, value: &Value) -> Result<String> {
     let name = rel.rsplit('/').next().unwrap_or(rel);
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
@@ -355,14 +364,19 @@ pub fn render(rel: &str, value: &Value) -> Result<String> {
         "yaml" | "yml" => Ok(serde_yaml::to_string(value)?),
         "ini" | "conf" | "cfg" | "nmconnection" => ini(value, false),
         "env" => env_file(value),
-        // One of nami's own (a plugin's plugin.nami, a theme), in its language.
+        // One of nami's own (a component's component.nami, a theme), in its language.
         "nami" => {
+            if old_component(rel, value) {
+                return Ok(serde_yaml::to_string(value)?);
+            }
             let stem = name.trim_end_matches(".nami");
             let folder = rel.rsplit('/').nth(1).unwrap_or(stem);
             let (kind, title) = match stem {
-                "plugin" | "package" | "project" => (stem, folder),
+                "component" | "plugin" => ("component", folder),
+                "package" | "project" => (stem, folder),
                 "system" | "user" => (stem, ""),
                 _ if folder == "themes" => ("theme", stem),
+                _ if folder == "designs" => ("design", stem),
                 _ => ("setup", stem),
             };
             crate::convert::convert_in(&serde_yaml::to_string(value)?, kind, title, None)
@@ -453,7 +467,7 @@ fn env_file(value: &Value) -> Result<String> {
 pub const SHELLS: &[&str] = &["bash", "zsh", "fish"];
 
 /// `nami_share <path>...`: the first existing `share/<path>` of an installed package (your
-/// apps first, then the computer's), so `home.shell` can source a plugin without a store path.
+/// apps first, then the computer's), so `home.shell` can source a component without a store path.
 fn nami_share_sh() -> String {
     format!(
         r#"nami_share() {{

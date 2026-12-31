@@ -1,0 +1,34 @@
+// A grey casing, small labels and one orange.
+design "Instrument" {
+	surface solid
+	corners 0.45
+	font "Barlow"
+	headings "Geist Mono"
+	sliders bar
+	lists separate
+	spacing compact
+	colors {
+		light {
+			panel "#f1f1ee"
+			ground "#e3e3df"
+			soft "#d8d8d3"
+			line "#c4c4be"
+			text "#1e1f1f"
+			muted "#55575a"
+			fill "#a83c00"
+			on-text "#ffffff"
+			switch "#e0590c"
+		}
+		dark {
+			panel "#2a2b2c"
+			ground "#1d1e1f"
+			soft "#37393a"
+			line "#47494b"
+			text "#ecebe7"
+			muted "#a9abad"
+			fill "#ff8a3d"
+			on-text "#2b1200"
+			switch "#e0661c"
+		}
+	}
+}

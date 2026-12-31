@@ -16,7 +16,7 @@ pub fn file_view(id: &'static str, said: &str, changed: Option<&(usize, Vec<usiz
         .flex_1()
         .min_h(px(0.))
         .overflow_y_scroll()
-        .rounded(px(crate::look::shape::CONTROL))
+        .rounded(crate::look::round(crate::look::shape::CONTROL))
         .border_1()
         .border_color(rgb(color::line()))
         .bg(rgb(color::ground()))

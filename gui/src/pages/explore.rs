@@ -434,7 +434,7 @@ pub fn copy_button(g: &Shell, id: impl Into<ElementId>, what: &str, text: String
         .gap(px(4.))
         .h(px(22.))
         .px(px(5.))
-        .rounded(px(crate::look::shape::SMALL))
+        .rounded(crate::look::round(crate::look::shape::SMALL))
         .cursor_pointer()
         .hover(|s| s.bg(color::hover_pill()))
         .role(gpui::Role::Button)
@@ -647,7 +647,7 @@ pub fn card<V: Explorer>(g: &V, n: usize, f: &Found, cx: &mut Context<V>) -> Sta
         .gap(px(12.))
         .p(px(12.))
         .min_w_0()
-        .rounded(px(13.))
+        .rounded(crate::look::round(13.))
         .border_1()
         .border_color(crate::ui::ink(0x14))
         .bg(rgb(color::panel()))
@@ -802,7 +802,7 @@ fn hero<V: Explorer>(g: &V, f: &Found, cx: &mut Context<V>) -> Stateful<Div> {
         .flex()
         .when(stacked, |d| d.flex_col())
         .when(!stacked, |d| d.h(px(256.)))
-        .rounded(px(crate::look::shape::CARD))
+        .rounded(crate::look::round(crate::look::shape::CARD))
         .overflow_hidden()
         .border_1()
         .border_color(color::hairline())
@@ -822,7 +822,7 @@ fn tile<V: Explorer>(g: &V, id: &str, n: usize, f: &Found, cx: &mut Context<V>) 
         .gap(px(8.))
         .p(px(14.))
         .min_w_0()
-        .rounded(px(crate::look::shape::CARD))
+        .rounded(crate::look::round(crate::look::shape::CARD))
         .border_1()
         .border_color(color::hairline())
         .bg(rgb(color::panel()))
@@ -1428,7 +1428,7 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                     .h(px(28.))
                     .flex()
                     .items_center()
-                    .rounded(px(crate::look::shape::ROW))
+                    .rounded(crate::look::round(crate::look::shape::ROW))
                     .font_family("Geist Mono")
                     .text_size(px(text::CALLOUT))
                     .cursor_pointer()
@@ -1522,14 +1522,14 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                 cx.notify();
             }))
         };
-        let mut frame = div().relative().h(px(shot_h)).w_full().overflow_hidden().rounded(px(crate::look::shape::CARD)).bg(color::push()).p(px(10.)).child(big);
+        let mut frame = div().relative().h(px(shot_h)).w_full().overflow_hidden().rounded(crate::look::round(crate::look::shape::CARD)).bg(color::push()).p(px(10.)).child(big);
         if n > 1 {
             frame = frame.child(arrow("shot-back", "‹", (shot + n - 1) % n).left(px(12.))).child(arrow("shot-next", "›", (shot + 1) % n).right(px(12.)));
         }
         let mut gallery = div().flex().flex_col().gap(px(8.)).child(frame);
         if shots.len() > 1 {
             gallery = gallery.child(div().flex().flex_wrap().gap(px(8.)).children(shots.iter().enumerate().map(|(i, s)| {
-                div().id(ElementId::NamedInteger("shot".into(), i as u64)).w(px(120.)).h(px(72.)).overflow_hidden().rounded(px(6.)).bg(color::push()).p(px(3.)).border_2()
+                div().id(ElementId::NamedInteger("shot".into(), i as u64)).w(px(120.)).h(px(72.)).overflow_hidden().rounded(crate::look::round(6.)).bg(color::push()).p(px(3.)).border_2()
                     .border_color(if i == shot { crate::ui::ink(0x60) } else { crate::ui::ink(0x00) })
                     .cursor_pointer()
                     .press()
@@ -1550,7 +1550,7 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
 
     if !view.similar.is_empty() {
         let tiles: Vec<_> = view.similar.iter().enumerate().map(|(n, f)| card(g, n, f, cx)).collect();
-        page = page.child(div().flex().flex_col().gap(px(12.)).child(div().text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).child("More Like This")).child(crate::fit::grid(crate::fit::APP_TILE, 12., 4).children(tiles)));
+        page = page.child(div().flex().flex_col().gap(px(12.)).child(div().text_size(px(18.)).font_family(crate::look::headings()).font_weight(FontWeight::SEMIBOLD).child("More Like This")).child(crate::fit::grid(crate::fit::APP_TILE, 12., 4).children(tiles)));
     }
     page
 }

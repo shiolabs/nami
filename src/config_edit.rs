@@ -1128,8 +1128,8 @@ mod tests {
         let t = apply("history: 5\n", &Op::Set { path: p("things"), value: list.clone() }).unwrap();
         assert_eq!(t, "history: 5\nthings:\n  - |-\n    two\n    lines\n  - |2\n     lead\n    more\n  - one\n");
         assert_eq!(crate::yaml_text::from_str(&t).unwrap()["things"], list);
-        let t = apply("namios:\n  plugins:\n    - a\n", &Op::Add { path: p("namios.plugins"), value: s("b\nc") }).unwrap();
-        assert_eq!(t, "namios:\n  plugins:\n    - a\n    - |-\n      b\n      c\n");
+        let t = apply("namios:\n  components:\n    - a\n", &Op::Add { path: p("namios.components"), value: s("b\nc") }).unwrap();
+        assert_eq!(t, "namios:\n  components:\n    - a\n    - |-\n      b\n      c\n");
     }
 
     const LAPTOP: &str = "// Ada's.\nfrom ./desktops import hyprland\nfrom github.com/ada/tools import {\n\tlint\n\tvpn as work-vpn\n}\nfrom nixpkgs import {\n\tfirefox\n\tvim\n\tpython3\n\tgit\n\tprinting\n}\n\nsystem laptop {\n\ttimezone Europe/Copenhagen  // home\n\tpackages {\n\t\tfirefox   // browser\n\t\t// Editors.\n\t\tvim\n\t\tpython3 3.12\n\t\thyprland\n\t\tlint\n\t\twork-vpn\n\t\tgit {\n\t\t\t~/.gitconfig {\n\t\t\t\tuser { name \"Ada\" }\n\t\t\t\tpull {\n\t\t\t\t\trebase true  // always\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n\texclude {\n\t\tprinting\n\t}\n\tenvironment {\n\t\tEDITOR \"vim\"\n\t\tPAGER  \"less\"\n\t}\n}\n";

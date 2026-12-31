@@ -34,6 +34,194 @@ pub fn px(n: f32) -> Pixels {
     gpui::px(n * scale())
 }
 
+/// The line round a surface.
+#[derive(Clone, Copy, PartialEq, Debug)]
+#[allow(dead_code)]
+pub enum Line {
+    None,
+    /// The theme's line, or the light rim of glass.
+    Fine,
+    /// In the text's color.
+    Strong,
+}
+
+/// What a surface throws on what's behind it.
+#[derive(Clone, Copy, PartialEq, Debug)]
+#[allow(dead_code)]
+pub enum Shadow {
+    None,
+    Soft,
+    Deep,
+    /// Its own outline, moved down and to the right.
+    Hard,
+}
+
+/// Words a design's file has for one of its parts, the first as in namiOS's own.
+macro_rules! words {
+    ($(#[$about:meta])* $name:ident { $first:ident $said:literal $(, $(#[$of:meta])* $more:ident $word:literal)* $(,)? }) => {
+        $(#[$about])*
+        #[derive(Clone, Copy, PartialEq, Debug, Default)]
+        #[allow(dead_code)]
+        pub enum $name { #[default] $first, $($(#[$of])* $more),* }
+        #[allow(dead_code)]
+        impl $name {
+            pub const WORDS: &'static [(&'static str, $name)] = &[($said, $name::$first) $(, ($word, $name::$more))*];
+            pub fn word(self) -> &'static str {
+                Self::WORDS.iter().find(|w| w.1 == self).map_or($said, |w| w.0)
+            }
+            pub fn of(word: &str) -> Option<$name> {
+                Self::WORDS.iter().find(|w| w.0 == word).map(|w| w.1)
+            }
+        }
+    };
+}
+
+words!(/// What a button that isn't the default one is drawn as. Its ends are the corners'.
+    Buttons { Soft "soft",
+        /// A tint of the accent.
+        Tonal "tonal", Outlined "outlined",
+        /// Its words alone, in the accent.
+        Plain "plain" });
+words!(Switches { Compact "compact",
+        /// A large white knob that fills the track.
+        Wide "wide",
+        /// A small knob in an outline that grows as it's turned on.
+        Outlined "outlined", Square "square" });
+words!(Sliders { Knob "knob",
+        /// A thick line on both sides of an upright handle.
+        Thick "thick",
+        /// The filled part alone, without a knob.
+        Bar "bar",
+        /// A hairline and a small dot.
+        Thin "thin" });
+words!(Fields { Boxed "boxed", Filled "filled",
+        /// A line under it.
+        Line "line" });
+words!(Lists { Grouped "grouped",
+        /// Each line a box of its own, close to the next.
+        Separate "separate",
+        /// Lines on the page itself.
+        Plain "plain" });
+words!(Spacing { Normal "normal", Compact "compact", Roomy "roomy" });
+words!(Motion { Calm "calm", None "none", Springy "springy" });
+
+/// What a design's controls are like.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+#[allow(dead_code)]
+pub struct Kit {
+    pub buttons: Buttons,
+    pub switches: Switches,
+    pub sliders: Sliders,
+    pub fields: Fields,
+    pub lists: Lists,
+    pub spacing: Spacing,
+    pub motion: Motion,
+}
+
+static KIT: std::sync::RwLock<Option<Kit>> = std::sync::RwLock::new(None);
+
+#[allow(dead_code)]
+pub fn set_kit(kit: Kit) {
+    if let Ok(mut k) = KIT.write() {
+        *k = Some(kit);
+    }
+}
+
+#[allow(dead_code)]
+pub fn kit() -> Kit {
+    KIT.read().ok().and_then(|k| *k).unwrap_or_default()
+}
+
+/// A distance between and in lines, as the design's spacing has it.
+#[allow(dead_code)]
+pub fn spaced(n: f32) -> f32 {
+    n * match kit().spacing {
+        Spacing::Compact => 0.85,
+        Spacing::Normal => 1.,
+        Spacing::Roomy => 1.25,
+    }
+}
+
+static CORNERS: AtomicU32 = AtomicU32::new(0x3f80_0000);
+static EDGE: std::sync::RwLock<(Line, Shadow)> = std::sync::RwLock::new((Line::Fine, Shadow::Soft));
+static FONTS: std::sync::RwLock<(gpui::SharedString, gpui::SharedString)> = std::sync::RwLock::new((gpui::SharedString::new_static("Geist"), gpui::SharedString::new_static("Geist")));
+
+/// What the design picked says (designs.rs; what never picks one keeps namiOS's own).
+#[allow(dead_code)]
+pub fn set_design(corners: f32, line: Line, shadow: Shadow, font: &str, headings: &str) {
+    CORNERS.store(corners.to_bits(), Ordering::Relaxed);
+    if let (Ok(mut edge), Ok(mut fonts)) = (EDGE.write(), FONTS.write()) {
+        *edge = (line, shadow);
+        *fonts = (font.to_string().into(), headings.to_string().into());
+    }
+}
+
+fn edge() -> (Line, Shadow) {
+    EDGE.read().map_or((Line::Fine, Shadow::Soft), |e| *e)
+}
+
+/// A corner of `n` as the design has it. A circle is `rounded_full`, the same in each.
+pub fn corner(n: f32) -> f32 {
+    n * f32::from_bits(CORNERS.load(Ordering::Relaxed))
+}
+
+/// `corner`, with the text size as in `px`.
+pub fn round(n: f32) -> Pixels {
+    px(corner(n))
+}
+
+/// The ends of a control `h` tall: round, or less by a design with less rounding.
+#[allow(dead_code)]
+pub fn ends(h: f32) -> Pixels {
+    round(h / 2.)
+}
+
+pub fn font() -> gpui::SharedString {
+    FONTS.read().map(|f| f.0.clone()).unwrap_or_else(|_| "Geist".into())
+}
+
+/// Of titles, from `text::HEADLINE` up.
+pub fn headings() -> gpui::SharedString {
+    FONTS.read().map(|f| f.1.clone()).unwrap_or_else(|_| "Geist".into())
+}
+
+/// A surface's line: `fine`, unless the design has none or a strong one.
+pub fn line_or(fine: gpui::Rgba) -> gpui::Rgba {
+    line_as(edge().0, fine)
+}
+
+pub fn line_as(line: Line, fine: gpui::Rgba) -> gpui::Rgba {
+    match line {
+        Line::None => gpui::rgba(0),
+        Line::Fine => fine,
+        Line::Strong => rgb(color::text()),
+    }
+}
+
+/// `soft`, as the design has shadows.
+pub fn shadow_as(shadow: Shadow, soft: Vec<gpui::BoxShadow>) -> Vec<gpui::BoxShadow> {
+    match shadow {
+        Shadow::None => Vec::new(),
+        Shadow::Soft => soft,
+        Shadow::Deep => soft
+            .into_iter()
+            .map(|mut s| {
+                s.color.a = (s.color.a * 1.5).min(1.);
+                s.offset.y = s.offset.y * 1.4;
+                s.blur_radius = s.blur_radius * 1.4;
+                s
+            })
+            .collect(),
+        Shadow::Hard => vec![hard_shadow()],
+    }
+}
+
+fn hard_shadow() -> gpui::BoxShadow {
+    let dark = color::DARK.load(Ordering::Relaxed);
+    let ink = if dark { gpui::rgba((color::muted() << 8) | 0x90) } else { rgb(color::text()) };
+    gpui::BoxShadow { color: ink.into(), offset: gpui::point(px(3.), px(3.)), blur_radius: gpui::px(0.), spread_radius: gpui::px(0.), inset: false }
+}
+
 thread_local! {
     /// Tab stops by element id, stable across frames.
     static STOPS: RefCell<HashMap<String, FocusHandle>> = RefCell::new(HashMap::new());
@@ -179,12 +367,33 @@ pub mod color {
     #[allow(clippy::declare_interior_mutable_const)]
     const NOT_SET: AtomicU32 = AtomicU32::new(OWN);
     #[allow(clippy::declare_interior_mutable_const)]
-    const ROW: [AtomicU32; 12] = [NOT_SET; 12];
-    static THEME: [[AtomicU32; 12]; 2] = [ROW; 2];
+    const ROW: [AtomicU32; 13] = [NOT_SET; 13];
+    /// The accent is a design's own, which says what's on it in light and in dark.
+    pub static BROUGHT: AtomicBool = AtomicBool::new(false);
+    static THEME: [[AtomicU32; 13]; 2] = [ROW; 2];
 
     #[allow(dead_code)]
     pub fn set_slot(dark: bool, slot: usize, value: Option<u32>) {
         THEME[dark as usize][slot].store(value.unwrap_or(OWN), Ordering::Relaxed);
+    }
+
+    /// Every color a theme or a design has set, to put back.
+    #[allow(dead_code)]
+    pub struct Kept([[u32; 13]; 2], bool);
+
+    #[allow(dead_code)]
+    pub fn keep() -> Kept {
+        Kept(THEME.each_ref().map(|look| look.each_ref().map(|c| c.load(Ordering::Relaxed))), BROUGHT.load(Ordering::Relaxed))
+    }
+
+    #[allow(dead_code)]
+    pub fn put_back(kept: &Kept) {
+        for (look, had) in THEME.iter().zip(&kept.0) {
+            for (slot, had) in look.iter().zip(had) {
+                slot.store(*had, Ordering::Relaxed);
+            }
+        }
+        BROUGHT.store(kept.1, Ordering::Relaxed);
     }
 
     fn themed(slot: usize, light: u32, dark: u32) -> u32 {
@@ -250,6 +459,9 @@ pub mod color {
     /// The accent as a fill with white on it (`on_accent`): in dark, its deep value, as a Mac's.
     #[allow(dead_code)]
     pub fn accent_fill() -> u32 {
+        if BROUGHT.load(Ordering::Relaxed) {
+            return themed(9, SLATE.0, SLATE.2);
+        }
         match THEME[0][11].load(Ordering::Relaxed) {
             _ if !DARK.load(Ordering::Relaxed) => accent(),
             OWN => SLATE.2,
@@ -259,7 +471,15 @@ pub mod color {
     }
     /// What's on `accent_fill`.
     #[allow(dead_code)]
-    pub fn on_accent() -> u32 { 0xffffff }
+    pub fn on_accent() -> u32 { if BROUGHT.load(Ordering::Relaxed) { themed(10, 0xffffff, 0xffffff) } else { 0xffffff } }
+    /// A switch that's on: the accent, unless the design has a color for it.
+    #[allow(dead_code)]
+    pub fn switch_on() -> u32 {
+        match THEME[DARK.load(Ordering::Relaxed) as usize][12].load(Ordering::Relaxed) {
+            OWN => accent_fill(),
+            on => on,
+        }
+    }
     /// Whether the accent is the theme's own: none picked (slate), with namiOS's own colours.
     fn own_accent() -> bool {
         let slot = THEME[0][11].load(Ordering::Relaxed);
@@ -363,6 +583,9 @@ pub mod color {
     /// another window's in front. Tests keep the words at AA on it.
     #[allow(dead_code)]
     pub fn side_picked(in_front: bool) -> gpui::Rgba {
+        if super::kit().buttons == super::Buttons::Tonal && !high_contrast() {
+            return gpui::Rgba { a: if in_front { 1. } else { 0.6 }, ..gpui::rgb(tonal()) };
+        }
         gpui::rgba((text() << 8) | if in_front { pick(0x1a, 0x1e) } else { pick(0x10, 0x15) })
     }
     /// Grey, not slate: slate is for what's on. Tests keep the words at AA on it.
@@ -383,12 +606,20 @@ pub mod color {
     pub fn card_line() -> u32 { pick(0xececef, 0x252a38) }
 
     #[allow(dead_code)]
-    pub fn controls_ground() -> u32 { pick(0xe6e8ec, 0x161920) }
+    pub fn controls_ground() -> u32 { themed(7, 0xe6e8ec, 0x161920) }
+    /// Whether the panel's color is a theme's or a design's, not namiOS's own.
+    fn others_panel() -> bool {
+        THEME[DARK.load(Ordering::Relaxed) as usize][8].load(Ordering::Relaxed) != OWN
+    }
     /// Tests keep the text on it at AA over anything. With Glass, on Control Center's clear
     /// ground, it brings its own ground under its words (`Lens::module_scrim`).
     #[allow(dead_code)]
     pub fn module() -> gpui::Rgba {
-        let lift = gpui::rgba(pick(0xffffffb8, 0xffffff10));
+        let lift = if others_panel() { gpui::rgba((panel() << 8) | 0xd9) } else { gpui::rgba(pick(0xffffffb8, 0xffffff10)) };
+        // (See-through, it'd show its own shadow.)
+        if super::edge().1 == super::Shadow::Hard {
+            return layered(lift, gpui::rgb(controls_ground()));
+        }
         let dark = DARK.load(Ordering::Relaxed);
         match super::desktop_lens().map(|lens| lens.module_scrim(dark)) {
             Some(scrim) if scrim > 0 => layered(lift, gpui::rgba((controls_ground() << 8) | scrim)),
@@ -417,8 +648,9 @@ pub mod color {
     }
     #[allow(dead_code)]
     pub fn level_fill() -> u32 { pick(0x323a4b, 0xe4e7ec) }
+    /// The glyph on Control Center's white fill, the same in light and dark.
     #[allow(dead_code)]
-    pub fn level_ink() -> u32 { pick(0xd4d8e0, 0x5d6370) }
+    pub fn level_ink() -> u32 { 0x6b7180 }
     #[allow(dead_code)]
     pub fn level_knob() -> u32 { 0xffffff }
     /// A module made solid, for stacked things (notifications) where see-through would show the one under.
@@ -426,7 +658,7 @@ pub mod color {
     pub fn module_solid() -> u32 { pick(0xf8f9fa, 0x25272e) }
 
     #[allow(dead_code)]
-    pub fn grouped() -> u32 { pick(0xf0f1f4, 0x161920) }
+    pub fn grouped() -> u32 { themed(7, 0xf0f1f4, 0x161920) }
     /// In light, `muted()` is under AA on the grey (tests).
     #[allow(dead_code)]
     pub fn grouped_muted() -> u32 {
@@ -439,7 +671,24 @@ pub mod color {
     /// A segmented control's pick: a raised white pill, a lighter grey in dark, as a Mac's
     /// (never the accent; grey, not slate, in dark).
     #[allow(dead_code)]
-    pub fn segment_on() -> u32 { pick(0xffffff, 0x5a5e69) }
+    pub fn segment_on() -> u32 {
+        if super::kit().buttons == super::Buttons::Tonal {
+            tonal()
+        } else if others_panel() && DARK.load(Ordering::Relaxed) {
+            mix(text(), panel(), 0.28)
+        } else {
+            pick(0xffffff, 0x5a5e69)
+        }
+    }
+    /// The accent's tint under what's picked and under buttons, in a tonal design.
+    #[allow(dead_code)]
+    pub fn tonal() -> u32 {
+        let accent = match THEME[0][11].load(Ordering::Relaxed) {
+            OWN => SLATE.0,
+            accent => accent,
+        };
+        mix(accent, panel(), if DARK.load(Ordering::Relaxed) { 0.5 } else { 0.18 })
+    }
     #[allow(dead_code)]
     pub fn push() -> gpui::Rgba {
         gpui::rgba((text() << 8) | 0x14)
@@ -571,7 +820,8 @@ pub fn set_type() {
 #[allow(dead_code)]
 pub trait Type: Styled + Sized {
     fn type_size(self, size: f32) -> Self {
-        self.text_size(px(size)).line_height(gpui::relative(text::leading(size)))
+        let of = self.text_size(px(size)).line_height(gpui::relative(text::leading(size)));
+        if size >= text::HEADLINE { of.font_family(headings()) } else { of }
     }
 
     fn display(self, size: f32) -> Self {
@@ -588,6 +838,49 @@ pub fn soft_shadow() -> Vec<gpui::BoxShadow> {
     shadow_of(near, 2., far, 4., 14.)
 }
 
+/// A switch as the design has it, `off` its track's color; the caller handles the press.
+#[allow(dead_code)]
+pub fn switch_drawn(id: SharedString, on: bool, off: gpui::Rgba) -> Div {
+    use gpui::AnimationExt;
+    let kind = kit().switches;
+    let ((w, h), knob, round) = match kind {
+        Switches::Compact => ((34., 20.), 16., 10.),
+        Switches::Wide => ((42., 25.), 21., 12.5),
+        Switches::Outlined => ((42., 25.), 17., 12.5),
+        Switches::Square => ((36., 20.), 14., corner(4.)),
+    };
+    let t = if on { 1f32 } else { 0f32 };
+    let snap = || crate::motion::spring(crate::motion::SNAP).to(t);
+    let outlined = matches!(kind, Switches::Outlined | Switches::Square);
+    // (Read here: what's drawn later may be under another design's colors.)
+    let (quiet, white, knob_round) = (color::muted(), color::level_knob(), corner(2.));
+    let turned = if color::switch_on() == color::accent_fill() { color::on_accent() } else { 0xffffff };
+    let ink = gpui::Rgba { a: 1., ..rgb(color::muted()) };
+    let lit = rgb(color::switch_on());
+    div()
+        .relative()
+        .w(px(w))
+        .h(px(h))
+        .flex_none()
+        .rounded(px(round))
+        .when(!outlined, |d| d.bg(off))
+        .when(outlined, |d| d.child(div().absolute().top_0().left_0().size_full().rounded(px(round)).border(px(1.5)).border_color(ink)))
+        .child(div().absolute().top_0().left_0().size_full().rounded(px(round)).bg(lit).with_spring(ElementId::NamedInteger(id.clone(), 1), snap(), |el, t| el.opacity(t.clamp(0., 1.))))
+        .child(div().absolute().when(!outlined, |d| d.shadow(knob_shadow())).with_spring(ElementId::NamedInteger(id, 2), snap(), move |el, t| {
+            // (Outlined, it's small until it's on.)
+            let size = if kind == Switches::Outlined { knob * (0.68 + 0.32 * t) } else { knob };
+            let middle = h / 2. + (w - h) * t;
+            let fill = if outlined { crate::motion::mix(quiet, turned, t) } else { rgb(white) };
+            el.size(px(size)).top(px((h - size) / 2.)).left(px(middle - size / 2.)).rounded(px(if kind == Switches::Square { knob_round } else { size / 2. })).bg(fill)
+        }))
+}
+
+/// Of a segment that's picked: none in a design without shadows.
+#[allow(dead_code)]
+pub fn pick_shadow() -> Vec<gpui::BoxShadow> {
+    if edge().1 == Shadow::None { Vec::new() } else { knob_shadow() }
+}
+
 /// White, lifted by a shadow and a faint ring so it shows on a white fill too.
 #[allow(dead_code)]
 pub fn knob_shadow() -> Vec<gpui::BoxShadow> {
@@ -597,6 +890,12 @@ pub fn knob_shadow() -> Vec<gpui::BoxShadow> {
 
 #[allow(dead_code)]
 pub fn module_edge() -> Vec<gpui::BoxShadow> {
+    // (With glass a light top edge; the others' cards say it as their panels do.)
+    match edge() {
+        (Line::Fine, Shadow::Soft | Shadow::Deep) => {}
+        (_, Shadow::Hard) => return vec![hard_shadow()],
+        _ => return Vec::new(),
+    }
     vec![gpui::BoxShadow { color: color::module_lit().into(), offset: gpui::point(gpui::px(0.), px(1.)), blur_radius: gpui::px(0.), spread_radius: gpui::px(0.), inset: true }]
 }
 
@@ -606,10 +905,10 @@ pub fn module() -> Div {
         .flex()
         .flex_col()
         .p(px(shape::MODULE_INSET))
-        .rounded(px(shape::MODULE))
+        .rounded(crate::look::round(shape::MODULE))
         .bg(color::module())
         .border_1()
-        .border_color(color::module_line())
+        .border_color(line_or(color::module_line()))
         .shadow(module_edge())
 }
 
@@ -623,7 +922,7 @@ pub fn module_title(title: impl Into<SharedString>) -> Div {
 pub fn chip(see_through: bool) -> Div {
     let fill = if see_through { frosted(color::panel(), Pane::Panel) } else { rgb(color::panel()) };
     div()
-        .rounded(px(shape::ROW))
+        .rounded(crate::look::round(shape::ROW))
         .border_1()
         .border_color(if see_through { glass_line() } else { rgb(color::line()) })
         .bg(fill)
@@ -632,7 +931,10 @@ pub fn chip(see_through: bool) -> Div {
 
 #[allow(dead_code)]
 pub fn group() -> Div {
-    module().p_0().overflow_hidden()
+    match kit().lists {
+        Lists::Plain => div().flex().flex_col(),
+        _ => module().p_0().overflow_hidden(),
+    }
 }
 
 /// All but the `last` get a hairline starting where the words do, as on a Mac.
@@ -644,15 +946,20 @@ pub fn group_row(last: bool) -> Div {
         .items_center()
         .justify_between()
         .gap(px(12.))
-        .min_h(px(shape::GROUP_ROW))
-        .px(px(shape::MODULE_INSET))
-        .py(px(6.))
-        .when(!last, |d| d.child(div().absolute().bottom_0().left(px(shape::MODULE_INSET)).right_0().h(gpui::px(1.)).bg(color::hairline())))
+        .min_h(px(spaced(shape::GROUP_ROW)))
+        .px(px(if kit().lists == Lists::Plain { 2. } else { spaced(shape::MODULE_INSET) }))
+        .py(px(spaced(6.)))
+        .when(!last, |d| d.child(match kit().lists {
+            // (The page seen between them.)
+            Lists::Separate => div().absolute().bottom_0().left_0().right_0().h(px(3.)).bg(rgb(color::grouped())),
+            Lists::Plain => div().absolute().bottom_0().left_0().right_0().h(gpui::px(1.)).bg(color::hairline()),
+            Lists::Grouped => div().absolute().bottom_0().left(px(spaced(shape::MODULE_INSET))).right_0().h(gpui::px(1.)).bg(color::hairline()),
+        }))
 }
 
 #[allow(dead_code)]
 pub fn segments() -> Div {
-    div().flex().flex_none().items_center().p(px(3.)).gap(px(2.)).rounded_full().bg(color::segment_track())
+    div().flex().flex_none().items_center().p(px(3.)).gap(px(2.)).rounded(ends(shape::PUSH + 2.)).bg(color::segment_track())
 }
 
 #[allow(dead_code)]
@@ -674,10 +981,10 @@ fn segment_base(id: impl Into<ElementId>, picked: bool) -> Stateful<Div> {
         .flex()
         .items_center()
         .justify_center()
-        .rounded_full()
+        .rounded(ends(shape::PUSH - 4.))
         .text_size(px(text::CALLOUT))
         .cursor_pointer()
-        .when(picked, |d| d.bg(rgb(color::segment_on())).shadow(knob_shadow()).font_weight(FontWeight::MEDIUM))
+        .when(picked, |d| d.bg(rgb(color::segment_on())).shadow(pick_shadow()).font_weight(FontWeight::MEDIUM))
         .when(!picked, |d| d.hover(|s| s.bg(color::hover_pill())))
         .press_row()
 }
@@ -692,11 +999,20 @@ pub fn push_button(id: impl Into<ElementId>, label: impl Into<SharedString>, pri
         .flex()
         .items_center()
         .justify_center()
-        .rounded_full()
+        .rounded(ends(shape::PUSH))
         .text_size(px(text::CALLOUT))
         .font_weight(FontWeight::MEDIUM)
         .child(label.into());
-    let b = if primary { b.bg(rgb(color::default_fill())).text_color(rgb(color::on_default())) } else { b.bg(color::push()).text_color(rgb(color::text())) };
+    let b = if primary {
+        b.bg(rgb(color::default_fill())).text_color(rgb(color::on_default()))
+    } else {
+        match kit().buttons {
+            Buttons::Soft => b.bg(color::push()).text_color(rgb(color::text())),
+            Buttons::Tonal => b.bg(rgb(color::tonal())).text_color(rgb(color::text())),
+            Buttons::Outlined => b.border_1().border_color(color::switch_off()).text_color(rgb(color::text())),
+            Buttons::Plain => b.text_color(rgb(color::accent())),
+        }
+    };
     match (enabled, primary) {
         (false, _) => b.opacity(0.4),
         (true, true) => b.cursor_pointer().hover(|s| s.opacity(0.88)).press(),
@@ -718,6 +1034,16 @@ pub fn popup_shadow() -> Vec<gpui::BoxShadow> {
     let dark = color::DARK.load(Ordering::Relaxed);
     let (near, far) = if dark { (0x00000050, 0x00000060) } else { (0x0f172a14, 0x0f172a1f) };
     shadow_of(near, 2., far, 4., 4.)
+}
+
+/// A notification's: it ends inside the room round it, and before it darkens the next one.
+#[allow(dead_code)]
+pub fn banner_shadow() -> Vec<gpui::BoxShadow> {
+    let dark = color::DARK.load(Ordering::Relaxed);
+    let (near, far) = if dark { (0x00000048, 0x00000050) } else { (0x0f172a14, 0x0f172a1c) };
+    let mut shadows = shadow_of(near, 1.5, far, 2., 4.);
+    shadows.extend(lit_edge());
+    shadows
 }
 
 /// How far `popup_shadow` reaches below what it's under.
@@ -890,7 +1216,7 @@ pub fn scroll_indicator(name: &'static str, scroller: &ScrollHandle, window: &mu
 
 fn shadow_of(near: u32, near_blur: f32, far: u32, far_down: f32, far_blur: f32) -> Vec<gpui::BoxShadow> {
     let one = |c: u32, down: f32, blur: f32| gpui::BoxShadow { color: gpui::rgba(c).into(), offset: gpui::point(gpui::px(0.), px(down)), blur_radius: px(blur), spread_radius: gpui::px(0.), inset: false };
-    vec![one(near, 1., near_blur), one(far, far_down, far_blur)]
+    shadow_as(edge().1, vec![one(near, 1., near_blur), one(far, far_down, far_blur)])
 }
 
 /// Frosted glass (Settings > Appearance): per step, niri's blur (desktop/settings.rs), the tint
@@ -1236,6 +1562,12 @@ pub fn words_ground() -> Option<gpui::Rgba> {
 /// rim where the glass catches the light (niri lights the bent edge itself), as the Dock's.
 #[allow(dead_code)]
 pub fn glass_line() -> gpui::Rgba {
+    line_or(glass_rim())
+}
+
+/// The line glass itself has, whatever the design.
+#[allow(dead_code)]
+pub fn glass_rim() -> gpui::Rgba {
     if desktop_lens().is_none() {
         return rgb(color::line());
     }
@@ -1268,7 +1600,7 @@ pub fn rounded_region(bounds: gpui::Bounds<Pixels>, radius: f32) -> Vec<gpui::Bo
 
 #[allow(dead_code)]
 pub fn card() -> Div {
-    div().rounded(px(shape::CARD)).bg(rgb(color::panel())).border_1().border_color(rgb(color::card_line())).shadow(soft_shadow())
+    div().rounded(crate::look::round(shape::CARD)).bg(rgb(color::panel())).border_1().border_color(line_or(rgb(color::card_line()))).shadow(soft_shadow())
 }
 
 #[allow(dead_code)]
@@ -1281,7 +1613,7 @@ pub fn side_row(id: impl Into<ElementId>, picked: bool) -> Stateful<Div> {
         .flex()
         .items_center()
         .gap(px(10.))
-        .rounded(px(shape::ROW))
+        .rounded(crate::look::round(shape::ROW))
         .text_size(px(text::BODY));
     if picked && color::high_contrast() {
         row.bg(rgb(color::accent_fill())).text_color(rgb(color::on_accent())).font_weight(FontWeight::MEDIUM).press()
@@ -1314,12 +1646,12 @@ pub fn side_heading(title: &str) -> Div {
 
 #[allow(dead_code)]
 pub fn group_heading(title: &str) -> Div {
-    div().px(px(shape::MODULE_INSET)).text_size(px(text::CALLOUT)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(color::grouped_muted())).child(title.to_string())
+    div().px(px(if kit().lists == Lists::Plain { 2. } else { shape::MODULE_INSET })).text_size(px(text::CALLOUT)).font_family(headings()).font_weight(FontWeight::SEMIBOLD).text_color(rgb(color::grouped_muted())).child(title.to_string())
 }
 
 #[allow(dead_code)]
 pub fn footnote(said: impl Into<SharedString>) -> Div {
-    div().px(px(shape::MODULE_INSET)).text_size(px(text::META)).line_height(gpui::relative(text::leading(text::META))).text_color(rgb(color::grouped_muted())).child(said.into())
+    div().px(px(if kit().lists == Lists::Plain { 2. } else { shape::MODULE_INSET })).text_size(px(text::META)).line_height(gpui::relative(text::leading(text::META))).text_color(rgb(color::grouped_muted())).child(said.into())
 }
 
 #[allow(dead_code)]
@@ -1333,7 +1665,7 @@ pub fn search_pill(glass: impl IntoElement, field: impl IntoElement, shortcut: &
         .h(px(shape::PUSH))
         .pl(px(8.))
         .pr(px(8.))
-        .rounded(px(shape::ROW))
+        .rounded(crate::look::round(shape::ROW))
         .bg(color::steadied(color::push()))
         .child(glass)
         .child(div().flex_1().min_w_0().child(field))
@@ -1356,7 +1688,7 @@ pub fn bars(strength: u32) -> u32 {
 pub fn signal_bars(strength: u32) -> Div {
     let lit = bars(strength);
     div().flex().flex_none().items_end().gap(px(2.)).h(px(12.)).children((1..=4).map(|i| {
-        div().w(px(3.)).h(px(3. * i as f32)).rounded(px(1.)).bg(rgb(if i <= lit { color::text() } else { color::faint() })).when(i > lit, |d| d.opacity(0.5))
+        div().w(px(3.)).h(px(3. * i as f32)).rounded(crate::look::round(1.)).bg(rgb(if i <= lit { color::text() } else { color::faint() })).when(i > lit, |d| d.opacity(0.5))
     }))
 }
 
@@ -1368,7 +1700,7 @@ pub fn tab(id: impl Into<ElementId>, label: impl Into<SharedString>, picked: boo
         .px(px(12.))
         .flex()
         .items_center()
-        .rounded_full()
+        .rounded(ends(30.))
         .text_size(px(text::CALLOUT))
         .cursor_pointer()
         .text_color(rgb(if picked { color::text() } else { color::muted() }))
@@ -1428,7 +1760,12 @@ pub fn windows_switch() -> Option<String> {
     if as_other_linux() {
         return None;
     }
-    Some(std::env::var("NAMI_WINDOWS").unwrap_or_else(|_| "/etc/namios/windows".into())).filter(|f| std::path::Path::new(f).is_file())
+    if let Ok(other) = std::env::var("NAMI_WINDOWS") {
+        return Some(other).filter(|f| std::path::Path::new(f).is_file());
+    }
+    // (A computer can have another compositor's desktop beside namiOS's: it moves niri's windows.)
+    let niri = std::env::var("XDG_CURRENT_DESKTOP").map_or(true, |d| d.is_empty() || d.split(':').any(|d| d.eq_ignore_ascii_case("niri")));
+    Some("/etc/namios/windows".to_string()).filter(|f| niri && std::path::Path::new(f).is_file())
 }
 
 /// Runs namiOS's switch, as the keyboard shortcut does; the error text if it failed. It blocks
@@ -1565,7 +1902,7 @@ pub fn frame_round() -> Pixels {
 /// moves, so a double-click's second click is still heard.
 #[allow(dead_code)]
 pub fn moves_window<E: InteractiveElement>(e: E) -> E {
-    e.on_mouse_down(gpui::MouseButton::Left, |ev, window, _| {
+    e.touch_drags().on_mouse_down(gpui::MouseButton::Left, |ev, window, _| {
         if ev.click_count == 2 {
             MOVE_FROM.with(|m| m.set(false));
             // On a Mac, follow the system setting: zoom, minimize, or nothing.
@@ -1693,7 +2030,7 @@ pub fn button(id: &'static str, label: impl Into<SharedString>, primary: bool, e
         .h(px(shape::BUTTON))
         .flex()
         .items_center()
-        .rounded(px(shape::CONTROL))
+        .rounded(crate::look::round(shape::CONTROL))
         .text_size(px(text::BODY))
         .font_weight(FontWeight::MEDIUM)
         .child(label.into());
@@ -1713,7 +2050,7 @@ pub fn destructive_button(id: &'static str, label: impl Into<SharedString>) -> S
         .h(px(shape::BUTTON))
         .flex()
         .items_center()
-        .rounded(px(shape::CONTROL))
+        .rounded(crate::look::round(shape::CONTROL))
         .text_size(px(text::BODY))
         .font_weight(FontWeight::MEDIUM)
         .bg(rgb(color::bad()))
@@ -1732,7 +2069,7 @@ pub fn choice(id: impl Into<gpui::ElementId>, title: impl Into<SharedString>, ab
         .gap(px(12.))
         .items_start()
         .p(px(12.))
-        .rounded(px(crate::look::shape::CONTROL))
+        .rounded(crate::look::round(crate::look::shape::CONTROL))
         .border_1()
         .border_color(rgb(if picked { color::text() } else { color::line() }))
         .bg(if picked { rgb(color::soft()) } else { rgb(color::panel()) })
@@ -1781,7 +2118,7 @@ pub fn pill(id: ElementId, text: impl Into<SharedString>, on: bool) -> Stateful<
         .flex()
         .items_center()
         .gap(px(6.))
-        .rounded_full()
+        .rounded(ends(30.))
         .border_1()
         .border_color(rgb(if on { color::fill() } else { color::line() }))
         .bg(if on { rgb(color::fill()) } else { rgb(color::panel()) })
@@ -1799,7 +2136,7 @@ pub fn tick(id: ElementId, on: bool) -> Stateful<Div> {
         .id(id)
         .size(px(20.))
         .flex_none()
-        .rounded(px(crate::look::shape::SMALL))
+        .rounded(crate::look::round(crate::look::shape::SMALL))
         .border_1()
         .border_color(rgb(if on { color::accent_fill() } else { color::faint() }))
         .bg(if on { rgb(color::accent_fill()) } else { rgb(color::panel()) })

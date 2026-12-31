@@ -241,7 +241,7 @@ fn own_row(g: &Shell, n: usize, attr: &str, entry: Option<Value>, system: bool, 
     let line = explore::line_of_app(g, id("line"), &f, false, cx);
     let found = f.clone();
     let a = attr.to_string();
-    app_row_with(id("row"), &f, Some(line), action).rounded(px(0.)).px(px(crate::look::shape::MODULE_INSET)).py(px(8.)).on_click(cx.listener(move |this, _, _, cx| explore::open(this, Some(found.clone()), a.clone(), cx)))
+    app_row_with(id("row"), &f, Some(line), action).rounded(crate::look::round(0.)).px(px(crate::look::shape::MODULE_INSET)).py(px(8.)).on_click(cx.listener(move |this, _, _, cx| explore::open(this, Some(found.clone()), a.clone(), cx)))
 }
 
 pub fn render(g: &mut Shell, system: bool, cx: &mut Context<Shell>) -> Div {
@@ -453,7 +453,7 @@ pub fn render(g: &mut Shell, system: bool, cx: &mut Context<Shell>) -> Div {
             .cursor_default()
             .child(
                 div().flex().items_center().gap(px(10.))
-                    .child(div().size(px(20.)).flex_none().rounded(px(crate::look::shape::SMALL)).border_1().border_color(color::hairline()).flex().items_center().justify_center().text_size(px(text::BODY)).text_color(rgb(color::muted())).child("+"))
+                    .child(div().size(px(20.)).flex_none().rounded(crate::look::round(crate::look::shape::SMALL)).border_1().border_color(color::hairline()).flex().items_center().justify_center().text_size(px(text::BODY)).text_color(rgb(color::muted())).child("+"))
                     .child(div().flex().flex_col().flex_1().min_w_0().child(div().text_size(px(text::BODY)).font_weight(FontWeight::SEMIBOLD).child("New Package")).child(div().text_size(px(text::META)).text_color(rgb(color::muted())).child("Name a package, then add apps to it using search. You can use it on your other computers too."))),
             )
             .child(

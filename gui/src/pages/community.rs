@@ -202,7 +202,7 @@ fn card(g: &Shell, id: &str, n: usize, f: &Found, cx: &mut Context<Shell>) -> St
         .gap(px(10.))
         .p(px(14.))
         .min_w_0()
-        .rounded(px(crate::look::shape::CARD))
+        .rounded(crate::look::round(crate::look::shape::CARD))
         .border_1()
         .border_color(color::hairline())
         .bg(rgb(color::panel()))
@@ -247,7 +247,7 @@ pub fn featured(g: &mut Shell, cx: &mut Context<Shell>) -> Option<Div> {
     let per = if cols >= 3 { 3 } else { 2 };
     let mut out = div().flex().flex_col().gap(px(12.)).child(
         div().pt(px(10.)).flex().flex_col().gap(px(4.))
-            .child(div().text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).child("Community Packages"))
+            .child(div().text_size(px(18.)).font_family(crate::look::headings()).font_weight(FontWeight::SEMIBOLD).child("Community Packages"))
             .child(note(SAID)),
     );
     for (r, (title, these)) in grouped(&all, per).into_iter().enumerate() {
@@ -269,7 +269,7 @@ pub fn nothing_found(q: &str, from: Option<Origin>) -> Div {
     };
     div().flex().flex_col().items_center().gap(px(8.)).py(px(56.))
         .child(div().size(px(52.)).rounded_full().bg(color::push()).flex().items_center().justify_center().child(crate::icons::glyph("search", 22., color::muted())))
-        .child(div().pt(px(6.)).text_size(px(text::HEADLINE)).font_weight(FontWeight::SEMIBOLD).child(title))
+        .child(div().pt(px(6.)).text_size(px(text::HEADLINE)).font_family(crate::look::headings()).font_weight(FontWeight::SEMIBOLD).child(title))
         .child(div().text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).child(if from.is_some() { "Try All sources, or a different search." } else { "Check the spelling, or try a different search." }))
 }
 
@@ -287,7 +287,7 @@ fn and_list(all: &[String]) -> String {
 /// An effect's line, compact: its glyph in a small square, then exactly what nami says.
 fn effect_row(glyph: &'static str, said: String) -> Div {
     div().flex().items_start().gap(px(9.)).min_w_0()
-        .child(div().flex_none().mt(px(1.)).size(px(20.)).rounded(px(5.)).bg(color::push()).flex().items_center().justify_center().child(crate::icons::glyph(glyph, 12., color::text())))
+        .child(div().flex_none().mt(px(1.)).size(px(20.)).rounded(crate::look::round(5.)).bg(color::push()).flex().items_center().justify_center().child(crate::icons::glyph(glyph, 12., color::text())))
         .child(div().flex_1().min_w_0().text_size(px(text::CALLOUT)).line_height(px(21.)).child(said))
 }
 
@@ -473,7 +473,7 @@ fn asking_overlay(g: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
     let adds = have.is_some_and(|h| h.same);
     let mut card = div()
         .child(div().pb(px(4.)).child(app_icon(&it, 56.)))
-        .child(div().text_size(px(text::HEADLINE)).line_height(px(22.)).font_weight(FontWeight::SEMIBOLD).child(if a.update { format!("Update {}?", a.name) } else if adds { format!("Add setup to {}?", a.name) } else { title(&a.name) }))
+        .child(div().text_size(px(text::HEADLINE)).font_family(crate::look::headings()).line_height(px(22.)).font_weight(FontWeight::SEMIBOLD).child(if a.update { format!("Update {}?", a.name) } else if adds { format!("Add setup to {}?", a.name) } else { title(&a.name) }))
         .child(from_line("ask", &it));
     let ready = matches!(a.shown, Some(Ok(_)));
     let listed = match &a.shown {
@@ -561,7 +561,7 @@ fn removing_overlay(g: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
     let file = r.target.said(g);
     let mut card = div()
         .child(div().pb(px(4.)).child(app_icon(&it, 56.)))
-        .child(div().text_size(px(text::HEADLINE)).line_height(px(22.)).font_weight(FontWeight::SEMIBOLD).child(format!("Remove {}?", r.name)))
+        .child(div().text_size(px(text::HEADLINE)).font_family(crate::look::headings()).line_height(px(22.)).font_weight(FontWeight::SEMIBOLD).child(format!("Remove {}?", r.name)))
         .child(from_line("remove", &it));
     match &r.shown {
         None => card = card.child(div().flex().items_center().gap(px(10.)).py(px(8.)).child(crate::motion::spinner("remove-spin", 14., color::muted(), true)).child(crate::ui::quiet("Reading what it set up…"))),
@@ -647,7 +647,7 @@ fn code(name: &str, text: &str, all: bool) -> (Div, usize) {
                 .child(div().text_size(px(text::META)).text_color(rgb(color::faint())).child(if total == 1 { "1 line".to_string() } else { format!("{total} lines") })),
         )
         .child(
-            div().rounded(px(crate::look::shape::CONTROL)).border_1().border_color(rgb(color::line())).bg(rgb(color::ground())).py(px(10.)).pr(px(12.))
+            div().rounded(crate::look::round(crate::look::shape::CONTROL)).border_1().border_color(rgb(color::line())).bg(rgb(color::ground())).py(px(10.)).pr(px(12.))
                 .font_family("Geist Mono").text_size(px(text::META)).line_height(px(19.)).overflow_hidden()
                 .children(rows),
         );
