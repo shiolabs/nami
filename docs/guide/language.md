@@ -286,15 +286,16 @@ The role contract is unstable: names and parameters can change in any release.
 
 A desktop has exactly one package for each of the four roles. The package can fill them itself or list packages that do. nami rejects a role with no package or with two before it installs anything. The packages that system.nami lists count too.
 
-In system.nami, `compositor`, `shell`, `lock-screen` and `notifications` select the package for one role in place of the desktop's own. nami installs that package and omits the one it replaces, with the dependencies only that one needs. If the omitted package filled other roles, those need a package too:
+In system.nami, the block of `desktop <package>` selects other packages for its roles: `compositor`, `shell`, `lock-screen` or `notifications`, each with one package. A package that provides several roles fills all of them. nami installs that package and omits the one it replaces, with the dependencies only that one needs. If the omitted package filled other roles, those need a package too:
 
 ```hcl
 from nami import namios-desktop
-from ./packages import dux
+from github.com/shiolabs/nami-packages import dux
 
 system laptop {
-  desktop namios-desktop
-  shell dux
+  desktop namios-desktop {
+    shell dux
+  }
 }
 ```
 

@@ -139,9 +139,16 @@ pub enum DesktopCommand {
     /// It ends when the person answers (answer.send in a click) or closes the view: then nothing
     /// is printed and the exit code is 1 (--json: {"answer": null}). The view has no access to
     /// files, programs or the network.
+    ///
+    /// With --live the view stays and stdin gives it new values, a JSON object to a line:
+    /// {"percent": 40}. The names are those in the view's state. Every answer is printed, a line
+    /// each. The end of stdin closes the view (exit code 0).
     Show {
         /// The file; - or none: stdin
         view: Option<PathBuf>,
+        /// Keep it open and read new values for its state from stdin
+        #[arg(long, requires = "view")]
+        live: bool,
         /// Who it's from (default: Terminal)
         #[arg(long)]
         app: Option<String>,
@@ -202,11 +209,16 @@ fn socket() -> PathBuf {
     dir.join("nami-desktop.sock")
 }
 
-pub fn ask(request: Value, wait: Duration) -> Result<Value> {
+fn connected() -> Result<UnixStream> {
     let path = socket();
     let not_running = || coded_hint(Code::NotRunning, "The namiOS desktop isn't running in this session.", "nami desktop works in a namiOS session, as the person logged in (with XDG_RUNTIME_DIR set).");
-    let mut stream = UnixStream::connect(&path).map_err(|_| not_running())?;
+    let stream = UnixStream::connect(&path).map_err(|_| not_running())?;
     stream.set_write_timeout(Some(Duration::from_secs(2)))?;
+    Ok(stream)
+}
+
+pub fn ask(request: Value, wait: Duration) -> Result<Value> {
+    let mut stream = connected()?;
     stream.set_read_timeout(Some(wait).filter(|w| !w.is_zero()))?;
     stream.write_all(format!("{request}\n").as_bytes())?;
     let mut line = String::new();
@@ -216,6 +228,11 @@ pub fn ask(request: Value, wait: Duration) -> Result<Value> {
         Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => return Err(coded(Code::Failed, "The desktop didn't answer in time.")),
         Err(e) => return Err(e.into()),
     }
+    said(&line)
+}
+
+/// An answer's `ok`, or its error.
+fn said(line: &str) -> Result<Value> {
     let answer: Value = serde_json::from_str(line.trim()).map_err(|_| coded(Code::Failed, "The desktop's answer wasn't JSON."))?;
     if let Some(e) = answer.get("error") {
         let code = e["code"].as_str().and_then(Code::of_str).unwrap_or(Code::Failed);
@@ -350,14 +367,22 @@ pub fn request_of(command: &DesktopCommand) -> Result<(Value, Duration)> {
         DesktopCommand::Focus { window } => (json!({ "do": "window-focus", "window": window }), QUICK),
         DesktopCommand::Close { window } => (json!({ "do": "window-close", "window": window }), QUICK),
         DesktopCommand::Notify { title, body, app } => (json!({ "do": "notify", "title": title, "body": body, "app": app }), QUICK),
-        DesktopCommand::Show { view, app } => {
-            let text = match view.as_ref().filter(|v| v.as_os_str() != "-") {
+        DesktopCommand::Show { view, app, live } => {
+            let file = view.as_ref().filter(|v| v.as_os_str() != "-");
+            if *live && file.is_none() {
+                return Err(coded(Code::InvalidArgs, "--live reads new values from stdin, so the view is a file: nami desktop show --live view.nami"));
+            }
+            let text = match file {
                 Some(at) => std::fs::read_to_string(at).map_err(|e| coded(Code::NotFound, format!("{} can't be read: {e}", at.display())))?,
                 None => std::io::read_to_string(std::io::stdin())?,
             };
-            let folder = view.as_ref().filter(|v| v.as_os_str() != "-").and_then(|v| v.parent()).map(PathBuf::from).unwrap_or_default();
+            let folder = file.and_then(|v| v.parent()).map(PathBuf::from).unwrap_or_default();
             // (As long as the person takes.)
-            (json!({ "do": "show", "view": text, "app": app, "pictures": pictures(&text, &folder)? }), Duration::ZERO)
+            let mut request = json!({ "do": "show", "view": text, "app": app, "pictures": pictures(&text, &folder)? });
+            if *live {
+                request["live"] = true.into();
+            }
+            (request, Duration::ZERO)
         }
         DesktopCommand::Build => (json!({ "do": "build" }), QUICK),
         // (Its files are linked first: crate::desktop_use.)
@@ -370,6 +395,98 @@ pub fn request_of(command: &DesktopCommand) -> Result<(Value, Duration)> {
         }
         DesktopCommand::Lock => (json!({ "do": "lock" }), QUICK),
     })
+}
+
+/// The most one line of new values has: the desktop's own limit.
+const LINE: usize = 256 * 1024;
+
+fn kind(v: &Value) -> &'static str {
+    match v {
+        Value::Null => "nothing",
+        Value::Bool(_) => "true or false",
+        Value::Number(_) => "a number",
+        Value::String(_) => "text",
+        Value::Array(_) => "a list",
+        Value::Object(_) => "an object",
+    }
+}
+
+/// A line of new values, checked against the view's state. null: the value is missing.
+fn new_values(line: &str, state: &[(String, Value)]) -> std::result::Result<Value, String> {
+    if line.len() > LINE - 100 {
+        return Err(format!("the line is longer than {} KB", LINE / 1024));
+    }
+    let new: Value = serde_json::from_str(line).map_err(|e| format!("not JSON: {e}"))?;
+    let Some(all) = new.as_object() else { return Err(format!("{} in place of an object, such as {{\"percent\": 40}}", kind(&new))) };
+    for (name, v) in all {
+        let Some((_, was)) = state.iter().find(|(n, _)| n == name) else {
+            let has = state.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>().join(", ");
+            return Err(format!("state has no {name}. It has: {has}"));
+        };
+        if !v.is_null() && !was.is_null() && kind(v) != kind(was) {
+            return Err(format!("{name} is {}, and in state it's {}", kind(v), kind(was)));
+        }
+    }
+    Ok(new)
+}
+
+/// What the view keeps, by name, with what it is at first.
+fn state_of(text: &str) -> Vec<(String, Value)> {
+    use crate::lang::component::program::Source;
+    // (What's wrong in the view the desktop says.)
+    let Ok(c) = crate::lang::component::read_shown(text) else { return Vec::new() };
+    c.program.data.into_iter().filter_map(|l| match l.source {
+        Source::Plain(v) => Some((l.name, v)),
+        _ => None,
+    }).collect()
+}
+
+/// `show --live`: stdin's lines go to the view, its answers to stdout, until stdin ends (0) or the
+/// person closes it (1). A line that's wrong is said on stderr, and the view stays as it is.
+fn live(request: &Value, json: bool) -> Result<()> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let state = state_of(request["view"].as_str().unwrap_or_default());
+    let mut stream = connected()?;
+    stream.set_read_timeout(Some(QUICK))?;
+    stream.write_all(format!("{request}\n").as_bytes())?;
+    let mut to = stream.try_clone()?;
+    let mut answers = BufReader::new(stream);
+    let mut line = String::new();
+    let old = || coded_hint(Code::NotRunning, "This desktop can't keep a view open: it's older than this nami.", "Log out and in again (or restart) after updating, so the desktop is new too.");
+    answers.read_line(&mut line).map_err(|_| old())?;
+    if line.is_empty() {
+        return Err(coded(Code::Failed, "The desktop couldn't show the view."));
+    }
+    if said(&line)?["shown"] != true {
+        return Err(old());
+    }
+    answers.get_ref().set_read_timeout(None)?;
+    static ENDED: AtomicBool = AtomicBool::new(false);
+    std::thread::spawn(move || {
+        for (n, line) in std::io::stdin().lines().map_while(|l| l.ok()).enumerate() {
+            if line.trim().is_empty() {
+                continue;
+            }
+            match new_values(&line, &state) {
+                Ok(new) => if to.write_all(format!("{}\n", json!({ "set": new })).as_bytes()).is_err() { return },
+                Err(why) => eprintln!("line {}: {why}", n + 1),
+            }
+        }
+        ENDED.store(true, Ordering::SeqCst);
+        let _ = to.shutdown(std::net::Shutdown::Write);
+    });
+    loop {
+        line.clear();
+        if answers.read_line(&mut line).unwrap_or(0) == 0 {
+            std::process::exit(if ENDED.load(Ordering::SeqCst) { 0 } else { 1 });
+        }
+        let answer = said(&line)?;
+        match answer["answer"].as_str() {
+            _ if json => println!("{answer}"),
+            Some(words) => println!("{words}"),
+            None => {}
+        }
+    }
 }
 
 /// The most all of a view's pictures are, which go through the desktop's socket.
@@ -411,6 +528,9 @@ pub fn cli(args: DesktopArgs) -> Result<()> {
         DesktopCommand::Use { what, off } => crate::desktop_use::run(what, *off, QUICK)?,
         command => {
             let (request, wait) = request_of(command)?;
+            if request["live"] == true {
+                return live(&request, args.json);
+            }
             ask(request, wait)?
         }
     };
@@ -678,6 +798,33 @@ mod tests {
         assert_eq!(crate::errors::json_of(&e)["error"]["message"], "No window matches \"x\".");
         desktop.join().unwrap();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn new_values_for_a_view() {
+        let state = super::state_of("component \"Copy\" {\n\tstate {\n\t\tpercent 0\n\t\tstep \"Start\"\n\t}\n\tview {\n\t\tprogress step percent\n\t}\n}\n");
+        assert_eq!(state.len(), 2, "{state:?}");
+        assert_eq!(super::new_values(r#"{"percent": 40, "step": "Copying"}"#, &state).unwrap()["percent"], 40);
+        assert!(super::new_values(r#"{"step": null}"#, &state).is_ok());
+        for (line, says) in [
+            ("40", "a number in place of an object"),
+            ("{", "not JSON"),
+            (r#"{"done": 1}"#, "state has no done. It has: percent, step"),
+            (r#"{"percent": "40"}"#, "percent is text, and in state it's a number"),
+        ] {
+            let why = super::new_values(line, &state).unwrap_err();
+            assert!(why.contains(says), "{why}");
+        }
+    }
+
+    #[test]
+    fn the_skills_live_view_is_one() {
+        let skill = include_str!("skill/namios-components/SKILL.md");
+        let from = skill.find("from desktop import answer\n\ncomponent \"Copy\" {").unwrap();
+        let view = &skill[from..from + skill[from..].find("```").unwrap()];
+        crate::lang::component::read_shown(view).unwrap();
+        let line = skill.lines().find_map(|l| l.strip_prefix("echo '")?.strip_suffix("' >&3")).unwrap();
+        super::new_values(line, &super::state_of(view)).unwrap();
     }
 
     #[test]

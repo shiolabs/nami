@@ -334,7 +334,7 @@ fn what_the_desktop_has_is_imported() {
     let p = read("from desktop import keyboard as keys\nfrom desktop import keyboard\n", "bar", "now keys.layout", "").unwrap();
     assert_eq!((p.functions["keys.layout"].desktop.as_str(), p.functions.len()), ("keyboard.layout", 2));
     for (import, place, data, more, says) in [
-        ("from desktop import weather\n", "bar", "now 1", "", "desktop has no weather. It has: answer, appearance, apps, battery, bluetooth, brightness, calendar, clipboard, dock, keyboard, level, link, media, memory, network, notifications, processor, search, session, sound, switcher, wifi, windows, workspaces."),
+        ("from desktop import weather\n", "bar", "now 1", "", "desktop has no weather. It has: answer, appearance, apps, battery, bluetooth, brightness, calendar, clipboard, dock, island, keyboard, level, link, media, memory, network, notifications, processor, search, session, sound, switcher, timer, wifi, windows, workspaces."),
         ("", "bar", "now keyboard.layout", "", "from desktop import keyboard"),
         (from, "bar", "now keyboard.then", "", "keyboard has no function then. It has: layout, next-layout."),
         (from, "bar", "now keyboard.layout \"a\"", "", "keyboard.layout takes nothing, and here it's given 1"),
@@ -526,7 +526,7 @@ fn a_block_stands_where_it_says() {
     let p = of("dock", "").unwrap().program;
     assert!(p.dock_at.at.is_empty() && p.dock_at.over);
     assert!(!of("screen", "").unwrap().program.screen_at.over);
-    for (line, says) in [("at middle", "at is one of: top-left"), ("x far", "x is a number of pixels"), ("layer front", "layer is desktop"), ("at top\nat left", "at is given twice"), ("at top-left\nreserve true", "reserve and stretch are for what is at an edge"), ("replaces dock", "replaces is one of: all-apps, bar, calendar, level, lock-screen, notifications, search, switcher"), ("password top", "password is for a component that replaces"), ("replaces lock-screen\npassword middle", "password is where the lock screen's"), ("replaces notifications", "it replaces notifications, and has no notifications.new"), ("replaces search", "it replaces search, and has no search.results"), ("replaces switcher", "it replaces switcher, and has no switcher.apps")] {
+    for (line, says) in [("at middle", "at is one of: top-left"), ("x far", "x is a number of pixels"), ("layer front", "layer is desktop"), ("at top\nat left", "at is given twice"), ("at top-left\nreserve true", "reserve and stretch are for what is at an edge"), ("replaces dock", "replaces is one of: all-apps, bar, calendar, island, level, lock-screen, notifications, search, switcher"), ("password top", "password is for a component that replaces"), ("replaces lock-screen\npassword middle", "password is where the lock screen's"), ("replaces notifications", "it replaces notifications, and has no notifications.new"), ("replaces search", "it replaces search, and has no search.results"), ("replaces switcher", "it replaces switcher, and has no switcher.apps")] {
         assert!(of("screen", line).unwrap_err().contains(says), "{line}");
     }
 }

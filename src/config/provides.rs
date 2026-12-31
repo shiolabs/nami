@@ -151,6 +151,7 @@ fn filled(desktop: &str, role: &str, excluded: &[String]) -> Vec<(String, Value)
 fn roles_of(desktop: &str, listed: &[String], excluded: &[String]) -> Result<Value, String> {
     let mut out = serde_yaml::Mapping::new();
     out.insert("package".into(), desktop.into());
+    let mut was = serde_yaml::Mapping::new();
     for role in ROLES {
         let i = INTERFACES.iter().find(|i| i.name == role).expect("a role is an interface");
         let mut by = filled(desktop, role, excluded);
@@ -163,6 +164,9 @@ fn roles_of(desktop: &str, listed: &[String], excluded: &[String]) -> Result<Val
                 let mut one = said.as_mapping().cloned().unwrap_or_default();
                 one.insert("package".into(), package.as_str().into());
                 out.insert(role.into(), one.into());
+                if let Some(gone) = ASIDE_SAID.with(|a| a.borrow().iter().find(|(n, v)| *n != package && v.get(role).is_some() && v.get("desktop").is_none()).map(|(n, _)| n.clone())) {
+                    was.insert(role.into(), gone.into());
+                }
             }
             [] => {
                 // (It went with another role's pick, a package being whole.)
@@ -181,9 +185,12 @@ fn roles_of(desktop: &str, listed: &[String], excluded: &[String]) -> Result<Val
                 }
                 // (The one the file itself lists is the likelier wanted.)
                 let keep = if listed.contains(a) && !listed.contains(b) { a } else { b };
-                return Err(format!("{desktop} has two packages for its {what}, {a} ({}) and {b} ({}): pick one, as with `{role} {keep}`", whose(a), whose(b)));
+                return Err(format!("{desktop} has two packages for its {what}, {a} ({}) and {b} ({}): pick one, as with `desktop {desktop} {{ {role} {keep} }}`", whose(a), whose(b)));
             }
         }
+    }
+    if !was.is_empty() {
+        out.insert("was".into(), was.into());
     }
     Ok(out.into())
 }
@@ -454,12 +461,13 @@ mod tests {
             std::fs::copy(from, d.join("packages").join(p).join("package.nami")).unwrap();
         }
         // Only the shell picked, on namiOS's desktop: the same computer, but for its name and wallpapers.
-        let shell = "from nami import {\n\tnamios-base\n\tnamios-desktop\n}\nfrom ./packages import dux\n\nsystem x {\n\tpackages {\n\t\tnamios-base\n\t}\n\tdesktop namios-desktop\n\tshell dux\n}\n";
+        let shell = "from nami import {\n\tnamios-base\n\tnamios-desktop\n}\nfrom ./packages import dux\n\nsystem x {\n\tpackages {\n\t\tnamios-base\n\t}\n\tdesktop namios-desktop {\n\t\tshell dux\n\t}\n}\n";
         let said = crate::config::check(shell, "system.nami", &d, None);
         assert!(said.is_empty(), "{said:?}");
         let c = os(&d, shell);
         let r = &c.roles["niri"];
         assert_eq!((r.package.as_str(), r.compositor.package.as_str(), r.shell.package.as_str(), r.lock_screen.package.as_str(), r.notifications.package.as_str()), ("namios-desktop", "namios-niri", "dux", "dux", "dux"));
+        assert_eq!(c.replaced(), ["compositor     namios-niri", "shell          dux (was namios-shell)", "lock-screen    dux (was namios-shell)", "notifications  dux (was namios-shell)"]);
         assert!(has(&c, "dux-shell") && has(&c, "nautilus") && !has(&c, "cliphist") && c.files.get("/etc/systemd/user/namios-shell.service").is_none());
         let text = "from nami import {\n\tnamios-base\n\tnamios-desktop\n}\nfrom ./packages import dux-desktop\n\nsystem x {\n\tpackages {\n\t\tnamios-base\n\t\tnamios-desktop\n\t}\n\tdesktop dux-desktop\n}\n";
         let said = crate::config::check(text, "system.nami", &d, None);
@@ -503,6 +511,19 @@ mod tests {
 
     /// Each role once in every desktop, said before anything's installed.
     #[test]
+    fn a_repos_package_fills_a_role_by_its_name() {
+        // (Read as the file is before the repo is fetched: what's picked is the folder's name.)
+        for at in ["github:ada/nami-packages/packages/dux", "github:ada/nami-packages/packages/dux@1a2b3c4d5e6f", "./packages/dux"] {
+            let mut own: Value = serde_yaml::from_str(&format!("desktop: namios-desktop\nshell: \"{at}\"\n")).unwrap();
+            crate::config::merge::picks(&mut own);
+            assert_eq!(crate::config::PICKED.with(|p| p.borrow()["shell"].clone()), ["dux"], "{at}");
+            assert_eq!(own["packages"][0].as_str(), Some(at));
+            assert!(own.get("shell").is_none());
+            crate::config::PICKED.with(|p| p.borrow_mut().clear());
+        }
+    }
+
+    #[test]
     fn a_role_is_filled_once() {
         let d = at("roles");
         let put = |f: &str, t: &str| {
@@ -525,7 +546,7 @@ mod tests {
         let text = sys("\tdesktop ours\n\tpackages {\n\t\tdux\n\t}\n");
         let got = says(&text);
         let line = text.lines().position(|l| l == "\tdesktop ours").unwrap() + 1;
-        assert_eq!(got, [(line, "desktop: ours has two packages for its shell, bar (ours brings it) and dux (listed here): pick one, as with `shell dux`".to_string())]);
+        assert_eq!(got, [(line, "desktop: ours has two packages for its shell, bar (ours brings it) and dux (listed here): pick one, as with `desktop ours { shell dux }`".to_string())]);
         assert_eq!(os(&d, &sys("\tdesktop ours\n\tpackages {\n\t\tdux\n\t}\n\texclude {\n\t\tbar\n\t}\n")).roles["ourshell"].shell.package, "dux", "what it says to write works");
         let got = says(&sys("\tdesktop dux-mini\n\tpackages {\n\t\ttoasts\n\t}\n"));
         assert!(got.len() == 1 && got[0].1.contains("two packages for its notifications, dux (dux-mini brings it) and toasts (listed here)"), "{got:?}");
@@ -534,7 +555,7 @@ mod tests {
         put("other-look", "provides:\n  desktop: {}\n  compositor:\n    session: look\n  lock-screen:\n    command: x\n  notifications: {}\npackages:\n  - ../ours-look\n");
         put("their-look", "provides:\n  shell:\n    service: their\nfiles:\n  /etc/shell.conf: b\n");
         let text = "from ./packages import {\n\tother-look\n\ttheir-look\n}\n\nsystem x {\n\tdesktop other-look\n\tpackages {\n\t\ttheir-look\n\t}\n}\n";
-        assert_eq!(says(text), [(7, "desktop: other-look has two packages for its shell, ours-look (other-look brings it) and their-look (listed here): pick one, as with `shell their-look`".to_string())]);
+        assert_eq!(says(text), [(7, "desktop: other-look has two packages for its shell, ours-look (other-look brings it) and their-look (listed here): pick one, as with `desktop other-look { shell their-look }`".to_string())]);
         // None.
         let got = says(&sys("\tdesktop mini\n"));
         assert_eq!(got, [(6, "desktop: mini has no shell: nothing it lists provides one: list a package in it that does, or write `shell { service ... }` in its `provides`".to_string())]);

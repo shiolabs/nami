@@ -1598,6 +1598,10 @@ pub(crate) fn check(root: &std::path::Path, file: Option<PathBuf>, base: Option<
         }
         if diags.iter().all(|d| d.severity == config::Severity::Note) {
             println!("{}", paint.line(&format!("✓ No problems in {}{}", file.display(), computer.as_ref().map(|f| format!(" on {f}")).unwrap_or_default())));
+            // (With another package for a role, one line can change several: who does what now.)
+            for l in crate::tell::grouped(&[(crate::plan::DESKTOP, picked_roles(file, &text))]) {
+                println!("{}", paint.line(&l));
+            }
         }
     }
     if json {
@@ -1709,6 +1713,13 @@ pub(crate) fn apply(store: &Store, profiles: &Profiles, file: Option<PathBuf>, l
         Mode::PlanHash(h, tried) => apply_planned(store, target, &file, locked, upgrade, &h, tried),
         Mode::Try(h) => print_tried(&try_planned(store, target, &file, locked, upgrade, h.as_deref())?),
     }
+}
+
+/// Each role of the desktop and its package, when `file` (`text`) picks another for one.
+fn picked_roles(file: &std::path::Path, text: &str) -> Vec<String> {
+    let picks = crate::yaml_text::from_str(text).is_ok_and(|v| ["compositor", "shell", "lock-screen", "notifications"].iter().any(|r| v.get(r).is_some_and(serde_yaml::Value::is_string)));
+    let os = if picks { config::load_quietly(file).ok().and_then(|c| c.os) } else { None };
+    os.map(|os| os.replaced()).unwrap_or_default()
 }
 
 /// The files the applied file leaves out while their program isn't installed, as it reads now.

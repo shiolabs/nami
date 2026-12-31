@@ -263,6 +263,9 @@ pub struct Standing {
     /// It draws the level after a volume or brightness key.
     #[serde(default)]
     pub level: bool,
+    /// It stands in the bar's middle, in place of the island and the clock.
+    #[serde(default)]
+    pub island: bool,
     /// It draws the lock screen, but for the password field.
     #[serde(default)]
     pub lock: bool,
@@ -608,6 +611,8 @@ pub const DESKTOP: &[Desktop] = &[
     value("calendar.weekdays", || list(Shape::Text), "calendar.weekdays: the seven weekdays' short names, from the first of the week", r#"["Mo","Tu","We","Th","Fr","Sa","Su"]"#, ""),
     value("dock.apps", || list(record(&[("id", Shape::Text), ("name", Shape::Text), ("icon", Shape::Image), ("open", Shape::YesNo), ("windows", Shape::Number), ("focused", Shape::YesNo), ("pinned", Shape::YesNo)], 0)), "dock.apps: the apps pinned to the Dock, then the others that are open: id, name, icon, open, windows (how many), focused, pinned", r#"[{"id":"org.gnome.Nautilus","name":"Files","icon":"app:org.gnome.Nautilus","open":true,"windows":1,"focused":true,"pinned":true},{"id":"firefox","name":"Firefox","icon":"app:firefox","open":true,"windows":2,"focused":false,"pinned":true},{"id":"org.gnome.Calendar","name":"Calendar","icon":"app:org.gnome.Calendar","open":false,"windows":0,"focused":false,"pinned":true},{"id":"org.gnome.TextEditor","name":"Text Editor","icon":"app:org.gnome.TextEditor","open":false,"windows":0,"focused":false,"pinned":true}]"#, "Sees which apps are open."),
     action("dock.open", &[("id", Shape::Text)], "dock.open id: opens the app, or its next window if it's open. In a click", "Opens apps."),
+    value("island.activities", || list(record(&[("id", Shape::Text), ("kind", Shape::Text), ("title", Shape::Text), ("detail", Shape::Text), ("symbol", Shape::Text), ("brief", Shape::YesNo), ("time", Shape::Text), ("percent", Shape::Number), ("running", Shape::YesNo), ("picture", Shape::Image)], 4)), "island.activities: what goes on now, the most important first: id, kind (airpods, bluetooth, charging, component, do-not-disturb, event, file, level, media, notification, recording, screenshot, setup or timer), title, detail, symbol (for shape.icon), brief (it leaves by itself after a few seconds), and at times time (as 4:32), percent, running, picture. Empty with nothing going on", r#"[{"id":"timer","kind":"timer","title":"Timer","detail":"","symbol":"clock","brief":false,"time":"4:32","percent":46,"running":true},{"id":"media","kind":"media","title":"Clair de lune","detail":"Claude Debussy","symbol":"music","brief":false,"running":true}]"#, "Sees what the Island shows: what is playing, timers, recordings, notifications and the next event."),
+    action("island.press", &[("id", Shape::Text)], "island.press id: does what a press on it does in namiOS's Island: stops a recording, and opens the others. In a click", ""),
     value("keyboard.layout", words, "keyboard.layout: the keyboard layout in use, as DK. Empty when there is only one", "DK", ""),
     action("keyboard.next-layout", &[], "keyboard.next-layout: the next keyboard layout. In a click", "Changes the keyboard layout."),
     at_times("level.now", || record(&[("kind", Shape::Text), ("name", Shape::Text), ("percent", Shape::Number), ("muted", Shape::YesNo), ("symbol", Shape::Text)], 0), "level.now: what a volume or brightness key just changed: kind (volume, brightness or keyboard), name (of the output or the display), percent, muted, symbol (for shape.icon). Missing 1.5 seconds after the last press", r#"{"kind":"volume","name":"Speakers","percent":60,"muted":false,"symbol":"volume-2"}"#, ""),
@@ -643,6 +648,11 @@ pub const DESKTOP: &[Desktop] = &[
     value("switcher.apps", || list(record(&[("id", Shape::Text), ("name", Shape::Text), ("icon", Shape::Image), ("windows", Shape::Number), ("minimized", Shape::YesNo), ("selected", Shape::YesNo)], 0)), "switcher.apps: the open apps while the window switcher is shown, last used first: id, name, icon, windows (how many), minimized (all of them), selected", r#"[{"id":"org.gnome.Nautilus","name":"Files","icon":"app:org.gnome.Nautilus","windows":2,"minimized":false,"selected":true},{"id":"firefox","name":"Firefox","icon":"app:firefox","windows":1,"minimized":false,"selected":false}]"#, ""),
     action("switcher.open", &[("id", Shape::Text)], "switcher.open id: goes to that app or window, and closes the switcher. In a click", ""),
     value("switcher.windows", || list(record(&[("id", Shape::Text), ("title", Shape::Text), ("minimized", Shape::YesNo), ("selected", Shape::YesNo)], 0)), "switcher.windows: the windows of the selected app: id, title, minimized, selected", r#"[{"id":"1","title":"Documents","minimized":false,"selected":true},{"id":"2","title":"Downloads","minimized":false,"selected":false}]"#, "Reads the titles of open windows."),
+    action("timer.add", &[("minutes", Shape::Number)], "timer.add minutes: gives the timer that many more minutes. In a click", ""),
+    at_times("timer.now", || record(&[("left", Shape::Number), ("length", Shape::Number), ("time", Shape::Text), ("paused", Shape::YesNo)], 0), "timer.now: the timer that runs: left and length in seconds, time (what is left, as 4:32), paused. Missing without one", r#"{"left":272,"length":600,"time":"4:32","paused":false}"#, ""),
+    action("timer.pause", &[("on", Shape::YesNo)], "timer.pause on: stops the timer for now, or goes on with false. In a click or a switch", ""),
+    action("timer.start", &[("minutes", Shape::Number)], "timer.start minutes: starts a timer, in place of one that runs. In a click", ""),
+    action("timer.stop", &[], "timer.stop: ends the timer. In a click", ""),
     at_times("wifi.network", words, "wifi.network: the Wi-Fi network it's on. Missing without one", "Home", "Sees the name of your Wi-Fi network."),
     value("wifi.available", yes_no, "wifi.available: whether the computer has Wi-Fi", "true", ""),
     value("wifi.on", yes_no, "wifi.on: whether Wi-Fi is on", "true", ""),

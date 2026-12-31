@@ -113,7 +113,7 @@ pub fn count(n: usize, one: &str, many: &str) -> String {
     if n == 1 { format!("1 {one}") } else { format!("{n} {many}") }
 }
 
-pub const HEADINGS: &[&str] = &["Apps", "Services", "Files", "Caches", "Settings", "Updates", crate::plan::SETS_UP];
+pub const HEADINGS: &[&str] = &["Apps", "Services", "Files", "Caches", "Settings", "Updates", crate::plan::DESKTOP, crate::plan::SETS_UP];
 
 /// What a change does, by kind: a title, then its lines (`  + firefox 160.0`).
 pub fn grouped(groups: &[(&str, Vec<String>)]) -> Vec<String> {
