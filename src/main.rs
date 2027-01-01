@@ -49,6 +49,8 @@ mod dlopen;
 mod elf;
 mod errors;
 mod flake;
+mod flake_ask;
+mod flake_read;
 mod casks;
 mod appstore;
 mod formulae;
@@ -169,7 +171,6 @@ use cmd::generations::{clean_up_mine_daily, cleans_up_mine, gc_auto};
 use cmd::update::NAMI_IS_FRESH;
 use cmd::daemon::{changes_own_apps, changes_system, for_whom};
 use cmd::propose::{Waiting, proposals_command, propose_command};
-use cmd::catalog::nix_from_catalog;
 use cmd::desktop::home_command;
 use cmd::misc::secret_command;
 
@@ -179,6 +180,12 @@ fn main() {
     // `nami search | head`: a closed pipe ends nami quietly, as it does other tools.
     unsafe { libc::signal(libc::SIGPIPE, libc::SIG_DFL) };
     // Tab completion comes first, so it stays quick.
+    if std::env::args().nth(1).as_deref() == Some(flake_ask::COMMAND) {
+        std::process::exit(flake_ask::main());
+    }
+    if std::env::args().nth(1).as_deref() == Some(flake_read::COMMAND) {
+        std::process::exit(flake_read::main(&std::env::args().nth(2).unwrap_or_default()));
+    }
     if std::env::args().nth(1).as_deref() == Some("__complete") {
         // (Nothing said of a file to rename while a word is being completed.)
         oldnames::quiet();
@@ -329,8 +336,6 @@ fn run(cli: Parsed) -> Result<()> {
         migrate::computer(&root);
         migrate::person();
     }
-    // Flakes are read with Nix, taken from the catalog when the computer has none.
-    nix_from_catalog(&root, "to read a flake");
     // namiOS's commands: each run where nami's own would be.
     let mut cli = match cli {
         Parsed::NamiOs(m) => return nami_os::require()?.run(&root, &m),

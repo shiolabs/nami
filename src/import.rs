@@ -29,6 +29,8 @@ mod darwin;
 mod dconf;
 mod debian;
 mod evaluated;
+pub(crate) use evaluated::{is_file, NO_TIME, TOO_LONG};
+pub(crate) use inputs::NOT_FETCHED;
 mod generated;
 mod hive;
 mod hm;
@@ -36,14 +38,14 @@ mod inputs;
 mod mise;
 pub mod moving;
 mod nixos;
-pub mod nixtool;
+pub mod stored;
 mod packages;
 mod programs;
-mod session;
+mod tree;
 mod units;
 mod windows;
 
-pub use nixtool::set_fetch as set_nix_fetch;
+pub use stored::set_cached;
 
 /// What apt was asked for by hand here, each with its version and nami's match (crate::outside).
 pub fn apt_by_hand(root: &Path, apps: &moving::Apps) -> Vec<(String, String, moving::Match)> {
@@ -457,7 +459,7 @@ pub struct Reader {
     modules: BTreeSet<String>,
     /// The units those modules write.
     module_units: BTreeSet<String>,
-    /// Read with Nix: an unknown value says why it is, not what it's written as.
+    /// Evaluated: an unknown value says why it is, not what it's written as.
     evaluated: bool,
 }
 
@@ -2510,44 +2512,14 @@ pub struct NixPkg {
 const NIX_APPLY: &str = "d: map (p: { name = p.name or \"\"; pname = p.pname or \"\"; out = builtins.unsafeDiscardStringContext (p.outPath or \"\"); }) ((d.packages or []) ++ (d.nativeBuildInputs or []) ++ (d.buildInputs or []) ++ (d.propagatedBuildInputs or []))";
 
 /// Never required: None means "read statically".
-pub fn nix_shell_packages(flake_dir: &Path, timeout: Duration, extra: &[&str]) -> Option<Vec<NixPkg>> {
-    let nix = nixtool::get()?;
-    let deadline = Instant::now() + timeout;
-    for attr in [format!("devShells.{SYSTEM}.default"), format!("devShell.{SYSTEM}")] {
-        let mut child = session::unattended(&mut nix.command())
-            .args(["eval", "--json", "--no-write-lock-file"])
-            .args(extra)
-            .arg(format!("path:{}#{attr}", flake_dir.display()))
-            .args(["--apply", NIX_APPLY])
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .ok()?;
-        let mut stdout = child.stdout.take()?;
-        let reader = std::thread::spawn(move || {
-            let mut out = Vec::new();
-            std::io::Read::read_to_end(&mut stdout, &mut out).ok();
-            out
-        });
-        let status = loop {
-            match child.try_wait() {
-                Ok(Some(s)) => break Some(s),
-                Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(100)),
-                _ => {
-                    session::end(&mut child);
-                    break None;
-                }
-            }
-        };
-        let out = reader.join().unwrap_or_default();
-        match status {
-            Some(s) if s.success() => return serde_json::from_slice(&out).ok(),
-            Some(_) => continue,
-            None => return None,
-        }
-    }
-    None
+fn nix_shell_packages(flake_dir: &Path, timeout: Duration) -> Option<Vec<NixPkg>> {
+    let (root, dir) = evaluated::repo_of(flake_dir);
+    let until = Instant::now() + timeout;
+    let mut asking = crate::flake_ask::Asking::start(&root, &dir, SYSTEM, until).ok()?;
+    let of = |shell: &str| format!("({NIX_APPLY}) {shell}");
+    let some = [of(&format!("s.devShells.{SYSTEM}.default")), of(&format!("s.devShell.{SYSTEM}"))];
+    let got = asking.ask("outputs", &some, &Default::default(), true, until).ok()?;
+    got.into_iter().find_map(Result::ok).and_then(|v| serde_json::from_value(v).ok())
 }
 
 fn merge_nix(found: &mut Found, pkgs: &[NixPkg], catalog: Option<&Catalog>) {
@@ -3004,12 +2976,17 @@ pub fn merge(text: &str, found: &Found, tier: Tier, source_name: &str) -> Result
         Op::Set { path, .. } | Op::Add { path, .. } if path.first().is_some_and(|k| k == "packages") => 1,
         _ => 2,
     });
+    let mut unconverted = found.unconverted.clone();
     for op in &together(ops, &existing) {
-        text = config_edit::apply(&text, op).with_context(|| format!("adding {:?} to the file", op_label(op)))?;
+        match config_edit::apply(&text, op) {
+            Ok(t) => text = t,
+            // (One entry that can't be written doesn't cost the others.)
+            Err(e) => unconverted.push(Unconverted { what: op_label(op), why: format!("it couldn't be written to the file: {e:#}").replace('\n', " "), soft: false }),
+        }
     }
-    if !found.unconverted.is_empty() {
+    if !unconverted.is_empty() {
         let mut block = format!("{mark} Not converted from {source_name} (nami import):\n");
-        for (what, why) in by_reason(&found.unconverted) {
+        for (what, why) in by_reason(&unconverted) {
             block += &format!("{mark}   {}: {why}\n", what.replace('\n', " "));
         }
         if !tail.contains(block.trim_end()) {
@@ -3132,13 +3109,12 @@ pub fn plan(opts: &Options, catalog: Option<&Catalog>) -> Result<Plan> {
     }
     let dir = file.parent().unwrap_or(Path::new("/")).to_path_buf();
     let is_flake = file.file_name().is_some_and(|n| n == "flake.nix");
-    // Nix here, or fetched for this (only for a flake that needs it).
-    let nix_ok = is_flake && opts.to != Some(Tier::Project) && nixtool::get().is_some();
+    let evaluates = is_flake && opts.to != Some(Tier::Project);
     let mut reader = Reader::new(opts.to);
-    // With Nix here, Nix evaluates a flake's NixOS or home-manager
-    // configuration whatever its shape; the reader is the fallback.
-    let (mut evaluated, mut nix_error) = (None, None);
-    if nix_ok {
+    // A flake's NixOS or home-manager configuration is evaluated, whatever its shape; the reader
+    // of files as they're written is the fallback.
+    let (mut evaluated, mut why_not) = (None, None);
+    if evaluates {
         let secs = std::env::var("NAMI_IMPORT_NIX_TIMEOUT").ok().and_then(|s| s.parse().ok()).unwrap_or(900);
         match evaluated::evaluate(&dir, opts.to, opts.host.as_deref(), opts.user.as_deref(), Instant::now() + Duration::from_secs(secs)) {
             Ok(Some(e)) => evaluated = Some(e),
@@ -3147,8 +3123,8 @@ pub fn plan(opts: &Options, catalog: Option<&Catalog>) -> Result<Plan> {
                 return Err(crate::errors::coded_hint(crate::errors::Code::InvalidArgs, why, "Say which: `nami import <flake> --host <name>`"));
             }
             Err(why) => {
-                reader.found.warn(format!("Nix couldn't evaluate the flake ({why}), so it was read without Nix"));
-                nix_error = Some(why);
+                reader.found.warn(format!("the flake couldn't be evaluated ({why}), so its files were read as they're written"));
+                why_not = Some(why);
             }
         }
     }
@@ -3160,11 +3136,8 @@ pub fn plan(opts: &Options, catalog: Option<&Catalog>) -> Result<Plan> {
         None => match reader.read(kind, &file) {
             Ok(k) => k,
             Err(e) => {
-                if let Some(why) = nix_error {
-                    return Err(e.context(format!("Nix couldn't evaluate the flake either: {why}")));
-                }
-                if is_flake && !nix_ok && opts.to != Some(Tier::Project) {
-                    return Err(e.context("and nami couldn't get Nix to evaluate it (it fetches Nix through the nami daemon: is nami installed, and online?)"));
+                if let Some(why) = why_not {
+                    return Err(e.context(format!("the flake couldn't be evaluated either: {why}")));
                 }
                 return Err(e);
             }
@@ -3173,7 +3146,7 @@ pub fn plan(opts: &Options, catalog: Option<&Catalog>) -> Result<Plan> {
     let mut found = reader.found;
     if evaluated.is_none() && kind == Kind::Flake && is_flake {
         let secs = std::env::var("NAMI_IMPORT_NIX_TIMEOUT").ok().and_then(|s| s.parse().ok()).unwrap_or(30);
-        if let Some(pkgs) = nix_shell_packages(&dir, Duration::from_secs(secs), &[]) {
+        if let Some(pkgs) = nix_shell_packages(&dir, Duration::from_secs(secs)) {
             merge_nix(&mut found, &pkgs, catalog);
         }
     }
@@ -4095,26 +4068,5 @@ mod tests {
         assert!(f.env.is_empty() && f.files.is_empty() && f.aliases.is_empty() && f.settings.is_empty() && f.services.is_empty());
         assert!(f.unconverted.iter().any(|u| u.what == "env EDITOR" && u.why.contains("--to user")));
         assert!(f.unconverted.iter().any(|u| u.what == "service syncthing" && u.why.contains("--to user")));
-    }
-
-    #[test]
-    fn nix_layer_when_nix_is_here() {
-        if !nixtool::here() || std::env::var("NAMI_TEST_NIX").is_ok_and(|v| v == "0") {
-            eprintln!("skipped: no nix");
-            return;
-        }
-        let dir = fixture("devshells");
-        let Some(pkgs) = nix_shell_packages(&dir, Duration::from_secs(120), &["--override-input", "nixpkgs", "flake:nixpkgs"]) else {
-            eprintln!("skipped: nix couldn't evaluate the flake here (offline?)");
-            return;
-        };
-        let names: Vec<&str> = pkgs.iter().map(|p| p.pname.as_str()).collect();
-        for p in ["go", "gopls", "delve"] {
-            assert!(names.contains(&p), "{p} not in {names:?}");
-        }
-        let (_, mut f) = read("devshells/flake.nix", None);
-        let before = f.packages.len();
-        merge_nix(&mut f, &pkgs, None);
-        assert_eq!(f.packages.len(), before, "nothing new: the static reader had them all: {:?}", f.packages);
     }
 }

@@ -120,6 +120,24 @@ pub(crate) fn layers_command(file: Option<PathBuf>, update: bool, json: bool) ->
         println!("{}", serde_json::json!({ "file": file, "lock": lock::path_for(&file), "layers": layers }));
         return Ok(());
     }
+    // Packages of a repository are at a commit too: forgotten here, the next apply takes the newest.
+    let mut moved = Vec::new();
+    if update {
+        let at = lock::path_for(&file);
+        let mut l = lock::load(&at)?;
+        moved = l.packages.iter().filter(|(n, p)| ops::is_remote(n) && p.rev.is_some() && !crate::releases::is_release(n)).map(|(n, _)| n.clone()).collect();
+        if !moved.is_empty() {
+            l.packages.retain(|n, _| !moved.contains(n));
+            l.moving = moved.iter().filter(|n| crate::flake::imported(n).is_some()).cloned().collect();
+            lock::save(&at, &l)?;
+        }
+    }
+    for n in &moved {
+        println!("{n}  the next `nami apply` takes the newest commit");
+    }
+    if used.is_empty() && !moved.is_empty() {
+        return Ok(());
+    }
     if used.is_empty() {
         println!("{} includes no layers from repos", file.display());
         return Ok(());
@@ -821,7 +839,7 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
             let index = need_index()?;
             let b = builder_for(index);
             // (A recipe folder follows its repo's pin: `nami layers --update` moves it too.)
-            let pinned = old_lock.packages.get(name).filter(|_| !upgrade).filter(|l| crate::community::fetched(name).is_none_or(|(_, at)| l.rev.as_deref() == Some(at.as_str())));
+            let pinned = old_lock.packages.get(name).filter(|l| !crate::flake::moves(&store, name, l.rev.as_deref(), upgrade)).filter(|l| crate::community::fetched(name).is_none_or(|(_, at)| l.rev.as_deref() == Some(at.as_str())));
             // One that follows its releases builds the release this file's lock has it at.
             let followed = old_lock.followed.get(name);
             let (entry, rev, built) = match pinned {
@@ -1116,6 +1134,7 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
     let now = lock::load(&lock_path)?;
     let opened_now = if mine { crate::keep::opened_now(&now.opened, &foreign::records(&foreign::Places::here())) } else { old_lock.opened.clone() };
     let mut new_lock = lock::Lock {
+        moving: Vec::new(),
         version: 1,
         catalog: if upgrade || old_lock.catalog.is_none() { lock::catalog(&store.var_dir()) } else { old_lock.catalog.clone() },
         packages: locked_now,

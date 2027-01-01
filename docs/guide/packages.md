@@ -401,6 +401,45 @@ In this example, zlib is missing from `requires`.
 
 Package files can be stored in your [config repo](config-repos.md) under `packages/`, in a project next to its project.nami, or in a public repository that [shares them](projects.md#provide-packages). `nami upgrade` rebuilds them. To build once and install on several computers, see [Share builds](share-builds.md).
 
+## Packages from a flake
+
+nami installs packages that a repository defines in its `flake.nix`. They are imported by the repository's address and the package's name in the flake:
+
+```hcl
+from github.com/numtide/llm-agents.nix import orca
+
+user ada {
+  packages {
+    orca
+  }
+}
+```
+
+nami looks for the package in this order: a package file at `packages/orca/` in the repository, a package its `project.nami` provides, then `orca` in its `flake.nix`. `nami.lock` records the result, and it stays the same until the package is removed.
+
+nami evaluates the flake itself, with [jdix](https://github.com/jdx/jdix). Nix is not needed and not downloaded.
+
+On the command line, the package is `github:owner/repo#name`. `nami install` writes the import:
+
+```sh
+nami install github:numtide/llm-agents.nix#orca            # for you
+nami install --system github:numtide/llm-agents.nix#orca   # for all users
+```
+
+A package at a branch or tag has no import. Its address goes in `packages`: `github:owner/repo@v2#name`.
+
+nami shows the repository and its commit, and asks before it builds. `nami.lock` records the commit. Later commits:
+
+- `nami upgrade` shows a newer commit and asks before it moves the package. Without a terminal, as in the daily update, the package stays at its commit and nami prints the command that moves it.
+- On namiOS, `nami layers --update` moves the packages in `system.nami` to the newest commits at the next `nami apply`.
+
+Limits:
+
+- **Evaluation:** runs as a separate user without access to your files, with at most 6 GB of memory. A flake that builds packages during evaluation (import from derivation) is refused.
+- **Inputs:** `flake.lock` must pin every input. Git repositories are downloaded from GitHub, GitLab.com, Codeberg and SourceHut. One with submodules is refused.
+- **Binary caches:** nami uses the caches this computer trusts. A cache in the flake's `nixConfig` is ignored, so its packages can be compiled locally.
+- **Disk space:** a flake has its own version of nixpkgs. Its packages often need a second set of libraries, and the build tools stay in the store until `nami gc`.
+
 ## Install a community package
 
 Community packages are package files that people publish on GitHub. They are one source beside nixpkgs (the catalog), Flathub, [Homebrew's formulae and casks](install.md#homebrew-on-linux), [the AUR](aur.md) and [language registries](language-tools.md). They are tested automatically but not reviewed by nami. `nami search` lists packages from all sources, each with its source and any effects beyond installing the program: `service`, `system files`, `shell init`, `builds`.

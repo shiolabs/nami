@@ -63,6 +63,15 @@ pub enum Request {
     /// The plain files (patches, scripts) a catalog package's build definition uses that no
     /// cache has, for a build that `extends` it: named by the package, as above.
     CatalogSources { attr: String },
+    /// A package of a repository's flake, by its address, commit and name: the daemon downloads and
+    /// reads the flake itself (as an account of its own), so nobody can name a path that isn't
+    /// that build's.
+    BuildFlake {
+        repo: String,
+        rev: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+    },
     /// For an admin; `stdin` carries `--password-stdin`'s passwords.
     Run {
         args: Vec<String>,
@@ -191,6 +200,7 @@ fn doing(request: &Request) -> String {
         Request::AddCask { name, .. } => format!("keeping {} from Homebrew's casks", name.trim_start_matches("cask-")),
         Request::Build { job, check } => format!("{} {}", if *check { "checking" } else { "building" }, job.name),
         Request::BuildCatalog { attr } => format!("building {attr}"),
+        Request::BuildFlake { repo, .. } => format!("building github:{repo}'s flake"),
         Request::CatalogSources { attr } => format!("adding what {attr} is built from"),
         Request::Replace { .. } => "putting a library in what uses it".into(),
         Request::RefreshIndex => "updating the catalog".into(),
@@ -278,6 +288,13 @@ fn handle(store: &Store, turns: &Turns, conn: UnixStream) -> Result<()> {
                 Builder::new(store, &index).build_catalog(&attr)?;
                 Ok(Value::Null)
             }
+            Request::BuildFlake { repo, rev, name } => {
+                flake_args_ok(&repo, &rev, name.as_deref())?;
+                let index = Index::load(store)?;
+                let (dir, sha, label) = crate::project::fetch_github(store, &format!("{repo}@{rev}"))?;
+                ensure!(dir.join("flake.nix").is_file(), "github:{label} has no flake.nix");
+                Ok(serde_json::to_value(crate::flake::build(&Builder::new(store, &index), name.as_deref(), &label, &sha)?)?)
+            }
             Request::CatalogSources { attr } => {
                 let index = Index::load(store)?;
                 Builder::new(store, &index).add_definition_sources(&attr)?;
@@ -348,6 +365,16 @@ fn config_args_ok(args: &[String]) -> Result<()> {
 
 /// As root, `nami new` may only copy one of nami's packages into the
 /// computer's folder, for a Settings add-on.
+/// `owner/repo[/dir]`, a whole commit, and a package's name: what goes into the address Nix is
+/// given, so nothing in it can say anything else.
+fn flake_args_ok(repo: &str, rev: &str, name: Option<&str>) -> Result<()> {
+    let plain = |s: &str| !s.is_empty() && !s.starts_with(['.', '-']) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.+".contains(&b));
+    ensure!(repo.split('/').count() >= 2 && repo.split('/').all(plain), "bad repository {repo:?}");
+    ensure!(rev.len() == 40 && rev.bytes().all(|b| b.is_ascii_hexdigit()), "bad commit {rev:?}");
+    ensure!(name.is_none_or(plain), "bad package name {:?}", name.unwrap_or_default());
+    Ok(())
+}
+
 fn new_args_ok(args: &[String]) -> Result<()> {
     const NO: &str = "nami new copies one of nami's packages into the computer's folder this way, nothing else";
     ensure!(args.len() == 4 && args[2] == "--from", "{NO}");
@@ -785,6 +812,10 @@ pub mod client {
         request(socket, &Request::BuildCatalog { attr: attr.into() }, None).map(|_| ())
     }
 
+    pub fn build_flake(socket: &Path, repo: &str, rev: &str, name: Option<&str>) -> Result<crate::flake::Built> {
+        Ok(serde_json::from_value(request(socket, &Request::BuildFlake { repo: repo.into(), rev: rev.into(), name: name.map(String::from) }, None)?)?)
+    }
+
     pub fn catalog_sources(socket: &Path, attr: &str) -> Result<()> {
         request(socket, &Request::CatalogSources { attr: attr.into() }, None).map(|_| ())
     }
@@ -999,6 +1030,16 @@ mod tests {
         assert_eq!(pin(&format!("system-use --from {}", s(&copy)), &dir).unwrap()[0], "system-use");
         assert!(asks_password(&args(&format!("system-use --from {}", s(&copy)))).is_some());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_flake_is_named_by_its_repository_commit_and_package() {
+        let rev = "1".repeat(40);
+        assert!(super::flake_args_ok("numtide/llm-agents.nix", &rev, Some("orca")).is_ok());
+        assert!(super::flake_args_ok("ada/tools/nix", &rev, None).is_ok());
+        for (repo, rev, name) in [("ada", rev.as_str(), None), ("ada/../root", &rev, None), ("ada/tools?dir=x", &rev, None), ("ada/tools", "main", None), ("ada/tools", &rev, Some("x\"; y")), ("ada/tools", &rev, Some("a#b")), ("/ada/tools", &rev, None)] {
+            assert!(super::flake_args_ok(repo, rev, name).is_err(), "{repo} {rev} {name:?}");
+        }
     }
 
     #[test]

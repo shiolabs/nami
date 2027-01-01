@@ -264,8 +264,8 @@ pub(crate) enum Command {
     ///
     /// Turn a Nix setup into nami files (a flake's dev shell into the project's project.nami, home-manager into your user.nami, a NixOS or nix-darwin configuration into system.nami), a project's mise.toml or .tool-versions into its project.nami, or an old computer into a config repo (`nami import /` on Ubuntu or Debian, or Windows' disk)
     ///
-    /// A flake's configuration is evaluated with Nix (nami fetches one if
-    /// there's none here); a file by itself is read without. Nothing in a mise.toml is run. Merges into the target, keeping what's there; what has
+    /// nami evaluates a flake's configuration itself, without Nix; a file by itself is read as
+    /// it's written. Nothing in a mise.toml is run. Merges into the target, keeping what's there; what has
     /// no nami equivalent is listed, and noted at the end of the file.
     /// Applies nothing: run `nami apply` (or `nami shell`) next.
     ///

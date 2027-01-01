@@ -44,7 +44,7 @@ Without a version, nami installs the newest release that is not a prerelease. A 
 |---|---|
 | `github:sharkdp/bat` | The program in the newest release. |
 | `github:ada/nami-packages/packages/syncthing` | A [community package](packages.md#install-a-community-package). In a file: `from github.com/ada/nami-packages import syncthing`. |
-| `github:acme/tools#greet` | A [package that a project provides](projects.md#provide-packages), or one in its `flake.nix`. |
+| `github:acme/tools#greet` | A [package that a project provides](projects.md#provide-packages), or one in its [`flake.nix`](packages.md#packages-from-a-flake). In a file: `from github.com/acme/tools import greet`. |
 
 If one form is used in place of another, the error shows the other form.
 

@@ -661,6 +661,12 @@ pub(crate) fn install(store: &Store, profiles: &Profiles, packages: Vec<String>)
                 lang_approved.push((a.to_string(), v.unwrap_or_default().to_string()));
                 a.to_string()
             }
+            // A flake's package said yes to at a commit: built at that commit, which nami.lock keeps.
+            _ if crate::flake::split_approved(&p).1.is_some() => {
+                let (a, c) = crate::flake::split_approved(&p);
+                crate::flake::approve(a, c.unwrap_or_default());
+                a.to_string()
+            }
             // A tap's formula said yes to at a commit: poured at that commit, which nami.lock keeps.
             _ if crate::formulae::split_approved(&p).1.is_some() => {
                 let (a, c) = crate::formulae::split_approved(&p);
@@ -682,6 +688,7 @@ pub(crate) fn install(store: &Store, profiles: &Profiles, packages: Vec<String>)
     // As written into the file (`nixpkgs:ripgrep` stays so), and as nami goes on with it.
     let written = packages;
     let packages: Vec<String> = written.iter().map(|p| index::strip_nixpkgs(p).to_string()).collect();
+    packages.iter().filter(|p| crate::flake::may_be(p)).for_each(|p| crate::flake::give(p));
     for p in packages.iter().filter(|p| crate::releases::is_release(p)) {
         if let Some((message, hint)) = crate::releases::problem(p) {
             return Err(errors::coded_hint(errors::Code::InvalidFile, format!("{message}; nothing was changed"), hint));
@@ -769,6 +776,13 @@ pub(crate) fn install(store: &Store, profiles: &Profiles, packages: Vec<String>)
             }
             if let Some(d) = new.iter().find(|d| d.severity == config::Severity::Error && d.message.contains("Homebrew's casks have only")) {
                 return Err(errors::coded_hint(errors::Code::NotFound, format!("{}; nothing was changed", d.message), d.hint.clone().unwrap_or_else(|| "`nami info cask:<token>` says its newest version.".into())));
+            }
+        }
+        // A flake's, given with `--yes` and no commit: refused the same way.
+        for p in packages.iter().filter(|p| crate::flake::may_be(p) && crate::flake::approved(p).is_none() && !crate::flake::is_listed(&names, p)) {
+            if let Some(a) = crate::flake::asked(store, p)? {
+                eprint!("{}", a.said);
+                return Err(crate::flake::refusal(p, &a, true));
             }
         }
         // `--yes aur:x` without the commit it was shown at (one the daemon was handed too):
@@ -1020,7 +1034,7 @@ pub(crate) fn asks_first(p: &str) -> bool {
     if index::MAC && api_cask_asks(p) {
         return true;
     }
-    if crate::aur::is_aur(p) {
+    if crate::aur::is_aur(p) || (crate::flake::may_be(p) && crate::flake::split_approved(p).1.is_none()) {
         return true;
     }
     // Where the registry's code may run as it's built: a crate's build scripts, a gem's
@@ -1463,6 +1477,24 @@ pub(crate) fn confirm_packages(root: &std::path::Path, packages: &[String], syst
         }
         if crate::langs::is_lang(given) {
             out.push(confirm_lang(root, given, &listed, &lock, &file, system, terminal)?);
+            continue;
+        }
+        if crate::flake::may_be(given) {
+            let asked = if crate::flake::is_listed(&listed, given) || crate::flake::split_approved(given).1.is_some() { None } else { crate::flake::asked(&store, given)? };
+            let Some(a) = asked else {
+                out.push(given.clone());
+                continue;
+            };
+            eprint!("{}", a.said);
+            if !terminal {
+                return Err(crate::flake::refusal(given, &a, false));
+            }
+            eprint!("Install {given}? [y/N] ");
+            std::io::stderr().flush()?;
+            let mut answer = String::new();
+            std::io::stdin().read_line(&mut answer)?;
+            anyhow::ensure!(matches!(answer.trim().to_lowercase().as_str(), "y" | "yes"), "not installed; nothing was changed");
+            out.push(format!("{given}#approved={}", a.commit));
             continue;
         }
         let (p, carried) = community::split_approved(given);

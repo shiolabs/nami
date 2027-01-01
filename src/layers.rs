@@ -457,6 +457,8 @@ pub struct Session {
     /// The pins as nami.lock had them: a repo moves from there for each of its packages, not
     /// only for the first one read.
     was: BTreeMap<String, Pin>,
+    /// The packages nami.lock has: an import is the kind of package it has there.
+    built: BTreeSet<String>,
     changed: bool,
     /// The files fetched in this reading: nothing of them was set up here before.
     new: BTreeSet<PathBuf>,
@@ -467,7 +469,7 @@ pub struct Session {
 
 impl Session {
     pub fn new(base: &Path) -> Session {
-        Session { lock: Some(crate::lock::path_for(&base.join("x"))), project: false, pins: None, was: BTreeMap::new(), changed: false, new: BTreeSet::new(), used: Vec::new(), elsewhere: BTreeSet::new() }
+        Session { lock: Some(crate::lock::path_for(&base.join("x"))), project: false, pins: None, was: BTreeMap::new(), built: BTreeSet::new(), changed: false, new: BTreeSet::new(), used: Vec::new(), elsewhere: BTreeSet::new() }
     }
 
     pub fn project(base: &Path) -> Session {
@@ -477,7 +479,9 @@ impl Session {
     fn pins(&mut self) -> Result<&mut BTreeMap<String, Pin>> {
         if self.pins.is_none() {
             let lock = self.lock.as_ref().map(|l| crate::lock::load(l)).transpose()?;
-            self.was = lock.map(|l| l.layers).unwrap_or_default();
+            let lock = lock.unwrap_or_default();
+            self.built = lock.packages.into_keys().chain(lock.moving).collect();
+            self.was = lock.layers;
             self.pins = Some(self.was.clone());
         }
         Ok(self.pins.as_mut().unwrap())
@@ -493,6 +497,43 @@ impl Session {
     /// the repo's files at the pinned commit, and the folder's package.nami in them.
     pub fn fetch_recipe(&mut self, inc: &str) -> Result<(PathBuf, PathBuf)> {
         self.fetch_what(inc, true)
+    }
+
+    /// What `inc`, an import from a repository, is when it's no package folder there: the entry
+    /// of what its project.nami provides or its flake has. It stays what nami.lock has it as.
+    pub fn not_a_folder(&mut self, inc: &str) -> Result<Option<String>> {
+        let Some(entry) = crate::flake::of_import(inc).filter(|_| self.lock.is_some()) else { return Ok(None) };
+        self.pins()?;
+        if crate::flake::given(&entry) || self.built.contains(&entry) {
+            return Ok(Some(entry));
+        }
+        let src = parse(inc)?;
+        let folder = |root: PathBuf| crate::oldnames::find_in(&root.join(&src.layer), crate::build::RECIPE_FILE).is_file();
+        // (One pinned is the folder it was read from.)
+        let pin = self.pins()?.get(&src.key).filter(|p| p.url == src.url).cloned();
+        if mode() != Mode::Update && pin.as_ref().and_then(|p| files_here(&src, &p.rev)).is_some_and(folder) {
+            return Ok(None);
+        }
+        if !matches!(mode(), Mode::Update | Mode::Pin) {
+            return Ok(None);
+        }
+        let rev = look_up(&src)?;
+        // (One the community list blocks is refused before it's fetched, by [`Session::fetch_recipe`].)
+        if crate::blocked::why(&src.url, &src.layer, &rev, false).is_some() {
+            return Ok(None);
+        }
+        let new = files_here(&src, &rev).is_none();
+        let root = files_at(&src, &rev)?;
+        if new {
+            self.new.insert(root.clone());
+        }
+        let name = src.layer.rsplit('/').next().unwrap_or_default();
+        if folder(root.clone()) || !crate::flake::has(&root, name)? {
+            return Ok(None);
+        }
+        let before = self.was.get(&src.key).filter(|p| p.url == src.url).and_then(|p| files_here(&src, &p.rev)).is_some_and(folder);
+        ensure!(!before, "{} no longer has {}/{}; its flake or project.nami may have the package: nami install {entry} shows it", src.key, src.layer, crate::build::RECIPE_FILE);
+        Ok(Some(entry))
     }
 
     fn fetch_what(&mut self, inc: &str, recipe: bool) -> Result<(PathBuf, PathBuf)> {
@@ -531,7 +572,7 @@ impl Session {
         };
         // One the community list blocks isn't fetched; what this computer has already is said.
         let quiet = mode() == Mode::Offline;
-        let new = files_here(&src, &rev).is_none();
+        let new = files_here(&src, &rev).is_none_or(|r| self.new.contains(&r));
         if let Some(why) = crate::blocked::why(&src.url, &src.layer, &rev, quiet) {
             let address = address_in(&src.url, &src.layer);
             if new {
@@ -702,6 +743,57 @@ mod tests {
         move_pin(&lock, pkg, &b.to_uppercase()).unwrap();
         assert_eq!(pinned_rev(&lock, "github:ada/p/packages/y").as_deref(), Some(b.as_str()));
         assert!(move_pin(&lock, pkg, "main").is_err());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// `from github.com/o/r import x` is the repository's package folder, else its flake's, and
+    /// stays what nami.lock has it as.
+    #[test]
+    fn an_import_is_a_folder_else_the_flakes() {
+        let d = std::env::temp_dir().join(format!("nami-layers-kind-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (x, y) = ("github:eve/kinds/packages/x", "github:eve/kinds/packages/y");
+        let src = parse(x).unwrap();
+        let rev = "a".repeat(40);
+        let root = d.join("layers").join(dir_name(&src.url, &rev));
+        std::fs::create_dir_all(root.join("packages/x")).unwrap();
+        std::fs::write(root.join("packages/x/package.nami"), "package x {\n\textends jq\n}\n").unwrap();
+        FILES_IN.with(|f| *f.borrow_mut() = Some(d.join("layers")));
+        run().looked_up.lock().unwrap().get_or_insert_with(HashMap::new).insert(src.key.clone(), rev.clone());
+        let kind = |inc: &str| Session::new(&d).not_a_folder(inc);
+        assert_eq!(kind(y).unwrap(), None, "neither: the folder that isn't there is what's said");
+        std::fs::write(root.join("flake.nix"), "{}").unwrap();
+        assert_eq!(kind(x).unwrap(), None);
+        assert_eq!(kind(y).unwrap().as_deref(), Some("github:eve/kinds#y"));
+        // Locked already as the flake's: nothing is looked up, and it stays so.
+        let mut lock = crate::lock::Lock::default();
+        lock.packages.insert("github:eve/kinds#x".into(), crate::lock::Locked { name: "x".into(), paths: Vec::new(), rev: Some(rev.clone()), inputs: Vec::new() });
+        crate::lock::save(&crate::lock::path_for(&d.join("x")), &lock).unwrap();
+        set_mode(Mode::Offline);
+        assert_eq!(kind(x).unwrap().as_deref(), Some("github:eve/kinds#x"));
+        assert_eq!(kind(y).unwrap(), None);
+        // (`nami layers --update` takes it out of the lock for the next apply, not what it is.)
+        lock.moving = lock.packages.keys().cloned().collect();
+        lock.packages.clear();
+        crate::lock::save(&crate::lock::path_for(&d.join("x")), &lock).unwrap();
+        assert_eq!(kind(x).unwrap().as_deref(), Some("github:eve/kinds#x"));
+        lock.moving.clear();
+        set_mode(Mode::Pin);
+        // A folder the repository has no more isn't swapped for the flake's package.
+        let new = "b".repeat(40);
+        let moved = d.join("layers").join(dir_name(&src.url, &new));
+        std::fs::create_dir_all(&moved).unwrap();
+        std::fs::write(moved.join("flake.nix"), "{}").unwrap();
+        lock.packages.clear();
+        lock.layers.insert(src.key.clone(), Pin { url: src.url.clone(), git_ref: None, rev });
+        crate::lock::save(&crate::lock::path_for(&d.join("x")), &lock).unwrap();
+        set_mode(Mode::Update);
+        // (A new mode forgets what was looked up.)
+        run().looked_up.lock().unwrap().get_or_insert_with(HashMap::new).insert(src.key.clone(), new);
+        let e = kind(x).unwrap_err().to_string();
+        assert!(e.contains("no longer has packages/x") && e.contains("nami install github:eve/kinds#x"), "{e}");
+        set_mode(Mode::Pin);
+        FILES_IN.with(|f| *f.borrow_mut() = None);
         std::fs::remove_dir_all(&d).unwrap();
     }
 

@@ -415,16 +415,17 @@ nami install github:acme/tools#greet
 
 ```diff
   from nixpkgs import firefox
++ from github.com/acme/tools import greet
 
   user ada {
     packages {
       firefox
-+     github:acme/tools#greet
++     greet
     }
   }
 ```
 
-Any nami file can list the package in this form. A repository with a `flake.nix` and no package file also works: an administrator can install its package for all users with `nami install github:numtide/treefmt#default`. `github:owner/repo` without a name is the repository's [releases](releases.md).
+Any nami file can import the package this way. A repository with a `flake.nix` and no package file also works: [Packages from a flake](packages.md#packages-from-a-flake). `github:owner/repo` without a name is the repository's [releases](releases.md).
 
 ## Shared sets
 

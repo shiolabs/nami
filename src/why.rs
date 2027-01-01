@@ -66,6 +66,10 @@ fn names_it(entry: &str, what: &str) -> bool {
     if e == w {
         return true;
     }
+    // One of a repository's, by its import's address, the flake's, or its name alone.
+    if crate::flake::imported(e).as_deref() == Some(w) || crate::flake::imported(w).as_deref() == Some(e) || crate::flake::name_in_repo(e) == Some(w) {
+        return true;
+    }
     // A package folder by its folder's name; `ghostty` for `cask:ghostty`.
     let folder = e.starts_with("./") || e.starts_with("../") || e.starts_with('/') || e.starts_with('~');
     if folder {
