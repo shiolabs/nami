@@ -114,6 +114,30 @@ fn is_repo(source: &str, name: &str) -> bool {
         }
 }
 
+/// `github:o/r#x` as a file's import has it, `from github.com/o/r import x`: the package's place
+/// in its repository. None for one at a branch or in a folder, which a file has by its address.
+#[allow(dead_code)] // (Each program uses a part.)
+pub fn imported(entry: &str) -> Option<String> {
+    let (repo, name) = entry.strip_prefix("github:")?.split_once('#')?;
+    let fine = is_repo("github", repo) && is_repo("github", &format!("x/{name}")) && !name.ends_with(".nami");
+    fine.then(|| format!("github:{repo}/packages/{name}"))
+}
+
+/// What `from github.com/o/r import x` is when the repository has no package folder of that
+/// name: what its project.nami provides, or its flake has.
+#[allow(dead_code)] // (Each program uses a part.)
+pub fn of_import(address: &str) -> Option<String> {
+    let (repo, name) = address.strip_prefix("github:")?.split_once("/packages/")?;
+    Some(format!("github:{repo}#{name}")).filter(|e| imported(e).as_deref() == Some(address))
+}
+
+/// x of `github:o/r#x` and of `github:o/r/packages/x`.
+#[allow(dead_code)] // (Each program uses a part.)
+pub fn name_in_repo(entry: &str) -> Option<&str> {
+    let rest = entry.strip_prefix("github:")?;
+    rest.split_once('#').or_else(|| rest.rsplit_once("/packages/").filter(|(_, n)| !n.contains('/'))).map(|(_, n)| n)
+}
+
 /// The name an import has in the file without `as`: a repository's own, `sharkdp/bat` being
 /// bat; any other source's name as it is.
 fn own_name<'a>(source: &str, name: &'a str) -> &'a str {

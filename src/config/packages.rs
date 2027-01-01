@@ -380,9 +380,13 @@ pub fn same_package(have: &str, name: &str, base: &Path) -> bool {
 pub fn remove_package_in(text: &str, name: &str, base: &Path) -> Vec<crate::config_edit::Op> {
     let name = crate::index::strip_nixpkgs(name);
     let plain = version_said(text, name).0;
-    listed_at(text)
+    let listed = listed_at(text);
+    let by_name = |have: &str| version_said(text, have).0 == plain || same_package(have, name, base);
+    // (orca alone is a repository's orca where no other package has the name.)
+    let any = listed.iter().any(|(have, _, _)| by_name(have));
+    listed
         .into_iter()
-        .filter(|(have, _, _)| version_said(text, have).0 == plain || same_package(have, name, base))
+        .filter(|(have, _, _)| if any { by_name(have) } else { crate::flake::name_in_repo(have) == Some(name) })
         .map(|(_, written, path)| crate::config_edit::Op::Remove { path, value: written })
         .collect()
 }

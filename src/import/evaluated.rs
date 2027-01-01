@@ -1300,7 +1300,11 @@ mod tests {
         assert_eq!((e.name.as_str(), e.home_dir.as_deref()), ("ada@laptop", Some("/home/ada")));
         let why = |r: Result<Option<Evaluated>, String>| r.err().unwrap();
         assert!(why(read(Tier::System, None, None)).starts_with(WHICH));
-        assert!(why(read(Tier::System, Some("attic"), None)).ends_with("attic: it has laptop, server, tower, mini, ada@laptop"));
+        // (A Mac says its own kind first.)
+        let missing = why(read(Tier::System, Some("attic"), None));
+        let mut names: Vec<&str> = missing.split_once("attic: it has ").unwrap().1.split(", ").collect();
+        names.sort();
+        assert_eq!(names, ["ada@laptop", "laptop", "mini", "server", "tower"]);
         assert_eq!(read(Tier::System, Some("tower"), None).unwrap().unwrap().config.unwrap()["time"]["timeZone"], "UTC");
         std::fs::remove_dir_all(&copy).unwrap();
     }

@@ -40,20 +40,7 @@ pub fn split_approved(p: &str) -> (&str, Option<&str>) {
     }
 }
 
-/// `github:o/r#x` as a file's import has it, `from github.com/o/r import x`: the package's place
-/// in its repository. None for one at a branch or in a folder, which a file has by its address.
-pub fn imported(entry: &str) -> Option<String> {
-    let (repo, name) = entry.strip_prefix("github:")?.split_once('#')?;
-    let fine = repo.split('/').count() == 2 && !repo.contains('@') && !name.is_empty() && !name.contains(['/', '@', '#']);
-    Some(format!("github:{repo}/{}/{name}", crate::config::PACKAGES_DIR)).filter(|a| fine && crate::community::is_recipe_address(a))
-}
-
-/// What `from github.com/o/r import x` is when the repository has no package folder of that
-/// name: what its project.nami provides, or its flake has.
-pub fn of_import(address: &str) -> Option<String> {
-    let (repo, name) = address.strip_prefix("github:")?.split_once(&format!("/{}/", crate::config::PACKAGES_DIR))?;
-    Some(format!("github:{repo}#{name}")).filter(|e| imported(e).as_deref() == Some(address))
-}
+pub use crate::lang::{imported, name_in_repo, of_import};
 
 /// Whether `names`, as a file has them, have `entry`.
 pub fn is_listed(names: &[String], entry: &str) -> bool {
@@ -296,8 +283,18 @@ mod tests {
         for folder in ["github:ada/tools/examples/packages/x", "github:ada/tools/packages/x@v2", "github:ada/os/gaming.nami"] {
             assert_eq!(of_import(folder), None, "{folder}");
         }
+        assert_eq!([name_in_repo("github:ada/tools#greet"), name_in_repo("github:ada/tools/packages/greet"), name_in_repo("github:sharkdp/bat")], [Some("greet"), Some("greet"), None]);
         let has = ["github:ada/tools/packages/greet".to_string()];
         assert!(is_listed(&has, "github:ada/tools#greet") && !is_listed(&has, "github:ada/tools#hi"));
+    }
+
+    #[test]
+    fn its_name_alone_removes_it() {
+        let text = |more: &str| format!("from nixpkgs import git\nfrom github.com/ada/tools import orca\n\nuser ada {{\n\tpackages {{\n\t\tgit\n\t\torca{more}\n\t}}\n}}\n");
+        let removed = |t: &str, n: &str| crate::config::remove_package_in(t, n, Path::new("/nowhere")).len();
+        assert_eq!([removed(&text(""), "orca"), removed(&text(""), "github:ada/tools#orca"), removed(&text(""), "orc")], [1, 1, 0]);
+        // Another package has the name: that one alone.
+        assert_eq!(removed(&text("\n\t\tnpm:orca"), "npm:orca"), 1);
     }
 
     #[test]

@@ -518,10 +518,15 @@ impl Session {
             return Ok(None);
         }
         let rev = look_up(&src)?;
-        if crate::blocked::why(&src.url, &src.layer, &rev, true).is_some() {
+        // (One the community list blocks is refused before it's fetched, by [`Session::fetch_recipe`].)
+        if crate::blocked::why(&src.url, &src.layer, &rev, false).is_some() {
             return Ok(None);
         }
+        let new = files_here(&src, &rev).is_none();
         let root = files_at(&src, &rev)?;
+        if new {
+            self.new.insert(root.clone());
+        }
         let name = src.layer.rsplit('/').next().unwrap_or_default();
         if folder(root.clone()) || !crate::flake::has(&root, name)? {
             return Ok(None);
@@ -567,7 +572,7 @@ impl Session {
         };
         // One the community list blocks isn't fetched; what this computer has already is said.
         let quiet = mode() == Mode::Offline;
-        let new = files_here(&src, &rev).is_none();
+        let new = files_here(&src, &rev).is_none_or(|r| self.new.contains(&r));
         if let Some(why) = crate::blocked::why(&src.url, &src.layer, &rev, quiet) {
             let address = address_in(&src.url, &src.layer);
             if new {

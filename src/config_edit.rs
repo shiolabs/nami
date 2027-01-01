@@ -106,7 +106,7 @@ fn names_as_read(text: &str, op: Op) -> Op {
     let had: Vec<String> = crate::lang::read::<Value>(text).ok().and_then(|v| Some(v.get("packages")?.as_sequence()?.iter().filter_map(|p| p.as_str().or_else(|| p.as_mapping()?.keys().next()?.as_str()).map(String::from)).collect())).unwrap_or_default();
     // (A package of a repository's, `github:ada/tools#lint`, goes in by its import, unless the
     // file has it that way already.)
-    let name = |n: &str| match crate::flake::imported(n).filter(|_| !had.iter().any(|h| h == n)) {
+    let name = |n: &str| match crate::lang::imported(n).filter(|_| !had.iter().any(|h| h == n)) {
         Some(import) => import,
         None => crate::lang::named_in(text, n),
     };
