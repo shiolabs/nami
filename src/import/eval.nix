@@ -11,7 +11,7 @@
 # flake: the flake itself (call.nix), or a locked reference to one. want: "user" (a home
 # configuration, else a computer's home-manager user and user units) or "system" (a NixOS or
 # nix-darwin configuration). name: which configuration; else the one named after user or host.
-{ flake, want, system, name ? "", user ? "", host ? "" }:
+{ flake, want, system, name ? "", user ? "", host ? "", refer ? false }:
 let
   f = if builtins.isString flake then builtins.getFlake flake else flake;
   # nixpkgs' lib: the configuration's own (a NixOS one has it, a home one
@@ -235,7 +235,7 @@ let
   # As text, with the derivations it refers to: what a file only Nix has says is read from those.
   get = which: path:
     let json = builtins.toJSON (value' which path); in
-    { json = builtins.unsafeDiscardStringContext json; drvs = drvs json; };
+    if refer then json else { json = builtins.unsafeDiscardStringContext json; drvs = drvs json; };
   # Fails as the value at `path` does, for its error: one `data` caught has only that it did.
   cause = which: path:
     let
@@ -266,6 +266,7 @@ let
       text = if x.text or null != null then x.text else null;
     in
     if !(x.enable or true) then null
+    else if refer then (if text == null then from else text)
     else {
       target = if lib.hasPrefix at t then lib.removePrefix at t else t;
       source = builtins.unsafeDiscardStringContext from;
@@ -335,7 +336,7 @@ let
     in
     if service ? enable && lib.isOption service.enable && !service.enable.value then { off = true; } else {
       made = data 0 whole;
-      drvs = drvs (builtins.toJSON { inherit units sockets etc; inherit (whole) udevRules polkitRules; });
+      drvs = (if refer then s: s else drvs) (builtins.toJSON { inherit units sockets etc; inherit (whole) udevRules polkitRules; });
       also = builtins.filter (p: own (lib.splitString "." p) != [ ]) [
         "systemd.paths" "systemd.targets" "systemd.packages" "security.wrappers" "security.pam.services"
         "services.dbus.packages" "services.udev.packages" "networking.nftables.tables" "system.activationScripts"

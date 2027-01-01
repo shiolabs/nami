@@ -372,7 +372,8 @@ fn package_folder(entry: &str, base: &Path) -> Option<PathBuf> {
 /// path or name (`nami install nami-gui` where `./packages/nami-gui` is listed).
 pub fn same_package(have: &str, name: &str, base: &Path) -> bool {
     let (have, name) = (crate::index::strip_nixpkgs(have), crate::index::strip_nixpkgs(name));
-    have == name || package_folder(have, base).is_some_and(|f| package_folder(name, base).is_some_and(|g| f == g))
+    let either = |a: &str, b: &str| crate::flake::imported(a).as_deref() == Some(b);
+    have == name || either(have, name) || either(name, have) || package_folder(have, base).is_some_and(|f| package_folder(name, base).is_some_and(|g| f == g))
 }
 
 /// [`remove_package`] by name or path: `nami remove nami-gui` takes out `./packages/nami-gui`.

@@ -10,25 +10,10 @@ use crate::profile::Profiles;
 use crate::store::Store;
 use crate::{catalog, daemon, import, index, push, recipe, store, style, tell};
 
-/// Without Nix on this computer, Nix comes from the catalog when it's needed.
-pub(crate) fn nix_from_catalog(root: &std::path::Path, why: &'static str) {
-    let r = root.to_path_buf();
-    import::set_nix_fetch(move || {
-        let get = || -> Result<(PathBuf, Option<PathBuf>)> {
-            let store = Store::open(&r)?;
-            let index = Index::load(&store)?;
-            let out = index.get("nix")?.outputs.get("out").cloned().flatten().context("the catalog's nix has no output")?;
-            // A computer without certificates, like a bare container: the catalog's, for Nix's downloads.
-            let certs = if crate::runtime::ca_bundle().is_none() { index.get("cacert")?.outputs.get("out").cloned().flatten() } else { None };
-            let want: Vec<_> = std::iter::once(out.clone()).chain(certs.clone()).filter(|p| !store.is_valid(store::base_name(p))).collect();
-            if !want.is_empty() {
-                crate::say!("this computer has no Nix: fetching it {why} (once)");
-                store.realise(&want)?;
-            }
-            Ok((store.phys(&out).join("bin/nix"), certs.map(|c| store.phys(&c).join("etc/ssl/certs/ca-bundle.crt"))))
-        };
-        get().map_err(|e| format!("{e:#}"))
-    });
+/// `nami import` asks whether a binary cache has a store path: then it's a package's.
+pub(crate) fn caches_for_import(root: &std::path::Path) {
+    let (store, at) = (std::sync::OnceLock::new(), root.to_path_buf());
+    import::set_cached(move |base| store.get_or_init(|| Store::open_direct_readonly(&at).ok()).as_ref().is_some_and(|s| s.in_a_cache(base).unwrap_or(false)));
 }
 
 pub(crate) fn refresh(store: &Store) -> Result<()> {

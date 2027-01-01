@@ -191,6 +191,7 @@ pub(crate) fn gc_dry_run(root: &std::path::Path, old: bool, keep: Option<usize>,
     let mut steps = profiles.pick(&policy)?;
     let systems = if profiles.is_system() && crate::nami_os::here() { crate::nami_os::require()?.pick(&root, &policy) } else { Vec::new() };
     let (paths, bytes) = if profiles.is_system() { crate::storage::unused(&store, &profile::all_roots_without(&store, &[(&profiles, &steps)], &systems)?)? } else { (0, 0) };
+    let bytes = if profiles.is_system() { bytes + crate::flake::cached(&store) } else { bytes };
     if crate::nami_os::here() && profiles.is_system() {
         steps = systems;
     }
@@ -397,7 +398,7 @@ pub(crate) fn gc(store: &Store, profiles: &Profiles, old: bool, keep: Option<usi
     let (_, cache_bytes) = prune_build_cache(&store.cache_dir());
     if profiles.is_system() {
         let (paths, bytes) = store.gc(&profile::all_roots(&store)?)?;
-        let bytes = bytes + cache_bytes;
+        let bytes = bytes + cache_bytes + crate::flake::clear(store);
         let mut said = if paths == 0 && bytes == 0 { vec!["✓ Nothing to free · everything kept is in use".to_string()] } else { vec![format!("✓ Freed {}", tell::size(bytes)), format!("{} no longer used", tell::count(paths, "package", "packages"))] };
         said.extend(went);
         println!("{}", paint.line(&said.join(" · ")));

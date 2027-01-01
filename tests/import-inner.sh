@@ -43,15 +43,14 @@ check "undo works" "as_alice 'nami undo'"
 check "the shell setup went with it" "! as_alice 'test -e ~/.config/nami/shell.zsh'"
 
 # The same setup as a home-manager flake, on a computer without Nix: nami
-# fetches Nix (through the daemon) to evaluate it.
+# evaluates it itself.
 echo "== a flake, without Nix"
 as_alice 'cp -r /src/tests/fixtures/import/e2e/flake ~/flake'
 check "there's no Nix here" "! command -v nix"
-check "import reads it with Nix it fetched" "as_alice 'nami import ~/flake --to user --dry-run' 2>&1 | tee /tmp/flake.out | grep -q 'read with Nix'"
-check "it said it was fetching Nix" "grep -q 'fetching it to read the flake' /tmp/flake.out"
+check "import evaluates it" "as_alice 'nami import ~/flake --to user --dry-run' 2>&1 | tee /tmp/flake.out | grep -q 'evaluated: homeConfigurations'"
 check "the shell setup is there" "grep -q 'oh-my-zsh.sh' /tmp/flake.out"
 check "home-manager's own files too" "grep -q 'tmux.conf' /tmp/flake.out"
-check "a second import doesn't fetch Nix again" "! as_alice 'nami import ~/flake --to user --dry-run' 2>&1 | grep -q 'fetching it to read'"
+check "it fetched no Nix" "! grep -q 'fetching it to read' /tmp/flake.out && ! ls -d /nix/store/*-nix-2.* ~alice/.cache/nami/import-nix 2>/dev/null | grep -q ."
 
 # A new computer set up from a config repo, in one command. Ubuntu has no
 # git here: nami uses the catalog's.

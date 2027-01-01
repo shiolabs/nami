@@ -9,7 +9,7 @@ use crate::profile::Profiles;
 use crate::store::Store;
 use crate::cli::SecretCommand;
 use crate::cmd::files::system_config;
-use crate::cmd::catalog::nix_from_catalog;
+use crate::cmd::catalog::caches_for_import;
 use crate::{doctor, hardware, import, profile, recipe, report, run_once, runtime, secrets, selfupdate, services, style, tell};
 
 /// `nami migrate`'s files: those named, else yours and the project's here (root: the system's).
@@ -117,8 +117,7 @@ pub(crate) fn import(root: &std::path::Path, path: PathBuf, to: Option<import::T
         let file = file.unwrap_or_else(crate::cmd::files::personal_config);
         return crate::cmd::desktop::import_folder(&store, &profiles, &path, &file, false, dry_run);
     }
-    // No Nix here: a flake is evaluated with Nix from the catalog, fetched through the daemon.
-    nix_from_catalog(&root, "to read the flake");
+    caches_for_import(&root);
     import::run(import::Options { path, to, file, host, user, dry_run, json }, index.as_ref())
 }
 

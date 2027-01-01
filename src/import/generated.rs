@@ -1,6 +1,6 @@
 //! What home-manager itself generates (`home-files`), for everything the mappings don't
-//! cover: built with Nix, then read. User units become your services, other files become
-//! home files with store paths pointing at nami's packages; what still needs Nix is listed.
+//! cover, read from its derivations. User units become your services, other files become
+//! home files with store paths pointing at nami's packages; what only a build makes is listed.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -33,9 +33,9 @@ pub enum Item {
 /// `home-files`' top-level entries by path relative to ~; a directory source is taken whole.
 #[cfg(test)]
 pub fn read(out: &Path) -> BTreeMap<String, Item> {
-    use super::nixtool::{canonical, real};
+    use super::stored::{canonical, real};
     let mut items = BTreeMap::new();
-    // Paths as Nix sees them (its store may be a private one, see nixtool).
+    // Paths as Nix sees them (its store may be a private one, see stored).
     fn walk(dir: &Path, rel: &str, items: &mut BTreeMap<String, Item>) {
         let on_disk = real(dir);
         for e in fs::read_dir(&on_disk).into_iter().flatten().flatten() {
@@ -105,7 +105,7 @@ impl Reader {
     fn script_of(conv: &mut Conv, path: &str) -> Option<String> {
         let text = match conv.texts.get(path) {
             Some(t) => t.clone(),
-            None => fs::read_to_string(super::nixtool::real(Path::new(path))).ok()?,
+            None => fs::read_to_string(super::stored::real(Path::new(path))).ok()?,
         };
         let mut lines = text.lines();
         let first = lines.next()?;
@@ -350,9 +350,9 @@ pub enum Generated {
 }
 
 pub fn write(generated: &BTreeMap<String, Generated>, dir: &Path) -> std::io::Result<()> {
-    // `src` as Nix sees it (see nixtool): links inside followed the same way.
+    // `src` as Nix sees it (see stored): links inside followed the same way.
     fn copy_dir(src: &Path, dest: &Path) -> std::io::Result<()> {
-        use super::nixtool::real;
+        use super::stored::real;
         fs::create_dir_all(dest)?;
         for e in fs::read_dir(real(src))? {
             let e = e?;

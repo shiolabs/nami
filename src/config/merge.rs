@@ -529,6 +529,11 @@ pub(super) fn load_in(text: &str, name: &str, source: &str, base: &Path, depth: 
             let named = p.as_str().is_some_and(|p| by_name.iter().any(|b| b == p));
             let (path, dir) = match &remote {
                 Some(address) => {
+                    if let Some(entry) = layers.not_a_folder(address).map_err(|e| anyhow::anyhow!("{name}: {address}: {e:#}"))? {
+                        listed.written.push((entry.clone(), address.clone()));
+                        *p = Value::String(entry);
+                        continue;
+                    }
                     let (root, file) = layers.fetch_recipe(address).map_err(|e| anyhow::anyhow!("{name}: {address}: {e:#}"))?;
                     if let Some(u) = layers.used.last_mut() {
                         u.include = address.clone();

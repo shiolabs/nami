@@ -618,10 +618,10 @@ nami import ~/dotfiles --host laptop --to system           # as root: one comput
 nami import ~/dotfiles --host laptop --user ada --to user    # a person's home-manager settings
 ```
 
-A flake is evaluated with Nix, so its layout does not matter: flake-parts, helper functions, modules of your own, home-manager on its own or inside NixOS and nix-darwin. If Nix is not installed, nami downloads it into its cache for the import. `--host` is a name in `nixosConfigurations`, `darwinConfigurations` or `homeConfigurations`. Without it, nami uses the one named after this computer, and lists the names if there is none.
+nami evaluates the flake, so its layout does not matter: flake-parts, helper functions, modules of your own, home-manager on its own or inside NixOS and nix-darwin. Nix is not needed and not downloaded. `--host` is a name in `nixosConfigurations`, `darwinConfigurations` or `homeConfigurations`. Without it, nami uses the one named after this computer, and lists the names if there is none.
 
-- **Errors.** A setting that does not evaluate is listed with Nix's error, and the rest is imported.
-- **Private inputs.** An input that cannot be fetched is listed, with the settings that need it. Inputs over SSH use your SSH agent.
+- **Errors.** A setting that does not evaluate is listed with the error, and the rest is imported.
+- **Private inputs.** An input that cannot be fetched is listed, with the settings that need it. nami downloads inputs over HTTPS and does not use your SSH keys.
 - **Time.** An import takes at most 15 minutes, and lists what it did not reach. `NAMI_IMPORT_NIX_TIMEOUT` sets the limit in seconds.
 
 When a program's package defines where its settings file is, its module's options are written to that file, in its own format, in `home/` next to user.nami ([Dotfiles and program settings](program-settings.md#import-home-manager-settings)). `lib.getExe pkgs.gopls` becomes the program's name, `gopls`, never a store path that changes with each update. A dotfiles repo without Nix, or a GNU Stow folder, is imported as files: `nami import ~/dotfiles` copies them into `home/` and links them.

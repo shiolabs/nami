@@ -103,7 +103,13 @@ fn secret_line(inner: &Value) -> String {
 /// An edit's packages, by the names a file in nami's language reads them by: Settings says
 /// `nixpkgs:gimp`, which is gimp where its import says nixpkgs.
 fn names_as_read(text: &str, op: Op) -> Op {
-    let name = |n: &str| crate::lang::named_in(text, n);
+    let had: Vec<String> = crate::lang::read::<Value>(text).ok().and_then(|v| Some(v.get("packages")?.as_sequence()?.iter().filter_map(|p| p.as_str().or_else(|| p.as_mapping()?.keys().next()?.as_str()).map(String::from)).collect())).unwrap_or_default();
+    // (A package of a repository's, `github:ada/tools#lint`, goes in by its import, unless the
+    // file has it that way already.)
+    let name = |n: &str| match crate::flake::imported(n).filter(|_| !had.iter().any(|h| h == n)) {
+        Some(import) => import,
+        None => crate::lang::named_in(text, n),
+    };
     let one = |v: Value| match v {
         // (`npm:prettier@3` is prettier at 3 there.)
         Value::String(s) => match crate::lang::versioned(&s) {
@@ -115,7 +121,6 @@ fn names_as_read(text: &str, op: Op) -> Op {
     };
     let list = |path: &[String]| path.len() == 1 && ["packages", "without"].contains(&path[0].as_str());
     // (One in the list, by its name, wherever it's from: vscode where the file has nixpkgs' of it.)
-    let had: Vec<String> = crate::lang::read::<Value>(text).ok().and_then(|v| Some(v.get("packages")?.as_sequence()?.iter().filter_map(|p| p.as_str().or_else(|| p.as_mapping()?.keys().next()?.as_str()).map(String::from)).collect())).unwrap_or_default();
     let listed = |n: &str| had.iter().find(|h| *h == &name(n)).or_else(|| had.iter().find(|h| crate::lang::strip_nixpkgs(h) == crate::lang::strip_nixpkgs(n))).cloned().unwrap_or_else(|| name(n));
     let path = |p: Vec<String>| -> Vec<String> {
         let packages = p.first().is_some_and(|k| k == "packages");
@@ -1242,5 +1247,16 @@ mod tests {
         }
         println!("{edits} edits, {} refused or wrong", bad.len());
         assert!(bad.is_empty(), "{} of {edits}:\n{}", bad.len(), bad.iter().take(40).map(|b| b.chars().take(330).collect::<String>()).collect::<Vec<_>>().join("\n"));
+    }
+
+    #[test]
+    fn a_repositorys_package_goes_in_by_its_import() {
+        let add = |text: &str, v: &str| apply(text, &Op::Add { path: vec!["packages".into()], value: v.into() }).unwrap();
+        let t = add("from nixpkgs import git\n\nuser ada {\n\tpackages {\n\t\tgit\n\t}\n}\n", "github:numtide/llm-agents.nix#orca");
+        assert_eq!(t, "from nixpkgs import git\nfrom github.com/numtide/llm-agents.nix import orca\n\nuser ada {\n\tpackages {\n\t\tgit\n\t\torca\n\t}\n}\n");
+        let gone = apply(&t, &Op::Remove { path: vec!["packages".into()], value: "github:numtide/llm-agents.nix#orca".into() }).unwrap();
+        assert!(!gone.contains("orca"), "{gone}");
+        // One at a branch has no import: by its address.
+        assert!(add("user ada {\n\tpackages {\n\t}\n}\n", "github:ada/tools@v2#greet").contains("\t\tgithub:ada/tools@v2#greet\n"));
     }
 }

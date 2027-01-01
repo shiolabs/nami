@@ -554,7 +554,7 @@ impl Reader {
 /// How a package at `address` is imported: from where, its name there, and the name to give it
 /// here. None for one that needs no import, or can't be.
 pub fn import_of(address: &str) -> Option<(String, String, String)> {
-    let (from, name) = if let Some((source, name)) = address.split_once(':').filter(|(s, n)| SOURCES.contains(s) && (*s != "github" || is_repo(s, n.split('@').next().unwrap_or(n)))) {
+    let (from, name) = if let Some((source, name)) = address.split_once(':').filter(|(s, n)| SOURCES.contains(s) && (*s != "github" || !n.contains('#') && is_repo(s, n.split('@').next().unwrap_or(n)))) {
         (source.to_string(), name)
     } else if let Some(rest) = address.strip_prefix("github:") {
         let (repo, name) = rest.split_once("/packages/").filter(|(repo, n)| repo.split('/').count() == 2 && !n.contains(['/', '@', '#']))?;

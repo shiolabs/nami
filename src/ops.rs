@@ -21,6 +21,8 @@ pub fn resolve_remote(builder: &Builder, store: &Store, spec: &str, rev: Option<
         let built = builder.build(&dir)?;
         return Ok((Entry { attr: spec.to_string(), name: built.name.clone(), paths: built.install_paths() }, at));
     }
+    let said_yes = crate::flake::approved(spec);
+    let rev = rev.or(said_yes.as_deref());
     let mut r = crate::gitref::parse(spec, crate::gitref::Use::Repo)?;
     ensure!(matches!(r.repo, crate::gitref::Repo::GitHub { .. }), "{spec}: a shared tool is in a GitHub repo, as github:owner/repo[/dir][@ref]#name");
     crate::layers::say_old(&r, spec);
@@ -37,7 +39,7 @@ pub fn resolve_remote(builder: &Builder, store: &Store, spec: &str, rev: Option<
         None => !provides.is_empty(),
     };
     if !provided && dir.join("flake.nix").is_file() {
-        let built = crate::flake::build(builder, &dir, tool, &label)?;
+        let built = crate::flake::build(builder, tool, &label, &sha)?;
         return Ok((Entry { attr: spec.to_string(), name: built.name, paths: built.paths }, sha));
     }
     // A recipe folder of its own (`github:ada/recipes/packages/fzf`).

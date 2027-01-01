@@ -1,6 +1,6 @@
 [package]
 name = "nami"
-version = "0.54.0"
+version = "0.55.0"
 edition = "2024"
 description = "Declarative, distro-independent package manager on top of the nixpkgs binary cache. No Nix required."
 license = "MIT"
@@ -12,6 +12,10 @@ base64 = "0.23"
 clap = { version = "4", features = ["derive"] }
 ed25519-dalek = "3"
 flate2 = "1"
+# Reads a repository's flake (flake_read.rs): jdix's evaluator, and its archives' checks. Exact
+# versions: each update's code is read before it's taken.
+jdix-nix-eval = { version = "=1.13.0", features = ["verified-sources"] }
+jdix-store = "=1.13.0"
 # KDL (niri's and zellij's config.kdl), read to merge them setting by setting (kdl_merge.rs):
 # KDL 2, and KDL 1 where a file is written in it. Only where each node is in the text is used.
 kdl = { version = "6", default-features = false, features = ["span", "v1-fallback"] }

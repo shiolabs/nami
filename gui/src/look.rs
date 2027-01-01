@@ -1621,10 +1621,15 @@ pub fn words_ground() -> Option<gpui::Rgba> {
 }
 
 /// The line round a desktop surface: a panel's, or with Glass none drawn, only a faint light
-/// rim where the glass catches the light (niri lights the bent edge itself), as the Dock's.
+/// rim where the glass catches the light (niri lights the bent edge itself), as the Dock's. In a
+/// design with neither lines nor shadows too: over a window of its own color nothing else says
+/// where the surface ends.
 #[allow(dead_code)]
 pub fn glass_line() -> gpui::Rgba {
-    line_or(glass_rim())
+    match edge() {
+        (Line::None, Shadow::None) => glass_rim(),
+        (line, _) => line_as(line, glass_rim()),
+    }
 }
 
 /// The line glass itself has, whatever the design.

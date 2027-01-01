@@ -105,6 +105,8 @@ struct Parser<'a> {
     s: &'a [u8],
     i: usize,
     file: u32,
+    /// The paths from the top of the disk it has.
+    absolute: Vec<String>,
 }
 
 impl<'a> Parser<'a> {
@@ -569,6 +571,11 @@ impl<'a> Parser<'a> {
             if !lit.is_empty() {
                 parts.push(Part::Lit(String::from_utf8_lossy(&lit).into_owned()));
             }
+            if let [Part::Lit(p)] = parts.as_slice()
+                && p.starts_with('/')
+            {
+                self.absolute.push(p.clone());
+            }
             return Ok(self.node(K::Path(parts), at));
         }
         if b.is_ascii_digit() {
@@ -1003,6 +1010,13 @@ impl Default for Eval {
     }
 }
 
+/// The paths from the top of the disk (`/etc/nixos/x.nix`) that a Nix file has, not in its strings.
+pub fn absolute_paths(text: &str) -> Vec<String> {
+    let mut p = Parser { s: text.as_bytes(), i: 0, file: 0, absolute: Vec::new() };
+    let _ = p.expr();
+    p.absolute
+}
+
 pub fn clean(p: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for c in p.components() {
@@ -1042,7 +1056,7 @@ impl Eval {
     pub fn parse(&self, path: &Path, text: &str) -> Result<Rc<Expr>> {
         let file = self.sources.borrow().len() as u32;
         self.sources.borrow_mut().push((path.to_path_buf(), Rc::from(text)));
-        let mut p = Parser { s: text.as_bytes(), i: 0, file };
+        let mut p = Parser { s: text.as_bytes(), i: 0, file, absolute: Vec::new() };
         let e = p.expr().with_context(|| format!("can't read {}", path.display()))?;
         p.ws();
         if p.i < p.s.len() {

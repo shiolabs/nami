@@ -3,7 +3,11 @@
 What's new in each release of nami, newest first. Each version links to its
 full notes, the ones the nami app shows in Updates.
 
-## [0.54.0](docs/releases/0.54.0.md)
+## [0.55.0](docs/releases/0.55.0.md)
+
+Packages from a repository's flake, imported as any other package, and nami import without Nix.
+
+## [0.54.0](docs/releases/0.54.0.md) · 2027-01-01
 
 An on-screen keyboard and screen rotation for 2-in-1 computers, a wallpaper with each main design, and requests from agents off by default in namiOS.
 

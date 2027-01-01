@@ -1,5 +1,5 @@
-//! A flake's inputs from its lock file (call.nix): which of them couldn't be fetched, from what Nix
-//! said, and what the flake's files take from one, for its stand-in.
+//! A flake's inputs that can't be had, and what the flake's files take from one, for the flake in its
+//! place (stand-in.nix).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -8,23 +8,19 @@ use serde_json::Value as J;
 
 use super::evaluated::nix_string;
 
-pub const CALL: &str = include_str!("call.nix");
+const STAND_IN: &str = include_str!("stand-in.nix");
 
-/// How call.nix's error for a value of a stand-in starts, and the name of the file in place of its
+/// How stand-in.nix's error for its values starts, and the name of the file in place of its
 /// folder.
 const NEEDS: &str = "it needs the input ";
-const NOT_FETCHED: &str = "nami-not-fetched-";
+pub(crate) const NOT_FETCHED: &str = "nami-not-fetched-";
 
 #[derive(Debug, Default)]
 pub struct Inputs {
-    /// flake.lock; None without one: Nix calls the flake itself.
+    /// flake.lock, if there's one.
     lock: Option<J>,
     /// Where the flake is in `src`.
     dir: String,
-    /// The locked copy: its store path and hash.
-    src: (String, String),
-    /// Lock nodes not to fetch as a GitHub archive.
-    plain: BTreeSet<String>,
     /// Lock nodes that can't be fetched, and why.
     gone: BTreeMap<String, String>,
     used: BTreeMap<String, BTreeSet<Vec<String>>>,
@@ -35,72 +31,42 @@ pub struct Inputs {
 
 impl Inputs {
     /// `root`: the flake's repo on disk, `dir` the flake's folder in it, `src` its locked copy.
-    pub fn new(root: &Path, dir: &str, src: (String, String)) -> Inputs {
+    pub fn new(root: &Path, dir: &str) -> Inputs {
         let lock = std::fs::read(root.join(dir).join("flake.lock")).ok().and_then(|b| serde_json::from_slice::<J>(&b).ok()).filter(|l| l["nodes"].is_object() && l["root"].is_string() && l["version"].as_i64().is_some_and(|v| v >= 5));
-        Inputs { lock, dir: dir.into(), src, ..Default::default() }
+        Inputs { lock, dir: dir.into(), ..Default::default() }
     }
 
-    /// The flake as an expression for eval.nix.
-    pub fn flake(&self) -> String {
-        let (path, hash) = &self.src;
-        if self.lock.is_none() {
-            let dir = if self.dir.is_empty() { String::new() } else { format!("dir={}&", self.dir) };
-            return nix_string(&format!("path:{path}?{dir}narHash={hash}"));
-        }
-        let list = |l: &[String]| format!("[ {} ]", l.iter().map(|s| nix_string(s)).collect::<Vec<_>>().join(" "));
-        let gone: String = self
-            .gone
-            .keys()
-            .map(|k| {
-                let used: Vec<String> = self.used.get(k).into_iter().flatten().map(|p| list(p)).collect();
-                format!("{} = {{ name = {}; used = [ {} ]; }}; ", nix_string(k), nix_string(&self.name(k)), used.join(" "))
-            })
-            .collect();
-        let plain = list(&self.plain.iter().cloned().collect::<Vec<_>>());
-        let names = list(&self.names.iter().cloned().collect::<Vec<_>>());
-        format!("((\n{CALL}\n) {{ src = {{ type = \"path\"; path = {}; narHash = {}; }}; dir = {}; gone = {{ {gone}}}; names = {names}; lenient = {}; plain = {plain}; }})", nix_string(path), nix_string(hash), nix_string(&self.dir), self.lenient)
+    pub fn dir(&self) -> &str {
+        &self.dir
     }
 
-    /// Gives stand-ins empty values from now on. False: they had them, or there are none.
-    pub fn lenient(&mut self) -> bool {
-        !self.gone.is_empty() && !std::mem::replace(&mut self.lenient, true)
-    }
-
-    /// The locked copy, of the flake as it's now.
-    pub fn relocked(&mut self, src: (String, String)) {
-        self.src = src;
-    }
-
-    /// Calls the flake as Nix does, when its lock file is older than its flake.nix. False: it did.
-    pub fn without_lock(&mut self) -> bool {
-        self.lock.take().is_some()
-    }
-
-    /// A node as the flake's own inputs call it.
-    fn name(&self, node: &str) -> String {
-        let root = self.lock.as_ref().and_then(|l| l["nodes"][l["root"].as_str()?]["inputs"].as_object());
-        root.and_then(|m| m.iter().find(|(_, v)| v.as_str() == Some(node))).map_or(node, |(k, _)| k).to_string()
-    }
-
-    /// Takes note of the input Nix couldn't fetch, from all it `said`. False: it isn't about one.
-    pub fn failed(&mut self, said: &str, why: &str, root: &Path) -> bool {
-        let Some(nodes) = self.lock.as_ref().and_then(|l| l["nodes"].as_object()) else { return false };
-        let fetching = said.lines().filter_map(|l| l.split_once("while fetching the input '")).map(|(_, r)| r.split_once('\'').map_or(r, |(r, _)| r)).next_back();
-        // (Asked for a second time, it says only why.)
-        let which = fetching.unwrap_or(why);
-        let is = |n: &J| {
-            let l = &n["locked"];
-            let s = |k: &str| l[k].as_str().filter(|s| !s.is_empty());
-            match s("rev") {
-                Some(rev) if which.contains(rev) => true,
-                _ => s("url").or(s("path")).is_some_and(|u| which.contains(u.trim_start_matches("file://"))),
-            }
+    /// For nami's own evaluator: a flake in place of each input that can't be had.
+    pub fn stand_ins(&self) -> BTreeMap<String, crate::flake_ask::StandIn> {
+        let list = |l: &mut dyn Iterator<Item = &String>| format!("[ {} ]", l.map(|s| nix_string(s)).collect::<Vec<_>>().join(" "));
+        let of = |k: &String| {
+            let used: Vec<String> = self.used.get(k).into_iter().flatten().map(|p| list(&mut p.iter())).collect();
+            let name = self.name(k);
+            let flake = format!("{{ outputs = _: (\n{STAND_IN}\n) {{ name = {}; used = [ {} ]; names = {}; lenient = {}; }}; }}", nix_string(&name), used.join(" "), list(&mut self.names.iter()), self.lenient);
+            (k.clone(), crate::flake_ask::StandIn { name, flake })
         };
-        let Some(node) = nodes.iter().find(|(k, n)| !self.gone.contains_key(*k) && is(n)).map(|(k, _)| k.clone()) else { return false };
-        // An archive of a git input: the input itself next.
-        if which.starts_with("github:") && nodes[&node]["locked"]["type"] == "git" && self.plain.insert(node.clone()) {
-            return true;
+        self.gone.keys().map(of).collect()
+    }
+
+    /// Notes that `node`, which can't be had, is needed: `why` a question has no answer names it.
+    pub fn missing(&mut self, node: &str, because: &str, why: &str, folder: &Path) -> bool {
+        if self.gone.contains_key(node) || !why.contains(&format!("input {node:?}")) && !why.contains(&format!("input {node}")) {
+            return false;
         }
+        // (An input's own input can't be replaced: only what needs it fails.)
+        let root = self.lock.as_ref().and_then(|l| l["nodes"][l["root"].as_str()?]["inputs"].as_object().cloned()).unwrap_or_default();
+        if !root.values().any(|v| v == node) {
+            return false;
+        }
+        self.leave(node.to_string(), because, folder);
+        true
+    }
+
+    fn leave(&mut self, node: String, why: &str, root: &Path) {
         let used = uses(root, &self.name(&node));
         if used.iter().flatten().any(|n| n == "*") && self.names.is_empty() {
             // A computer's or a person's, most often: as its folder or file is called.
@@ -108,7 +74,17 @@ impl Inputs {
         }
         self.used.insert(node.clone(), used);
         self.gone.insert(node, why.to_string());
-        true
+    }
+
+    /// Gives stand-ins empty values from now on. False: they had them, or there are none.
+    pub fn lenient(&mut self) -> bool {
+        !self.gone.is_empty() && !std::mem::replace(&mut self.lenient, true)
+    }
+
+    /// A node as the flake's own inputs call it.
+    fn name(&self, node: &str) -> String {
+        let root = self.lock.as_ref().and_then(|l| l["nodes"][l["root"].as_str()?]["inputs"].as_object());
+        root.and_then(|m| m.iter().find(|(_, v)| v.as_str() == Some(node))).map_or(node, |(k, _)| k).to_string()
     }
 
     /// The inputs left out: their name, address and why.
@@ -131,13 +107,19 @@ pub fn stand_in(text: &str) -> Option<&str> {
     after(NEEDS, &[',']).or_else(|| after(NOT_FETCHED, &['/', '\'', '"', ' ']))
 }
 
-/// What a flake takes from the computer itself, which reading it doesn't allow, from Nix's error: a
-/// file by its whole path (/etc/nixos/hardware-configuration.nix), or the computer's kind.
-pub fn impure(why: &str) -> Option<&str> {
-    if why.contains("attribute 'currentSystem' missing") {
-        return Some("builtins.currentSystem");
+/// What a flake takes from the computer itself, which reading it doesn't allow, when an error may
+/// be about that: files by their whole path (/etc/nixos/hardware-configuration.nix), or the
+/// computer's kind.
+pub fn impure(why: &str, root: &Path) -> Vec<String> {
+    if why.contains("missing attribute \"currentSystem\"") {
+        return vec!["builtins.currentSystem".into()];
     }
-    why.split_once("access to absolute path '").filter(|(_, r)| r.contains("pure eval")).and_then(|(_, r)| r.split_once('\'')).map(|(p, _)| p)
+    // (It doesn't say which path.)
+    if !["archive path", "path value", "source path"].iter().any(|w| why.contains(w)) {
+        return Vec::new();
+    }
+    let all: BTreeSet<String> = nix_files(root).iter().filter_map(|f| std::fs::read_to_string(f).ok()).flat_map(|t| crate::nix::expr::absolute_paths(&t)).collect();
+    all.into_iter().filter(|p| p.ends_with(".nix") && !p.starts_with("/nix/store/")).collect()
 }
 
 /// Writes `what` out of the .nix files of the flake's copy in `dir`: the computer's kind as itself,
@@ -245,7 +227,7 @@ mod tests {
     use super::*;
 
     fn inputs(lock: J) -> Inputs {
-        Inputs { lock: Some(lock), src: ("/nix/store/x".into(), "sha256-x".into()), ..Default::default() }
+        Inputs { lock: Some(lock), ..Default::default() }
     }
 
     #[test]
@@ -266,31 +248,26 @@ mod tests {
         }});
         let mut i = inputs(lock);
         let none = Path::new("/nonexistent");
-        assert!(!i.failed("error: attribute 'x' missing", "", none));
-        assert!(i.failed("… while fetching the input 'git+ssh://git@example.org/ada/s?rev=aaaa&shallow=1'\nerror: Failed", "Failed", none));
+        let says = |n: &str| format!("flake input {n:?} is needed but unavailable: Failed");
+        assert!(!i.missing("secrets_2", "Failed", "attribute 'x' missing", none));
+        assert!(i.missing("secrets_2", "Failed", &says("secrets_2"), none));
         assert_eq!(i.gone(), [("secrets".to_string(), "ssh://git@example.org/ada/s".to_string(), "Failed".to_string())]);
-        // The archive first, then the repo itself, then it's gone.
-        assert!(i.failed("… while fetching the input 'github:NixOS/nixpkgs/bbbb?narHash=h'", "mismatch", none));
-        assert_eq!((i.gone().len(), i.plain.len()), (1, 1));
-        assert!(i.failed("… while fetching the input 'git+https://github.com/NixOS/nixpkgs?rev=bbbb'", "no", none));
-        assert!(i.failed("… while fetching the input 'path:/home/ada/x?narHash=h'", "not there", none));
-        assert_eq!(i.gone().len(), 3);
-        // (Asked again, Nix says only this.)
-        assert!(inputs(i.lock.clone().unwrap()).failed("", "Git repository \"/home/ada/x\" does not exist.", none));
         // One that failed already isn't tried for ever.
-        assert!(!i.failed("… while fetching the input 'path:/home/ada/x?narHash=h'", "not there", none));
-        assert!(i.flake().contains("\"secrets_2\" = { name = \"secrets\"; used = [  ]; }"));
-        assert!(i.lenient() && !i.lenient() && i.flake().contains("lenient = true"));
+        assert!(!i.missing("secrets_2", "Failed", &says("secrets_2"), none));
+        // An input's own can't be replaced.
+        assert!(!i.missing("here", "Failed", &says("here"), none));
+        assert!(i.stand_ins()["secrets_2"].flake.contains("name = \"secrets\"; used = [  ];"));
+        assert!(i.lenient() && !i.lenient() && i.stand_ins()["secrets_2"].flake.contains("lenient = true"));
     }
 
     #[test]
     fn what_a_flake_takes_from_the_computer() {
-        let why = "access to absolute path '/etc/nixos/hardware-configuration.nix' is forbidden in pure evaluation mode (use '--impure' to override)";
         let hw = "/etc/nixos/hardware-configuration.nix";
-        assert_eq!((impure(why), impure("attribute 'currentSystem' missing"), impure("no")), (Some(hw), Some("builtins.currentSystem"), None));
         let dir = std::env::temp_dir().join(format!("nami-import-impure-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("hosts/a")).unwrap();
         std::fs::write(dir.join("hosts/a/default.nix"), format!("{{ imports = [ {hw} ]; x = \"see {hw}\"; s = builtins.currentSystem; }}")).unwrap();
+        assert_eq!(impure("unsupported Nix feature: expected an archive path", &dir), [hw]);
+        assert_eq!((impure("missing attribute \"currentSystem\"", &dir), impure("no", &dir)), (vec!["builtins.currentSystem".to_string()], vec![]));
         assert!(without_impure(&dir, hw) && without_impure(&dir, "builtins.currentSystem"));
         let text = std::fs::read_to_string(dir.join("hosts/a/default.nix")).unwrap();
         assert_eq!(text, format!("{{ imports = [ (./. + \"/../../nami-outside{hw}\") ]; x = \"see {hw}\"; s = \"{}\"; }}", crate::nix::expr::SYSTEM));

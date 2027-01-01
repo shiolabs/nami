@@ -1,6 +1,6 @@
-//! Reading a flake's NixOS or home-manager configuration with Nix itself (eval.nix),
-//! when Nix is installed: its own settings evaluated, in the shape they're written in, so
-//! the same mappings read it however the flake is put together. The static reader is the
+//! Reading a flake's NixOS or home-manager configuration by evaluating it (eval.nix, in the
+//! process of `flake_ask`; there is no Nix in it): its own settings, in the shape they're written
+//! in, so the same mappings read it however the flake is put together. The static reader is the
 //! fallback. Store paths in values become what nami installs.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -12,7 +12,7 @@ use serde_json::Value as J;
 
 use super::generated::Generated;
 use super::inputs::Inputs;
-use super::session::{self, Session};
+use super::tree;
 use super::units::Module;
 use super::{pname, Catalog, Kind, Reader, Tier};
 use crate::nix::expr::{Thunk, Val};
@@ -23,16 +23,11 @@ pub(super) const EXPR: &str = include_str!("eval.nix");
 /// In a person's home, where the files of a flake that others name go.
 pub(super) const EXTRAS: &str = ".local/share/nami-import";
 
-pub(super) const TOO_LONG: &str = "it took too long";
-pub(super) const NO_TIME: &str = "there was no time left for it (NAMI_IMPORT_NIX_TIMEOUT, in seconds, gives more)";
+pub(crate) const TOO_LONG: &str = "it took too long";
+pub(crate) const NO_TIME: &str = "there was no time left for it (NAMI_IMPORT_NIX_TIMEOUT, in seconds, gives more)";
 
-/// How long Nix may take for one part of a configuration.
+/// How long it may take for one part of a configuration.
 const PIECE: Duration = Duration::from_secs(240);
-/// How long, and how much, may be built for home-manager's files.
-const BUILD: Duration = Duration::from_secs(60);
-const BUILD_MANY: usize = 40;
-const FETCH_MIB: f64 = 300.0;
-
 /// How the error starts when a flake has several configurations and nothing says which, or none
 /// with the name asked for.
 pub const WHICH: &str = "this flake has several configurations";
@@ -62,17 +57,15 @@ pub struct Evaluated {
     pub drvs: BTreeSet<String>,
 }
 
-/// Asks a configuration for a piece at a time, starting a new session when that helps: without an
-/// input that can't be fetched, with building allowed, or after a question that took too long.
+/// Asks a configuration its questions, again when that helps: without an input that can't be had,
+/// or without a file elsewhere on the computer.
 pub struct Asker {
-    nix: &'static super::nixtool::Nix,
     inputs: Inputs,
     root: PathBuf,
     args: String,
-    session: Option<Session>,
-    /// Whether what needs something built to be read (import from derivation) may build it, in
-    /// Nix's sandbox: only once something does.
-    builds: bool,
+    /// The evaluator, and what it has answered.
+    asking: Option<crate::flake_ask::Asking>,
+    known: BTreeMap<String, Result<J, String>>,
     /// A copy of the flake without what it takes from the computer itself, and what that is.
     copy: Option<PathBuf>,
     outside: Vec<String>,
@@ -88,50 +81,125 @@ impl Drop for Asker {
 }
 
 impl Asker {
-    pub fn ask(&mut self, q: &str) -> Result<J, String> {
-        loop {
+    /// Questions that will be asked: together, they take about as long as one.
+    pub fn ahead(&mut self, questions: Vec<String>) {
+        self.answers(questions, false);
+    }
+
+    fn answers(&mut self, questions: Vec<String>, apart: bool) {
+        let mut questions: Vec<String> = questions.into_iter().filter(|q| !self.known.contains_key(q)).collect();
+        while !questions.is_empty() {
+            let whole = |s: &mut Self, why: String| s.known.extend(questions.iter().map(|q| (q.clone(), Err(why.clone()))));
             if Instant::now() >= self.deadline {
-                return Err(NO_TIME.into());
+                return whole(self, NO_TIME.into());
             }
-            let session = match &mut self.session {
-                Some(s) => s,
+            let asking = match &mut self.asking {
+                Some(a) => a,
                 None => {
-                    let expr = format!("(\n{EXPR}\n) {{ flake = {}; {} }}", self.inputs.flake(), self.args);
-                    self.session.insert(Session::new(self.nix.command(), "s", &expr, self.builds)?)
+                    let root = self.copy.as_deref().unwrap_or(&self.root);
+                    match crate::flake_ask::Asking::start(root, self.inputs.dir(), crate::nix::expr::SYSTEM, self.deadline) {
+                        Ok(a) => self.asking.insert(a),
+                        Err(why) => return whole(self, why),
+                    }
                 }
             };
-            let why = match session.ask(q, self.deadline.min(Instant::now() + PIECE)) {
-                Ok(v) => return Ok(v),
-                Err(why) => why,
+            let with = format!("({EXPR}) {}", with(&self.args, false));
+            let until = self.deadline.min(Instant::now() + PIECE * 2);
+            let (asked, before) = (questions.len(), Instant::now());
+            let got = match asking.ask(&with, &questions, &self.inputs.stand_ins(), apart, until) {
+                Ok(got) => got,
+                Err(why) => {
+                    self.asking = None;
+                    return whole(self, why);
+                }
             };
-            let said = session.said();
-            if why == TOO_LONG || session.ended {
-                self.session = None;
-                return Err(if Instant::now() >= self.deadline { NO_TIME.into() } else { why });
+            // An input that's needed and can't be had, or a file of the computer's: again, with
+            // something in its place.
+            let whys: Vec<String> = got.iter().filter_map(|a| a.as_ref().err().cloned()).collect();
+            if std::env::var_os("NAMI_IMPORT_DEBUG").is_some() {
+                let mut often = BTreeMap::<String, usize>::new();
+                whys.iter().for_each(|w| *often.entry(w.chars().take(160).collect()).or_default() += 1);
+                crate::say!("asked {asked} in {:.1} s ({:.60}): {often:?}", before.elapsed().as_secs_f64(), questions[0]);
             }
-            let needs_build = ["cannot build", "import-from-derivation", "import from derivation"].iter().any(|w| said.contains(w));
-            if !self.builds && needs_build {
-                self.builds = true;
-            } else if super::inputs::impure(&why).is_some_and(|what| self.without(what)) {
-            } else if !self.inputs.failed(&said, &why, &self.root) {
-                return Err(match super::inputs::stand_in(&why) {
-                    Some(input) => format!("needs the input {input}, which couldn't be fetched"),
-                    None => why,
-                });
+            let gone = asking.unavailable.clone();
+            let mut again = false;
+            for why in &whys {
+                again |= gone.iter().any(|(node, because)| self.inputs.missing(node, because, why, &self.root));
             }
-            self.session = None;
+            if !again {
+                let what: BTreeSet<String> = whys.iter().collect::<BTreeSet<_>>().into_iter().flat_map(|w| super::inputs::impure(w, &self.root)).collect();
+                for w in &what {
+                    again |= self.without(w);
+                }
+                if again {
+                    self.asking = None;
+                }
+            }
+            let (mut rest, mut known) = (Vec::new(), Vec::new());
+            for (q, a) in questions.into_iter().zip(got) {
+                match a {
+                    Err(_) if again => rest.push(q),
+                    Err(why) if why.contains("import requires a relative path value") => known.push((q, Err("it imports a file made while it's evaluated".into()))),
+                    Err(why) => known.push((q, Err(super::inputs::stand_in(&why).map_or(why.clone(), |input| format!("needs the input {input}, which couldn't be fetched"))))),
+                    Ok(v) => known.push((q, Ok(v))),
+                }
+            }
+            self.known.extend(known);
+            questions = rest;
         }
+    }
+
+    /// The files these derivations, which answers so far refer to, write from text they carry
+    /// (writeText, writeShellScript...), by their path, and those that such a file names in turn: a
+    /// unit names its script, and the script its settings. The sources the answers name are then
+    /// where `stored::real` finds them.
+    fn texts(&mut self, drvs: &[String]) -> BTreeMap<String, String> {
+        let names: BTreeSet<&str> = drvs.iter().map(String::as_str).collect();
+        fn refers(v: &J, names: &BTreeSet<&str>) -> bool {
+            let has = |k: &str| v[k].as_array().is_some_and(|l| l.iter().any(|d| d.as_str().is_some_and(|d| names.contains(d))));
+            has("drvs") || has("refs") || v.as_array().is_some_and(|l| l.iter().any(|v| refers(v, names)))
+        }
+        let questions: Vec<String> = self.known.iter().filter(|(_, a)| a.as_ref().is_ok_and(|v| refers(v, &names))).map(|(q, _)| q.clone()).collect();
+        let mut out = BTreeMap::new();
+        // (A configuration's own source too: a wallpaper, a folder of settings.)
+        let mut sources = BTreeSet::new();
+        self.known.values().flatten().for_each(|v| store_paths(v, &mut sources));
+        let sources: Vec<String> = sources.into_iter().filter(|s| !s.ends_with(".drv")).collect();
+        let mut todo = vec![questions];
+        while let Some(some) = todo.pop() {
+            let Some(asking) = self.asking.as_mut().filter(|_| Instant::now() < self.deadline) else { break };
+            match asking.derivations(&format!("({EXPR}) {}", with(&self.args, true)), &some, &self.inputs.stand_ins(), drvs, &sources, self.deadline.min(Instant::now() + PIECE * 2)) {
+                Ok(j) => {
+                    texts_in(&j, &mut out);
+                }
+                Err(why) => {
+                    if std::env::var_os("NAMI_IMPORT_DEBUG").is_some() {
+                        crate::say!("texts of {} answers: {why}", some.len());
+                    }
+                    if some.len() > 1 {
+                        let (a, b) = some.split_at(some.len() / 2);
+                        todo.extend([b.to_vec(), a.to_vec()]);
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    pub fn ask(&mut self, q: &str) -> Result<J, String> {
+        self.answers(vec![q.to_string()], false);
+        self.known.get(q).cloned().unwrap_or_else(|| Err("it wasn't read".into()))
     }
 
     /// Reads a copy of the flake without `what`, a file elsewhere on the computer.
     fn without(&mut self, what: &str) -> bool {
-        if self.outside.len() > 8 || self.outside.iter().any(|o| o == what) {
+        if self.outside.len() > 30 || self.outside.iter().any(|o| o == what) {
             return false;
         }
         let dir = match &self.copy {
             Some(d) => d.clone(),
             None => {
-                let d = super::nixtool::private_root().with_file_name(format!("import-flake-{}", std::process::id()));
+                let d = super::stored::root().with_file_name(format!("import-flake-{}", std::process::id()));
                 let copy = || -> anyhow::Result<()> {
                     std::fs::create_dir_all(&d)?;
                     for e in std::fs::read_dir(&self.root)?.flatten().filter(|e| e.file_name() != ".git") {
@@ -148,16 +216,7 @@ impl Asker {
             }
         };
         self.outside.push(what.to_string());
-        if !super::inputs::without_impure(&dir, what) {
-            return false;
-        }
-        match locked(&dir, self.deadline) {
-            Ok(src) => {
-                self.inputs.relocked(src);
-                true
-            }
-            Err(_) => false,
-        }
+        super::inputs::without_impure(&dir, what)
     }
 
     /// The inputs it went on without: name, address, why.
@@ -166,61 +225,43 @@ impl Asker {
     }
 }
 
-/// The flake's store path and hash, for pure evaluation: the configuration can't read the
-/// machine's keys, environment or unpinned inputs.
-fn locked(root: &Path, deadline: Instant) -> Result<(String, String), String> {
-    let out = run_nix(&["flake", "prefetch", "--json", &format!("path:{}", root.display())], deadline)?;
-    let j: J = serde_json::from_slice(&out).map_err(|e| format!("nix flake prefetch: {e}"))?;
-    match (j["storePath"].as_str(), j["hash"].as_str()) {
-        (Some(p), Some(h)) => Ok((p.into(), h.into())),
-        _ => Err("nix flake prefetch gave no store path".into()),
+/// The home-manager module a setting that isn't converted is of (`programs.bat`).
+fn module(u: &super::Unconverted) -> Option<Vec<String>> {
+    if u.why.contains("enable") {
+        return None;
+    }
+    match u.what.split('.').collect::<Vec<_>>().as_slice() {
+        [top @ ("programs" | "services" | "xdg"), name, ..] => Some(vec![top.to_string(), name.to_string()]),
+        [top @ ("gtk" | "qt"), ..] => Some(vec![top.to_string()]),
+        _ => None,
     }
 }
 
-fn run_nix(args: &[&str], deadline: Instant) -> Result<Vec<u8>, String> {
-    run_nix_both(args, deadline).map(|(out, _)| out)
+fn owns(module: &[String]) -> String {
+    format!("s.owned {}", tree::list(module))
 }
 
-fn run_nix_both(args: &[&str], deadline: Instant) -> Result<(Vec<u8>, Vec<u8>), String> {
-    let nix = super::nixtool::get().ok_or("there's no Nix")?;
-    let mut child = session::unattended(&mut nix.command())
-        .args(args)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("can't run nix: {e}"))?;
-    let (mut stdout, mut stderr) = (child.stdout.take().unwrap(), child.stderr.take().unwrap());
-    let out = std::thread::spawn(move || {
-        let mut v = Vec::new();
-        std::io::Read::read_to_end(&mut stdout, &mut v).ok();
-        v
-    });
-    let err = std::thread::spawn(move || {
-        let mut v = Vec::new();
-        std::io::Read::read_to_end(&mut stderr, &mut v).ok();
-        v
-    });
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(s)) => break Some(s),
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(100)),
-            _ => {
-                session::end(&mut child);
-                break None;
+/// The store paths a value names, without what's in them.
+fn store_paths(v: &J, out: &mut BTreeSet<String>) {
+    const STORE: &str = "/nix/store/";
+    match v {
+        J::String(s) => {
+            for (i, _) in s.match_indices(STORE) {
+                let base: String = s[i + STORE.len()..].chars().take_while(|c| c.is_ascii_alphanumeric() || "+-._?=".contains(*c)).collect();
+                if base.as_bytes().get(32) == Some(&b'-') {
+                    out.insert(format!("{STORE}{base}"));
+                }
             }
         }
-    };
-    let (out, err) = (out.join().unwrap_or_default(), err.join().unwrap_or_default());
-    match status {
-        Some(s) if s.success() => Ok((out, err)),
-        Some(_) => {
-            let err = String::from_utf8_lossy(&err);
-            let why = err.lines().rev().find(|l| l.trim_start().starts_with("error:")).unwrap_or("it failed").trim().trim_start_matches("error:").trim();
-            Err(why.to_string())
-        }
-        None => Err(TOO_LONG.into()),
+        J::Array(l) => l.iter().for_each(|v| store_paths(v, out)),
+        J::Object(m) => m.values().for_each(|v| store_paths(v, out)),
+        _ => {}
     }
+}
+
+/// What eval.nix is given. `refer`: answers are only text that refers to their derivations.
+fn with(args: &str, refer: bool) -> String {
+    format!("{{ flake = outputs // {{ inputs = {{ }}; sourceInfo = {{ outPath = src; }}; outPath = src; }}; refer = {refer}; {args} }}")
 }
 
 pub(super) fn nix_string(s: &str) -> String {
@@ -228,7 +269,7 @@ pub(super) fn nix_string(s: &str) -> String {
 }
 
 /// The repo a flake is in and its folder there: files beside the folder are the flake's too.
-fn repo_of(flake_dir: &Path) -> (PathBuf, String) {
+pub(super) fn repo_of(flake_dir: &Path) -> (PathBuf, String) {
     let root = flake_dir.ancestors().find(|d| d.join(".git").exists()).unwrap_or(flake_dir);
     (root.to_path_buf(), flake_dir.strip_prefix(root).unwrap_or(Path::new("")).display().to_string())
 }
@@ -249,19 +290,11 @@ pub fn evaluate(flake_dir: &Path, to: Option<Tier>, host: Option<&str>, who: Opt
         nix_string(&here),
         nix_string(host.unwrap_or_default())
     );
-    let nix = super::nixtool::get().ok_or("there's no Nix")?;
-    nix.tidy(deadline);
     let (root, dir) = repo_of(flake_dir);
-    let inputs = Inputs::new(&root, &dir, locked(&root, deadline)?);
-    let mut asker = Asker { nix, inputs, root: root.clone(), args, session: None, builds: false, copy: None, outside: Vec::new(), deadline };
-    let which = match asker.ask("s.which") {
-        // An input flake.nix has and flake.lock doesn't.
-        Err(why) if why.contains("without required argument") && asker.inputs.without_lock() => {
-            asker.session = None;
-            asker.ask("s.which")
-        }
-        w => w,
-    }?;
+    let inputs = Inputs::new(&root, &dir);
+    let mut asker = Asker { asking: None, known: BTreeMap::new(), inputs, root: root.clone(), args, copy: None, outside: Vec::new(), deadline };
+    asker.ahead(["s.which", "s.whole", "s.about", "s.hasRoots \"config\"", "s.homeDir"].map(String::from).to_vec());
+    let which = asker.ask("s.which")?;
     let strs = |v: &J| v.as_array().into_iter().flatten().filter_map(J::as_str).map(String::from).collect::<Vec<_>>();
     let names = strs(&which["names"]);
     let kind = match which["kind"].as_str() {
@@ -275,7 +308,7 @@ pub fn evaluate(flake_dir: &Path, to: Option<Tier>, host: Option<&str>, who: Opt
     // nothing in those, the rest can still be read.
     let mut whole = asker.ask("s.whole").and(Ok(()));
     if whole.as_ref().is_err_and(|why| why.contains("the input ") || why.contains("missing")) && asker.inputs.lenient() {
-        asker.session = None;
+        asker.known.clear();
         whole = asker.ask("s.whole").and(Ok(()));
     }
     whole?;
@@ -294,9 +327,12 @@ pub fn evaluate(flake_dir: &Path, to: Option<Tier>, host: Option<&str>, who: Opt
     // For your own file, only what's yours of the computer's.
     let yours: Option<&[&str]> = (to == Some(Tier::User) && kind != Kind::HomeManager).then_some(&["programs", "systemd", "users", "homebrew", "launchd"]);
     let mut drvs = BTreeSet::new();
-    let mut ask = |asker: &mut Asker, q: &str| asker.ask(q).map(|v| value_of(v, &mut drvs));
-    let mut config = session::tree("config", yours, &mut |q| ask(&mut asker, q), &mut failed)?;
-    let mut home = (!home_user.is_empty() && to == Some(Tier::User)).then(|| session::tree("home", None, &mut |q| ask(&mut asker, q), &mut failed).unwrap_or_else(|why| {
+    let mut ask = |asker: &mut Asker, some: &[String]| {
+        asker.ahead(some.to_vec());
+        some.iter().map(|q| asker.ask(q).map(|v| value_of(v, &mut drvs))).collect()
+    };
+    let mut config = tree::tree("config", yours, &mut |q| ask(&mut asker, q), &mut failed)?;
+    let mut home = (!home_user.is_empty() && to == Some(Tier::User)).then(|| tree::tree("home", None, &mut |q| ask(&mut asker, q), &mut failed).unwrap_or_else(|why| {
         failed.push(("home-manager".into(), why));
         J::Null
     }));
@@ -352,8 +388,10 @@ fn causes(asker: &mut Asker, which: &str, tree: &mut J) {
     }
     let mut failed = Vec::new();
     find(tree, &mut Vec::new(), &mut failed);
+    let of = |path: &[String]| format!("s.cause \"{which}\" {}", tree::list(path));
+    asker.answers(failed.iter().take(CAUSES).map(|p| of(p)).collect(), true);
     for path in failed.into_iter().take(CAUSES) {
-        let why = asker.ask(&format!("s.cause \"{which}\" {}", session::list(&path))).err().unwrap_or_else(|| "it doesn't evaluate".into());
+        let why = asker.ask(&of(&path)).err().unwrap_or_else(|| "it doesn't evaluate".into());
         if let Some(v) = path.iter().try_fold(&mut *tree, |v, k| v.get_mut(k)) {
             *v = serde_json::json!({ "__unknown": why });
         }
@@ -370,11 +408,10 @@ fn value_of(v: J, drvs: &mut BTreeSet<String>) -> J {
 /// What the modules of the services `config` turns on make of their settings (units.rs).
 fn modules(asker: &mut Asker, config: &J) -> BTreeMap<String, Result<Module, String>> {
     let mut out = BTreeMap::new();
-    for (name, s) in config["services"].as_object().into_iter().flatten() {
-        // (Some have no `enable`: a job or an instance in them turns them on.)
-        if s["enable"] == J::Bool(false) || super::MAPPED_SERVICES.contains(&name.as_str()) || super::DISTRO_SERVICES.contains(&name.as_str()) {
-            continue;
-        }
+    // (Some have no `enable`: a job or an instance in them turns them on.)
+    let on: Vec<&String> = config["services"].as_object().into_iter().flatten().filter(|(name, s)| s["enable"] != J::Bool(false) && !super::MAPPED_SERVICES.contains(&name.as_str()) && !super::DISTRO_SERVICES.contains(&name.as_str())).map(|(n, _)| n).collect();
+    asker.ahead(on.iter().map(|n| format!("s.module {}", nix_string(n))).collect());
+    for name in on {
         let m = asker.ask(&format!("s.module {}", nix_string(name))).map(|j| Module {
             off: j["off"] == J::Bool(true),
             made: j["made"].clone(),
@@ -532,12 +569,12 @@ impl<'a> Conv<'a> {
             // In Nix's store already: a file next to a module, or one something else needed. (A
             // package is one with a version, and nami's to install.)
             let base = path.split('/').nth(3)?.get(33..)?;
-            let disk = super::nixtool::real(Path::new(path));
+            let disk = super::stored::real(Path::new(path));
             if pname(base) != base || !disk.exists() {
                 return None;
             }
             let name = if base == "source" && path.matches('/').count() == 3 { format!("source-{}", path.get(11..17)?) } else { name(path) };
-            let file = super::generated::copied(&super::nixtool::canonical(Path::new(path)), &disk)?;
+            let file = super::generated::copied(&super::stored::canonical(Path::new(path)), &disk)?;
             return self.extra(format!("{}/{name}", self.place), file);
         };
         self.depth += 1;
@@ -657,49 +694,32 @@ impl<'a> Conv<'a> {
 }
 
 /// The files home-manager writes for what `e` read, for what the mappings don't cover, each on its
-/// own: one that doesn't evaluate or build costs only itself. NAMI_IMPORT_BUILD=0 builds none.
+/// own: one that doesn't evaluate costs only itself.
 pub fn home_files(e: &mut Evaluated) -> Result<HomeFiles, String> {
     use super::generated::Item;
-    use super::nixtool::{canonical, real};
-    let deadline = e.asker.deadline;
+    use super::stored::{canonical, real};
     let names: Vec<String> = serde_json::from_value(e.asker.ask("s.files")?).unwrap_or_default();
     let mut items = BTreeMap::new();
     let mut files: Vec<J> = Vec::new();
-    let mut todo: Vec<&[String]> = names.chunks(64).rev().collect();
-    while let Some(some) = todo.pop() {
-        match e.asker.ask(&format!("map s.file {}", session::list(some))) {
-            Ok(J::Array(got)) => files.extend(got.into_iter().filter(|f| f["target"].is_string())),
+    let of = |n: &String| format!("s.file {}", nix_string(n));
+    e.asker.ahead(names.iter().map(of).collect());
+    for n in &names {
+        match e.asker.ask(&of(n)) {
+            Ok(f) if f["target"].is_string() => files.push(f),
             Ok(_) => {}
-            Err(why) if why == NO_TIME || some.len() == 1 => {
-                for n in some {
-                    items.insert(in_home(n), Item::Missing(why.clone()));
-                }
-            }
-            Err(_) => {
-                let (a, b) = some.split_at(some.len() / 2);
-                todo.extend([b, a]);
+            Err(why) => {
+                items.insert(in_home(n), Item::Missing(why));
             }
         }
     }
     let strs = |v: &J| v.as_array().into_iter().flatten().filter_map(J::as_str).map(String::from).collect::<Vec<_>>();
     let all: BTreeSet<String> = files.iter().flat_map(|f| strs(&f["drvs"]).into_iter().chain(strs(&f["refs"]))).collect();
-    let texts = derivation_texts(&all.iter().cloned().collect::<Vec<_>>(), deadline);
+    let texts = e.asker.texts(&all.iter().cloned().collect::<Vec<_>>());
 
-    // The rest that Nix makes: a package's file comes with the package nami installs; what's
-    // only this configuration's is built (small things, such as a generated config file).
-    let mut wanted: Vec<String> = Vec::new();
-    for f in &files {
-        // A picture a file names (a wallpaper): fetched, to copy next to it.
-        wanted.extend(strs(&f["refs"]).into_iter().filter(|d| is_picture(d)).map(|d| format!("{d}^*")));
-        let src = f["source"].as_str().unwrap_or_default();
-        if f["text"].is_string() || texts.contains_key(src) {
-            continue;
-        }
-        wanted.extend(strs(&f["drvs"]).into_iter().map(|d| format!("{d}^*")));
-    }
-    wanted.sort();
-    wanted.dedup();
-    let (fetched, build_error) = build(&wanted, deadline);
+    // The rest is a package's, which comes with the package nami installs, or what only a build
+    // makes: an import runs none.
+    let tops: BTreeSet<String> = files.iter().filter(|f| !f["text"].is_string()).filter_map(|f| f["source"].as_str()).filter(|s| !texts.contains_key(*s) && !real(Path::new(s)).exists()).map(|s| s.split('/').take(4).collect::<Vec<_>>().join("/")).collect();
+    let fetched = super::stored::in_a_cache(&tops);
 
     let mut executable = BTreeSet::new();
     for f in files {
@@ -736,7 +756,7 @@ pub fn home_files(e: &mut Evaluated) -> Result<HomeFiles, String> {
             Err(_) => {
                 let why = match super::inputs::stand_in(src) {
                     Some(input) => format!("needs the input {input}, which couldn't be fetched"),
-                    None => format!("Nix couldn't build it here ({})", build_error.clone().unwrap_or_else(|| format!("{src} isn't there"))),
+                    None => "it's made by a build, which an import doesn't run".into(),
                 };
                 items.insert(rel, Item::Missing(why));
             }
@@ -760,127 +780,25 @@ fn in_home(name: &str) -> String {
     plain_path(rest.unwrap_or(name))
 }
 
-/// What building `drvs` (`<drv>^*`) would build and fetch, and how many MiB that is.
-fn would_build(drvs: &[&str], deadline: Instant) -> Result<(Vec<String>, Vec<String>, f64), String> {
-    let args: Vec<&str> = ["build", "--dry-run", "--no-link"].into_iter().chain(drvs.iter().copied()).collect();
-    let (_, err) = run_nix_both(&args, deadline)?;
-    Ok(dry_run(&String::from_utf8_lossy(&err)))
-}
-
-fn dry_run(said: &str) -> (Vec<String>, Vec<String>, f64) {
-    let (mut build, mut fetch, mut mib, mut section) = (Vec::new(), Vec::new(), 0.0, "");
-    for line in said.lines() {
-        let t = line.trim();
-        if t.contains("will be built") {
-            section = "built";
-        } else if t.contains("will be fetched") {
-            section = "fetched";
-            // `these 3 paths will be fetched (1.2 MiB download, 3.4 MiB unpacked):`
-            let mut size = t.split_once('(').map_or("", |(_, r)| r).split_whitespace();
-            if let (Some(n), Some(unit)) = (size.next().and_then(|n| n.parse::<f64>().ok()), size.next()) {
-                mib += n * match unit { "GiB" => 1024.0, "KiB" => 1.0 / 1024.0, _ => 1.0 };
-            }
-        } else if t.starts_with("/nix/store/") {
-            match section {
-                "built" => build.push(format!("{t}^*")),
-                "fetched" => fetch.push(t.to_string()),
-                _ => {}
-            }
-        } else {
-            section = "";
-        }
-    }
-    (build, fetch, mib)
-}
-
-/// Builds those of `wanted` that are small, and gives what a binary cache has instead, with why
-/// something wasn't built.
-fn build(wanted: &[String], deadline: Instant) -> (BTreeSet<String>, Option<String>) {
-    let mut fetched = BTreeSet::new();
-    if wanted.is_empty() {
-        return (fetched, None);
-    }
-    let small = |b: &[String], mib: f64| b.len() <= BUILD_MANY && mib <= FETCH_MIB;
-    let all: Vec<&str> = wanted.iter().map(String::as_str).collect();
-    let (mut ours, mut error) = (Vec::new(), None);
-    let mut consider = |some: &[&str]| -> Result<bool, String> {
-        let (b, f, mib) = would_build(some, deadline)?;
-        fetched.extend(f);
-        let ok = small(&b, mib);
-        if ok {
-            ours.extend(b.into_iter().filter(|d| wanted.contains(d)));
-        }
-        Ok(ok)
-    };
-    match consider(&all) {
-        Ok(true) => {}
-        // Something big among them, or one Nix can't say anything of: each on its own.
-        r => {
-            for d in &all {
-                match if all.len() == 1 { r.clone() } else { consider(&[*d]) } {
-                    Ok(true) => {}
-                    Ok(false) => error = Some("it takes a large build".to_string()),
-                    Err(why) => error = Some(why),
-                }
-            }
-        }
-    }
-    if ours.is_empty() {
-        return (fetched, error);
-    }
-    if std::env::var("NAMI_IMPORT_BUILD").is_ok_and(|v| v == "0") {
-        return (fetched, Some("NAMI_IMPORT_BUILD=0".into()));
-    }
-    // Building may not work here (no user namespaces for Nix's sandbox): then only these
-    // files are missing.
-    let args: Vec<&str> = ["build", "--no-link", "--keep-going"].into_iter().chain(ours.iter().map(String::as_str)).collect();
-    let r = run_nix(&args, deadline.min(Instant::now() + BUILD));
-    let failed = r.err().map(|why| if why.contains("/nix/store/") { "the build failed".to_string() } else { why });
-    (fetched, failed.or(error))
-}
-
 pub struct HomeFiles {
     pub items: BTreeMap<String, super::generated::Item>,
     pub executable: BTreeSet<String>,
     pub texts: BTreeMap<String, String>,
 }
 
-/// The files derivations write from text they carry (writeText, writeShellScript...), by
-/// their path: no building needed to read them.
-///
-/// Those they name in turn too: a unit names its script, and the script its settings.
-fn derivation_texts(drvs: &[String], deadline: Instant) -> BTreeMap<String, String> {
-    let mut out = BTreeMap::new();
-    let (mut next, mut seen): (Vec<String>, BTreeSet<String>) = (drvs.to_vec(), drvs.iter().cloned().collect());
-    for _ in 0..4 {
-        let mut more = BTreeSet::new();
-        for chunk in next.chunks(200) {
-            let args: Vec<&str> = ["derivation", "show"].into_iter().chain(chunk.iter().map(String::as_str)).collect();
-            let Ok(bytes) = run_nix(&args, deadline) else { continue };
-            let Ok(j) = serde_json::from_slice::<J>(&bytes) else { continue };
-            more.extend(texts_in(&j, &mut out));
-        }
-        next = more.into_iter().filter(|d| seen.insert(d.clone())).collect();
-        if next.is_empty() {
-            break;
-        }
-    }
-    out
-}
-
-fn is_picture(drv: &str) -> bool {
-    [".jpeg.drv", ".jpg.drv", ".png.drv", ".svg.drv", ".webp.drv"].iter().any(|e| drv.ends_with(e)) && is_file(drv)
-}
-
 /// Whether a derivation is of a file, not a package: it has no version in its name.
-fn is_file(drv: &str) -> bool {
+pub(crate) fn is_file(drv: &str) -> bool {
     let name = drv.rsplit('/').next().and_then(|b| b.get(33..)).unwrap_or_default().trim_end_matches(".drv");
     pname(name) == name && !["stdenv-linux", "stdenv-darwin", "stdenv-linux-no-cc", "stdenvNoCC-linux", "source"].contains(&name)
 }
 
 /// The file nixpkgs' pkgs.formats makes of `value`, when the command is only that.
 fn settings_text(cmd: &str, value: &J) -> Option<String> {
-    let mut lines = cmd.lines().map(str::trim).filter(|l| !l.is_empty());
+    // (Where the command writes the value itself, it's JSON already.)
+    let written = value.as_str().filter(|_| cmd.contains(r#""%s" "$value""#)).and_then(|v| serde_json::from_str::<J>(v).ok());
+    let value = written.as_ref().unwrap_or(value);
+    // (Newer: the value through a file in $TMPDIR first.)
+    let mut lines = cmd.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with("valuePath=") && *l != r#"printf "%s" "$value" > "$valuePath""#);
     let (line, None) = (lines.next()?, lines.next()) else { return None };
     if line.matches('>').count() > 1 || line.contains('|') || line.contains(';') || line.contains("&&") {
         return None;
@@ -896,6 +814,35 @@ fn settings_text(cmd: &str, value: &J) -> Option<String> {
         return None;
     };
     crate::home::render(rel, &serde_yaml::to_value(value).ok()?).ok()
+}
+
+/// home-manager's mimeapps.list, which its command says entry by entry. A pattern (`image/*`)
+/// takes the list of types the build reads.
+fn mime_text(cmd: &str) -> Option<String> {
+    if !cmd.starts_with("generateMimeItem() {") {
+        return None;
+    }
+    let (mut out, mut now) = (String::new(), None::<(String, BTreeMap<String, String>)>);
+    let mut put = |now: Option<(String, BTreeMap<String, String>)>| {
+        let Some((head, entries)) = now else { return };
+        let mut lines: Vec<String> = entries.iter().map(|(m, a)| format!("{m}={a}")).collect();
+        lines.sort();
+        out += &format!("{}{head}\n{}", if out.is_empty() { "" } else { "\n" }, lines.iter().map(|l| format!("{l}\n")).collect::<String>());
+    };
+    let mut entries = BTreeMap::new();
+    for line in cmd.lines() {
+        if let Some(rest) = line.strip_prefix("generateMimeItem ") {
+            let words = crate::launchd::split_words(rest).ok().filter(|w| w.len() == 2 && !w[0].contains('*'))?;
+            entries.insert(words[0].clone(), words[1].clone());
+        } else if line.starts_with("declare -A entries=()") {
+            entries = BTreeMap::new();
+        } else if let Some(head) = line.strip_prefix("printf '%s\\n' '[").and_then(|l| l.strip_suffix("]' >> \"$out\"")) {
+            now = Some((format!("[{head}]"), std::mem::take(&mut entries)));
+        } else if line.starts_with("done | sort >> \"$out\"") {
+            put(now.take());
+        }
+    }
+    (!out.is_empty()).then_some(out)
 }
 
 /// Puts the texts in `out`, and gives the derivations of files they're made with.
@@ -915,7 +862,7 @@ fn texts_in(j: &J, out: &mut BTreeMap<String, String>) -> BTreeSet<String> {
                 Some(_) => continue,
                 None => {
                     let value = structured.as_ref().and_then(|s| s.get("value").cloned()).or_else(|| env["value"].as_str().and_then(|v| serde_json::from_str(v).ok()));
-                    let Some(t) = value.and_then(|v| settings_text(&cmd, &v)) else { continue };
+                    let Some(t) = value.and_then(|v| settings_text(&cmd, &v)).or_else(|| mime_text(&cmd)) else { continue };
                     t
                 }
             };
@@ -948,6 +895,7 @@ impl Reader {
             at("home.file.", "").or_else(|| at("xdg.configFile.", ".config/")).or_else(|| at("xdg.dataFile.", ".local/share/"))
                 .or_else(|| what.strip_prefix("systemd.user.services.").map(|n| format!(".config/systemd/user/{n}.service")))
         };
+        e.asker.ahead(self.found.unconverted.iter().filter(|u| file(&u.what).is_none()).filter_map(module).map(|m| owns(&m)).collect::<BTreeSet<_>>().into_iter().collect());
         let mut owned: BTreeMap<String, bool> = BTreeMap::new();
         let mut kept = Vec::new();
         for u in self.found.unconverted.clone() {
@@ -957,19 +905,13 @@ impl Reader {
                 }
                 continue;
             }
-            let parts: Vec<&str> = u.what.split('.').collect();
-            let module: Option<Vec<String>> = match parts.as_slice() {
-                [top @ ("programs" | "services" | "xdg"), name, ..] => Some(vec![top.to_string(), name.to_string()]),
-                [top @ ("gtk" | "qt"), ..] => Some(vec![top.to_string()]),
-                _ => None,
-            };
-            let Some(module) = module.filter(|_| !u.why.contains("enable")) else {
+            let Some(module) = module(&u) else {
                 kept.push(u);
                 continue;
             };
             let key = module.join(".");
             if !owned.contains_key(&key) {
-                let files = e.asker.ask(&format!("s.owned {}", session::list(&module))).unwrap_or_default();
+                let files = e.asker.ask(&owns(&module)).unwrap_or_default();
                 let files: Vec<String> = files.as_array().into_iter().flatten().filter_map(|f| Some(format!("{}{}", f["root"].as_str()?, in_home(f["name"].as_str()?)))).collect();
                 owned.insert(key.clone(), files.iter().any(|f| made.contains(f)) && files.iter().all(|f| handled(self, f)));
             }
@@ -1091,7 +1033,7 @@ impl Reader {
         }
         // The text files its values name (a package's derivation has none, and a version).
         let drvs: Vec<String> = e.modules.values().flatten().flat_map(|m| &m.drvs).chain(&e.drvs).filter(|d| is_file(d)).cloned().collect::<BTreeSet<_>>().into_iter().collect();
-        conv.texts = derivation_texts(&drvs, e.asker.deadline);
+        conv.texts = e.asker.texts(&drvs);
         let mut path = Vec::new();
         let config = e.config.as_ref().map(|c| conv.val(c, &mut path));
         let home = e.home.as_ref().map(|h| conv.val(h, &mut path));
@@ -1150,13 +1092,13 @@ impl Reader {
             self.found.skip(format!("inputs.{name}"), format!("couldn't be fetched from {at} ({why}): what needs it is left out"));
         }
         for (root, why) in &e.failed {
-            self.found.skip(root.as_str(), if why.starts_with("needs the input") || why == NO_TIME { why.clone() } else { format!("Nix couldn't evaluate it ({why})") });
+            self.found.skip(root.as_str(), if why.starts_with("needs the input") || why == NO_TIME { why.clone() } else { format!("it couldn't be evaluated ({why})") });
         }
         let set = e.kind.configurations();
         if e.names.len() > 1 {
             self.found.warn(format!("the flake has {}; imported {}", e.names.join(", "), e.name));
         }
-        self.found.warn(format!("read with Nix: {set}.{}", e.name));
+        self.found.warn(format!("evaluated: {set}.{}", e.name));
         self.finish(e.kind, file);
         e.kind
     }
@@ -1236,20 +1178,24 @@ mod tests {
     }
 
     #[test]
-    fn what_a_dry_run_would_build() {
-        let (b, f, mib) = dry_run("these 2 derivations will be built:\n  /nix/store/a-x.drv\n  /nix/store/b-y.drv\nthese 1 paths will be fetched (1.5 GiB download, 2 GiB unpacked):\n  /nix/store/c-z\n");
-        assert_eq!((b, f, mib), (vec!["/nix/store/a-x.drv^*".to_string(), "/nix/store/b-y.drv^*".into()], vec!["/nix/store/c-z".to_string()], 1536.0));
-        assert_eq!(in_home("/home/ada/.config/x"), ".config/x");
-        assert_eq!(in_home(".config/a/../b/./c"), ".config/b/c");
-    }
-
-    #[test]
     fn settings_files_from_derivations() {
         let v = serde_json::json!({ "a": { "b": 1 } });
         assert_eq!(settings_text("json2x toml --unwrap value \"$F\" \"$out\"\n", &v).as_deref(), Some("[a]\nb = 1\n"));
         assert_eq!(settings_text("jq . \"$valuePath\"> $out", &v).as_deref(), Some("{\n  \"a\": {\n    \"b\": 1\n  }\n}\n"));
+        let newer = "valuePath=\"$TMPDIR/value\"\nprintf \"%s\" \"$value\" > \"$valuePath\"\njson2toml \"$valuePath\" \"$out\"\n";
+        for v in [v.clone(), v.to_string().into()] {
+            assert_eq!(settings_text(newer, &v).as_deref(), Some("[a]\nb = 1\n"));
+        }
         // Something done to it afterwards: only a build says what.
         assert_eq!(settings_text("jq . \"$valuePath\"> $out\nsed -i s/a/b/ $out", &v), None);
+    }
+
+    #[test]
+    fn default_apps_from_a_derivation() {
+        let list = |items: &str, head: &str| format!("declare -A entries=()\n{items}if [[ -s \"$out\" ]]; then printf '\\n' >> \"$out\"; fi\nprintf '%s\\n' '[{head}]' >> \"$out\"\n\nfor mime in \"${{!entries[@]}}\"; do\n  printf '%s=%s\\n' \"$mime\" \"${{entries[$mime]}}\"\ndone | sort >> \"$out\"\n\n");
+        let cmd = format!("generateMimeItem() {{\n  local mime=\"$1\"\n}}\n\n{}{}", list("", "Added Associations"), list("generateMimeItem text/plain 'a.desktop;b.desktop'\ngenerateMimeItem image/png c.desktop\n", "Default Applications"));
+        assert_eq!(mime_text(&cmd).as_deref(), Some("[Added Associations]\n\n[Default Applications]\nimage/png=c.desktop\ntext/plain=a.desktop;b.desktop\n"));
+        assert_eq!(mime_text(&cmd.replace("image/png", "'image/*'")), None);
     }
 
     #[test]
@@ -1317,13 +1263,9 @@ mod tests {
     }
 
     /// tests/fixtures/import/evaluated has several computers, an input nobody can fetch, and an
-    /// option that fails: with Nix here (no network needed).
+    /// option that fails (no network needed).
     #[test]
-    fn a_flake_with_nix() {
-        if !super::super::nixtool::here() || std::env::var("NAMI_TEST_NIX").is_ok_and(|v| v == "0") {
-            eprintln!("skipped: no nix");
-            return;
-        }
+    fn a_flake_evaluated() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/import/evaluated");
         // (Out of nami's own repo: that's the flake's too.)
         let copy = std::env::temp_dir().join(format!("nami-import-flake-{}", std::process::id()));

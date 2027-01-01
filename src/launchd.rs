@@ -217,7 +217,7 @@ fn specifiers(s: &str, spec: &dyn Fn(char) -> Option<String>) -> Result<String, 
 
 /// A command line split as systemd splits ExecStart= and Environment=: quotes group, C escapes
 /// (`\n`, `\"`, `\\`, `\x41`) are undone.
-fn split_words(s: &str) -> Result<Vec<String>, String> {
+pub(crate) fn split_words(s: &str) -> Result<Vec<String>, String> {
     let mut words = Vec::new();
     let mut chars = s.chars().peekable();
     loop {
