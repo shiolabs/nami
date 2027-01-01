@@ -129,7 +129,7 @@ pub fn lock_row(g: &crate::Shell, id: &'static str, cx: &mut gpui::Context<crate
                     .gap(px(10.))
                     .flex_1()
                     .min_w_0()
-                    .child(crate::icons::glyph(if open { "unlock" } else { "lock" }, 15., crate::ui::color::muted()))
+                    .child(crate::icons::glyph(if open { "unlock" } else { "lock" }, 16., crate::ui::color::muted()))
                     .child(gpui::div().flex_1().min_w_0().text_size(px(text::CALLOUT)).text_color(gpui::rgb(crate::ui::color::muted())).child(if open { UNLOCKED } else { LOCKED })),
             )
             .child(button),
@@ -205,7 +205,7 @@ fn told(id: &'static str, said: gpui::SharedString, detail: gpui::SharedString, 
                 .flex()
                 .items_center()
                 .gap(px(12.))
-                .child(crate::icons::glyph("report", 15., color::muted()))
+                .child(crate::icons::glyph("report", 16., color::muted()))
                 .child(gpui::div().flex_1().min_w_0().text_size(px(text::CALLOUT)).text_color(gpui::rgb(color::muted())).child(said))
                 .children(toggle)
                 .children(again),

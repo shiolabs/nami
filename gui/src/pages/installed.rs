@@ -320,7 +320,7 @@ fn updates_box(g: &Shell, cx: &mut Context<Shell>) -> Div {
             crate::pages::updates::look(cx);
         }, cx)));
     }
-    out.children(rows.into_iter().map(|r| sheet_row(false).py(px(11.)).child(r)))
+    out.children(rows.into_iter().map(|r| sheet_row(false).py(px(12.)).child(r)))
 }
 
 pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {

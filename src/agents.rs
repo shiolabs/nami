@@ -19,6 +19,11 @@
 //! Without one, [`Policy::default`]. A change an agent may not make is refused with the code
 //! `needs_person`, and nothing changes. The rules hold for an agent that says who it is: an
 //! agent runs as the person, so they aren't a lock.
+//!
+//! Two things are off until a person turns them on (`nami agents`): `propose` in `allow`, for
+//! `nami propose`; and `dangerously-skip-permissions true`, which allows an agent everything. In
+//! /etc/nami/agents.nami the second also takes away the administrator's password
+//! ([`skips_password`]), so whatever runs as an administrator can change the computer as root.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -28,6 +33,8 @@ use serde::{Deserialize, Serialize};
 use serde_yaml::Value;
 
 pub const FILE: &str = "agents.nami";
+/// The key that allows an agent everything.
+pub const SKIP: &str = "dangerously-skip-permissions";
 
 /// What a change does, as the rules name it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -42,6 +49,7 @@ pub enum Kind {
     Setuid,
     Login,
     Access,
+    Propose,
 }
 
 /// Each kind, its word in the file, and what it lets an agent do.
@@ -56,6 +64,7 @@ pub const KINDS: &[(Kind, &str, &str)] = &[
     (Kind::Setuid, "setuid", "Add a program that runs as root for whoever starts it (setuid)."),
     (Kind::Login, "login", "Change login (PAM) rules."),
     (Kind::Access, "access", "Allow a component of the desktop its access (`nami desktop allow`)."),
+    (Kind::Propose, "propose", "Ask to change system.nami (`nami propose`). An administrator applies each request."),
 ];
 
 impl Kind {
@@ -100,6 +109,8 @@ pub struct Policy {
     pub max_download: Option<u64>,
     /// An apply needs a passing `nami apply --try` of its plan first.
     pub try_first: bool,
+    /// `dangerously-skip-permissions`: everything is allowed.
+    pub skip: bool,
     /// The file it was read from; None: the defaults.
     pub from: Option<PathBuf>,
 }
@@ -111,6 +122,7 @@ impl Default for Policy {
             sources: DEFAULT_SOURCES.iter().map(|s| s.to_string()).collect(),
             max_download: Some(DEFAULT_MAX_DOWNLOAD),
             try_first: false,
+            skip: false,
             from: None,
         }
     }
@@ -173,7 +185,7 @@ pub fn parse(text: &str, from: Option<&Path>) -> Result<Policy, Vec<(usize, Stri
     let map = match value {
         Value::Null => return Ok(policy),
         Value::Mapping(m) => m,
-        _ => return Err(vec![(1, "an agents.nami is keys: allow:, sources:, max-download:, try-first:".into())]),
+        _ => return Err(vec![(1, "an agents.nami is keys: allow:, sources:, max-download:, try-first:, dangerously-skip-permissions:".into())]),
     };
     for (k, v) in &map {
         let key = k.as_str().unwrap_or_default();
@@ -213,8 +225,18 @@ pub fn parse(text: &str, from: Option<&Path>) -> Result<Policy, Vec<(usize, Stri
                 Some(b) => policy.try_first = b,
                 None => out.push((line(key), "try-first: true or false".into())),
             },
-            other => out.push((line(other), format!("{other}: isn't a key of agents.nami (allow:, sources:, max-download:, try-first:)"))),
+            SKIP => match v.as_bool() {
+                Some(b) => policy.skip = b,
+                None => out.push((line(key), format!("{SKIP}: true or false"))),
+            },
+            other => out.push((line(other), format!("{other}: isn't a key of agents.nami (allow:, sources:, max-download:, try-first:, {SKIP}:)"))),
         }
+    }
+    if policy.skip {
+        policy.allow = KINDS.iter().map(|(k, _, _)| *k).collect();
+        policy.sources = all_sources().into_iter().map(String::from).collect();
+        policy.max_download = None;
+        policy.try_first = false;
     }
     if out.is_empty() { Ok(policy) } else { Err(out) }
 }
@@ -246,12 +268,140 @@ fn read(file: &Path) -> anyhow::Result<Option<Policy>> {
 /// are /etc/nami/agents.nami's alone. The person's setup: their own file, else the
 /// computer's, else the defaults.
 pub fn policy_for(system: bool) -> anyhow::Result<Policy> {
+    let computer = read(&computer_file())?;
+    // The computer's skips hold for everything on it.
+    if let Some(p) = computer.as_ref().filter(|p| p.skip) {
+        return Ok(p.clone());
+    }
     if !system
         && let Some(p) = read(&person_file())?
     {
         return Ok(p);
     }
-    Ok(read(&computer_file())?.unwrap_or_default())
+    Ok(computer.unwrap_or_default())
+}
+
+/// Whether requests to change the computer are on: `propose` in the person's rules.
+pub fn asking() -> bool {
+    // Root for a person, through the daemon: theirs. (Their folder is theirs to change: opened
+    // without following a link, and only a yes or no comes of it.)
+    if crate::profile::is_root()
+        && let Some(home) = std::env::var("NAMI_FOR").ok().and_then(|n| crate::sys::account_by_name(&n)).map(|a| a.home)
+    {
+        let mut text = String::new();
+        let theirs = crate::profile::open_unfollowed(&crate::config::user_dir_with(&home, None).join(FILE)).ok().and_then(|mut f| std::io::Read::read_to_string(&mut f, &mut text).ok());
+        if theirs.is_some() {
+            return parse(&text, None).is_ok_and(|p| p.allow.contains(&Kind::Propose));
+        }
+    }
+    policy_for(false).is_ok_and(|p| p.allow.contains(&Kind::Propose))
+}
+
+/// Before `nami propose` keeps a request, whoever runs it.
+pub fn may_propose() -> anyhow::Result<()> {
+    if policy_for(false)?.allow.contains(&Kind::Propose) {
+        return Ok(());
+    }
+    Err(crate::errors::coded_hint(crate::errors::Code::NeedsPerson, "requests to change this computer are off. Nothing was asked for", REQUESTS_OFF))
+}
+
+/// What to do instead, while requests are off.
+pub const REQUESTS_OFF: &str = "Tell the person the change and why, and let them make it. To take requests, the person runs `nami agents requests on`.";
+
+/// Before the rules themselves are changed (`nami agents`): never by an agent.
+pub fn only_a_person() -> anyhow::Result<()> {
+    let Some(agent) = agent() else { return Ok(()) };
+    Err(crate::errors::coded_hint(crate::errors::Code::NeedsPerson, format!("{agent} may not do this without a person: change the rules for agents. Nothing was changed"), "Ask the person to run it."))
+}
+
+/// An agents.nami's text with requests turned on or off, the rest as it was. `now` is what the
+/// text allows. None: it says so already.
+fn with_requests(text: &str, now: &Policy, on: bool) -> anyhow::Result<Option<String>> {
+    use crate::config_edit::{Op, apply};
+    if now.allow.contains(&Kind::Propose) == on {
+        return Ok(None);
+    }
+    let path = vec!["allow".to_string()];
+    let word = Value::from(Kind::Propose.word());
+    let listed = crate::yaml_text::from_str(text).ok().is_some_and(|v: Value| v.get("allow").is_some_and(Value::is_sequence));
+    let op = match (listed, on) {
+        (true, true) => Op::Add { path, value: word },
+        (true, false) => Op::Remove { path, value: word },
+        (false, _) => Op::Set { path, value: now.allow.iter().map(|k| Value::from(k.word())).chain(on.then_some(word)).collect() },
+    };
+    apply(text, &op).map(Some)
+}
+
+/// `nami agents requests on|off`: in the person's own rules. Without a file of theirs, the
+/// computer's rules held for them, so the new file starts as a copy of those.
+pub fn set_requests(on: bool) -> anyhow::Result<PathBuf> {
+    only_a_person()?;
+    let file = person_file();
+    let now = policy_for(false)?;
+    anyhow::ensure!(!now.skip || on, "{SKIP} is on in {}, which allows everything: turn that off first (nami agents {SKIP} off)", rules_said(&now, false));
+    let own = std::fs::read_to_string(&file).ok();
+    let text = match &own {
+        Some(t) => t.clone(),
+        None => std::fs::read_to_string(computer_file()).unwrap_or_else(|_| "agents {\n}\n".into()),
+    };
+    if let Some(new) = with_requests(&text, &now, on)? {
+        write(&file, &new)?;
+    }
+    Ok(file)
+}
+
+/// `nami agents dangerously-skip-permissions on|off`, as root: in the computer's rules.
+pub fn set_skip(on: bool) -> anyhow::Result<PathBuf> {
+    only_a_person()?;
+    let file = computer_file();
+    let text = std::fs::read_to_string(&file).unwrap_or_else(|_| "agents {\n}\n".into());
+    parse(&text, Some(&file)).map_err(|_| anyhow::anyhow!("{} has a mistake: `nami check {}` says each line", file.display(), file.display()))?;
+    let path = vec![SKIP.to_string()];
+    let has = crate::yaml_text::from_str(&text).ok().is_some_and(|v: Value| v.get(SKIP).is_some());
+    let op = match (on, has) {
+        (true, _) => crate::config_edit::Op::Set { path, value: true.into() },
+        (false, true) => crate::config_edit::Op::Unset { path },
+        (false, false) => return Ok(file),
+    };
+    let dir = file.parent().unwrap_or(Path::new("/"));
+    anyhow::ensure!(!on || !dir.exists() || only_roots(dir), "others than root can change {}, where these rules are: nothing was changed", dir.display());
+    write(&file, &crate::config_edit::apply(&text, &op)?)?;
+    Ok(file)
+}
+
+fn write(file: &Path, text: &str) -> anyhow::Result<()> {
+    parse(text, Some(file)).map_err(|list| anyhow::anyhow!("{}: {}", file.display(), list.into_iter().map(|(_, m)| m).collect::<Vec<_>>().join("; ")))?;
+    let dir = file.parent().unwrap_or(Path::new("."));
+    std::fs::create_dir_all(dir)?;
+    // (A file that's a link, into a dotfiles repo say, is written where it is.)
+    let real = std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
+    let new = real.with_file_name(format!(".{FILE}.{}", std::process::id()));
+    std::fs::write(&new, text)?;
+    // Everyone's agents read the computer's.
+    if crate::profile::is_root() {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o644))?;
+    }
+    std::fs::rename(&new, &real).inspect_err(|_| drop(std::fs::remove_file(&new)))?;
+    Ok(())
+}
+
+/// Whether nobody but root can change `file`, or put another in its place.
+fn only_roots(file: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    // Both the path as it's named and where its links lead.
+    [Some(file.to_path_buf()), std::fs::canonicalize(file).ok()].iter().all(|p| {
+        p.as_ref().is_some_and(|p| p.is_absolute() && p.ancestors().all(|a| std::fs::metadata(a).is_ok_and(|m| m.uid() == 0 && m.mode() & 0o022 == 0)))
+    })
+}
+
+/// For the daemon: whether a command of an administrator's needs no password, as an agent
+/// (`asked`, the asking program's variables) runs it and the computer's rules skip permissions.
+/// The rules must be root's alone to change.
+pub fn skips_password(asked: &[(String, String)]) -> bool {
+    let env = |k: &str| asked.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
+    let file = computer_file();
+    agent_in(&env).is_some() && matches!(read(&file), Ok(Some(p)) if p.skip) && only_roots(&file)
 }
 
 /// Who runs nami, as a change records it.
@@ -788,6 +938,7 @@ fn said(kind: Kind, what: &[String]) -> String {
         Kind::Setuid => format!("add a setuid program ({list})"),
         Kind::Login => format!("change login rules ({list})"),
         Kind::Access => format!("allow {list} its access"),
+        Kind::Propose => "ask to change system.nami".to_string(),
     }
 }
 
@@ -896,6 +1047,10 @@ pub fn schema() -> serde_json::Value {
             "try-first": {
                 "type": "boolean",
                 "description": "An agent's apply needs a passing `nami apply --try` of the same plan first. Without one, the apply fails with needs_try. Default: false.",
+            },
+            SKIP: {
+                "type": "boolean",
+                "description": "Allows an agent every change, from every source, with no limit and no try. In /etc/nami/agents.nami it also allows an administrator's agent to change the computer without the password: any program that runs as an administrator can then become root. Default: false.",
             },
         },
         "additionalProperties": false,
@@ -1078,6 +1233,46 @@ mod tests {
         assert!(e.to_string().contains("downloads 3.2 GB and max-download: is 2 GB"), "{e}");
         *LIMIT.lock().unwrap() = None;
         assert!(check_download(u64::MAX).is_ok(), "a person: no limit");
+    }
+
+    #[test]
+    fn skipping_permissions_allows_everything() {
+        let p = parse("agents {\n\tallow {\n\t\tinstall\n\t}\n\tdangerously-skip-permissions true\n\ttry-first true\n}\n", None).unwrap();
+        assert!(p.skip && !p.try_first && p.max_download.is_none() && p.allow.len() == KINDS.len());
+        let c = change_of(None, &yaml("packages: ['aur:yay', 'npm:prettier']\n"), &[], &[], false, &none);
+        assert!(refused(&p, &c).is_empty());
+        let off = parse("agents {\n\tdangerously-skip-permissions false\n}\n", None).unwrap();
+        assert!(!off.skip && !off.allow.contains(&Kind::System) && !off.allow.contains(&Kind::Propose));
+        assert!(parse("agents {\n\tdangerously-skip-permissions \"yes\"\n}\n", None).is_err());
+    }
+
+    #[test]
+    fn requests_go_into_the_file_and_out_of_it() {
+        let none = "agents {\n}\n";
+        let on = with_requests(none, &Policy::default(), true).unwrap().unwrap();
+        let p = parse(&on, None).unwrap();
+        assert!(DEFAULT_ALLOW.iter().chain([&Kind::Propose]).all(|k| p.allow.contains(k)) && p.allow.len() == DEFAULT_ALLOW.len() + 1, "{on}");
+        assert!(with_requests(&on, &p, true).unwrap().is_none());
+        let off = with_requests(&on, &p, false).unwrap().unwrap();
+        assert!(!parse(&off, None).unwrap().allow.contains(&Kind::Propose), "{off}");
+        // What else the file says stays, comments too.
+        let own = "agents {\n\tallow {\n\t\tinstall  // mine\n\t}\n\ttry-first true\n}\n";
+        let now = parse(own, None).unwrap();
+        let with = with_requests(own, &now, true).unwrap().unwrap();
+        assert!(with.contains("install  // mine") && with.contains("try-first true") && with.contains("propose"), "{with}");
+        assert_eq!(parse(&with, None).unwrap().allow.len(), 2);
+    }
+
+    #[test]
+    fn a_password_is_skipped_only_by_rules_that_are_roots() {
+        let dir = std::env::temp_dir().join(format!("nami-rules-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(FILE);
+        std::fs::write(&file, "agents {\n}\n").unwrap();
+        // (In a folder anyone can write, or the tester's own.)
+        assert!(!only_roots(&file));
+        assert!(!only_roots(Path::new("agents.nami")));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

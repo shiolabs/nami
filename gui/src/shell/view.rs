@@ -470,7 +470,7 @@ impl Shell {
                 .pl(px(fit::gutter() - 6. + fit::spare()))
                 .when(folds, |d| d.child(div().flex().flex_none().items_center().px(px(4.)).mr(px(6.)).child(crate::look::window_controls(zoomed, active))).children(side_button))
                 .children(general)
-                .children(title.map(|title| div().flex_1().min_w_0().pl(px(6.)).truncate().text_size(px(text::SECTION)).font_family(crate::look::headings()).font_weight(FontWeight::BOLD).child(title)))
+                .children(title.map(|title| div().flex_1().min_w_0().pl(px(6.)).truncate().text_size(px(text::SECTION)).font_family(crate::look::headings()).font_weight(FontWeight::SEMIBOLD).child(title)))
         });
         let uninstall_over = pages::uninstall_nami::overlay(self, cx).or_else(|| pages::community::overlay(self, cx)).or_else(|| pages::storage::overlay(self, cx)).or_else(|| pages::history::overlay(self, cx)).or_else(|| Active::overlay(self, cx));
         let (sidebar, side_over) = if folds { (None, self.side_shown.then_some(sidebar)) } else { (Some(sidebar), None) };
@@ -645,7 +645,7 @@ impl Shell {
                 .rounded(round)
                 .when(!glass, |d| d.bg(rgb(color::panel())))
                 .text_color(rgb(color::text()))
-                .font_family(crate::look::font())
+                .font_family(crate::look::font()).font_features(crate::look::figures())
                 .relative()
                 .children(sidebar)
                 .child(
@@ -736,7 +736,7 @@ impl Shell {
             .rounded(round)
             .when(!glass, |d| d.bg(rgb(color::panel())))
             .text_color(rgb(color::text()))
-            .font_family(crate::look::font())
+            .font_family(crate::look::font()).font_features(crate::look::figures())
             .relative()
             .children(sidebar)
             .child(

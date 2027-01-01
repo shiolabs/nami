@@ -35,6 +35,26 @@ check "plain apply keeps the locked hello" "as alice 'cd ~/dots && nami apply ./
 check "a new package is resolved and added to the lock" "as alice \"cd ~/dots && nami config add packages ripgrep --file user.nami && nami apply ./user.nami\" && jq -e '.packages.ripgrep' /home/alice/dots/nami.lock"
 check "--upgrade moves to the new catalog" "as alice 'cd ~/dots && nami apply ./user.nami --upgrade' && jq -e '.packages.hello.name == \"hello-9.9\"' /home/alice/dots/nami.lock"
 
+echo "== an upgrade where one new version can't be had"
+# Two packages of alice's: one's 2.0 can't be built, the other's can't be downloaded.
+U=/home/alice/up
+for p in unbuilt undownloaded; do
+  mkdir -p $U/recipes/$p
+  printf 'package %s {\n\tversion 1.0\n\tinstall "mkdir -p $out/bin; printf \x27#!/bin/sh\\necho %s 1.0\\n\x27 > $out/bin/%s; chmod +x $out/bin/%s"\n}\n' $p $p $p $p > $U/recipes/$p/package.nami
+done
+printf 'from nixpkgs import hello\nfrom ./recipes import {\n\tunbuilt\n\tundownloaded\n}\n\nuser alice {\n\tpackages {\n\t\thello\n\t\tunbuilt\n\t\tundownloaded\n\t}\n}\n' > $U/user.nami
+chown -R alice: $U
+nami update --from /i.xz --unsigned >/dev/null
+check "both at 1.0" "as alice 'cd ~/up && nami apply ./user.nami && unbuilt && undownloaded' && jq -e '.packages[\"./recipes/unbuilt\"].name == \"unbuilt-1.0\"' /home/alice/up/nami.lock"
+jq -S '.packages | del(.hello)' /home/alice/up/nami.lock > /tmp/kept-before
+nami update --from /tmp/newer.json --unsigned >/dev/null
+printf 'package unbuilt {\n\tversion 2.0\n\tinstall "echo no; exit 1"\n}\n' > $U/recipes/unbuilt/package.nami
+printf 'package undownloaded {\n\tversion 2.0\n\tsource {\n\t\turl "http://127.0.0.1:9/x.tar.gz"\n\t\tsha256 "%064d"\n\t}\n}\n' 1 > $U/recipes/undownloaded/package.nami
+check "without --upgrade it fails, and says why" "! as alice 'cd ~/up && nami apply ./user.nami'"
+check "the upgrade goes on, and says what stays" "as alice 'cd ~/up && nami apply ./user.nami --upgrade' && grep -q 'unbuilt stays at 1.0' /tmp/out && grep -q 'undownloaded stays at 1.0' /tmp/out"
+check "the rest is upgraded" "jq -e '.packages.hello.name == \"hello-9.9\"' /home/alice/up/nami.lock"
+check "both still run, and nami.lock has them as they were" "as alice 'unbuilt && undownloaded' | grep -c 'loaded 1.0\|built 1.0' | grep -qx 2 && jq -S '.packages | del(.hello)' /home/alice/up/nami.lock | cmp - /tmp/kept-before"
+
 echo "== reproduce exactly elsewhere"
 as alice "cd ~/dots && nami config remove packages ripgrep --file user.nami"
 cp /tmp/original.lock /home/alice/dots/nami.lock

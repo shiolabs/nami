@@ -844,6 +844,13 @@ pub mod text {
     }
 }
 
+/// Digits of one width: a clock, a percentage or a size doesn't move what's beside it as it changes.
+#[allow(dead_code)]
+pub fn figures() -> gpui::FontFeatures {
+    static TABULAR: std::sync::LazyLock<std::sync::Arc<Vec<(String, u32)>>> = std::sync::LazyLock::new(|| std::sync::Arc::new(vec![("tnum".into(), 1)]));
+    gpui::FontFeatures(TABULAR.clone())
+}
+
 /// Installs `text::tracking` in the text system, before any window. Linux only: there gpui's
 /// text system is namiOS's (vendor/gpui-pre-wgpu).
 #[allow(dead_code)]
@@ -1011,7 +1018,7 @@ pub fn segment(id: impl Into<ElementId>, label: impl Into<SharedString>, picked:
 
 #[allow(dead_code)]
 pub fn icon_segment(id: impl Into<ElementId>, icon: &str, label: impl Into<SharedString>, picked: bool) -> Stateful<Div> {
-    segment_base(id, picked).gap(px(5.)).child(crate::icons::glyph(icon, 14., if picked { color::text() } else { color::muted() })).child(label.into())
+    segment_base(id, picked).gap(px(6.)).child(crate::icons::glyph(icon, 14., if picked { color::text() } else { color::muted() })).child(label.into())
 }
 
 #[allow(dead_code)]
@@ -1614,10 +1621,15 @@ pub fn words_ground() -> Option<gpui::Rgba> {
 }
 
 /// The line round a desktop surface: a panel's, or with Glass none drawn, only a faint light
-/// rim where the glass catches the light (niri lights the bent edge itself), as the Dock's.
+/// rim where the glass catches the light (niri lights the bent edge itself), as the Dock's. In a
+/// design with neither lines nor shadows too: over a window of its own color nothing else says
+/// where the surface ends.
 #[allow(dead_code)]
 pub fn glass_line() -> gpui::Rgba {
-    line_or(glass_rim())
+    match edge() {
+        (Line::None, Shadow::None) => glass_rim(),
+        (line, _) => line_as(line, glass_rim()),
+    }
 }
 
 /// The line glass itself has, whatever the design.
@@ -2161,7 +2173,7 @@ pub fn heading(title: &str, line: &str) -> Div {
         .flex()
         .flex_col()
         .gap(px(4.))
-        .child(div().type_size(text::TITLE).font_weight(FontWeight::BOLD).child(title.to_string()))
+        .child(div().type_size(text::TITLE).font_weight(FontWeight::SEMIBOLD).child(title.to_string()))
         .child(div().text_size(px(text::BODY)).text_color(rgb(color::muted())).child(line.to_string()))
 }
 
@@ -2239,6 +2251,29 @@ pub fn placed(name: &'static str) -> impl IntoElement {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Text is in one of `text`'s sizes: a number is only for what isn't words (an emoji, a key's
+    /// letter, a sample of a font), listed here.
+    #[test]
+    fn text_has_the_sizes_there_are() {
+        const NOT_WORDS: [(&str, usize); 6] = [("emoji.rs", 1), ("keys.rs", 1), ("accents.rs", 2), ("welcome.rs", 1), ("studio.rs", 1), ("explore.rs", 1)];
+        fn files(at: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for e in std::fs::read_dir(at).into_iter().flatten().flatten() {
+                let p = e.path();
+                if p.is_dir() { files(&p, out) } else if p.extension().is_some_and(|x| x == "rs") { out.push(p) }
+            }
+        }
+        let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut all = Vec::new();
+        files(&here.join("src"), &mut all);
+        let number = ["text_size(px(", ""].concat();
+        for f in all {
+            let n = std::fs::read_to_string(&f).unwrap().split(&number).skip(1).filter(|rest| rest.starts_with(|c: char| c.is_ascii_digit()) && !rest[..rest.find(')').unwrap_or(0)].contains('*')).count();
+            let name = f.file_name().unwrap().to_string_lossy().into_owned();
+            let most = NOT_WORDS.iter().find(|(f, _)| *f == name).map_or(0, |(_, n)| *n);
+            assert!(n <= most, "{}: {n} sizes of its own: use look::text's", f.display());
+        }
+    }
 
     #[test]
     fn as_other_linux_only_when_asked() {

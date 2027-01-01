@@ -12,6 +12,7 @@ design "Cupertino" {
 	lists grouped
 	spacing roomy
 	motion springy
+	wallpaper "/etc/backgrounds/cupertino.jpg"
 	colors {
 		light {
 			panel "#ffffff"

@@ -229,7 +229,7 @@ fn card(g: &Shell, id: &str, n: usize, f: &Found, cx: &mut Context<Shell>) -> St
         .child(
             div().flex().items_center().gap(px(8.))
                 .child(
-                    div().flex_1().min_w_0().flex().flex_wrap().gap(px(5.))
+                    div().flex_1().min_w_0().flex().flex_wrap().gap(px(6.))
                         .children(tags(f).into_iter().map(crate::ui::effect_tag))
                         .children(newer(&c, &f.version).map(|(ours, theirs)| versions_tag(&format!("{id}-{n}"), ours, theirs))),
                 )
@@ -247,7 +247,7 @@ pub fn featured(g: &mut Shell, cx: &mut Context<Shell>) -> Option<Div> {
     let per = if cols >= 3 { 3 } else { 2 };
     let mut out = div().flex().flex_col().gap(px(12.)).child(
         div().pt(px(10.)).flex().flex_col().gap(px(4.))
-            .child(div().text_size(px(18.)).font_family(crate::look::headings()).font_weight(FontWeight::SEMIBOLD).child("Community Packages"))
+            .child(div().text_size(px(text::HEADLINE)).font_family(crate::look::headings()).font_weight(FontWeight::SEMIBOLD).child("Community Packages"))
             .child(note(SAID)),
     );
     for (r, (title, these)) in grouped(&all, per).into_iter().enumerate() {
@@ -286,13 +286,13 @@ fn and_list(all: &[String]) -> String {
 
 /// An effect's line, compact: its glyph in a small square, then exactly what nami says.
 fn effect_row(glyph: &'static str, said: String) -> Div {
-    div().flex().items_start().gap(px(9.)).min_w_0()
+    div().flex().items_start().gap(px(10.)).min_w_0()
         .child(div().flex_none().mt(px(1.)).size(px(20.)).rounded(crate::look::round(5.)).bg(color::push()).flex().items_center().justify_center().child(crate::icons::glyph(glyph, 12., color::text())))
         .child(div().flex_1().min_w_0().text_size(px(text::CALLOUT)).line_height(px(21.)).child(said))
 }
 
 fn effect_rows(lines: Vec<(&'static str, String)>) -> Div {
-    div().flex().flex_col().gap(px(5.)).children(lines.into_iter().map(|(glyph, said)| effect_row(glyph, said)))
+    div().flex().flex_col().gap(px(6.)).children(lines.into_iter().map(|(glyph, said)| effect_row(glyph, said)))
 }
 
 fn short(commit: &str) -> String {
@@ -302,7 +302,7 @@ fn short(commit: &str) -> String {
 /// A quiet line with an info glyph.
 fn note(said: impl Into<gpui::SharedString>) -> Div {
     div().flex().items_start().gap(px(8.)).text_size(px(text::CALLOUT)).line_height(px(18.)).text_color(rgb(color::muted()))
-        .child(div().pt(px(1.)).child(crate::icons::glyph("info", 15., color::muted())))
+        .child(div().pt(px(1.)).child(crate::icons::glyph("info", 16., color::muted())))
         .child(div().flex_1().min_w_0().child(said.into()))
 }
 
@@ -642,7 +642,7 @@ fn code(name: &str, text: &str, all: bool) -> (Div, usize) {
     let block = div().flex().flex_col()
         .child(
             div().flex().items_center().gap(px(6.)).pb(px(6.))
-                .child(crate::icons::glyph("file", 13., color::muted()))
+                .child(crate::icons::glyph("file", 14., color::muted()))
                 .child(div().font_family("Geist Mono").text_size(px(text::META)).font_weight(FontWeight::MEDIUM).child(name.to_string()))
                 .child(div().text_size(px(text::META)).text_color(rgb(color::faint())).child(if total == 1 { "1 line".to_string() } else { format!("{total} lines") })),
         )
@@ -811,10 +811,10 @@ pub fn page(g: &mut Shell, f: &Found, mut out: Div, install: Div, in_file: Div, 
         .child(app_icon(f, if narrow { 72. } else { 104. }))
         .child(
             div().flex_1().min_w_0().pt(px(if narrow { 2. } else { 6. })).flex().flex_col().gap(px(8.))
-                .child(div().text_size(px(if narrow { 24. } else { 30. })).line_height(px(if narrow { 29. } else { 36. })).font_weight(FontWeight::BOLD).child(f.name()))
-                .child(div().text_size(px(15.)).line_height(px(21.)).text_color(rgb(color::text())).opacity(0.8).child(explore::line_of_app(g, "app-line".into(), f, false, cx)))
+                .child(div().text_size(px(text::TITLE)).line_height(px(32.)).font_family(crate::look::headings()).font_weight(FontWeight::SEMIBOLD).child(f.name()))
+                .child(div().text_size(px(text::SECTION)).line_height(px(21.)).text_color(rgb(color::text())).opacity(0.8).child(explore::line_of_app(g, "app-line".into(), f, false, cx)))
                 .child(by)
-                .child(div().flex().flex_wrap().gap(px(5.)).children(f.effect_tags.iter().map(|t| crate::ui::effect_tag(t.clone()))))
+                .child(div().flex().flex_wrap().gap(px(6.)).children(f.effect_tags.iter().map(|t| crate::ui::effect_tag(t.clone()))))
                 .children(have(g, f).map(|h| have_line(h, &f.name()))),
         );
     out = if narrow { out.child(head).child(install) } else { out.child(head.child(install)) };

@@ -178,6 +178,14 @@ nami upgrade              # move, and rewrite the lock
 
 `nami apply --upgrade` upgrades and applies in one step. `nami undo` reverts an upgrade.
 
+When a package's new version cannot be built or downloaded, an upgrade keeps the installed version, prints the reason and upgrades the rest. The next upgrade tries again. This does not apply to:
+
+- `nami install`, `nami apply` without `--upgrade` and `nami apply --locked`, which fail
+- a package with no installed version, which makes the upgrade fail
+- the kernel modules, firmware and graphics drivers of a namiOS system, which make the update fail
+
+On namiOS, an update of the system keeps a system package in the same way.
+
 ## Drift detection
 
 `nami status` reports unapplied edits to the nami file and managed `/etc` files that were edited by hand.

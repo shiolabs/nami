@@ -11,6 +11,7 @@ design "Poster" {
 	lists separate
 	spacing roomy
 	motion springy
+	wallpaper "/etc/backgrounds/poster.svg"
 	colors {
 		light {
 			panel "#fffdf5"

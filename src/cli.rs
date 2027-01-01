@@ -1345,6 +1345,15 @@ pub(crate) enum Command {
         #[command(subcommand)]
         command: ProposalsCommand,
     },
+    /// Show or change what agents may do
+    ///
+    /// Prints the rules for agents (agents.nami). `requests` lets agents ask to change
+    /// system.nami; `dangerously-skip-permissions` lets them change it without asking. Both are off
+    /// by default, and only a person can turn them on.
+    Agents {
+        #[command(subcommand)]
+        command: Option<AgentsCommand>,
+    },
     /// Give your AI agents nami's skill
     ///
     /// nami's Agent Skill (SKILL.md): how an AI agent such as Claude Code uses nami as you. It
@@ -1395,6 +1404,29 @@ pub(crate) enum SkillCommand {
         #[arg(long, value_name = "DIR")]
         dir: Option<PathBuf>,
     },
+}
+
+#[derive(Clone, Copy, PartialEq, clap::ValueEnum)]
+pub(crate) enum OnOff {
+    On,
+    Off,
+}
+
+#[derive(Subcommand)]
+pub(crate) enum AgentsCommand {
+    /// Print the rules that hold for you (the default)
+    Show {
+        /// Print JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Requests to change system.nami (`nami propose`): on or off, in your agents.nami
+    Requests { state: OnOff },
+    /// Every change without asking, and without an administrator's password: on or off, in /etc/nami/agents.nami
+    ///
+    /// Any program that runs as an administrator can then become root. nami asks for an
+    /// administrator's password to turn it on or off.
+    DangerouslySkipPermissions { state: OnOff },
 }
 
 #[derive(Subcommand)]

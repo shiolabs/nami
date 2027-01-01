@@ -433,13 +433,13 @@ pub fn copy_button(g: &Shell, id: impl Into<ElementId>, what: &str, text: String
         .items_center()
         .gap(px(4.))
         .h(px(22.))
-        .px(px(5.))
+        .px(px(6.))
         .rounded(crate::look::round(crate::look::shape::SMALL))
         .cursor_pointer()
         .hover(|s| s.bg(color::hover_pill()))
         .role(gpui::Role::Button)
         .aria_label(format!("Copy {what}"))
-        .child(crate::icons::glyph(if done { "check" } else { "copy" }, 13., color::muted()))
+        .child(crate::icons::glyph(if done { "check" } else { "copy" }, 14., color::muted()))
         .when(done, |d| d.child(div().text_size(px(text::META)).text_color(rgb(color::muted())).child("Copied")))
         .on_click(cx.listener(move |g, _, _, cx| {
             cx.stop_propagation();
@@ -702,7 +702,7 @@ pub fn feature<V: Explorer>(g: &mut V, list: &[Found], cx: &mut Context<V>) {
 }
 
 pub fn changing_pill(label: String) -> Div {
-    div().px(px(12.)).h(px(28.)).flex().flex_none().items_center().gap(px(7.)).rounded_full().bg(color::push()).text_color(rgb(color::text())).text_size(px(text::META)).font_weight(FontWeight::MEDIUM)
+    div().px(px(12.)).h(px(28.)).flex().flex_none().items_center().gap(px(8.)).rounded_full().bg(color::push()).text_color(rgb(color::text())).text_size(px(text::META)).font_weight(FontWeight::MEDIUM)
         .child(div().size(px(6.)).rounded_full().bg(rgb(color::accent())))
         .child(label)
 }
@@ -789,7 +789,7 @@ fn hero<V: Explorer>(g: &V, f: &Found, cx: &mut Context<V>) -> Stateful<Div> {
     let words = div().when(!stacked, |d| d.w(px(300.)).flex_none()).p(px(22.)).flex().flex_col().gap(px(8.))
         .child(div().text_size(px(text::CAPTION)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(color::muted())).child("Today's App"))
         .child(app_icon(f, 48.))
-        .child(div().type_size(text::DIALOG).font_weight(FontWeight::BOLD).line_clamp(2).text_ellipsis().child(f.name()))
+        .child(div().type_size(text::DIALOG).font_weight(FontWeight::SEMIBOLD).line_clamp(2).text_ellipsis().child(f.name()))
         .child(match g.doing(f) {
             Some(Doing::Going { note: Some(_), .. } | Doing::Failed { .. } | Doing::Done { .. }) => div().h(px(38.)).text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).child(line_of_app(g, "hero-line".into(), f, true, cx)),
             _ => div().h(px(38.)).text_size(px(text::CALLOUT)).line_height(px(19.)).text_color(rgb(color::muted())).line_clamp(2).text_ellipsis().child(f.line()),
@@ -998,7 +998,7 @@ pub fn get_button(id: &'static str, label: impl Into<gpui::SharedString>, enable
         .bg(if color::DARK.load(std::sync::atomic::Ordering::Relaxed) { rgb(color::accent_soft()) } else { gpui::rgba((color::accent_fill() << 8) | 0x2e) })
         .text_color(rgb(color::accent()))
         .text_size(px(text::CALLOUT))
-        .font_weight(FontWeight::BOLD)
+        .font_weight(FontWeight::SEMIBOLD)
         .role(gpui::Role::Button)
         .child(label.into());
     if enabled { b.cursor_pointer().hover(|s| s.opacity(0.85)).press() } else { b.opacity(0.45) }
@@ -1358,8 +1358,8 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
         .child(app_icon(&f, if narrow { 72. } else { 104. }))
         .child(
             div().flex_1().min_w_0().pt(px(if narrow { 2. } else { 6. })).flex().flex_col().gap(px(6.))
-                .child(div().text_size(px(if narrow { 24. } else { 30. })).line_height(px(if narrow { 29. } else { 36. })).font_weight(FontWeight::BOLD).child(f.name()))
-                .child(div().text_size(px(15.)).text_color(rgb(color::text())).opacity(0.8).child(line_of_app(g, "app-line".into(), &f, false, cx)))
+                .child(div().text_size(px(text::TITLE)).line_height(px(32.)).font_family(crate::look::headings()).font_weight(FontWeight::SEMIBOLD).child(f.name()))
+                .child(div().text_size(px(text::SECTION)).text_color(rgb(color::text())).opacity(0.8).child(line_of_app(g, "app-line".into(), &f, false, cx)))
                 .child(div().text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).child(meta)),
         );
     // A community package's page is laid out its own way (community::page), with this Install.
@@ -1424,7 +1424,7 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                 let installed = listed.is_some();
                 div()
                     .id(ElementId::NamedInteger("version".into(), i as u64))
-                    .px(px(11.))
+                    .px(px(12.))
                     .h(px(28.))
                     .flex()
                     .items_center()
@@ -1465,7 +1465,7 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     let in_file = sheet().when(!narrow, |d| d.flex_1()).min_w_0().p(px(18.)).flex().flex_col().gap(px(10.))
         .child(div().text_size(px(text::SECTION)).font_weight(FontWeight::SEMIBOLD).child("In Your File"))
         .child(crate::ui::code_block(file_lines(&file, &line, kept.as_deref())))
-        .child(div().flex().flex_wrap().items_center().gap(px(5.)).text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).child("The same as").child(mono(command.clone())).child(copy_button(g, "copy-command", "command", command.clone(), cx)).child("in a terminal."));
+        .child(div().flex().flex_wrap().items_center().gap(px(6.)).text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).child("The same as").child(mono(command.clone())).child(copy_button(g, "copy-command", "command", command.clone(), cx)).child("in a terminal."));
     if let Some(install) = community_install {
         super::community::look(g, &attr, cx);
         return super::community::page(g, &f, page, install, in_file, narrow, cx);
@@ -1550,7 +1550,7 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
 
     if !view.similar.is_empty() {
         let tiles: Vec<_> = view.similar.iter().enumerate().map(|(n, f)| card(g, n, f, cx)).collect();
-        page = page.child(div().flex().flex_col().gap(px(12.)).child(div().text_size(px(18.)).font_family(crate::look::headings()).font_weight(FontWeight::SEMIBOLD).child("More Like This")).child(crate::fit::grid(crate::fit::APP_TILE, 12., 4).children(tiles)));
+        page = page.child(div().flex().flex_col().gap(px(12.)).child(div().text_size(px(text::HEADLINE)).font_family(crate::look::headings()).font_weight(FontWeight::SEMIBOLD).child("More Like This")).child(crate::fit::grid(crate::fit::APP_TILE, 12., 4).children(tiles)));
     }
     page
 }

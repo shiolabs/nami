@@ -3,7 +3,11 @@
 What's new in each release of nami, newest first. Each version links to its
 full notes, the ones the nami app shows in Updates.
 
-## [0.53.0](docs/releases/0.53.0.md)
+## [0.54.0](docs/releases/0.54.0.md)
+
+An on-screen keyboard and screen rotation for 2-in-1 computers, a wallpaper with each main design, and requests from agents off by default in namiOS.
+
+## [0.53.0](docs/releases/0.53.0.md) · 2026-12-31
 
 Components in place of the Island, views that a running program updates, and each design in windows, the login screen and the lock screen in namiOS.
 

@@ -1806,6 +1806,12 @@ pub fn is_failed_build(e: &anyhow::Error) -> bool {
     format!("{e:#}").contains("full log: ")
 }
 
+/// Whether `e` says a new version couldn't be had: its build failed, or a file of its source
+/// couldn't be downloaded. (Not that nami refused it.)
+pub fn is_not_had(e: &anyhow::Error) -> bool {
+    is_failed_build(e) || format!("{e:#}").contains("fetching http")
+}
+
 /// A download's path isn't listed with its output, but it's in its environment.
 pub(crate) fn drv_outputs(drv: &serde_json::Value) -> Result<BTreeMap<String, String>> {
     drv["outputs"]

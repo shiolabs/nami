@@ -348,7 +348,7 @@ impl List {
                     .child(div().w(px(14.)).flex_none().when(entry.ticked, |d| d.child(glyph("check", 14., colour))))
                     .child(div().flex_1().min_w_0().child(crate::tip::cut(entry.label.clone())))
                     .when_some(entry.keys.clone(), |d, keys| d.child(div().flex_none().text_size(px(crate::look::text::META)).text_color(rgb(quiet)).child(keys)))
-                    .when(has_children, |d| d.child(glyph("chevron", 13., quiet)))
+                    .when(has_children, |d| d.child(glyph("chevron", 14., quiet)))
                     .when(entry.enabled, |d| {
                         d.on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
                             cx.stop_propagation();

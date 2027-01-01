@@ -1440,7 +1440,7 @@ fn appearing(el: gpui::Stateful<gpui::Div>, id: ElementId, cx: &App) -> AnyEleme
         return el.into_any_element();
     }
     el.relative()
-        .with_animation(id, Animation::new(Duration::from_millis(120)).with_easing(crate::motion::ease_out()), |el, t| el.opacity(t).top(px(-3. * (1. - t))))
+        .with_animation(id, Animation::new(crate::motion::ms(crate::motion::PANEL_IN)).with_easing(crate::motion::ease_out()), |el, t| el.opacity(t).top(px(-3. * (1. - t))))
         .into_any_element()
 }
 

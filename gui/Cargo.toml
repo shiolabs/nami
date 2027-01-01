@@ -50,6 +50,9 @@ ring = { version = "0.17", optional = true }
 # gpui's Linux part itself, as namiOS has it (vendor/gpui-pre-linux): Alt+Tab keeping niri's
 # keys back while it's open.
 gpui_linux = { package = "gpui-pre-linux", version = "=0.3.9" }
+# namiOS's on-screen keyboard: whether a text field is in use.
+wayland-client = { version = "0.31", optional = true }
+wayland-protocols-misc = { version = "0.3", features = ["client"], optional = true }
 # gpui's text, as namiOS has it (vendor/gpui-pre-wgpu): letters spaced by their size
 # (`look::set_type`).
 gpui_wgpu = { package = "gpui-pre-wgpu", version = "=0.3.9" }
@@ -64,7 +67,7 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std"
 # namiOS's part (its gui folder, in the namios folder beside nami/: shiolabs/namios checked
 # out beside shiolabs/nami): Settings' own pages and windows in nami-gui, nami-desktop, and the
 # namiOS USB Writer. Off in nami's public repo alone, which hasn't it: nami's window alone.
-namios = ["dep:rustls", "dep:rcgen", "dep:ring"]
+namios = ["dep:rustls", "dep:rcgen", "dep:ring", "dep:wayland-client", "dep:wayland-protocols-misc"]
 # `nami component preview --screenshot`: gpui drawing into a picture, which it has for its tests.
 component-preview = ["gpui/test-support", "gpui_platform/test-support", "gpui_wgpu/test-support"]
 

@@ -331,7 +331,7 @@ impl Render for Choices {
                             .px(px(8.))
                             .rounded(crate::look::round(menu::MENU_ROW_RADIUS))
                             .bg(color::steadied(color::push()))
-                            .child(glyph("search", 13., color::muted()))
+                            .child(glyph("search", 14., color::muted()))
                             .child(div().flex_1().min_w_0().child(self.search.clone())),
                     )
                     .when(!empty, |d| d.child(list))

@@ -26,7 +26,7 @@ pub fn tick(id: ElementId, on: bool) -> Stateful<Div> {
         .when(!on, |d| d.bg(rgb(color::panel())))
         .text_color(rgb(color::on_accent()))
         .text_size(px(text::META))
-        .font_weight(FontWeight::BOLD)
+        .font_weight(FontWeight::SEMIBOLD)
         .flex()
         .items_center()
         .justify_center()
@@ -139,7 +139,7 @@ pub fn chevron(said: impl Into<gpui::SharedString>) -> Div {
         .text_size(px(text::CALLOUT))
         .text_color(rgb(color::muted()))
         .when(!said.is_empty(), |d| d.child(said))
-        .child(crate::icons::glyph("chevron", 13., color::muted()))
+        .child(crate::icons::glyph("chevron", 14., color::muted()))
 }
 
 pub fn intro(said: impl Into<gpui::SharedString>) -> Div {
@@ -440,7 +440,7 @@ pub fn monogram(name: &str, size: f32) -> gpui::AnyElement {
         .items_center()
         .justify_center()
         .text_size(px(size * 0.44))
-        .font_weight(FontWeight::BOLD)
+        .font_weight(FontWeight::SEMIBOLD)
         .text_color(rgb(ink))
         .child(letter(name))
         .into_any_element()
@@ -793,7 +793,7 @@ pub fn round_button(id: impl Into<ElementId>, glyph: &str, label: impl Into<gpui
         .press_row()
         .role(gpui::Role::Button)
         .aria_label(label.into())
-        .child(crate::icons::glyph(glyph, 13., color::text()))
+        .child(crate::icons::glyph(glyph, 14., color::text()))
 }
 
 pub fn link(id: impl Into<ElementId>, label: impl Into<gpui::SharedString>) -> Stateful<Div> {
@@ -811,7 +811,7 @@ pub fn filter(id: impl Into<ElementId>, label: impl Into<gpui::SharedString>, pi
         .id(id)
         .flex_none()
         .h(px(28.))
-        .px(px(13.))
+        .px(px(14.))
         .flex()
         .items_center()
         .justify_center()
@@ -840,7 +840,7 @@ pub fn page_title(title: impl Into<gpui::SharedString>, line: Option<gpui::AnyEl
         .flex()
         .flex_col()
         .gap(px(4.))
-        .child(div().text_size(px(24.)).font_family(crate::look::headings()).font_weight(FontWeight::BOLD).child(title.into()))
+        .child(div().text_size(px(text::TITLE)).font_family(crate::look::headings()).font_weight(FontWeight::SEMIBOLD).child(title.into()))
         .children(line.map(|l| div().text_size(px(text::BODY)).text_color(rgb(color::muted())).child(l)))
 }
 
@@ -889,7 +889,7 @@ pub fn list_row(id: impl Into<ElementId>, picked: bool) -> Stateful<Div> {
         .items_center()
         .gap(px(12.))
         .px(px(12.))
-        .py(px(9.))
+        .py(px(10.))
         .rounded(crate::look::round(shape::CONTROL + 1.))
         .cursor_pointer()
         .when(picked, |d| d.bg(ink(0x12)))

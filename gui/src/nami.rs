@@ -1174,6 +1174,11 @@ pub fn reject_request(id: &str) -> Result<(), String> {
     text(&["proposals", "reject", id]).map(|_| ())
 }
 
+/// What agents may do (`nami agents`): `what` turned on or off.
+pub fn set_agents(what: &str, on: bool) -> Result<(), String> {
+    text(&["agents", what, if on { "on" } else { "off" }]).map(|_| ())
+}
+
 pub fn role() -> Result<Role, String> {
     // Both at once: Settings' window waits for this.
     let (file, user) = std::thread::scope(|s| {

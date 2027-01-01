@@ -118,7 +118,7 @@ fn earlier_notice(g: &Shell, steps: &[Step], running: bool, cx: &mut Context<She
             .gap(px(14.))
             .px(px(18.))
             .py(px(14.))
-            .child(div().size(px(34.)).flex_none().rounded_full().bg(crate::ui::ink(0x0e)).flex().items_center().justify_center().child(crate::icons::glyph("history", 15., color::muted())))
+            .child(div().size(px(34.)).flex_none().rounded_full().bg(crate::ui::ink(0x0e)).flex().items_center().justify_center().child(crate::icons::glyph("history", 16., color::muted())))
             .child(
                 div()
                     .flex_1()
@@ -168,12 +168,12 @@ pub fn overlay(g: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
             .items_center()
             .gap(px(10.))
             .px(px(14.))
-            .py(px(11.))
+            .py(px(12.))
             .when(i > 0, |d| d.border_t_1().border_color(crate::ui::ink(0x10)))
             .when(on, |d| d.bg(crate::ui::ink(0x12)))
-            .child(div().size(px(16.)).flex_none().flex().items_center().justify_center().when(on, |d| d.child(crate::icons::glyph("check", 13., color::text()))))
+            .child(div().size(px(16.)).flex_none().flex().items_center().justify_center().when(on, |d| d.child(crate::icons::glyph("check", 14., color::text()))))
             .child(div().flex_1().min_w_0().text_size(px(text::BODY)).truncate().text_color(rgb(if s.current { color::muted() } else { color::text() })).child(version_line(s, |a| g.app_name(a))))
-            .when(s.current, |d| d.child(div().px(px(9.)).h(px(22.)).flex().flex_none().items_center().rounded_full().bg(crate::ui::ink(0x12)).text_size(px(text::META)).font_weight(FontWeight::SEMIBOLD).child("Current")))
+            .when(s.current, |d| d.child(div().px(px(10.)).h(px(22.)).flex().flex_none().items_center().rounded_full().bg(crate::ui::ink(0x12)).text_size(px(text::META)).font_weight(FontWeight::SEMIBOLD).child("Current")))
             .when(!s.current && !busy, |d| {
                 d.cursor_pointer().hover(|st| st.bg(color::hover_pill())).on_click(cx.listener(move |this, _, _, cx| {
                     this.history_view.pick = Some(Pick::Choosing(Some(n)));
@@ -541,7 +541,7 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
             let open = g.history_view.open.contains(&n) && !s.current;
             let asking = g.history_view.asking == Some(n) && !s.current;
             let right: AnyElement = if s.current {
-                div().px(px(9.)).h(px(22.)).flex().items_center().rounded_full().bg(ink(0x12)).text_size(px(text::META)).font_weight(FontWeight::SEMIBOLD).child("Current").into_any_element()
+                div().px(px(10.)).h(px(22.)).flex().items_center().rounded_full().bg(ink(0x12)).text_size(px(text::META)).font_weight(FontWeight::SEMIBOLD).child("Current").into_any_element()
             } else {
                 grey(ElementId::NamedInteger("back-to".into(), n), "Go Back to Here").when(running || asking, |b| b.opacity(0.45)).when(!running && !asking, |b| {
                     b.on_click(cx.listener(move |this, _, _, cx| {
@@ -558,10 +558,10 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                 .items_center()
                 .gap(px(14.))
                 .px(px(18.))
-                .py(px(13.))
+                .py(px(14.))
                 .when(i > 0, |d| d.border_t_1().border_color(ink(0x10)))
                 .when(!s.current, |d| d.cursor_pointer().hover(|s| s.bg(color::hover_pill())))
-                .child(div().size(px(34.)).flex_none().rounded_full().bg(ink(0x0e)).flex().items_center().justify_center().child(crate::icons::glyph(glyph_of(s), 15., color::muted())))
+                .child(div().size(px(34.)).flex_none().rounded_full().bg(ink(0x0e)).flex().items_center().justify_center().child(crate::icons::glyph(glyph_of(s), 16., color::muted())))
                 .child(div().flex_1().min_w_0().child(div().text_size(px(text::BODY)).font_weight(FontWeight::SEMIBOLD).truncate().child(title)).child(div().text_size(px(text::META)).text_color(rgb(color::muted())).truncate().child(sub)))
                 .child(right)
                 .when(!s.current, |d| {

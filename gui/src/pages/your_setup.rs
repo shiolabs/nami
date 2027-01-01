@@ -558,13 +558,13 @@ fn settings_view(g: &mut Shell, f: &SetupFile, cx: &mut Context<Shell>) -> Div {
     for fl in &fields {
         if !fl.section.is_empty() && section.as_deref() != Some(fl.section.as_str()) {
             section = Some(fl.section.clone());
-            list = list.child(div().px(px(14.)).py(px(9.)).bg(rgb(color::grouped())).when(!first, |d| d.border_t_1().border_color(ink(0x10))).text_size(px(text::META)).font_weight(FontWeight::SEMIBOLD).font_family("Geist Mono").text_color(rgb(color::muted())).child(format!("[{}]", fl.section)));
+            list = list.child(div().px(px(14.)).py(px(10.)).bg(rgb(color::grouped())).when(!first, |d| d.border_t_1().border_color(ink(0x10))).text_size(px(text::META)).font_weight(FontWeight::SEMIBOLD).font_family("Geist Mono").text_color(rgb(color::muted())).child(format!("[{}]", fl.section)));
             first = false;
         }
         let label = fl.keys[if fl.section.is_empty() { 0 } else { 1 }..].join(".");
         let well = |d: Div| d.flex_1().min_w_0().h(px(30.)).px(px(10.)).flex().items_center().rounded(crate::look::round(7.)).bg(ink(0x0c));
         let value: AnyElement = if is_secret(&fl.value) {
-            well(div()).gap(px(8.)).text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).child(crate::icons::glyph("lock", 13., color::muted())).child("Secret, encrypted in your file").into_any_element()
+            well(div()).gap(px(8.)).text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).child(crate::icons::glyph("lock", 14., color::muted())).child("Secret, encrypted in your file").into_any_element()
         } else if fl.value.is_array() || fl.value.is_object() {
             well(div()).text_size(px(text::CALLOUT)).font_family("Geist Mono").text_color(rgb(color::muted())).truncate().child(fl.value.to_string()).into_any_element()
         } else {

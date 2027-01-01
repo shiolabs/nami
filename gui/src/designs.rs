@@ -54,6 +54,10 @@ pub fn is_built_in(id: &str) -> bool {
     BUILT_IN.iter().any(|d| d.0 == id && id != DEFAULT)
 }
 
+/// The ones Settings shows first; the others are under More Designs.
+#[allow(dead_code)]
+pub const FIRST: [&str; 5] = [DEFAULT, "cupertino", "material", "minimal", "poster"];
+
 /// Its fonts are in fonts/ (`FONTS`).
 fn built_in() -> Vec<Design> {
     BUILT_IN.iter().filter_map(|(id, text)| from_text(id, text)).collect()
@@ -321,6 +325,25 @@ impl Design {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A design's wallpaper is one namios-wallpapers installs, a drawing's own for Light too.
+    #[cfg(feature = "namios")]
+    #[test]
+    fn the_wallpapers_designs_name_are_there() {
+        let package = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../namios/packages/namios-wallpapers/package.nami")).unwrap();
+        for d in built_in() {
+            let Some(w) = d.wallpaper else { continue };
+            let name = w.strip_prefix("/etc/backgrounds/").unwrap_or_else(|| panic!("{}: {w}", d.id));
+            let stem = name.rsplit_once('.').unwrap().0;
+            if name.ends_with(".svg") {
+                let drawings = package.lines().find(|l| l.trim().starts_with("for f in ")).unwrap();
+                assert!(drawings.split([' ', ';']).any(|f| f == stem), "{}: {name}", d.id);
+            } else {
+                assert!(package.contains(&format!("/{name}")) && package.contains(&format!("/{stem}-light.")), "{}: {name}", d.id);
+            }
+        }
+        assert!(FIRST.iter().all(|id| BUILT_IN.iter().any(|d| d.0 == *id)));
+    }
 
     #[test]
     fn a_circle_stays_one_in_each_design() {

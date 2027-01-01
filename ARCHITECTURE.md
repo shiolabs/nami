@@ -450,7 +450,12 @@ says to use the skill now.
 
 `install --user` and `remove --user` refuse what would reach system.nami
 before anything runs (`cmd/packages.rs`, `only_yours`), with the
-`nami propose` that asks for it. `nami propose` (`src/proposals.rs`,
+`nami propose` that asks for it when requests are on (`propose` in `allow` of
+the person's agents.nami; off by default, `nami agents requests on`).
+`dangerously-skip-permissions true` in /etc/nami/agents.nami lets an
+administrator's agent through the daemon without polkit
+(`agents::skips_password`), if only root can change that file.
+`nami propose` (`src/proposals.rs`,
 `src/cmd/propose.rs`) stores the edit, its reason and who asked (`--by`;
 Claude when `CLAUDECODE` is set) in `~/.local/state/nami/proposals/`, and
 nothing changes until an administrator runs `nami proposals apply`, through

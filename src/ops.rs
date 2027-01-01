@@ -134,6 +134,17 @@ pub fn updates(profiles: &Profiles, index: &Index) -> Result<Vec<crate::query::U
     Ok(out)
 }
 
+/// `newer`, or `e` as it is when its new version couldn't be built or downloaded, said.
+fn newer_or_same(e: &Entry, newer: Result<Entry>) -> Result<Entry> {
+    match newer {
+        Err(why) if crate::build::is_not_had(&why) => {
+            eprintln!("{} stays at {}: its new version wasn't built: {why:#}", e.attr, crate::query::version_of(&e.name));
+            Ok(e.clone())
+        }
+        n => n,
+    }
+}
+
 pub fn upgrade(store: &Store, profiles: &Profiles, index: &Index) -> Result<Option<u64>> {
     let mut builder = Builder::new(store, index);
     builder.allow_unfree = crate::config::unfree_allowed(profiles.managed_config()?.as_deref());
@@ -143,7 +154,7 @@ pub fn upgrade(store: &Store, profiles: &Profiles, index: &Index) -> Result<Opti
         .iter()
         // Flathub's apps are Flatpak's to update; bundles update themselves; casks move
         // only as their file is applied with upgrade.
-        .map(|e| if crate::flathub::is_flathub(&e.attr) || crate::bundle_app::is_entry(&e.attr) || crate::casks::is_cask_entry(e) || crate::formulae::is_entry(e) || crate::appstore::is_entry(e) { Ok(e.clone()) } else { resolve(&builder, index, Path::new("/"), &e.attr) })
+        .map(|e| if crate::flathub::is_flathub(&e.attr) || crate::bundle_app::is_entry(&e.attr) || crate::casks::is_cask_entry(e) || crate::formulae::is_entry(e) || crate::appstore::is_entry(e) { Ok(e.clone()) } else { newer_or_same(e, resolve(&builder, index, Path::new("/"), &e.attr)) })
         .collect::<Result<Vec<_>>>()?;
     profiles.commit(Some(index), wanted, None, None, None)
 }
@@ -186,4 +197,19 @@ pub fn rollback(profiles: &Profiles, generation: Option<u64>) -> Result<(u64, u6
     };
     profiles.switch_back(target)?;
     Ok((current, target))
+}
+
+#[cfg(test)]
+mod upgrade_tests {
+    use super::*;
+
+    #[test]
+    fn a_new_version_that_cant_be_had_leaves_the_old() {
+        let old = Entry { attr: "x".into(), name: "x-1".into(), paths: vec!["/nix/store/x-1".into()] };
+        let kept = |why| newer_or_same(&old, Err(why)).map(|e| e.name);
+        assert_eq!(kept(anyhow::anyhow!("x-2 didn't build (exit status: 1); full log: /l")).unwrap(), "x-1");
+        assert_eq!(kept(anyhow::anyhow!("status 429").context("fetching https://example.org/x.svg")).unwrap(), "x-1");
+        assert!(kept(anyhow::anyhow!("x has an unfree licence")).is_err());
+        assert_eq!(newer_or_same(&old, Ok(Entry { attr: "x".into(), name: "x-2".into(), paths: Vec::new() })).unwrap().name, "x-2");
+    }
 }

@@ -142,6 +142,8 @@ impl InputEvent for TouchEvent {
         PlatformInput::Touch(self)
     }
 }
+// namiOS: heard as the mouse's events are (`Window::on_mouse_event`), by what takes fingers itself.
+impl MouseEvent for TouchEvent {}
 
 /// A mouse down event from the platform
 #[derive(Clone, Debug, Default)]

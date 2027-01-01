@@ -145,10 +145,13 @@ fn instead_of(store: &Store, index: &Index, new: &Entry, old_lock: &lock::Lock, 
     newer.or(had)
 }
 
-/// Whether an apply goes on without `name`, which gave `e`: on a Mac, when it can't be built (not
-/// when a download failed, which another try may bring), and nobody asked for it by name.
-fn goes_without(name: &str, base: &std::path::Path, e: &anyhow::Error, locked: bool) -> bool {
-    index::MAC && !locked && (crate::build::is_failed_build(e) || format!("{e:#}").contains(casks::NOT_READY_BUILT)) && !asked_for(name, base, &tell::installing())
+/// Whether an apply goes on without `name`, which gave `e`, and nobody asked for it by name: on a
+/// Mac when it can't be built (not when a download failed, which another try may bring), and
+/// anywhere in an upgrade, when its new version can't be built or downloaded: the version there
+/// is stays (`Without::go_on`), and the rest is upgraded.
+fn goes_without(name: &str, base: &std::path::Path, e: &anyhow::Error, locked: bool, upgrade: bool) -> bool {
+    let not_built = crate::build::is_failed_build(e) || format!("{e:#}").contains(casks::NOT_READY_BUILT);
+    !locked && (index::MAC && not_built || upgrade && (not_built || crate::build::is_not_had(e))) && !asked_for(name, base, &tell::installing())
 }
 
 /// Whether `name`, as the file in `base` has it, is one of those `nami install` was given: a
@@ -178,21 +181,29 @@ struct Without {
     unavailable: Vec<String>,
     /// Said in the plan: the version that stays.
     held: Vec<String>,
+    /// Their names.
+    stays: Vec<String>,
 }
 
 impl Without {
-    /// `name` can't be built: the version there is (`had`) stays, else it's left out.
-    fn go_on(&mut self, file: &std::path::Path, name: &str, e: &anyhow::Error, had: Option<lock::Locked>, wanted: &mut Vec<Entry>, locked_now: &mut std::collections::BTreeMap<String, lock::Locked>) {
+    /// `name` can't be built: the version there is (`had`) stays, else it's left out on a Mac, and
+    /// the apply fails elsewhere.
+    fn go_on(&mut self, file: &std::path::Path, name: &str, e: anyhow::Error, had: Option<lock::Locked>, wanted: &mut Vec<Entry>, locked_now: &mut std::collections::BTreeMap<String, lock::Locked>) -> Result<()> {
         let Some(l) = had else {
+            if !index::MAC {
+                return Err(e);
+            }
             eprintln!("{}: leaving out {name}: {e:#}", file.display());
             self.unavailable.push(name.to_string());
-            return;
+            return Ok(());
         };
         let said = format!("{name} stays at {}: its new version wasn't built", crate::query::version_of(&l.name));
         eprintln!("{}: {said}: {e:#}", file.display());
         self.held.push(said);
         wanted.push(Entry { attr: name.to_string(), name: l.name.clone(), paths: l.paths.clone() });
         locked_now.insert(name.to_string(), l);
+        self.stays.push(name.to_string());
+        Ok(())
     }
 }
 
@@ -209,6 +220,13 @@ fn record_downloads(now: &mut std::collections::BTreeMap<String, Vec<lock::Downl
     };
     if !files.is_empty() {
         now.insert(name.to_string(), files);
+    }
+}
+
+/// What nami.lock had of `name`, in the new one too.
+fn keep_known<T: Clone>(now: &mut std::collections::BTreeMap<String, T>, was: &std::collections::BTreeMap<String, T>, name: &str) {
+    if let Some(v) = was.get(name) {
+        now.insert(name.to_string(), v.clone());
     }
 }
 
@@ -684,7 +702,13 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
                             .map_err(|e| if crate::aur::is_unapproved(&e) { anyhow::anyhow!("{name}: nami.lock doesn't have all it needs ({e}); apply without --locked to say yes to it") } else { e })?;
                         (e, c, l.inputs.clone())
                     } else {
-                        crate::aur::resolve_asking(&builder_for(index), index, name, Some(l), &pins, &ask)?
+                        match crate::aur::resolve_asking(&builder_for(index), index, name, Some(l), &pins, &ask) {
+                            Err(e) if goes_without(name, &base, &e, locked, upgrade) => {
+                                without.go_on(file, name, e, kept_of(store, name, &old_lock, &installed_now), &mut wanted, &mut locked_now)?;
+                                continue;
+                            }
+                            r => r?,
+                        }
                     };
                     if locked && e.paths != l.paths {
                         // Built again from the very files nami.lock has: a PKGBUILD's build needn't
@@ -741,7 +765,13 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
                 None => {
                     anyhow::ensure!(!locked, "{name} isn't in nami.lock; apply without --locked to add it");
                     let index = need_index()?;
-                    let (e, version) = crate::langs::resolve(&builder_for(index), index, name, None, &[])?;
+                    let (e, version) = match crate::langs::resolve(&builder_for(index), index, name, None, &[]) {
+                        Err(e) if goes_without(name, &base, &e, locked, upgrade) => {
+                            without.go_on(file, name, e, kept_of(store, name, &old_lock, &installed_now), &mut wanted, &mut locked_now)?;
+                            continue;
+                        }
+                        r => r?,
+                    };
                     (e, Some(version))
                 }
             };
@@ -752,7 +782,13 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
         }
         if crate::conda::is_conda(name) {
             // The packages nami.lock has for this kind of computer, or the newest that fit together.
-            let got = crate::conda::install(&builder_for, &need_index, &store, name, &old_lock, locked, upgrade)?;
+            let got = match crate::conda::install(&builder_for, &need_index, &store, name, &old_lock, locked, upgrade) {
+                Err(e) if goes_without(name, &base, &e, locked, upgrade) => {
+                    without.go_on(file, name, e, kept_of(store, name, &old_lock, &installed_now), &mut wanted, &mut locked_now)?;
+                    continue;
+                }
+                r => r?,
+            };
             if let Some(p) = got.pin {
                 conda_now.insert(name.clone(), p);
             }
@@ -763,7 +799,13 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
         }
         if crate::releases::is_release(name) && !crate::releases::was_a_package(old_lock.packages.get(name)) {
             // The release nami.lock has, with its file for this kind of computer.
-            let got = crate::releases::install(&builder_for, &need_index, &store, name, &old_lock, locked, upgrade)?;
+            let got = match crate::releases::install(&builder_for, &need_index, &store, name, &old_lock, locked, upgrade) {
+                Err(e) if goes_without(name, &base, &e, locked, upgrade) => {
+                    without.go_on(file, name, e, kept_of(store, name, &old_lock, &installed_now), &mut wanted, &mut locked_now)?;
+                    continue;
+                }
+                r => r?,
+            };
             if let Some(p) = got.pin {
                 releases_now.insert(name.clone(), p);
             }
@@ -794,8 +836,8 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
                     anyhow::ensure!(!locked, "{name} isn't in the lock; run without --locked to add it");
                     crate::follow::seed(name, followed);
                     match ops::resolve_remote(&b, &store, name, None) {
-                        Err(e) if goes_without(name, &base, &e, locked) => {
-                            without.go_on(file, name, &e, kept_of(store, name, &old_lock, &installed_now), &mut wanted, &mut locked_now);
+                        Err(e) if goes_without(name, &base, &e, locked, upgrade) => {
+                            without.go_on(file, name, e, kept_of(store, name, &old_lock, &installed_now), &mut wanted, &mut locked_now)?;
                             continue;
                         }
                         r => r.map(|(e, sha)| (e, Some(sha), true))?,
@@ -813,8 +855,8 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
         let entry = if Builder::is_recipe(name) {
             let index = need_index()?;
             let e = match ops::resolve(&builder_for(index), index, &base, name) {
-                Err(e) if goes_without(name, &base, &e, locked) => {
-                    without.go_on(file, name, &e, kept_of(store, name, &old_lock, &installed_now), &mut wanted, &mut locked_now);
+                Err(e) if goes_without(name, &base, &e, locked, upgrade) => {
+                    without.go_on(file, name, e, kept_of(store, name, &old_lock, &installed_now), &mut wanted, &mut locked_now)?;
                     continue;
                 }
                 e => e?,
@@ -829,8 +871,8 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
             if let Some(index) = index.as_ref().filter(|i| i.get(name).is_ok_and(|p| p.install_paths() == l.paths)) {
                 // Unfree policy; build what the cache lacks.
                 match builder_for(index).ensure_catalog(name) {
-                    Err(e) if goes_without(name, &base, &e, locked) => {
-                        without.go_on(file, name, &e, version_there(index, name)?, &mut wanted, &mut locked_now);
+                    Err(e) if goes_without(name, &base, &e, locked, upgrade) => {
+                        without.go_on(file, name, e, version_there(index, name)?, &mut wanted, &mut locked_now)?;
                         continue;
                     }
                     e => e?,
@@ -841,8 +883,8 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
             anyhow::ensure!(!locked, "{name} isn't in nami.lock; apply without --locked to add it");
             let index = need_index()?;
             match ops::resolve(&builder_for(index), index, &base, name) {
-                Err(e) if goes_without(name, &base, &e, locked) => {
-                    without.go_on(file, name, &e, version_there(index, name)?, &mut wanted, &mut locked_now);
+                Err(e) if goes_without(name, &base, &e, locked, upgrade) => {
+                    without.go_on(file, name, e, version_there(index, name)?, &mut wanted, &mut locked_now)?;
                     continue;
                 }
                 e => e?,
@@ -853,7 +895,14 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
         record_downloads(&mut downloads_now, name, &entry.paths, &old_lock);
         wanted.push(entry);
     }
-    let Without { mut unavailable, mut held } = without;
+    let Without { mut unavailable, mut held, stays } = without;
+    // One that stays as nami.lock has it keeps all nami.lock knows of it.
+    for name in stays.iter().filter(|n| old_lock.packages.get(*n).zip(locked_now.get(*n)).is_some_and(|(was, now)| was.paths == now.paths)) {
+        keep_known(&mut downloads_now, &old_lock.downloads, name);
+        keep_known(&mut followed_now, &old_lock.followed, name);
+        keep_known(&mut releases_now, &old_lock.releases, name);
+        keep_known(&mut conda_now, &old_lock.conda, name);
+    }
     // What can be neither downloaded nor built here isn't put in: the version there is stays, or
     // the newest that can be had is taken. With neither it's left out, not the whole setup.
     if let Some(index) = index.as_ref() {
@@ -1914,10 +1963,26 @@ mod tests {
         let (mut without, mut wanted, mut locked) = (Without::default(), Vec::new(), std::collections::BTreeMap::new());
         let e = anyhow::anyhow!("x-2 didn't build (exit status: 1); full log: /l");
         let had = lock::Locked { name: "x-1".into(), paths: vec!["/nix/store/x-1".into()], rev: None, inputs: Vec::new() };
-        without.go_on(std::path::Path::new("user.nami"), "x", &e, Some(had), &mut wanted, &mut locked);
-        without.go_on(std::path::Path::new("user.nami"), "y", &e, None, &mut wanted, &mut locked);
+        without.go_on(std::path::Path::new("user.nami"), "x", e, Some(had), &mut wanted, &mut locked).unwrap();
+        // With no version to keep, only a Mac goes on.
+        let e = anyhow::anyhow!("y-1 didn't build (exit status: 1); full log: /l");
+        assert_eq!(without.go_on(std::path::Path::new("user.nami"), "y", e, None, &mut wanted, &mut locked).is_ok(), index::MAC);
         assert_eq!(wanted.iter().map(|e| (e.attr.as_str(), e.name.as_str())).collect::<Vec<_>>(), [("x", "x-1")]);
         assert_eq!(locked.keys().collect::<Vec<_>>(), ["x"]);
-        assert_eq!((without.unavailable, without.held), (vec!["y".to_string()], vec!["x stays at 1: its new version wasn't built".to_string()]));
+        assert_eq!((without.unavailable, without.held), (if index::MAC { vec!["y".to_string()] } else { vec![] }, vec!["x stays at 1: its new version wasn't built".to_string()]));
+    }
+
+    /// Anywhere, an upgrade goes on without a new version that can't be built or downloaded; an
+    /// apply of the file, a locked one and what was refused don't.
+    #[test]
+    fn an_upgrade_goes_on_without_one_new_version() {
+        let base = std::path::Path::new("/nowhere");
+        let built = anyhow::anyhow!("build failed (exit status: 1); full log: /l").context("geogebra");
+        let fetched = anyhow::anyhow!("status 429").context("fetching https://example.org/x.svg");
+        let refused = anyhow::anyhow!("geogebra has an unfree licence");
+        assert!(goes_without("geogebra", base, &built, false, true) && goes_without("geogebra", base, &fetched, false, true));
+        assert!(!goes_without("geogebra", base, &refused, false, true) && !goes_without("geogebra", base, &built, true, true));
+        assert_eq!(goes_without("geogebra", base, &built, false, false), index::MAC);
+        assert!(!goes_without("geogebra", base, &fetched, false, false));
     }
 }

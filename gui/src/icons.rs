@@ -114,6 +114,10 @@ const ICONS: &[(&str, &str)] = &[
     ("keyboard", r#"<path d="M10 8h.01"/><path d="M12 12h.01"/><path d="M14 8h.01"/><path d="M16 12h.01"/><path d="M18 8h.01"/><path d="M6 8h.01"/><path d="M7 16h10"/><path d="M8 12h.01"/><rect width="20" height="16" x="2" y="4" rx="2"/>"#),
     ("window", r#"<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M10 4v4"/><path d="M2 8h20"/><path d="M6 4v4"/>"#),
     ("menu-bar", r#"<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/>"#),
+    // Lucide's chevron-down.
+    ("chevron-down", r#"<path d="m6 9 6 6 6-6"/>"#),
+    // Lucide's rotate-cw-square.
+    ("screen-turn", r#"<path d="M12 5H6a2 2 0 0 0-2 2v3"/><path d="m9 8 3-3-3-3"/><path d="M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/>"#),
     ("monitor", r#"<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>"#),
     ("screen-share", r#"<path d="M13 3H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-3"/><path d="M8 21h8"/><path d="M12 17v4"/><path d="m17 8 5-5"/><path d="M17 3h5v5"/>"#),
     // Lucide's scan-text.
@@ -329,10 +333,13 @@ impl gpui::AssetSource for Assets {
         if let Some((_, body)) = WINDOW_MARKS.iter().find(|(n, _)| *n == name) {
             return Ok(Some(Cow::Owned(format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 14 14" fill="black">{body}</svg>"#).into_bytes())));
         }
-        // Lines at 1.5; dots (Lucide's hundredth-long paths) keep 2 or they'd vanish.
+        // `name@1.70`: lines that wide (`line_of`); without a width, 1.5.
+        let (name, line) = name.rsplit_once('@').and_then(|(n, w)| Some((n, w.parse::<f32>().ok()?.clamp(0.5, 3.)))).unwrap_or((name, 1.5));
+        // Dots (Lucide's hundredth-long paths) are a little wider, or they'd vanish.
+        let dot = (line * 1.33).max(2.);
         Ok(ICONS.iter().find(|(n, _)| *n == name).map(|(_, body)| {
-            let body = body.replace(r#"h.01"/>"#, r#"h.01" stroke-width="2"/>"#);
-            Cow::Owned(format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">{body}</svg>"#).into_bytes())
+            let body = body.replace(r#"h.01"/>"#, &format!(r#"h.01" stroke-width="{dot:.2}"/>"#));
+            Cow::Owned(format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="{line:.2}" stroke-linecap="round" stroke-linejoin="round">{body}</svg>"#).into_bytes())
         }))
     }
 
@@ -361,9 +368,17 @@ pub fn letter_tile(name: &str, size: f32) -> gpui::Div {
         .child(letter)
 }
 
+/// How wide an icon's lines are, of its 24, drawn at `size` px: about 1.05 px at 12, 1.2 at 16 and
+/// 1.55 at 28, as the letters beside it are. In tenths, so only a few become separate files.
+fn line_of(size: f32) -> f32 {
+    let on_screen = 1.2 * (size / 16.).powf(0.45);
+    (on_screen * 24. / size.max(1.) * 10.).round() / 10.
+}
+
 pub fn glyph(name: &str, size: f32, colour: u32) -> Svg {
+    let drawn = size * crate::look::scale();
     // In hundredths, so only a few sizes become separate files.
-    let path = if name == "mark" { format!("icons/mark@{:.2}.svg", mark_ring(size * crate::look::scale())) } else { format!("icons/{name}.svg") };
+    let path = if name == "mark" { format!("icons/mark@{:.2}.svg", mark_ring(drawn)) } else if ICONS.iter().any(|(n, _)| *n == name) { format!("icons/{name}@{:.1}.svg", line_of(drawn)) } else { format!("icons/{name}.svg") };
     svg().path(path).size(px(size)).flex_none().text_color(rgb(colour))
 }
 
@@ -395,6 +410,20 @@ mod tests {
             // Strokes included: none cut off at the edge.
             let b = tree.root().abs_stroke_bounding_box();
             assert!(b.left() >= -0.01 && b.right() <= 24.01 && b.top() >= -0.01 && b.bottom() <= 24.01, "{name}: {b:?}");
+        }
+    }
+
+    #[test]
+    fn an_icons_lines_are_as_heavy_as_the_text_beside_it() {
+        let px = |size: f32| line_of(size) * size / 24.;
+        assert!((1.0..1.15).contains(&px(12.)) && (1.1..1.3).contains(&px(16.)) && (1.45..1.65).contains(&px(28.)), "{} {} {}", px(12.), px(16.), px(28.));
+        let svg = gpui::AssetSource::load(&Assets, "icons/check@1.9.svg").unwrap().unwrap();
+        assert!(std::str::from_utf8(&svg).unwrap().contains(r#"stroke-width="1.90""#));
+        // None cut off at the edge at the widest it's drawn at (a pixel's tenth is soft anyway).
+        for (name, _) in ICONS {
+            let svg = gpui::AssetSource::load(&Assets, &format!("icons/{name}@{}.svg", line_of(12.))).unwrap().unwrap();
+            let b = resvg::usvg::Tree::from_data(&svg, &resvg::usvg::Options::default()).unwrap().root().abs_stroke_bounding_box();
+            assert!(b.left() >= -0.3 && b.right() <= 24.3 && b.top() >= -0.3 && b.bottom() <= 24.3, "{name}: {b:?}");
         }
     }
 

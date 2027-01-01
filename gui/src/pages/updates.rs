@@ -515,7 +515,7 @@ fn details(id: &'static str, said: String) -> Div {
                 .cursor_pointer()
                 .hover(|s| s.text_color(rgb(color::text())))
                 .child(if shown { "Hide Details" } else { "Show Details" })
-                .child(crate::icons::glyph("chevron", 11., color::muted()))
+                .child(crate::icons::glyph("chevron", 12., color::muted()))
                 .on_click(move |_, window, _| super::flip_details(id, window)),
         )
         .when(shown && !said.is_empty(), |d| d.child(div().text_size(px(text::META)).font_family("Geist Mono").text_color(rgb(color::muted())).child(said)))
@@ -554,7 +554,7 @@ fn notes(said: &str, all: bool) -> (Div, bool) {
     let lines: Vec<&str> = said.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
     let more = lines.len() > FEW_NOTES && !all;
     let shown = if more { &lines[..FEW_NOTES] } else { &lines[..] };
-    let body = div().flex().flex_col().gap(px(5.)).children(shown.iter().enumerate().map(|(i, l)| {
+    let body = div().flex().flex_col().gap(px(6.)).children(shown.iter().enumerate().map(|(i, l)| {
         let plain = |t: &str| t.replace("**", "");
         if let Some(h) = l.strip_prefix("## ") {
             div().when(i > 0, |d| d.pt(px(6.))).text_size(px(text::BODY)).font_weight(FontWeight::SEMIBOLD).child(plain(h))
