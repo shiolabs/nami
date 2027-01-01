@@ -124,6 +124,17 @@ nami why ripgrep --json                                # the line that put it th
 
 `--plan-hash` fails with `plan_changed` when anything changed since the plan: the file, nami.lock, the catalog or what's installed. `changed` says what. Plan again and read it again. With `try-first true` in the rules for agents, an apply without a passing try fails with `needs_try`. Its fix runs the try.
 
+## The look of namiOS's desktop
+
+A style, a theme or a setting of the desktop's look is shown on the desktop first, and the person decides there. Run it in the background; nothing is written until they press Apply:
+
+```sh
+nami desktop preview style.nami --ask "A warmer look" --json
+nami desktop preview --ask "The Dock on the left" --json --edits '[{"set": {"path": ["namios", "dock", "position"], "value": "left"}}]'
+```
+
+It follows each save of the files. `{"answer": "apply"}` (exit code 0): it's turned on, and edits are in user.nami; `nami apply --user --why "<the request>"` then records them. `{"answer": "discard"}` (exit code 1): nothing was changed. The skill namios-components says how to write styles and components.
+
 ## Servers
 
 In a config repo, a folder at the top with a system.nami is a server, named as ssh reaches it. `nami deploy` applies the commit to them over ssh.

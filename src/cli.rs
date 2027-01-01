@@ -130,6 +130,9 @@ pub(crate) enum Command {
         /// Why, in a sentence: kept with the change in `nami history` (NAMI_WHY too)
         #[arg(long, value_name = "REASON")]
         why: Option<String>,
+        /// The agent that prepared this change, for `nami history` (Settings says it)
+        #[arg(long, value_name = "AGENT", hide = true)]
+        prepared_by: Option<String>,
     },
     /// Apply a config repo to your servers over SSH
     ///
@@ -1347,9 +1350,10 @@ pub(crate) enum Command {
     },
     /// Show or change what agents may do
     ///
-    /// Prints the rules for agents (agents.nami). `requests` lets agents ask to change
+    /// Prints the rules for agents (agents.nami). `allow` says which changes to your own setup they
+    /// make without asking. `requests` lets agents ask to change
     /// system.nami; `dangerously-skip-permissions` lets them change it without asking. Both are off
-    /// by default, and only a person can turn them on.
+    /// by default. Only a person can change the rules.
     Agents {
         #[command(subcommand)]
         command: Option<AgentsCommand>,
@@ -1412,6 +1416,19 @@ pub(crate) enum OnOff {
     Off,
 }
 
+/// What `nami agents allow` turns on and off.
+#[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub(crate) enum Allowed {
+    /// Add packages
+    Install,
+    /// Take packages out
+    Remove,
+    /// Change settings
+    Settings,
+    /// Add or take out files nami links into place
+    Files,
+}
+
 #[derive(Subcommand)]
 pub(crate) enum AgentsCommand {
     /// Print the rules that hold for you (the default)
@@ -1420,6 +1437,8 @@ pub(crate) enum AgentsCommand {
         #[arg(long)]
         json: bool,
     },
+    /// One kind of change to your own setup, without asking you: on or off, in your agents.nami
+    Allow { what: Allowed, state: OnOff },
     /// Requests to change system.nami (`nami propose`): on or off, in your agents.nami
     Requests { state: OnOff },
     /// Every change without asking, and without an administrator's password: on or off, in /etc/nami/agents.nami

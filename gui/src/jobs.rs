@@ -136,14 +136,7 @@ pub fn needs_download(kind: Kind) -> bool {
     kind != Kind::Remove
 }
 
-/// A file set aside while a job runs: its text meanwhile, as last applied, and after (job ok or failed).
-pub struct Held {
-    pub file: PathBuf,
-    written: String,
-    applied: String,
-    pub ok: String,
-    pub failed: String,
-}
+pub use crate::installs::Held;
 
 impl Shell {
     pub fn busy(&self) -> bool {
@@ -385,6 +378,7 @@ impl Shell {
             }
         };
         self.held = held;
+        let _ = self.keep_job(id);
         let job = &mut self.jobs[i];
         job.state = State::Going;
         job.since = Instant::now();
@@ -398,8 +392,62 @@ impl Shell {
         let Some((file, approved)) = self.jobs.iter().find(|j| j.id == id).map(|j| (j.file.clone(), j.approved.clone())) else { return };
         // Your file, or a package folder it lists: applied with your file.
         let args = job_args(self.yours(&file), approved.as_deref());
+        // In a process of its own, for it to end whatever becomes of this window.
+        match self.keep_job(id) {
+            Some(kept) => self.hear_job(id, move || nami::run_kept(kept, Some(args)), cx),
+            None => self.hear_job(id, move || nami::run(args, None), cx),
+        }
+    }
+
+    /// Job `id` on disk, as the next Settings needs it.
+    fn keep_job(&self, id: u64) -> Option<installs::Kept> {
+        let j = self.jobs.iter().find(|j| j.id == id)?;
+        let kept = installs::Kept {
+            attr: j.attr.clone(),
+            kind: j.kind.plain().to_string(),
+            file: j.file.clone(),
+            ops: j.ops.clone(),
+            asked: j.asked,
+            approved: j.approved.clone(),
+            held: self.held.clone(),
+            pid: std::process::id(),
+            at: installs::job_folder()?,
+        };
+        kept.write().is_ok().then_some(kept)
+    }
+
+    /// An install that a Settings before this one started and didn't see end: heard from its first
+    /// line, or, when it was cut off itself (the computer went off), done again. Yours alone: one
+    /// for everyone may ask for a password, which Try Again does.
+    pub fn go_on(&mut self, cx: &mut Context<Self>) {
+        let Some(mut kept) = installs::kept().filter(|k| !k.owned()) else { return };
+        let gone = kept.now() == installs::Now::Gone;
+        kept.pid = std::process::id();
+        let _ = kept.write();
+        let kind = match kept.kind.as_str() {
+            "install" => Kind::Install,
+            "remove" => Kind::Remove,
+            _ => Kind::Change,
+        };
+        self.next_id += 1;
+        let id = self.next_id;
+        self.jobs.retain(|j| j.attr != kept.attr);
+        self.jobs.push(Job { id, attr: kept.attr.clone(), file: kept.file.clone(), ops: kept.ops.clone(), kind, state: State::Going, lines: Vec::new(), since: Instant::now(), settling: None, asked: kept.asked, approved: kept.approved.clone() });
+        self.held = kept.held.clone();
+        self.tell_desktop();
+        if !gone {
+            return self.hear_job(id, move || nami::run_kept(kept, None), cx);
+        }
+        let offline = needs_download(kind) && crate::online::offline();
+        if self.yours(&kept.file) && !offline {
+            return self.run_job(id, cx);
+        }
+        self.job_done(id, Err(if offline { OFFLINE } else { installs::ENDED }.into()), cx);
+    }
+
+    fn hear_job(&mut self, id: u64, run: impl FnOnce() -> futures::channel::mpsc::UnboundedReceiver<Said> + 'static, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
-            let mut rx = nami::run(args, None);
+            let mut rx = run();
             let mut end = Err("nami stopped".to_string());
             while let Some(said) = rx.next().await {
                 match said {
@@ -516,6 +564,10 @@ impl Shell {
                 self.before.push((h.file, Some(applied)));
             }
         }
+        // (Its files are back: nothing of it is left to go on with.)
+        if let Some(kept) = installs::kept().filter(|k| !k.owned()) {
+            kept.forget();
+        }
         let mut attr = None;
         // An app removed: Undo puts it back, as it was listed.
         let removed = self.jobs.iter().find(|j| j.id == id && j.kind == Kind::Remove && worked).and_then(|j| {
@@ -567,10 +619,14 @@ impl Shell {
     pub fn edit_held(&mut self, file: &Path, op: &Value) -> Option<Result<(), String>> {
         let h = self.held.iter_mut().find(|h| h.file == file)?;
         let edit = |t: &str| nami::edit_text(t, std::slice::from_ref(op));
-        Some(edit(&h.ok).and_then(|ok| Ok((ok, edit(&h.failed)?))).map(|(ok, failed)| {
+        let done = edit(&h.ok).and_then(|ok| Ok((ok, edit(&h.failed)?))).map(|(ok, failed)| {
             h.ok = ok;
             h.failed = failed;
-        }))
+        });
+        if let Some(id) = self.jobs.iter().find(|j| j.state == State::Going).map(|j| j.id) {
+            self.keep_job(id);
+        }
+        Some(done)
     }
 }
 

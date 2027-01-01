@@ -44,8 +44,22 @@
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
     "hidden": false,
-    "long_about": "Show or change what agents may do\n\nPrints the rules for agents (agents.nami). `requests` lets agents ask to change system.nami; `dangerously-skip-permissions` lets them change it without asking. Both are off by default, and only a person can turn them on.",
+    "long_about": "Show or change what agents may do\n\nPrints the rules for agents (agents.nami). `allow` says which changes to your own setup they make without asking. `requests` lets agents ask to change system.nami; `dangerously-skip-permissions` lets them change it without asking. Both are off by default. Only a person can change the rules.",
     "subcommands": {
+      "allow": {
+        "about": "One kind of change to your own setup, without asking you: on or off, in your agents.nami",
+        "after_help": null,
+        "aliases": [],
+        "args": [
+          "Arg { id: \"what\", action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(1), val_names: [\"WHAT\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"state\", action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(1), val_names: [\"STATE\"], num_vals: Some(1), index: Some(2), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
+        ],
+        "hidden": false,
+        "long_about": null,
+        "subcommands": {}
+      },
       "dangerously-skip-permissions": {
         "about": "Every change without asking, and without an administrator's password: on or off, in /etc/nami/agents.nami",
         "after_help": null,
@@ -131,6 +145,7 @@
       "Arg { id: \"user\", help: Some(StyledStr(\"Your own file, user.nami (the default without sudo)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), conflicts: [\"file\", \"system\"], settings: ArgFlags(0), long: Some(\"user\"), disp_ord: Some(12), val_names: [\"USER\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: [\"file\", \"system\"]",
       "Arg { id: \"keep\", help: Some(StyledStr(\"Keep the change even if a service it starts fails or the network goes (without it, nami goes back to the change before)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"keep\"), disp_ord: Some(13), val_names: [\"KEEP\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"why\", help: Some(StyledStr(\"Why, in a sentence: kept with the change in `nami history` (NAMI_WHY too)\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"why\"), disp_ord: Some(14), val_names: [\"REASON\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+      "Arg { id: \"prepared_by\", help: Some(StyledStr(\"The agent that prepared this change, for `nami history` (Settings says it)\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(4), long: Some(\"prepared-by\"), disp_ord: Some(15), val_names: [\"AGENT\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
       "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
@@ -744,7 +759,7 @@
     "after_help": null,
     "aliases": [],
     "args": [
-      "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(22), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+      "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(23), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
       "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
       "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
     ],
@@ -757,7 +772,7 @@
         "aliases": [],
         "args": [
           "Arg { id: \"component\", action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), val_names: [\"COMPONENT\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(22), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(23), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
@@ -770,7 +785,7 @@
         "after_help": null,
         "aliases": [],
         "args": [
-          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(22), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(23), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
@@ -791,7 +806,7 @@
             "after_help": null,
             "aliases": [],
             "args": [
-              "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(22), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+              "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(23), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
               "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
               "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
             ],
@@ -804,7 +819,7 @@
             "after_help": null,
             "aliases": [],
             "args": [
-              "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(22), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+              "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(23), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
               "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
               "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
             ],
@@ -817,7 +832,7 @@
             "after_help": null,
             "aliases": [],
             "args": [
-              "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(22), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+              "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(23), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
               "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
               "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
             ],
@@ -834,7 +849,7 @@
         "args": [
           "Arg { id: \"percent\", action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(0), val_names: [\"PERCENT\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
           "Arg { id: \"screen\", help: Some(StyledStr(\"Only this screen (its name, as listed)\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"screen\"), disp_ord: Some(0), val_names: [\"SCREEN\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(22), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(23), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
@@ -847,7 +862,7 @@
         "after_help": null,
         "aliases": [],
         "args": [
-          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(22), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(23), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
@@ -861,7 +876,7 @@
         "aliases": [],
         "args": [
           "Arg { id: \"window\", action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(1), val_names: [\"WINDOW\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(22), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(23), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
@@ -879,7 +894,7 @@
           "Arg { id: \"state\", action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(0), val_names: [\"STATE\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
           "Arg { id: \"duration\", help: Some(StyledStr(\"For this long: 30m, 2h (as nami writes durations)\")), action: Some(Set), value_parser: Some(ValueParser::string), conflicts: [\"until\"], settings: ArgFlags(0), long: Some(\"for\"), disp_ord: Some(0), val_names: [\"DURATION\"], num_vals: Some(1), help_heading: Some(None) } conflicts: [\"until\"]",
           "Arg { id: \"until\", help: Some(StyledStr(\"Until this evening, tomorrow (morning), or a time: \\\"2026-11-19 18:00\\\"\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"until\"), disp_ord: Some(1), val_names: [\"UNTIL\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(22), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(23), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
@@ -893,7 +908,7 @@
         "aliases": [],
         "args": [
           "Arg { id: \"window\", action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(1), val_names: [\"WINDOW\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(22), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(23), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
@@ -915,7 +930,7 @@
         "after_help": null,
         "aliases": [],
         "args": [
-          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(22), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(23), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
@@ -929,7 +944,7 @@
         "aliases": [],
         "args": [
           "Arg { id: \"look\", action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(0), val_names: [\"LOOK\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(22), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(23), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
@@ -943,7 +958,7 @@
         "aliases": [],
         "args": [
           "Arg { id: \"state\", action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(0), val_names: [\"STATE\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(22), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(23), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
@@ -958,7 +973,7 @@
         "args": [
           "Arg { id: \"when\", action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(0), val_names: [\"WHEN\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
           "Arg { id: \"warmth\", help: Some(StyledStr(\"How warm, in kelvin (2500 warmest, 5000 least)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(0), long: Some(\"warmth\"), disp_ord: Some(0), val_names: [\"WARMTH\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(22), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(23), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
@@ -974,7 +989,7 @@
           "Arg { id: \"title\", action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(1), val_names: [\"TITLE\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
           "Arg { id: \"body\", action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), val_names: [\"BODY\"], num_vals: Some(1), index: Some(2), help_heading: Some(None) } conflicts: []",
           "Arg { id: \"app\", help: Some(StyledStr(\"Who it's from (default: Terminal)\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"app\"), disp_ord: Some(0), val_names: [\"APP\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(22), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(23), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
@@ -988,12 +1003,28 @@
         "aliases": [],
         "args": [
           "Arg { id: \"device\", action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), val_names: [\"DEVICE\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(22), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(23), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
         "hidden": false,
         "long_about": null,
+        "subcommands": {}
+      },
+      "preview": {
+        "about": "Show a style, a theme, a component or a change of the look on the desktop, before anything is changed",
+        "after_help": null,
+        "aliases": [],
+        "args": [
+          "Arg { id: \"what\", action: Some(Append), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(0), val_names: [\"WHAT\"], num_vals: Some(1..), index: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"edits\", help: Some(StyledStr(\"Edits to user.nami as `nami config json` takes them (- reads them from stdin), in namios: appearance, bar, dock, widgets, windows and icons\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(32), long: Some(\"edits\"), disp_ord: Some(0), val_names: [\"JSON\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"ask\", help: Some(StyledStr(\"Ask the person to apply it or not, with this as what it is (\\\"A warmer look\\\")\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"ask\"), disp_ord: Some(1), val_names: [\"TITLE\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(23), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
+        ],
+        "hidden": false,
+        "long_about": "Show a style, a theme, a component or a change of the look on the desktop, before anything is changed\n\nIt takes the folders and files `nami desktop use` does, and edits to user.nami's look. They stay on the desktop while the command runs, and each save is shown. Nothing is written. With --ask the desktop shows who asks, Before and After, and Apply and Discard. Apply turns them on; Discard exits with 1.",
         "subcommands": {}
       },
       "screenshot": {
@@ -1004,7 +1035,7 @@
           "Arg { id: \"file\", action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(1), val_names: [\"FILE\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
           "Arg { id: \"window\", help: Some(StyledStr(\"Only this window (its id, app or title, as `nami desktop windows` lists them)\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"window\"), disp_ord: Some(0), val_names: [\"WINDOW\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
           "Arg { id: \"pointer\", help: Some(StyledStr(\"With the pointer in it\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"pointer\"), disp_ord: Some(1), val_names: [\"POINTER\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
-          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(22), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(23), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
@@ -1018,7 +1049,7 @@
         "aliases": [],
         "args": [
           "Arg { id: \"page\", action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), val_names: [\"PAGE\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(22), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(23), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
@@ -1034,7 +1065,7 @@
           "Arg { id: \"view\", help: Some(StyledStr(\"The file; - or none: stdin\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(0), val_names: [\"VIEW\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
           "Arg { id: \"live\", help: Some(StyledStr(\"Keep it open and read new values for its state from stdin\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), requires: [(IsPresent, \"view\")], long: Some(\"live\"), disp_ord: Some(0), val_names: [\"LIVE\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
           "Arg { id: \"app\", help: Some(StyledStr(\"Who it's from (default: Terminal)\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"app\"), disp_ord: Some(1), val_names: [\"APP\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(22), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(23), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
@@ -1047,7 +1078,7 @@
         "after_help": null,
         "aliases": [],
         "args": [
-          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(22), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(23), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
@@ -1056,18 +1087,18 @@
         "subcommands": {}
       },
       "use": {
-        "about": "Put the component, design or theme you're writing on the desktop; it follows the file as it's saved",
+        "about": "Put the component, style or theme you're writing on the desktop; it follows the file as it's saved",
         "after_help": null,
         "aliases": [],
         "args": [
           "Arg { id: \"what\", action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(0), val_names: [\"WHAT\"], num_vals: Some(1), default_vals: [\".\"], index: Some(1), help_heading: Some(None) } conflicts: []",
           "Arg { id: \"off\", help: Some(StyledStr(\"Turn it off again, and remove the link\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"off\"), disp_ord: Some(0), val_names: [\"OFF\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
-          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(22), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(23), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
         "hidden": false,
-        "long_about": "Put the component, design or theme you're writing on the desktop; it follows the file as it's saved\n\nIt takes a folder with component.nami, design.nami or theme.nami (a package's too), or a design's or theme's file, links it in ~/.local/share/nami and turns it on in user.nami.",
+        "long_about": "Put the component, style or theme you're writing on the desktop; it follows the file as it's saved\n\nIt takes a folder with component.nami, style.nami or theme.nami (a package's too), or a style's or theme's file, links it in ~/.local/share/nami and turns it on in user.nami.",
         "subcommands": {}
       },
       "volume": {
@@ -1076,7 +1107,7 @@
         "aliases": [],
         "args": [
           "Arg { id: \"level\", help: Some(StyledStr(\"A percentage (0-100, or 0-150 with over-amplification on), or a step (+5, -10)\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(64), val_names: [\"LEVEL\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(22), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(23), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(82), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
@@ -1090,7 +1121,7 @@
         "aliases": [],
         "args": [
           "Arg { id: \"picture\", action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(0), val_names: [\"PICTURE\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(22), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(23), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
@@ -1103,7 +1134,7 @@
         "after_help": null,
         "aliases": [],
         "args": [
-          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(22), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(23), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
@@ -1117,7 +1148,7 @@
             "args": [
               "Arg { id: \"network\", action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(1), val_names: [\"NETWORK\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
               "Arg { id: \"password_stdin\", help: Some(StyledStr(\"Read the password from stdin (one line)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"password-stdin\"), disp_ord: Some(0), val_names: [\"PASSWORD_STDIN\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
-              "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(22), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+              "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(23), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
               "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
               "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
             ],
@@ -1139,7 +1170,7 @@
             "after_help": null,
             "aliases": [],
             "args": [
-              "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(22), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+              "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(23), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
               "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
               "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
             ],
@@ -1152,7 +1183,7 @@
             "after_help": null,
             "aliases": [],
             "args": [
-              "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(22), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+              "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(23), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
               "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
               "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
             ],
@@ -1165,7 +1196,7 @@
             "after_help": null,
             "aliases": [],
             "args": [
-              "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(22), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+              "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(23), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
               "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
               "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
             ],
@@ -1180,7 +1211,7 @@
         "after_help": null,
         "aliases": [],
         "args": [
-          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(22), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(23), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],

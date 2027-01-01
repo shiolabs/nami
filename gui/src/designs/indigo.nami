@@ -1,5 +1,5 @@
 // Dyed cloth and washi paper, a vermilion switch, titles in a serif.
-design "Indigo" {
+style "Indigo" {
 	surface solid
 	shadow none
 	corners 0.6

@@ -39,6 +39,16 @@ test "updates by themselves (daily)" {
 	expect "^enabled"
 }
 
+test "the SSDs' free blocks (weekly)" {
+	command "systemctl is-enabled fstrim.timer"
+	expect "^enabled"
+}
+
+test "a kernel crash's messages are kept" {
+	command "systemctl is-enabled systemd-pstore.service"
+	expect "^enabled"
+}
+
 test "the processor's microcode, in the boot archive" {
 	command "grep -aoE 'kernel/x86/microcode/[A-Za-z]+.bin' /run/booted-system/initrd | sort -u"
 	expect "GenuineIntel.bin"

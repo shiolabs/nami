@@ -1,5 +1,5 @@
 // Square, monospaced, in strong lines.
-design "Terminal" {
+style "Terminal" {
 	surface solid
 	line strong
 	shadow none

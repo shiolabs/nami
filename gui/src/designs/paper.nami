@@ -1,5 +1,5 @@
 // A printed page: fine lines, no shadow, titles in a serif.
-design "Paper" {
+style "Paper" {
 	surface solid
 	line fine
 	shadow none

@@ -773,8 +773,8 @@ fn check_file_in(text: &str, name: &str, base: &Path, index: Option<&Index>) -> 
 
 /// The settings namiOS's desktop reads from `namios:`; nami-gui writes them.
 pub const NAMIOS_KEYS: &[&str] = &[
-    "accessibility", "airpods", "all-apps", "appearance", "backups", "bar", "clipboard", "controls", "default-apps", "desktop", "displays", "dock",
-    "hot-corners", "keyboard", "launcher", "lock", "minimize", "mouse", "night", "notifications", "nvidia", "components", "plugins", "power", "screenshots",
+    "accessibility", "agent", "airpods", "all-apps", "appearance", "backups", "bar", "clipboard", "controls", "default-apps", "desktop", "displays", "dock",
+    "hot-corners", "icons", "keyboard", "launcher", "lock", "minimize", "mouse", "night", "notifications", "nvidia", "components", "plugins", "power", "screenshots",
     "shortcuts", "sound", "startup", "trackpad", "weather", "widgets", "windows",
 ];
 
@@ -829,6 +829,28 @@ fn check_namios(text: &str, out: &mut Vec<Diagnostic>) {
     let theirs = |name: &str| folder.as_ref().is_some_and(|f| f.join(name).is_dir());
     for (name, said, hint) in crate::control_words::problems(&tiles, theirs, |n| closest(n, &words).map(String::from)) {
         out.push(diag(find_line(text, Some("controls"), &name).max(line), Severity::Error, format!("namios: controls: {said}"), Some(hint)));
+    }
+    if let Some(said) = namios.get("agent").filter(|v| !v.is_null()) {
+        let words: Vec<&str> = crate::ai_agents::KNOWN.iter().map(|k| k.word).collect();
+        let wrong = match said.as_str() {
+            Some(s) => crate::ai_agents::problem(s, |n| closest(n, &words).map(String::from)),
+            None => Some(("the AI agent's name, or its command".into(), "agent codex".into())),
+        };
+        if let Some((why, hint)) = wrong {
+            out.push(diag(find_line(text, Some("namios"), "agent").max(line), Severity::Error, format!("namios: agent: {why}"), Some(hint)));
+        }
+    }
+    for (name, said) in namios["icons"].as_mapping().into_iter().flatten().filter_map(|(k, v)| Some((k.as_str()?, v.as_str()))) {
+        let drawn = said.is_some_and(|s| [".svg", ".png"].iter().any(|e| s.to_lowercase().ends_with(e)) && (s.starts_with('/') || s.starts_with("~/")));
+        let wrong = match name {
+            "theme" if said.is_none_or(|s| s.contains('/')) => Some(("theme is the name of an icon theme", "theme \"Papirus\"".to_string())),
+            "theme" => None,
+            _ if !drawn => Some(("an app's icon is an SVG or PNG file", format!("{name} \"~/Pictures/{name}.svg\""))),
+            _ => None,
+        };
+        if let Some((why, hint)) = wrong {
+            out.push(diag(find_line(text, Some("icons"), name).max(line), Severity::Error, format!("namios: icons: {name}: {why}"), Some(hint)));
+        }
     }
     if !crate::nami_os::here() {
         let here = if crate::index::MAC { "on a Mac" } else { "on this distribution" };

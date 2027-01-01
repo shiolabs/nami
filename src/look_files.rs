@@ -78,7 +78,7 @@ pub fn problems(kind: &str, text: &str) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     let mut say = |line: usize, severity: Severity, message: String| out.push(Diagnostic { line, column: 0, severity, message, hint: None });
     let keys = |v: &Value| v.as_mapping().into_iter().flatten().filter_map(|(k, _)| k.as_str().map(String::from)).collect::<Vec<_>>();
-    if kind == "design" {
+    if ["style", "design"].contains(&kind) {
         for key in keys(&top) {
             let (at, v) = (line_of(text, None, &key), &top[key.as_str()]);
             // (`none` reads as null.)
@@ -102,7 +102,7 @@ pub fn problems(kind: &str, text: &str) -> Vec<Diagnostic> {
             } else if key == "colors" {
                 colors("colors take", v, text, &["switch"], &mut say);
             } else if key != "name" {
-                say(at, Severity::Error, format!("a design has no {key}: it takes {}, corners, font, headings, colors and wallpaper", WORDS.map(|w| w.0).join(", ")));
+                say(at, Severity::Error, format!("a style has no {key}: it takes {}, corners, font, headings, colors and wallpaper", WORDS.map(|w| w.0).join(", ")));
             }
         }
         return out;
@@ -120,11 +120,11 @@ mod tests {
 
     #[test]
     fn a_design_takes_the_words_it_has() {
-        assert!(problems("design", "design \"A\" {\n\tsurface solid\n\tline none\n\tshadow none\n\tcorners 0.5\n\tfont \"Inter\"\n}\n").is_empty());
-        let wrong: Vec<_> = problems("design", "design \"A\" {\n\tsurface wood\n\tcorners 9\n\tglow 2\n}\n").into_iter().map(|d| (d.line, d.message)).collect();
+        assert!(problems("style", "style \"A\" {\n\tsurface solid\n\tline none\n\tshadow none\n\tcorners 0.5\n\tfont \"Inter\"\n}\n").is_empty());
+        let wrong: Vec<_> = problems("style", "style \"A\" {\n\tsurface wood\n\tcorners 9\n\tglow 2\n}\n").into_iter().map(|d| (d.line, d.message)).collect();
         assert_eq!(wrong[0], (2, "surface is one of glass, clear, solid".into()));
         assert_eq!((wrong[1].0, wrong[2].0, wrong.len()), (3, 4, 3));
-        let wrong = problems("design", "design \"A\" {\n\tswitches round\n\tcolors {\n\t\tlight {\n\t\t\ttext \"grey\"\n\t\t}\n\t}\n}\n");
+        let wrong = problems("style", "style \"A\" {\n\tswitches round\n\tcolors {\n\t\tlight {\n\t\t\ttext \"grey\"\n\t\t}\n\t}\n}\n");
         assert_eq!((wrong[0].line, wrong[0].message.as_str()), (2, "switches is one of compact, wide, outlined, square"));
         assert!(wrong.iter().any(|d| d.line == 5 && d.message.contains("such as")) && wrong.iter().any(|d| d.message.starts_with("colors take dark")));
     }
@@ -135,7 +135,7 @@ mod tests {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/gui/src/designs");
         let mut seen = 0;
         for f in std::fs::read_dir(dir).unwrap().flatten() {
-            let wrong: Vec<_> = problems("design", &std::fs::read_to_string(f.path()).unwrap()).into_iter().map(|d| (d.line, d.message)).collect();
+            let wrong: Vec<_> = problems("style", &std::fs::read_to_string(f.path()).unwrap()).into_iter().map(|d| (d.line, d.message)).collect();
             assert!(wrong.is_empty(), "{:?}: {wrong:?}", f.path());
             seen += 1;
         }

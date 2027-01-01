@@ -1,5 +1,5 @@
 // Very round, soft shadows and terracotta.
-design "Clay" {
+style "Clay" {
 	surface solid
 	line none
 	shadow deep

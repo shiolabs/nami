@@ -196,6 +196,11 @@ package base {
 	// starts by itself if the new one can't. Off: `exclude nami-update.timer`.
 	services {
 		nami-update.timer
+		// Once a week, tells the SSDs which blocks are free (util-linux's; without it writing slows down).
+		fstrim.timer
+		// At the start, moves the kernel's last words before a crash from the firmware's memory to
+		// /var/lib/systemd/pstore (systemd's).
+		systemd-pstore.service
 	}
 	files {
 		// Names on the local network come from avahi (mDNS, computer.local), as

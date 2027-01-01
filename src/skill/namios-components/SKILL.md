@@ -22,7 +22,9 @@ A component is a folder with a `component.nami`, in nami's language, inside a pa
 3. `nami component check next-departures` reads it, runs it everywhere it shows and uses every control once. An error has the line and what to write there. Fix until it passes.
 4. `nami component preview next-departures --screenshot out.png` draws the widget if it has one, else the bar with its panel, else the page in Settings. `--place bar`, `dock`, `screen`, `widget` or `settings` picks one. Look at each place it has. `--both` makes `out-light.png` and `out-dark.png`. `--event "Title=value"` uses a control first (again for another; for a button or row, `--event "Title"`; for one in a `for`, `--event "Item > Title"`). It also prints the view and the state as text. `--json` prints its places and access in place of the view.
 5. Look at the picture. Is the first thing the most useful one? Is something said twice? Fix, and go back to 3.
-6. When they want to see it on their desktop: `nami desktop use next-departures`. It links the component, turns it on, and follows each save. It may print the access the component asks for: allowing it is the person's, in Settings › Components. `--off` takes it away again.
+6. When they want to see it on their desktop: `nami desktop use next-departures`. It links the component, turns it on, and follows each save. It may print the access the component asks for: allowing it is the person's, in Settings › Desktop. `--off` takes it away again.
+
+To let them see it before it is turned on, and to propose a style or another look, use `nami desktop preview` (see On their desktop, before it is changed).
 
 `check` asks no host, and runs the component's own programs only against stand-ins. `preview` runs none of them. Both use the recorded answers (see Test data).
 
@@ -452,7 +454,7 @@ at ends {
 }
 ```
 
-Icons: at-sign, battery, bell, bluetooth, calculator, calendar, camera, car, check, clipboard, clock, cloud, cloud-sun, code, compass, computer, contrast, cpu, disk, download, eye, file, flag, folder, gamepad, headphones, heart, history, home, image, info, keyboard, leaf, lightbulb, location, lock, memory, mic, moon, mouse, music, nearby, network, package, pause, people, phone, play, plug, power, printer, privacy, rain, search, server, settings, smile, snow, speaker, star, sticky-note, stop, storm, sun, sync, terminal, text, trash, trophy, unlock, updates, video, volume, wifi, window, zap.
+Icons: apple, at-sign, battery, bell, bluetooth, calculator, calendar, camera, car, check, clipboard, clock, cloud, cloud-sun, code, compass, computer, contrast, cpu, disk, download, eye, file, flag, folder, gamepad, headphones, heart, history, home, image, info, keyboard, leaf, lightbulb, location, lock, log-out, memory, mic, moon, mouse, music, nearby, network, package, pause, people, phone, play, plug, power, printer, privacy, rain, restart, search, server, settings, smile, snow, speaker, star, sticky-note, stop, storm, sun, sync, terminal, text, trash, trophy, unlock, updates, video, volume, wifi, window, zap.
 
 ## island
 
@@ -601,6 +603,11 @@ screen {
 | `replaces calendar` | it draws the calendar that opens from the bar's clock |
 | `replaces island` | it draws the Island, in the middle of the bar |
 | `replaces level` | it draws the level after a volume or brightness key |
+| `replaces network`, `replaces sound`, `replaces battery`, `replaces do-not-disturb` | it draws the panel that item of the bar opens |
+| `replaces clipboard` | it draws the clipboard history (`Super+V`) while it is open |
+| `replaces power` | it draws the power menu while it is open |
+| `replaces shortcuts` | it draws the list of keyboard shortcuts while it is open |
+| `replaces emoji` | it draws the emoji picker while it is open |
 | `replaces lock-screen` | it draws the lock screen, but for the password field |
 | `password` | with `replaces lock-screen`: where the password field is, a place as in `at`. `bottom` if not said |
 
@@ -688,6 +695,39 @@ data {
 ### Level
 
 `replaces level` needs `level.now` in `data`. It is missing until a key changes the volume, the brightness or the keyboard's light, and 1.5 seconds after the last press: put everything in `if now { ... }`, with `motion.enter` and `motion.leave`. `now.symbol` is for `shape.icon`.
+
+### Panels of the bar
+
+namiOS opens the panel with its item, closes it with Escape or a press outside, and reads what it shows only while it is open. Each needs its value in `data`:
+
+| | Needs | Also |
+|---|---|---|
+| `replaces network` | `wifi.networks` | `wifi.on`, `wifi.turn`, `wifi.join n.id` (leaves the one in use). namiOS asks for the password of a new network. Show `n.joining` and `n.trouble` |
+| `replaces sound` | `sound.level` | `sound.set`, `sound.muted`, `sound.mute`, `sound.outputs`, `sound.inputs`, `sound.choose d.id` |
+| `replaces battery` | `battery.level` | `battery.status`, `battery.charging`, `battery.modes`, `battery.choose-mode m.id`, `battery.apps` |
+| `replaces do-not-disturb` | `notifications.modes` | `notifications.silent`, `notifications.choose-mode m.id` (turns it off if it is on) |
+
+`settings.show "network"` opens that page of Settings.
+
+### Clipboard
+
+`replaces clipboard` needs `clipboard.history` in `data`. namiOS has the keyboard: what is typed is in `clipboard.typed` and the history has only what matches, the arrow keys move `i.selected`, Return copies it and Delete removes it. Draw every item, or as many as fit with `list.first`. A press is `clipboard.pick i.id`; `clipboard.remove i.id` and `clipboard.clear` are for the others.
+
+- The person is asked before the component runs, whatever else it has: it reads what they copied. What a password manager marks as secret is never in the history.
+- It can have no function of its own, nothing from `net` and no `link.open`: what was copied stays in it. `check` refuses these.
+- `i.picture` is there for a copied image, for `shape.image`.
+
+### Power menu
+
+`replaces power` needs `session.choices` in `data`: `c.id`, `c.name`, `c.symbol` and `c.asks`. A press is `session.choose c.id`. namiOS asks itself before it restarts, shuts down or logs out, in its own panel, so don't draw a question.
+
+### Shortcuts
+
+`replaces shortcuts` needs `shortcuts.all` in `data`. namiOS has the keyboard: typing an action or pressing its keys finds it (`shortcuts.typed`), and Return does the one with `s.selected`. A press is `shortcuts.run s.id`; the shortcuts of apps (`s.group` is In Apps) only work in the app. There are about 100: one box with two texts for each, with `s.combo`, fits in a view. `s.keys` has the keys one by one.
+
+### Emoji
+
+`replaces emoji` needs `emoji.found` in `data`: a page of 64 at most, to draw in rows of 8 with `wrap true`, as the Up and Down keys go by 8. `e.id` is the emoji, for `shape.text`. A press is `emoji.pick e.id`, which types it in the app in front. `emoji.groups` are the groups, empty while something is typed (`emoji.typed`); `emoji.show g.id` goes to one, and `emoji.move 1` to the next page.
 
 ### Lock screen
 
@@ -877,9 +917,25 @@ In `component.nami`: `from ./functions import networks`, then `saved networks.wi
 
 An `icon`, `picture` or `art` is a picture for `image.show` and `shape.image`. A component that uses only these, with no host, command, file or `link.open`, runs without asking: it has no way to send what it sees. Otherwise the person allows it by turning it on in Settings, or with `nami desktop allow <component>`.
 
-`nami desktop allow --json` lists the components that ask, and for what. You can run `nami desktop allow <component>` if the person's agents.nami has `access` in `allow`. Else it fails with `needs_person`: tell the person what the component reaches and why, and that they can allow it in Settings, at Components. Never write that rule yourself.
+`nami desktop allow --json` lists the components that ask, and for what. You can run `nami desktop allow <component>` if the person's agents.nami has `access` in `allow`. Else it fails with `needs_person`: tell the person what the component reaches and why, and that they can allow it in Settings, at Desktop. Never write that rule yourself.
 
 They count as `watch`: a bar item with one keeps running and can have a `click`. They're for the bar, the Dock, widgets, Search and the island, not for a page in Settings. `check` and `preview` use an example value, or the one in `test/run.json` (`{"keyboard.layout": "US"}`).
+
+## On their desktop, before it is changed
+
+Show a change of the look on the person's own desktop and let them decide there. Don't describe it, and don't write it first:
+
+```sh
+nami desktop preview style.nami --ask "A warmer look" --json
+nami desktop preview --ask "The Dock on the left" --json --edits '[{"set": {"path": ["namios", "dock", "position"], "value": "left"}}]'
+```
+
+- It takes a `style.nami`, a `theme.nami` and a component's folder, one of each, and `--edits` as `nami config json` takes them, for `appearance`, `bar`, `dock`, `widgets`, `windows` and `icons` in `namios`. Nothing is written.
+- Run it in the background: it runs until they answer. It follows the files, so when they ask for something else, edit the same file and save. A new set of edits is a new run: stop the one before.
+- The first line is `{"shown": ...}`. Then `nami desktop screenshot` lets you look at it yourself.
+- They have Before, After, Discard and Apply on the desktop. `{"answer": "apply"}`, exit code 0: the files are linked where they are and turned on, and the edits are in user.nami. Keep the files where they stay, such as `~/.local/share/nami/styles/`, not in a temporary folder. `{"answer": "discard"}`, exit code 1: nothing was changed.
+- After edits are applied, `nami apply --user --why "<what they asked for>"` puts them in the history.
+- An item in the bar, a widget and a page in Settings can't be shown this way. Use `nami component preview` for a picture.
 
 ## Shown once
 

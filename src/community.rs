@@ -151,6 +151,9 @@ pub struct Listing {
     pub effects: Vec<crate::effects::Effect>,
     #[serde(default)]
     pub effect_tags: Vec<String>,
+    /// The component for namiOS's desktop it installs.
+    #[serde(default, rename = "plugin", skip_serializing_if = "Option::is_none")]
+    pub component: Option<crate::components::Listed>,
 }
 
 pub fn without_ref(address: &str) -> &str {
@@ -524,6 +527,7 @@ pub fn item(r: &Recipe, installed: bool, index: Option<&crate::index::Index>) ->
             files_left_out: r.files_left_out.clone(),
             effects: r.effects.clone(),
             effect_tags: r.effect_tags.clone(),
+            component: r.component.clone(),
         }),
         effects: r.effects.clone(),
         // (By this nami's own rules: the list may be made by an older one.)

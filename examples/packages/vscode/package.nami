@@ -42,11 +42,11 @@ from nixpkgs import {
 }
 
 package vscode {
-	version 1.150.0
+	version 1.151.1
 	source {
-		url "https://update.code.visualstudio.com/1.150.0/linux-x64/stable"
-		name "vscode-1.150.0.tar.gz"
-		sha256 "eec9b2fef7f202ea964c29f4ad27a0925f5980e4b9932207a6555cd875661105"
+		url "https://update.code.visualstudio.com/1.151.1/linux-x64/stable"
+		name "vscode-1.151.1.tar.gz"
+		sha256 "c1deb877948ed2fc6245ed022871e965c75111387ca7a379006008d5386e8255"
 	}
 	requires {
 		autoPatchelfHook

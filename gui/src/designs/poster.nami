@@ -1,5 +1,5 @@
 // Thick outlines, hard shadows and warm yellow.
-design "Poster" {
+style "Poster" {
 	surface solid
 	line strong
 	shadow hard

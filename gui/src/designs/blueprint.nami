@@ -1,5 +1,5 @@
 // White lines on drafting blue, labels in monospace.
-design "Blueprint" {
+style "Blueprint" {
 	surface solid
 	line strong
 	shadow none

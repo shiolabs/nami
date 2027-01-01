@@ -6,6 +6,7 @@ mod agents;
 mod folder_rule;
 mod why;
 mod after_apply;
+mod ai_agents;
 mod outside;
 mod state;
 mod cli;
@@ -88,6 +89,7 @@ mod layers;
 mod keep;
 mod look_files;
 mod looks;
+mod desktop_preview;
 mod desktop_use;
 mod lock;
 mod log;
@@ -108,6 +110,7 @@ mod releases;
 mod replace;
 mod rpm;
 mod schema;
+mod redact;
 mod report;
 mod nar;
 mod migrate;
@@ -467,6 +470,9 @@ fn run(cli: Parsed) -> Result<()> {
     }
     if let Command::Apply { why, .. } | Command::Install { why, .. } | Command::Remove { why, .. } = &cli.command {
         agents::set_why(why.clone());
+    }
+    if let Command::Apply { prepared_by, .. } = &cli.command {
+        agents::set_prepared_by(prepared_by.clone());
     }
     // `nami install --yes`, as typed: a cask's installer package runs as root without asking.
     if matches!(cli.command, Command::Install { yes: true, .. }) {
@@ -871,7 +877,7 @@ mod tests {
         assert!(!changes_system(&Command::Install { packages: strings(&["flathub:a.b"]), system: true, user: false, json: false, yes: false, why: None }));
         assert!(!changes_system(&Command::Remove { packages: strings(&["gimp"]), system: false, user: false, json: false, why: None }));
         // Sudo decides: plain apply and undo are yours; --system or the system's file goes to the daemon.
-        let apply = |file: Option<&str>, system: bool| Command::Apply { file: file.map(std::path::PathBuf::from), for_kind: None, for_host: None, locked: false, upgrade: false, dry_run: false, plan: false, plan_hash: None, try_plan: false, tried: false, password_stdin: false, json: false, system, user: false, keep: false, why: None };
+        let apply = |file: Option<&str>, system: bool| Command::Apply { file: file.map(std::path::PathBuf::from), for_kind: None, for_host: None, locked: false, upgrade: false, dry_run: false, plan: false, plan_hash: None, try_plan: false, tried: false, password_stdin: false, json: false, system, user: false, keep: false, why: None, prepared_by: None };
         assert!(!changes_system(&apply(None, false)));
         assert!(changes_system(&apply(None, true)));
         assert!(!changes_system(&apply(Some("/home/ada/user.nami"), false)));

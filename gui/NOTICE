@@ -24,6 +24,11 @@ icons/dev/ (src/icons.rs, DEV)
   Logos from Simple Icons, CC0 1.0. Each logo is a trademark of its owner,
   shown here only to name what it stands for.
 
+icons/agent/ (src/icons.rs, AGENTS)
+  AI agents' logos from Lobe Icons, in one colour. MIT License:
+  LICENSES/LobeIcons.txt. Each logo is a trademark of its owner, shown here
+  only to name its agent.
+
 icons/source/ (src/icons.rs, SOURCES)
   Where a package comes from, as Simple Icons draws each mark (CC0 1.0), in
   one colour. The Nix snowflake (nixos.svg) is the NixOS logo, designed by

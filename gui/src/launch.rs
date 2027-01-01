@@ -36,23 +36,27 @@ pub fn open_terminal(dir: &Path) -> Result<(), String> {
     if crate::look::MAC {
         return mac_terminal(dir);
     }
+    in_terminal(dir, &[std::env::var_os("NAMI").unwrap_or_else(|| "nami".into()), "shell".into()])
+}
+
+/// A terminal window that runs `command`. (Not a Mac's.)
+pub fn in_terminal(dir: &Path, command: &[std::ffi::OsString]) -> Result<(), String> {
     let (_, bin) = terminal().ok_or("No terminal found. Set TERMINAL or install one, such as Ptyxis, Konsole or foot.")?;
     let d = dir.display().to_string();
-    let nami = std::env::var("NAMI").unwrap_or_else(|_| "nami".into());
     let mut cmd = Command::new(&bin);
     let name = Path::new(&bin).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     match name.as_str() {
-        "ptyxis" => cmd.args(["--new-window", "-d", &d, "--", &nami, "shell"]),
-        "kgx" | "gnome-terminal" => cmd.args([&format!("--working-directory={d}"), "--", &nami, "shell"]),
-        "konsole" => cmd.args(["--workdir", &d, "-e", &nami, "shell"]),
-        "ghostty" => cmd.args([&format!("--working-directory={d}"), "-e", &nami, "shell"]),
-        "foot" => cmd.args(["-D", &d, &nami, "shell"]),
-        "alacritty" => cmd.args(["--working-directory", &d, "-e", &nami, "shell"]),
-        "kitty" => cmd.args(["--directory", &d, &nami, "shell"]),
-        "wezterm" => cmd.args(["start", "--cwd", &d, "--", &nami, "shell"]),
-        _ => cmd.args(["-e", &nami, "shell"]),
+        "ptyxis" => cmd.args(["--new-window", "-d", &d, "--"]),
+        "kgx" | "gnome-terminal" => cmd.args([&format!("--working-directory={d}"), "--"]),
+        "konsole" => cmd.args(["--workdir", &d, "-e"]),
+        "ghostty" => cmd.args([&format!("--working-directory={d}"), "-e"]),
+        "foot" => cmd.args(["-D", &d]),
+        "alacritty" => cmd.args(["--working-directory", &d, "-e"]),
+        "kitty" => cmd.args(["--directory", &d]),
+        "wezterm" => cmd.args(["start", "--cwd", &d, "--"]),
+        _ => cmd.args(["-e"]),
     };
-    cmd.current_dir(dir);
+    cmd.args(command).current_dir(dir);
     detach(cmd)
 }
 

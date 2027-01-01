@@ -376,7 +376,7 @@ pub fn render(rel: &str, value: &Value) -> Result<String> {
                 "package" | "project" => (stem, folder),
                 "system" | "user" => (stem, ""),
                 _ if folder == "themes" => ("theme", stem),
-                _ if folder == "designs" => ("design", stem),
+                _ if ["styles", "designs"].contains(&folder) => ("style", stem),
                 _ => ("setup", stem),
             };
             crate::convert::convert_in(&serde_yaml::to_string(value)?, kind, title, None)

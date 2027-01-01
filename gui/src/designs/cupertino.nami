@@ -1,5 +1,5 @@
 // Grouped lists on grey, wide green switches, large corners.
-design "Cupertino" {
+style "Cupertino" {
 	surface glass
 	line none
 	shadow soft

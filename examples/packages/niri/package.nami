@@ -18,21 +18,21 @@ from nixpkgs import {
 	seatd
 	systemd
 	libgbm
-	libdisplay-info_0_3
+	libdisplay-info
 	pipewire
 	libglvnd
 }
 
 package niri {
-	version 26.04-nami.5
+	version 26.12-nami.1
 	source {
 		x86_64-linux {
-			url "https://namios.dev/releases/0.55.0/niri-26.04-nami.5-x86_64-linux.tar.gz"
-			sha256 "c8393c74141d13025913015a38d79c7b5b742cf01ee0c1b76dbe5bfe387e5a48"
+			url "https://namios.dev/releases/0.56.0/niri-26.12-nami.1-x86_64-linux.tar.gz"
+			sha256 "d5d07c4547a460c7a6186fa8bd078de1bdb838bbe3fca3ba92d3afe5afd693b4"
 		}
 		aarch64-linux {
-			url "https://namios.dev/releases/0.55.0/niri-26.04-nami.5-aarch64-linux.tar.gz"
-			sha256 "7643c20f600a4e7c64c0500abbfd4e187e3a1a55aa2c395ffc9f098bdebea910"
+			url "https://namios.dev/releases/0.56.0/niri-26.12-nami.1-aarch64-linux.tar.gz"
+			sha256 "b9b75a03871c60729b4fd3995eb754d32abd456e3a6065481faa67e021f55b6a"
 		}
 	}
 	// It opens these as it starts (not named in the program, so they'd be dropped).
@@ -48,7 +48,7 @@ package niri {
 		seatd
 		systemd
 		libgbm
-		libdisplay-info_0_3
+		libdisplay-info
 		pipewire
 		libglvnd
 	}

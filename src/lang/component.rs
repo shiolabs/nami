@@ -8,6 +8,8 @@
 
 #[path = "component/program.rs"]
 pub mod program;
+#[path = "component/reference.rs"]
+pub mod reference;
 #[path = "../duration.rs"]
 mod duration;
 #[path = "component/part.rs"]
@@ -432,7 +434,7 @@ fn checked(mut o: Opened, package: Option<&dyn Fn(&str) -> Option<String>>, show
     if places("screen") && screen.is_empty() {
         c.say(hinted(o.line, "places has screen, so the component needs a screen block", "screen { at top-right and text \"{name}\", one to a line }"));
     }
-    for (is, what) in [(out.program.dock_at.notifications, "notifications"), (out.program.dock_at.search, "search"), (out.program.dock_at.switcher, "switcher"), (out.program.dock_at.all_apps, "all-apps"), (out.program.dock_at.calendar, "calendar"), (out.program.dock_at.level, "level"), (out.program.dock_at.island, "island"), (out.program.dock_at.lock, "lock-screen")] {
+    for (is, what) in [(out.program.dock_at.notifications, "notifications"), (out.program.dock_at.search, "search"), (out.program.dock_at.switcher, "switcher"), (out.program.dock_at.all_apps, "all-apps"), (out.program.dock_at.calendar, "calendar"), (out.program.dock_at.level, "level"), (out.program.dock_at.island, "island"), (out.program.dock_at.lock, "lock-screen"), (!out.program.dock_at.panel.is_empty(), out.program.dock_at.panel.as_str())] {
         if is {
             c.say(hinted(o.line, format!("replaces {what} is for a screen block"), "places { screen }"));
         }
@@ -479,9 +481,24 @@ fn checked(mut o: Opened, package: Option<&dyn Fn(&str) -> Option<String>>, show
         (stands.calendar, "calendar", "calendar.days", "days calendar.days in data, with from desktop import calendar, and for d in days { ... } in screen."),
         (stands.level, "level", "level.now", "now level.now in data, with from desktop import level, and if now { ... } in screen."),
         (stands.island, "island", "island.activities", "live island.activities in data, with from desktop import island, and for a in live { ... } in screen."),
-    ] {
+    ].into_iter().chain(program::PANELS.map(|(what, needs, hint)| (stands.panel == what, what, needs, hint))) {
         if is && !out.program.functions.values().any(|f| f.desktop == needs) {
             c.say(hinted(o.line, format!("it replaces {what}, and has no {needs}"), hint));
+        }
+    }
+    // What was copied is shown, and can't leave: no host, no program and no address is given it.
+    if let Some((name, _)) = out.program.functions.iter().find(|f| f.1.desktop == "clipboard.history") {
+        if stands.panel != "clipboard" {
+            c.say(hinted(o.line, format!("{name} is only for a component that replaces clipboard"), "screen { at top-right and replaces clipboard, one to a line }"));
+        }
+        if let Some((other, _)) = out.program.functions.iter().find(|f| f.1.desktop.is_empty()) {
+            c.say(hinted(o.line, format!("it reads the clipboard history, and {other} runs a program"), "A component with clipboard.history has std, ui and desktop only."));
+        }
+        if let Some(h) = c.hosts.first() {
+            c.say(hinted(o.line, format!("it reads the clipboard history, and asks {h}"), "A component with clipboard.history has std, ui and desktop only."));
+        }
+        if serde_json::to_string(&out.program).unwrap_or_default().contains("\"link.open\"") {
+            c.say(hinted(o.line, "it reads the clipboard history, and opens links", "An address can take what was copied with it. clipboard.pick copies it."));
         }
     }
     // (Whoever is at a locked computer can press it.)
@@ -1085,7 +1102,7 @@ impl Checker<'_> {
         self.is_lent(line, name);
         self.used.insert(module.to_string());
         let mut out = Call { function: name.into(), args: Vec::new(), shape: Shape::Any };
-        if let Some(package) = self.packages.get(module).filter(|_| name != "notifications.send" || !self.from_desktop(module)) {
+        if let Some(package) = self.packages.get(module).filter(|_| std_function(name).is_none() || !self.from_desktop(module)) {
             let Some(package) = package.clone() else { return (out, true) };
             let Some(f) = package.get(function).cloned() else {
                 self.say(mistake(line, format!("{module} has no function {function}. It has: {}.", package.keys().map(String::as_str).collect::<Vec<_>>().join(", "))));
@@ -1473,9 +1490,10 @@ impl Checker<'_> {
                 "replaces" if said == "level" => (out.level, out.over) = (true, true),
                 "replaces" if said == "island" => (out.island, out.over) = (true, true),
                 "replaces" if said == "lock-screen" => (out.lock, out.over) = (true, true),
+                "replaces" if program::PANELS.iter().any(|p| p.0 == said) => (out.panel, out.over) = (said.into(), true),
                 "password" if STANDS.contains(&said) => (out.password, line_of_password) = (said.into(), r.line),
                 "password" => self.say(mistake(r.line, format!("password is where the lock screen's password field is, one of: {}", STANDS.join(", ")))),
-                "replaces" => self.say(hinted(r.line, "replaces is one of: all-apps, bar, calendar, island, level, lock-screen, notifications, search, switcher. It is what of namiOS's it stands in place of", "For the Dock, the component has a dock block, and dock in places.")),
+                "replaces" => self.say(hinted(r.line, format!("replaces is one of: {}. It is what of namiOS's it stands in place of", program::replaceable().join(", ")), "For the Dock, the component has a dock block, and dock in places.")),
                 "layer" => self.say(mistake(r.line, "layer is desktop, under the windows, or top, over them")),
                 axis => match said.parse::<f64>().ok().filter(|n| n.abs() <= 4000.) {
                     Some(n) if axis == "x" => out.x = n,

@@ -171,6 +171,7 @@ pub fn section_title(key: &[String]) -> String {
         [_, k] => match k.as_str() {
             "hot-corners" => "Hot corners".into(),
             "bar" => "Menu bar".into(),
+            "agent" => "AI agent".into(),
             "night" => "Night light".into(),
             other => words(other),
         },

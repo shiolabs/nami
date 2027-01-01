@@ -5,7 +5,7 @@ full notes, the ones the nami app shows in Updates.
 
 ## [0.56.0](docs/releases/0.56.0.md)
 
-Control Center with tiles that can be added, moved and resized, and flakes that build packages during evaluation or use Git submodules.
+Styles and components from the community in Settings, every panel of the desktop replaceable by a component, and Control Center with tiles that can be added, moved and resized.
 
 ## [0.55.0](docs/releases/0.55.0.md) · 2027-01-01
 

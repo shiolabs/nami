@@ -440,7 +440,7 @@ pub fn tags(effects: &[Effect]) -> Vec<String> {
             // (Said by the unit's and the file's own.)
             Effect::Setting { key, .. } if ["services", "files"].contains(&key.as_str()) => {}
             Effect::Setting { key, .. } if key == crate::components::KEY => add("component"),
-            Effect::Setting { key, .. } if key == crate::looks::KEY => add("design"),
+            Effect::Setting { key, .. } if key == crate::looks::KEY => add("style"),
             Effect::Setting { .. } => add("system settings"),
             _ => {}
         }

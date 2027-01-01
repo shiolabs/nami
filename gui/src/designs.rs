@@ -64,7 +64,7 @@ fn built_in() -> Vec<Design> {
 }
 
 const BUILT_IN: &[(&str, &str)] = &[
-    (DEFAULT, "design \"nami\" {\n\tsurface glass\n}\n"),
+    (DEFAULT, "style \"nami\" {\n\tsurface glass\n}\n"),
     ("cupertino", include_str!("designs/cupertino.nami")),
     ("material", include_str!("designs/material.nami")),
     ("scandi", include_str!("designs/scandi.nami")),
@@ -126,13 +126,41 @@ pub fn fonts() -> Vec<std::borrow::Cow<'static, [u8]>> {
 }
 
 pub fn own_folder() -> PathBuf {
-    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(".local/share/nami/designs")
+    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(".local/share/nami/styles")
+}
+
+/// The person's own file of that name. (In designs/ until 0.56.)
+pub fn file_of(id: &str) -> PathBuf {
+    let name = format!("{id}.nami");
+    [own_folder(), own_folder().with_file_name("designs")].map(|d| d.join(&name)).into_iter().find(|f| f.exists()).unwrap_or_else(|| own_folder().join(&name))
+}
+
+/// The one picked, in `namios.appearance`: `style`, or `design` until 0.56.
+pub fn named<V: Words>(appearance: &V) -> Option<&str> {
+    appearance.word("style").or_else(|| appearance.word("design"))
+}
+
+/// A file read as YAML, or what nami answers.
+pub trait Words {
+    fn word(&self, key: &str) -> Option<&str>;
+}
+
+impl Words for serde_json::Value {
+    fn word(&self, key: &str) -> Option<&str> {
+        self[key].as_str()
+    }
+}
+
+impl Words for serde_yaml::Value {
+    fn word(&self, key: &str) -> Option<&str> {
+        self[key].as_str()
+    }
 }
 
 /// When its file was last written; None for one that's built in.
 #[allow(dead_code)]
 pub fn changed(id: &str) -> Option<std::time::SystemTime> {
-    std::fs::metadata(own_folder().join(format!("{id}.nami"))).ok()?.modified().ok()
+    std::fs::metadata(file_of(id)).ok()?.modified().ok()
 }
 
 /// What a design's file has, beside its name.
@@ -194,13 +222,13 @@ pub fn from_text(id: &str, text: &str) -> Option<Design> {
 }
 
 pub fn all() -> Vec<Design> {
-    let mut own: Vec<Design> = std::fs::read_dir(own_folder())
+    let mut own: Vec<Design> = [own_folder(), own_folder().with_file_name("designs")]
         .into_iter()
-        .flatten()
-        .flatten()
+        .flat_map(|d| std::fs::read_dir(d).into_iter().flatten().flatten())
         .filter_map(|f| from_text(f.path().file_stem()?.to_str()?, &std::fs::read_to_string(f.path()).ok()?))
         .collect();
     own.sort_by(|a, b| a.name.cmp(&b.name));
+    own.dedup_by(|a, b| a.id == b.id);
     built_in().into_iter().chain(own).collect()
 }
 
@@ -297,7 +325,7 @@ impl Design {
             };
             format!("\tcolors {{\n{}{}\t}}\n", look("light", c.light, c.switch.map(|s| s.0)), look("dark", c.dark, c.switch.map(|s| s.1)))
         }).unwrap_or_default();
-        format!("design \"{}\" {{\n\tsurface {surface}\n\tline {line}\n\tshadow {shadow}\n\tcorners {}\n\tfont \"{}\"\n\theadings \"{}\"\n{words}{wallpaper}{colors}}}\n", quoted(&self.name), self.corners, quoted(&self.font), quoted(&self.headings))
+        format!("style \"{}\" {{\n\tsurface {surface}\n\tline {line}\n\tshadow {shadow}\n\tcorners {}\n\tfont \"{}\"\n\theadings \"{}\"\n{words}{wallpaper}{colors}}}\n", quoted(&self.name), self.corners, quoted(&self.font), quoted(&self.headings))
     }
 
     pub fn fill(&self) -> gpui::Rgba {
@@ -387,12 +415,12 @@ mod tests {
 
     #[test]
     fn a_file_says_what_differs() {
-        let d = from_text("x", "design \"X\" {\n\tline none\n\tshadow none\n}\n").unwrap();
+        let d = from_text("x", "style \"X\" {\n\tline none\n\tshadow none\n}\n").unwrap();
         assert_eq!((d.line, d.shadow), (Line::None, Shadow::None));
-        let d = from_text("mine", "design \"Mine\" {\n\tsurface solid\n\tline strong\n\tcorners 0.5\n\tfont \"Inter\"\n}\n").unwrap();
+        let d = from_text("mine", "style \"Mine\" {\n\tsurface solid\n\tline strong\n\tcorners 0.5\n\tfont \"Inter\"\n}\n").unwrap();
         assert_eq!((d.name.as_str(), d.surface, d.line, d.shadow, d.corners, d.headings.as_str()), ("Mine", Surface::Solid, Line::Strong, Shadow::Soft, 0.5, "Inter"));
-        assert!(from_text("x", "design \"X\" {\n\tcorners 9\n}\n").is_none());
-        assert!(from_text("x", "design \"X\" {\n\tsurface wood\n}\n").is_none());
+        assert!(from_text("x", "style \"X\" {\n\tcorners 9\n}\n").is_none());
+        assert!(from_text("x", "style \"X\" {\n\tsurface wood\n}\n").is_none());
         assert!(from_text("x", "theme \"X\" {\n\tlight {\n\t\tpanel \"#ffffff\"\n\t}\n}\n").is_none());
     }
 

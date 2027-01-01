@@ -173,7 +173,7 @@ user ada {
     Option_ {
         key: "namios (user.nami)",
         kind: "settings",
-        summary: "namiOS's desktop, read as the file changes: `dock` (`on`, `size`: small, medium or large, or the icons' size in pixels (24 to 96), `magnification`: off, small or large, `position`: bottom, left or right, `hide`, `open-apps`, `pinned`: apps by their menu entry's name), `all-apps folders:` (All Apps' folders, each a `name` and its `apps` by their menu entry's name), `controls` (Control Center's tiles in their order, each followed by its size, `small`, `medium` or `large`, where it has another than its own: namiOS's, such as `wifi`, `sound` and `windows`, a component with a `control-center-tile` by its folder's name, and `components`, every component that no line names), `minimize`: genie or scale, and `backups` (your home every hour, to go back in time: `on`, true by itself; `to`: `disk:<label>` or a folder, also there; `leave-out`: folders, or names and patterns anywhere, in place of the usual caches and the Trash; `nami backup status` says what it does).",
+        summary: "namiOS's desktop, read as the file changes: `dock` (`on`, `size`: small, medium or large, or the icons' size in pixels (24 to 96), `magnification`: off, small or large, `position`: bottom, left or right, `hide`, `open-apps`, `pinned`: apps by their menu entry's name), `all-apps folders:` (All Apps' folders, each a `name` and its `apps` by their menu entry's name), `controls` (Control Center's tiles in their order, each followed by its size, `small`, `medium` or `large`, where it has another than its own: namiOS's, such as `wifi`, `sound` and `windows`, a component with a `control-center-tile` by its folder's name, and `components`, every component that no line names), `agent` (the AI agent that designs in Settings › Desktop: claude, codex, gemini, opencode, goose, qwen, vibe, pi, copilot, cursor, grok or kiro; any other that speaks the Agent Client Protocol by its command, in quotes), `minimize`: genie or scale, and `backups` (your home every hour, to go back in time: `on`, true by itself; `to`: `disk:<label>` or a folder, also there; `leave-out`: folders, or names and patterns anywhere, in place of the usual caches and the Trash; `nami backup status` says what it does).",
         example: r#"user ada {
 	namios {
 		dock {
@@ -192,6 +192,7 @@ user ada {
 			windows medium
 			components
 		}
+		agent codex
 		minimize "genie"
 	}
 }"#,

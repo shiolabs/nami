@@ -120,7 +120,7 @@ fn approve(g: &mut Shell, r: &Request, cx: &mut Context<Shell>) {
 }
 
 /// "Today 14:02", "Yesterday 09:15", "12 November 18:40".
-fn when(at: u64) -> String {
+pub fn when(at: u64) -> String {
     if at == 0 {
         return String::new();
     }

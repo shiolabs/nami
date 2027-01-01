@@ -29,7 +29,8 @@ use crate::yaml_text::Mistake;
 /// The blocks a file has one of (of `test`, any number): a computer, a person on it, a package, a
 /// `setup` that several of those list, a project and a service of one, a component or a theme of
 /// namiOS's desktop, and what agents may do.
-const KINDS: [&str; 11] = ["system", "user", "package", "setup", "project", "service", "component", "theme", "design", "agents", "test"];
+// (`design`: a style until 0.56.)
+const KINDS: [&str; 12] = ["system", "user", "package", "setup", "project", "service", "component", "theme", "style", "design", "agents", "test"];
 /// Words whose block is a set of names.
 const SETS: [&str; 7] = ["packages", "exclude", "services", "requires", "runtime-requires", "setuid", "libraries"];
 /// nami's own lists whose order counts, in `[ ]`: text, which may come twice (`--features a --features b`).
@@ -1075,7 +1076,7 @@ fn mapping_of(kind: &str, title: &str, rows: &[Row]) -> Result<Mapping, Mistake>
 fn titled(kind: &str, has: impl Fn(&str) -> bool) -> Option<&'static str> {
     match kind {
         "system" => Some("hostname"),
-        "component" | "theme" | "design" => Some("name"),
+        "component" | "theme" | "style" | "design" => Some("name"),
         "package" if ["source", "install", "build", "patches", "version", "requires"].iter().any(|k| has(k)) => Some("name"),
         _ => None,
     }

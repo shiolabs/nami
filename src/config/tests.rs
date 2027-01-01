@@ -2205,3 +2205,43 @@ fn a_component_that_runs_a_command_is_only_a_warning() {
     let now: serde_yaml::Value = serde_yaml::from_str("name: Disk\nbar: { text: a }").unwrap();
     assert!(!crate::home::old_component("/etc/namios/components/disk/component.nami", &now));
 }
+
+#[test]
+fn icons_of_apps_are_checked() {
+    let said = |icons: &str| {
+        let text = format!("user ada {{\n\tnamios {{\n\t\ticons {{\n{icons}\t\t}}\n\t}}\n}}\n");
+        super::check(&text, "user.nami", Path::new("."), None).into_iter().map(|d| (d.line, d.message)).filter(|(_, m)| m.contains("icons")).collect::<Vec<_>>()
+    };
+    assert!(said("\t\t\ttheme \"Papirus\"\n\t\t\torg.gimp.GIMP \"~/a.PNG\"\n\t\t\tfirefox \"/x/fox.svg\"\n").is_empty());
+    let wrong = said("\t\t\ttheme \"../x\"\n\t\t\tfirefox \"fox\"\n");
+    assert_eq!(wrong.iter().map(|w| w.0).collect::<Vec<_>>(), [4, 5], "{wrong:?}");
+}
+
+#[test]
+fn the_ai_agent_is_checked() {
+    let said = |agent: &str| {
+        let text = format!("user ada {{\n\tnamios {{\n\t\tagent {agent}\n\t}}\n}}\n");
+        super::check(&text, "user.nami", Path::new("."), None).into_iter().filter(|d| d.message.contains("agent")).map(|d| (d.line, d.message, d.hint.unwrap_or_default())).collect::<Vec<_>>()
+    };
+    for right in crate::ai_agents::KNOWN.iter().map(|k| k.word).chain(["\"my-agent --acp\"", "\"/home/ada/bin/agent\"", "\"'/home/ada/my agent' acp\""]) {
+        assert!(said(right).is_empty(), "{right}: {:?}", said(right));
+    }
+    assert!(super::check("namios:\n  agent: codex\n", "user.nami.yaml", Path::new("."), None).iter().all(|d| !d.message.contains("agent")));
+    let wrong = said("codx");
+    assert_eq!((wrong[0].0, wrong[0].2.as_str()), (3, "did you mean `codex`?"), "{wrong:?}");
+    assert!(said("whatever")[0].2.contains("my-agent --acp"));
+    assert_eq!(said("\"my-agent 'x\"").len(), 1);
+    assert_eq!(said("true").len(), 1);
+}
+
+#[test]
+fn an_agents_command_is_words() {
+    use crate::ai_agents::{name_of, own_folders, words};
+    assert_eq!(words("my-agent  --name 'a b' \"\"").unwrap(), ["my-agent", "--name", "a b", ""]);
+    assert!(words("  ").is_none() && words("'a").is_none());
+    let name = |s: &str| name_of(&words(s).unwrap()).to_string();
+    assert_eq!([name("/opt/my-agent --acp"), name("npx -y @x/my-agent@1.2 --acp"), name("uvx my-agent==1"), name("npx")], ["my-agent", "my-agent", "my-agent", "npx"]);
+    assert_eq!(own_folders("my-agent"), [".my-agent", ".config/my-agent", ".local/share/my-agent", ".local/state/my-agent", ".cache/my-agent"]);
+    // (~/.config/nami is the setup, ~/.ssh the keys.)
+    assert!(own_folders("nami").is_empty() && own_folders("ssh").is_empty() && own_folders(".config").is_empty() && own_folders("npx").is_empty());
+}

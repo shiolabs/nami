@@ -43,7 +43,11 @@ impl Op {
     /// `{"!secret": "..."}` is a secret, plain until `nami secret seal`: written as the file
     /// writes its secrets ([`apply`]).
     pub fn from_json(text: &str) -> Result<Op> {
-        serde_json::from_str(text).map_err(|e| anyhow!("bad edit JSON: {e}"))
+        let mut op: Op = serde_json::from_str(text).map_err(|e| anyhow!("bad edit JSON: {e}"))?;
+        let (Op::Set { path, .. } | Op::Unset { path } | Op::Add { path, .. } | Op::Remove { path, .. } | Op::Replace { path, .. }) = &mut op;
+        ensure!(!path.is_empty(), "empty path");
+        as_read(path);
+        Ok(op)
     }
 }
 
@@ -292,14 +296,18 @@ pub fn parse_path(s: &str) -> Result<Vec<String>> {
         out.push(cur);
     }
     ensure!(!out.is_empty(), "empty path");
-    // By the language's words too: environment.EDITOR, users.sam.exclude.
+    as_read(&mut out);
+    Ok(out)
+}
+
+/// A path by the language's words (environment.EDITOR, users.sam.exclude), as files are read.
+fn as_read(out: &mut [String]) {
     out[0] = crate::lang::key_of(&out[0]).to_string();
     match (out[0].as_str(), out.get(2).map(String::as_str)) {
         ("services", Some("environment")) => out[2] = "env".into(),
         ("users", Some("exclude")) => out[2] = "without".into(),
         _ => {}
     }
-    Ok(out)
 }
 
 // ---------- the meaning of an edit, on parsed YAML ----------

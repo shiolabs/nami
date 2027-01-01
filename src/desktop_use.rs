@@ -29,7 +29,7 @@ pub fn things(at: &Path) -> Result<Vec<Thing>> {
     let look = |file: PathBuf| -> Option<Thing> {
         let kind = crate::looks::kind_of(&std::fs::read_to_string(&file).ok()?)?;
         let stem = file.file_stem()?.to_string_lossy().into_owned();
-        let id = if ["design", "theme"].contains(&stem.as_str()) { name_of(&folder) } else { stem };
+        let id = if ["style", "design", "theme"].contains(&stem.as_str()) { name_of(&folder) } else { stem };
         Some(Thing { kind, id, at: file })
     };
     let found: Vec<Thing> = if real.is_file() && name_of(&real) != "component.nami" {
@@ -37,10 +37,10 @@ pub fn things(at: &Path) -> Result<Vec<Thing>> {
     } else {
         match [folder.clone(), folder.join("component")].into_iter().find(|d| d.join("component.nami").is_file()) {
             Some(dir) => vec![Thing { kind: "component", id: named(&dir), at: dir }],
-            None => ["design.nami", "theme.nami"].into_iter().filter_map(|f| look(folder.join(f))).collect(),
+            None => ["style.nami", "design.nami", "theme.nami"].into_iter().filter_map(|f| look(folder.join(f))).collect(),
         }
     };
-    ensure!(!found.is_empty(), coded_hint(Code::NotFound, format!("There's no component, design or theme at {}.", at.display()), "It takes a folder with component.nami, design.nami or theme.nami, or a design's or theme's file."));
+    ensure!(!found.is_empty(), coded_hint(Code::NotFound, format!("There's no component, style or theme at {}.", at.display()), "It takes a folder with component.nami, style.nami or theme.nami, or a style's or theme's file."));
     for t in &found {
         ensure!(!t.id.is_empty() && !t.id.starts_with('.') && t.id.chars().all(|c| c.is_ascii_alphanumeric() || "-_".contains(c)), coded_hint(Code::InvalidArgs, format!("\"{}\" can't be a {}'s name.", t.id, t.kind), "Name the folder or the file with letters, digits and dashes."));
         let wrong = match t.kind {
@@ -75,14 +75,18 @@ fn link(t: &Thing, home: &Path) -> Result<bool> {
 }
 
 pub fn run(what: &Path, off: bool, wait: std::time::Duration) -> Result<Value> {
+    turn(&things(what)?, off, wait)
+}
+
+/// Links them and turns them on, or off again.
+pub fn turn(things: &[Thing], off: bool, wait: std::time::Duration) -> Result<Value> {
     let home = std::env::var_os("HOME").map(PathBuf::from).ok_or_else(|| coded(Code::Failed, "HOME isn't set."))?;
-    let things = things(what)?;
     let mut request = json!({ "do": "use", "off": off });
     things.iter().for_each(|t| request[t.kind] = json!(t.id));
     let mut made = Vec::new();
     let unlink = |links: &[PathBuf]| links.iter().for_each(|l| drop(std::fs::remove_file(l)));
     if !off {
-        for t in &things {
+        for t in things {
             match link(t, &home) {
                 Ok(true) => made.push(link_of(t, &home)),
                 Ok(false) => {}
@@ -105,12 +109,12 @@ pub fn run(what: &Path, off: bool, wait: std::time::Duration) -> Result<Value> {
 pub fn words(a: &Value) -> Vec<String> {
     let mut out = Vec::new();
     let off = a["off"] == true;
-    for kind in ["component", "design", "theme"] {
+    for kind in ["component", "style", "theme"] {
         let Some(id) = a[kind].as_str() else { continue };
         out.push(if off { format!("✓ The {kind} {id} is off") } else { format!("✓ Using the {kind} {id} · follows its file") });
     }
     if let Some(asks) = a["ask"].as_array().filter(|l| !l.is_empty()) {
-        out.push(format!("It asks for access first: Settings › Components, or nami desktop allow {}", a["component"].as_str().unwrap_or_default()));
+        out.push(format!("It asks for access first: Settings › Desktop, or nami desktop allow {}", a["component"].as_str().unwrap_or_default()));
         out.extend(asks.iter().filter_map(Value::as_str).map(|l| format!("  {l}")));
     }
     out
@@ -139,9 +143,9 @@ mod tests {
         }
         let night = top.join("night");
         std::fs::create_dir_all(&night).unwrap();
-        std::fs::write(night.join("design.nami"), "// Dark.\ndesign \"Night\" {\n\tsurface solid\n}\n").unwrap();
-        assert_eq!(things(&night).unwrap(), [Thing { kind: "design", id: "night".into(), at: night.join("design.nami") }]);
-        std::fs::write(night.join("paper.nami"), "design \"Paper\" {\n\tsurface wood\n}\n").unwrap();
+        std::fs::write(night.join("style.nami"), "// Dark.\nstyle \"Night\" {\n\tsurface solid\n}\n").unwrap();
+        assert_eq!(things(&night).unwrap(), [Thing { kind: "style", id: "night".into(), at: night.join("style.nami") }]);
+        std::fs::write(night.join("paper.nami"), "style \"Paper\" {\n\tsurface wood\n}\n").unwrap();
         assert!(things(&night.join("paper.nami")).unwrap_err().to_string().contains("surface is one of"));
         assert!(things(&top).is_err());
         std::fs::remove_dir_all(top).unwrap();
@@ -151,12 +155,12 @@ mod tests {
     fn a_link_never_replaces_another() {
         let home = folder("home");
         let file = home.join("night.nami");
-        std::fs::write(&file, "design \"Night\" {\n\tsurface solid\n}\n").unwrap();
+        std::fs::write(&file, "style \"Night\" {\n\tsurface solid\n}\n").unwrap();
         let t = things(&file).unwrap().remove(0);
         assert!(link(&t, &home).unwrap());
         assert!(!link(&t, &home).unwrap());
         std::fs::remove_file(link_of(&t, &home)).unwrap();
-        std::fs::write(link_of(&t, &home), "design \"Mine\" {\n}\n").unwrap();
+        std::fs::write(link_of(&t, &home), "style \"Mine\" {\n}\n").unwrap();
         assert!(link(&t, &home).is_err());
         assert!(std::fs::read_to_string(link_of(&t, &home)).unwrap().contains("Mine"));
         std::fs::remove_dir_all(home).unwrap();

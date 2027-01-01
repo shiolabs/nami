@@ -314,27 +314,31 @@ pub fn only_a_person() -> anyhow::Result<()> {
     Err(crate::errors::coded_hint(crate::errors::Code::NeedsPerson, format!("{agent} may not do this without a person: change the rules for agents. Nothing was changed"), "Ask the person to run it."))
 }
 
-/// An agents.nami's text with requests turned on or off, the rest as it was. `now` is what the
-/// text allows. None: it says so already.
-fn with_requests(text: &str, now: &Policy, on: bool) -> anyhow::Result<Option<String>> {
+/// An agents.nami's text with one kind of change allowed or not, the rest as it was. `now` is
+/// what the text allows. None: it says so already.
+fn with_allowed(text: &str, now: &Policy, kind: Kind, on: bool) -> anyhow::Result<Option<String>> {
     use crate::config_edit::{Op, apply};
-    if now.allow.contains(&Kind::Propose) == on {
+    if now.allow.contains(&kind) == on {
         return Ok(None);
     }
     let path = vec!["allow".to_string()];
-    let word = Value::from(Kind::Propose.word());
+    let word = Value::from(kind.word());
     let listed = crate::yaml_text::from_str(text).ok().is_some_and(|v: Value| v.get("allow").is_some_and(Value::is_sequence));
+    // (A list with nothing left in it would go, and the defaults hold again: it's written empty.)
+    let none = !on && now.allow.iter().all(|k| *k == kind);
     let op = match (listed, on) {
+        _ if none => Op::Set { path, value: Value::Sequence(Vec::new()) },
         (true, true) => Op::Add { path, value: word },
         (true, false) => Op::Remove { path, value: word },
-        (false, _) => Op::Set { path, value: now.allow.iter().map(|k| Value::from(k.word())).chain(on.then_some(word)).collect() },
+        (false, _) => Op::Set { path, value: now.allow.iter().filter(|k| **k != kind).map(|k| Value::from(k.word())).chain(on.then_some(word)).collect() },
     };
     apply(text, &op).map(Some)
 }
 
-/// `nami agents requests on|off`: in the person's own rules. Without a file of theirs, the
-/// computer's rules held for them, so the new file starts as a copy of those.
-pub fn set_requests(on: bool) -> anyhow::Result<PathBuf> {
+/// `nami agents requests on|off` and `nami agents allow <kind> on|off`: in the person's own
+/// rules. Without a file of theirs, the computer's rules held for them, so the new file starts as
+/// a copy of those.
+pub fn set_allowed(kind: Kind, on: bool) -> anyhow::Result<PathBuf> {
     only_a_person()?;
     let file = person_file();
     let now = policy_for(false)?;
@@ -344,7 +348,7 @@ pub fn set_requests(on: bool) -> anyhow::Result<PathBuf> {
         Some(t) => t.clone(),
         None => std::fs::read_to_string(computer_file()).unwrap_or_else(|_| "agents {\n}\n".into()),
     };
-    if let Some(new) = with_requests(&text, &now, on)? {
+    if let Some(new) = with_allowed(&text, &now, kind, on)? {
         write(&file, &new)?;
     }
     Ok(file)
@@ -492,6 +496,14 @@ pub fn set_why(why: Option<String>) {
     *WHY.lock().unwrap() = why;
 }
 
+static PREPARED_BY: Mutex<Option<String>> = Mutex::new(None);
+
+/// `--prepared-by`: the agent that prepared a change the person looked at and applies, as
+/// Settings does. For the record alone: it's the person's change, and no rule for agents is asked.
+pub fn set_prepared_by(agent: Option<String>) {
+    *PREPARED_BY.lock().unwrap() = agent.and_then(|a| tidy(&a, 64));
+}
+
 /// `--why`, as given.
 pub fn why() -> Option<String> {
     WHY.lock().unwrap().clone()
@@ -506,7 +518,8 @@ pub fn agent() -> Option<String> {
 pub fn by_now() -> By {
     // The daemon runs nami for the person who asked (NAMI_FOR); sudo says who ran it.
     let person = env_var("NAMI_FOR").or_else(|| crate::profile::is_root().then(|| env_var("SUDO_USER")).flatten()).or_else(crate::profile::login);
-    By { deploy: crate::deploy::origin(), ..by_in(&env_var, WHY.lock().unwrap().clone(), person) }
+    let by = by_in(&env_var, WHY.lock().unwrap().clone(), person);
+    By { deploy: crate::deploy::origin(), agent: by.agent.clone().or_else(|| PREPARED_BY.lock().unwrap().clone()), ..by }
 }
 
 /// What one change does, said kind by kind.
@@ -1249,18 +1262,26 @@ mod tests {
     #[test]
     fn requests_go_into_the_file_and_out_of_it() {
         let none = "agents {\n}\n";
-        let on = with_requests(none, &Policy::default(), true).unwrap().unwrap();
+        let on = with_allowed(none, &Policy::default(), Kind::Propose, true).unwrap().unwrap();
         let p = parse(&on, None).unwrap();
         assert!(DEFAULT_ALLOW.iter().chain([&Kind::Propose]).all(|k| p.allow.contains(k)) && p.allow.len() == DEFAULT_ALLOW.len() + 1, "{on}");
-        assert!(with_requests(&on, &p, true).unwrap().is_none());
-        let off = with_requests(&on, &p, false).unwrap().unwrap();
+        assert!(with_allowed(&on, &p, Kind::Propose, true).unwrap().is_none());
+        let off = with_allowed(&on, &p, Kind::Propose, false).unwrap().unwrap();
         assert!(!parse(&off, None).unwrap().allow.contains(&Kind::Propose), "{off}");
         // What else the file says stays, comments too.
         let own = "agents {\n\tallow {\n\t\tinstall  // mine\n\t}\n\ttry-first true\n}\n";
         let now = parse(own, None).unwrap();
-        let with = with_requests(own, &now, true).unwrap().unwrap();
+        let with = with_allowed(own, &now, Kind::Propose, true).unwrap().unwrap();
         assert!(with.contains("install  // mine") && with.contains("try-first true") && with.contains("propose"), "{with}");
         assert_eq!(parse(&with, None).unwrap().allow.len(), 2);
+        // One kind taken out of the defaults, which the file then names.
+        let kept = with_allowed(none, &Policy::default(), Kind::Remove, false).unwrap().unwrap();
+        let p = parse(&kept, None).unwrap();
+        assert!(!p.allow.contains(&Kind::Remove) && p.allow.len() == DEFAULT_ALLOW.len() - 1, "{kept}");
+        // The last one out leaves a list with nothing in it, not the defaults.
+        let one = "agents {\n\tallow {\n\t\tinstall\n\t}\n}\n";
+        let nothing = with_allowed(one, &parse(one, None).unwrap(), Kind::Install, false).unwrap().unwrap();
+        assert!(parse(&nothing, None).unwrap().allow.is_empty(), "{nothing}");
     }
 
     #[test]

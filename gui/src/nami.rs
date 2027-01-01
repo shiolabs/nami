@@ -8,7 +8,7 @@ use std::process::{Command, Stdio};
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use serde::Deserialize;
 
-fn nami() -> Command {
+pub fn nami() -> Command {
     Command::new(program())
 }
 
@@ -344,6 +344,16 @@ pub struct CommunityInfo {
     /// those too big to carry ("big.patch (80 KB, over 64 KB)").
     pub files: std::collections::BTreeMap<String, String>,
     pub files_left_out: Vec<String>,
+    /// The component for namiOS's desktop it installs.
+    #[serde(rename = "plugin")]
+    pub component: Option<ListedComponent>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
+#[serde(default)]
+pub struct ListedComponent {
+    pub name: String,
+    pub places: Vec<String>,
 }
 
 impl CommunityInfo {
@@ -1174,9 +1184,9 @@ pub fn reject_request(id: &str) -> Result<(), String> {
     text(&["proposals", "reject", id]).map(|_| ())
 }
 
-/// What agents may do (`nami agents`): `what` turned on or off.
-pub fn set_agents(what: &str, on: bool) -> Result<(), String> {
-    text(&["agents", what, if on { "on" } else { "off" }]).map(|_| ())
+/// What agents may do (`nami agents`): `what` (`requests`, `allow install`) turned on or off.
+pub fn set_agents(what: &[&str], on: bool) -> Result<(), String> {
+    text(&[&["agents"], what, &[if on { "on" } else { "off" }]].concat()).map(|_| ())
 }
 
 pub fn role() -> Result<Role, String> {
@@ -1268,6 +1278,9 @@ pub fn edit_in_turn(file: PathBuf, op: serde_json::Value) -> std::sync::mpsc::Re
 /// the file's read again).
 pub fn apply_op(doc: &mut serde_json::Value, op: &serde_json::Value) {
     use serde_json::Value;
+    if let Some(all) = op.as_array() {
+        return all.iter().for_each(|op| apply_op(doc, op));
+    }
     let Some((kind, body)) = op.as_object().and_then(|o| o.iter().next()) else { return };
     let Some(path) = body["path"].as_array().filter(|p| !p.is_empty() && p.iter().all(Value::is_string)) else { return };
     let keys: Vec<&str> = path.iter().filter_map(Value::as_str).collect();
@@ -1465,7 +1478,7 @@ fn without_notes(stderr: &[u8]) -> String {
     if rest.trim().is_empty() { text.trim().to_string() } else { rest.trim().to_string() }
 }
 
-fn said(stderr: &[u8]) -> String {
+pub fn said(stderr: &[u8]) -> String {
     let text = String::from_utf8_lossy(stderr);
     let last = text.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or_default().trim();
     last.strip_prefix("error: ").unwrap_or(last).to_string()
@@ -1515,11 +1528,36 @@ pub fn run(args: Vec<String>, input: Option<String>) -> UnboundedReceiver<Said> 
         }
         let _ = t.join();
         let ok = child.wait().map(|s| s.success()).unwrap_or(false);
-        // Without nami's notes (a file to rename), which aren't what went wrong.
-        let said: Vec<String> = last.iter().filter(|l| !l.starts_with("note: ")).cloned().collect();
-        let plain = aur_unsaid(&last);
-        let said = if said.is_empty() { last } else { said };
-        let end = if ok { Ok(()) } else { Err(plain.unwrap_or_else(|| said[said.len().saturating_sub(6)..].join("\n"))) };
+        let end = ended(ok, &last);
+        let _ = tx.unbounded_send(Said::Finished(end));
+    });
+    rx
+}
+
+/// Why it failed, from what it said on stderr.
+fn ended(ok: bool, said: &[String]) -> Result<(), String> {
+    if ok { Ok(()) } else { Err(aur_unsaid(said).unwrap_or_else(|| crate::installs::last_lines(&said.join("\n")))) }
+}
+
+/// An install in a process of its own, which goes on when this window ends; `start` runs it, else
+/// it's one that an earlier Settings started.
+pub fn run_kept(job: crate::installs::Kept, start: Option<Vec<String>>) -> UnboundedReceiver<Said> {
+    let (tx, rx) = unbounded();
+    std::thread::spawn(move || {
+        if let Some(args) = start {
+            if let Err(e) = job.start(&program(), &args) {
+                let _ = tx.unbounded_send(Said::Finished(Err(format!("can't run nami: {e}"))));
+                return;
+            }
+        }
+        let end = job.follow(|l| tx.unbounded_send(Said::Line(l)).is_ok());
+        let end = match end {
+            Err(e) if e != crate::installs::ENDED => {
+                let said: Vec<String> = std::fs::read_to_string(job.at.join("err")).unwrap_or_default().lines().filter(|l| !l.trim().is_empty()).map(String::from).collect();
+                ended(false, &said)
+            }
+            end => end,
+        };
         let _ = tx.unbounded_send(Said::Finished(end));
     });
     rx
