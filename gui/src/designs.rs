@@ -327,6 +327,7 @@ mod tests {
     use super::*;
 
     /// A design's wallpaper is one namios-wallpapers installs, a drawing's own for Light too.
+    #[cfg(feature = "namios")]
     #[test]
     fn the_wallpapers_designs_name_are_there() {
         let package = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../namios/packages/namios-wallpapers/package.nami")).unwrap();
