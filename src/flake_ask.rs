@@ -35,6 +35,8 @@ struct Start {
     dir: String,
     system: String,
     cache: PathBuf,
+    /// Git's program, for a flake with inputs that are Git repositories.
+    git: Option<PathBuf>,
     /// The tree's NAR, which follows.
     bytes: u64,
 }
@@ -141,7 +143,10 @@ impl Asking {
                 }
             }
         });
-        let start = Start { dir: dir.into(), system: system.into(), cache, bytes: nar.len() as u64 };
+        let locked = std::fs::read_to_string(root.join(dir).join("flake.lock")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or_default();
+        let clones = locked["nodes"].as_object().into_iter().flat_map(|n| n.values()).any(|n| n["locked"]["type"] == "git");
+        let git = if clones { crate::import::stored::git() } else { None };
+        let start = Start { dir: dir.into(), system: system.into(), cache, git, bytes: nar.len() as u64 };
         writeln!(to, "{}", serde_json::to_string(&start)?)?;
         to.write_all(&nar)?;
         to.flush()?;
@@ -264,7 +269,10 @@ fn open(from: &mut impl BufRead) -> Result<Flake> {
     let tree = LargeSource::verify(nar, &nar_hash(nar))?;
     let lock_file = if start.dir.is_empty() { "flake.lock".to_string() } else { format!("{}/flake.lock", start.dir) };
     let lock = tree.file(&lock_file).ok().map_or_else(|| NO_LOCK.to_string(), |b| String::from_utf8_lossy(b).into_owned());
-    let sources = Sources::new(&start.cache)?;
+    let sources = {
+        let git = start.git;
+        Sources::new(&start.cache, move || git.clone().context("Git isn't here"))?
+    };
     let pins = locked_inputs::fetch_available_pins_with(&lock, &[], true).map_err(|e| anyhow::anyhow!("its flake.lock: {e}"))?;
     let mut unavailable: BTreeMap<String, String> = pins.unavailable.iter().map(|(l, e)| (l.clone(), e.to_string())).collect();
     let mut inputs = BTreeMap::new();

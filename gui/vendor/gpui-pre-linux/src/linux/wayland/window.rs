@@ -204,7 +204,8 @@ impl WaylandSurfaceState {
 
             let width = f32::from(params.bounds.size.width);
             let height = f32::from(params.bounds.size.height);
-            layer_surface.set_size(width as u32, height as u32);
+            let (width, height) = super::layer_shell::layer_size(options.anchor, width as u32, height as u32);
+            layer_surface.set_size(width, height);
 
             layer_surface.set_anchor(super::layer_shell::wayland_anchor(options.anchor));
             layer_surface.set_keyboard_interactivity(
@@ -499,9 +500,10 @@ impl WaylandSurfaceState {
             WaylandSurfaceState::Xdg(WaylandXdgSurfaceState { xdg_surface, .. }) => {
                 xdg_surface.set_window_geometry(x, y, width, height);
             }
-            WaylandSurfaceState::LayerShell(WaylandLayerSurfaceState { layer_surface, .. }) => {
+            WaylandSurfaceState::LayerShell(WaylandLayerSurfaceState { layer_surface, anchor, .. }) => {
                 // cannot set window position of a layer surface
-                layer_surface.set_size(width as u32, height as u32);
+                let (width, height) = super::layer_shell::layer_size(*anchor, width as u32, height as u32);
+                layer_surface.set_size(width, height);
             }
             WaylandSurfaceState::Popup(WaylandPopupSurfaceState { xdg_surface, .. }) => {
                 xdg_surface.set_window_geometry(x, y, width, height);

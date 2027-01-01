@@ -1,5 +1,5 @@
 // A grey casing, small labels and one orange.
-design "Instrument" {
+style "Instrument" {
 	surface solid
 	corners 0.45
 	font "Barlow"

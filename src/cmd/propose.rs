@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 
 use crate::index::Index;
 use crate::store::Store;
-use crate::cli::{AgentsCommand, OnOff, ProposalsCommand};
+use crate::cli::{AgentsCommand, Allowed, OnOff, ProposalsCommand};
 use crate::cmd::files::{is_system_config, system_config};
 use crate::cmd::apply::check_text;
 use crate::cmd::config::through_daemon;
@@ -135,8 +135,18 @@ pub(crate) fn agents_command(root: &std::path::Path, command: Option<AgentsComma
             println!("{}  {}", agents::SKIP, on(computer.skip));
             println!("{}", paint.dim(&yours.from.map_or("the defaults: there's no agents.nami".into(), |f| f.display().to_string())));
         }
+        AgentsCommand::Allow { what, state } => {
+            let kind = match what {
+                Allowed::Install => agents::Kind::Install,
+                Allowed::Remove => agents::Kind::Remove,
+                Allowed::Settings => agents::Kind::Settings,
+                Allowed::Files => agents::Kind::Files,
+            };
+            let file = agents::set_allowed(kind, state == OnOff::On)?;
+            println!("{}", paint.line(&format!("✓ Agents {} {} without asking · {}", if state == OnOff::On { "may" } else { "may not" }, match what { Allowed::Install => "install packages", Allowed::Remove => "remove packages", Allowed::Settings => "change settings", Allowed::Files => "change files" }, file.display())));
+        }
         AgentsCommand::Requests { state } => {
-            let file = agents::set_requests(state == OnOff::On)?;
+            let file = agents::set_allowed(agents::Kind::Propose, state == OnOff::On)?;
             println!("{}", paint.line(&format!("✓ Requests are {} · {}", if state == OnOff::On { "on" } else { "off" }, file.display())));
         }
         AgentsCommand::DangerouslySkipPermissions { state } => {

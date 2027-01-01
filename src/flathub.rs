@@ -722,7 +722,10 @@ mod pinned_tests {
              *) exit 1 ;;\nesac\n"
         );
         let bin = d.join("flatpak");
-        std::fs::write(&bin, script).unwrap();
+        // Written by another process: a file this one had open for writing can't be run for as long as
+        // a program started meanwhile by another test holds it too ("Text file busy").
+        std::fs::write(d.join("script"), script).unwrap();
+        assert!(std::process::Command::new("cp").args([d.join("script"), bin.clone()]).status().unwrap().success());
         std::fs::set_permissions(&bin, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         let fp = Flatpak { bin };
         let pin = fp.pin_of("org.test.App").unwrap();

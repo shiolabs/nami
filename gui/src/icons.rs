@@ -25,6 +25,7 @@ const ICONS: &[(&str, &str)] = &[
     ("plus", r#"<path d="M5 12h14"/><path d="M12 5v14"/>"#),
     ("clock", r#"<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>"#),
     ("arrow", r#"<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>"#),
+    ("message", r#"<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>"#),
     ("inbox", r#"<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>"#),
     ("file", r#"<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>"#),
     ("folder", r#"<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>"#),
@@ -112,9 +113,11 @@ const ICONS: &[(&str, &str)] = &[
     ("pointer", r#"<path d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"/>"#),
     ("accessibility", r#"<circle cx="16" cy="4" r="1"/><path d="m18 19 1-7-6 1"/><path d="m5 8 3-3 5.5 3-2.36 3.5"/><path d="M4.24 14.5a5 5 0 0 0 6.88 6"/><path d="M13.76 17.5a5 5 0 0 0-6.88-6"/>"#),
     ("keyboard", r#"<path d="M10 8h.01"/><path d="M12 12h.01"/><path d="M14 8h.01"/><path d="M16 12h.01"/><path d="M18 8h.01"/><path d="M6 8h.01"/><path d="M7 16h10"/><path d="M8 12h.01"/><rect width="20" height="16" x="2" y="4" rx="2"/>"#),
+    ("blocks", r#"<rect width="7" height="7" x="14" y="3" rx="1"/><path d="M10 21V8a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5a1 1 0 0 0-1-1H3"/>"#),
     ("window", r#"<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M10 4v4"/><path d="M2 8h20"/><path d="M6 4v4"/>"#),
     ("menu-bar", r#"<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/>"#),
     // Lucide's chevron-down.
+    ("arrow-up", r#"<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>"#),
     ("chevron-down", r#"<path d="m6 9 6 6 6-6"/>"#),
     // Lucide's rotate-cw-square.
     ("screen-turn", r#"<path d="M12 5H6a2 2 0 0 0-2 2v3"/><path d="m9 8 3-3-3-3"/><path d="M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/>"#),
@@ -264,6 +267,29 @@ const DEV: &[(&str, &str)] = &[
     ("zig", include_str!("../icons/dev/zig.svg")),
 ];
 
+/// AI agents' logos from Lobe Icons (MIT), by the agent's word (`ai_agents::KNOWN`).
+#[cfg(feature = "namios")]
+const AGENTS: &[(&str, &str)] = &[
+    ("claude", include_str!("../icons/agent/claude.svg")),
+    ("codex", include_str!("../icons/agent/codex.svg")),
+    ("copilot", include_str!("../icons/agent/copilot.svg")),
+    ("cursor", include_str!("../icons/agent/cursor.svg")),
+    ("gemini", include_str!("../icons/agent/gemini.svg")),
+    ("goose", include_str!("../icons/agent/goose.svg")),
+    ("grok", include_str!("../icons/agent/grok.svg")),
+    ("kiro", include_str!("../icons/agent/kiro.svg")),
+    ("opencode", include_str!("../icons/agent/opencode.svg")),
+    ("pi", include_str!("../icons/agent/pi.svg")),
+    ("qwen", include_str!("../icons/agent/qwen.svg")),
+    ("vibe", include_str!("../icons/agent/vibe.svg")),
+];
+
+/// An agent's logo in one color; None for one that isn't in the table.
+#[cfg(feature = "namios")]
+pub fn agent_mark(word: &str, size: f32, colour: u32) -> Option<gpui::Svg> {
+    AGENTS.iter().any(|(w, _)| *w == word).then(|| svg().path(format!("agent/{word}.svg")).size(px(size)).flex_none().text_color(rgb(colour)))
+}
+
 pub fn dev_mark(attr: &str) -> Option<&'static str> {
     let a = attr.rsplit('.').next().unwrap_or(attr).to_lowercase();
     let is = |p: &str| a == p || a.starts_with(&format!("{p}_")) || a.starts_with(&format!("{p}-"));
@@ -316,6 +342,10 @@ impl gpui::AssetSource for Assets {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
         if let Some(mark) = path.strip_prefix("source/").and_then(|p| p.strip_suffix(".svg")) {
             return Ok(SOURCES.iter().find(|(n, _)| *n == mark).map(|(_, svg)| Cow::Borrowed(svg.as_bytes())));
+        }
+        #[cfg(feature = "namios")]
+        if let Some(mark) = path.strip_prefix("agent/").and_then(|p| p.strip_suffix(".svg")) {
+            return Ok(AGENTS.iter().find(|(n, _)| *n == mark).map(|(_, s)| std::borrow::Cow::Borrowed(s.as_bytes())));
         }
         if let Some(mark) = path.strip_prefix("dev/").and_then(|p| p.strip_suffix(".svg")) {
             return Ok(DEV.iter().find(|(n, _)| *n == mark).map(|(_, svg)| Cow::Borrowed(svg.as_bytes())));

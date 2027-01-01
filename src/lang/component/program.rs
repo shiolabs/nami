@@ -189,6 +189,15 @@ pub struct Program {
     pub widget: Vec<Item>,
     #[serde(default)]
     pub size: String,
+    /// A tile of Control Center, and its size: small is half its width, medium all of it, large
+    /// that and twice as high.
+    #[serde(default)]
+    pub tile: Vec<Item>,
+    #[serde(default)]
+    pub tile_size: String,
+    /// On its round button while it's small.
+    #[serde(default)]
+    pub tile_icon: String,
     /// What stands where namiOS's Dock would.
     #[serde(default)]
     pub dock: Vec<Item>,
@@ -269,6 +278,9 @@ pub struct Standing {
     /// It draws the lock screen, but for the password field.
     #[serde(default)]
     pub lock: bool,
+    /// The panel of namiOS's it draws while that's open, one of `PANELS`; "" for none.
+    #[serde(default)]
+    pub panel: String,
     /// Where on the lock screen the password field is, one of `STANDS`; "" for the bottom.
     #[serde(default)]
     pub password: String,
@@ -277,7 +289,7 @@ pub struct Standing {
 impl Standing {
     /// Shown only while namiOS has the keyboard for it.
     pub fn called(&self) -> bool {
-        self.search || self.switcher || self.all_apps || self.calendar || self.lock
+        self.search || self.switcher || self.all_apps || self.calendar || self.lock || !self.panel.is_empty()
     }
 
     /// Drawn as something happens, over everything and on one screen.
@@ -285,6 +297,30 @@ impl Standing {
         self.notifications || self.level
     }
 }
+
+/// The panels a component can draw in place of namiOS's: the word after `replaces`, what it has to
+/// have in data for that, and how that is written.
+pub const PANELS: [(&str, &str, &str); 8] = [
+    ("battery", "battery.level", "charge battery.level in data, with from desktop import battery, and if charge { ... } in screen."),
+    ("clipboard", "clipboard.history", "items clipboard.history in data, with from desktop import clipboard, and for i in items { ... } in screen."),
+    ("do-not-disturb", "notifications.modes", "modes notifications.modes in data, with from desktop import notifications, and for m in modes { ... } in screen."),
+    ("emoji", "emoji.found", "found emoji.found in data, with from desktop import emoji, and for e in found { ... } in screen."),
+    ("network", "wifi.networks", "networks wifi.networks in data, with from desktop import wifi, and for n in networks { ... } in screen."),
+    ("power", "session.choices", "choices session.choices in data, with from desktop import session, and for c in choices { ... } in screen."),
+    ("shortcuts", "shortcuts.all", "all shortcuts.all in data, with from desktop import shortcuts, and for s in all { ... } in screen."),
+    ("sound", "sound.level", "volume sound.level in data, with from desktop import sound, and a slider or a shape.box in screen."),
+];
+
+/// The names of everything `replaces` takes, in order.
+pub fn replaceable() -> Vec<&'static str> {
+    let mut all: Vec<&str> = ["all-apps", "bar", "calendar", "island", "level", "lock-screen", "notifications", "search", "switcher"].into_iter().chain(PANELS.map(|p| p.0)).collect();
+    all.sort_unstable();
+    all
+}
+
+/// Asked about even of a component that reaches nothing outside the desktop, by the names in `DESKTOP`.
+#[allow(dead_code)] // (The desktop's.)
+pub const PRIVATE: [&str; 1] = ["clipboard.history"];
 
 /// What a component on the lock screen has of `DESKTOP`: nothing that shows, opens or changes what
 /// is behind it.
@@ -574,6 +610,10 @@ fn list(of: Shape) -> Shape {
     Shape::List(Box::new(of))
 }
 
+fn devices() -> Shape {
+    list(record(&[("id", Shape::Text), ("name", Shape::Text), ("symbol", Shape::Text), ("selected", Shape::YesNo)], 0))
+}
+
 const fn value(name: &'static str, gives: fn() -> Shape, says: &'static str, example: &'static str, does: &'static str) -> Desktop {
     Desktop { name, takes: &[], gives: Some(gives), optional: false, says, example, does }
 }
@@ -594,7 +634,11 @@ pub const DESKTOP: &[Desktop] = &[
     value("apps.found", || list(record(&[("id", Shape::Text), ("name", Shape::Text), ("icon", Shape::Image), ("group", Shape::Text), ("selected", Shape::YesNo)], 0)), "apps.found: what All Apps shows, in its groups, or what it finds for apps.typed: id, name, icon, group (empty when something is typed), selected", r#"[{"id":"org.gnome.Calendar","name":"Calendar","icon":"app:org.gnome.Calendar","group":"","selected":true},{"id":"org.gnome.Calculator","name":"Calculator","icon":"app:org.gnome.Calculator","group":"","selected":false},{"id":"org.gnome.Snapshot","name":"Camera","icon":"app:org.gnome.Snapshot","group":"","selected":false}]"#, ""),
     action("apps.open", &[("id", Shape::Text)], "apps.open id: opens the app, or its next window if it's open. In a click", "Opens apps."),
     value("apps.typed", words, "apps.typed: what is typed in All Apps", "ca", ""),
+    value("battery.apps", || list(record(&[("id", Shape::Text), ("name", Shape::Text), ("icon", Shape::Image)], 1)), "battery.apps: the apps that use much energy, the most first: id, name, icon", r#"[{"id":"firefox","name":"Firefox","icon":"app:firefox"}]"#, "Sees which apps are open."),
+    action("battery.choose-mode", &[("id", Shape::Text)], "battery.choose-mode id: turns on one of battery.modes. In a click", "Changes the power mode."),
     at_times("battery.level", number, "battery.level: the battery's charge, in percent. Missing without a battery", "82", ""),
+    value("battery.modes", || list(record(&[("id", Shape::Text), ("name", Shape::Text), ("selected", Shape::YesNo)], 0)), "battery.modes: the power modes: id, name, selected. Empty when the computer has none", r#"[{"id":"power-saver","name":"Low Power","selected":false},{"id":"balanced","name":"Balanced","selected":true},{"id":"performance","name":"Performance","selected":false}]"#, ""),
+    at_times("battery.status", words, "battery.status: what the battery does, as On battery, about 5 h 12 min left. Missing without a battery", "On battery, about 5 h 12 min left", ""),
     value("battery.charging", yes_no, "battery.charging: whether it is being charged", "false", ""),
     value("bluetooth.available", yes_no, "bluetooth.available: whether the computer has Bluetooth", "true", ""),
     value("bluetooth.devices", || list(record(&[("name", Shape::Text), ("connected", Shape::YesNo)], 0)), "bluetooth.devices: the paired devices: name, connected", r#"[{"name":"Headphones","connected":true},{"name":"Keyboard","connected":false}]"#, "Sees your Bluetooth devices."),
@@ -609,8 +653,19 @@ pub const DESKTOP: &[Desktop] = &[
     action("calendar.pick", &[("id", Shape::Text)], "calendar.pick id: picks a day of calendar.days, whose events are in calendar.events. In a click", ""),
     action("calendar.today", &[], "calendar.today: goes back to today. In a click", ""),
     value("calendar.weekdays", || list(Shape::Text), "calendar.weekdays: the seven weekdays' short names, from the first of the week", r#"["Mo","Tu","We","Th","Fr","Sa","Su"]"#, ""),
+    action("clipboard.clear", &[], "clipboard.clear: removes all of clipboard.history. In a click", "Removes items from your clipboard history."),
+    value("clipboard.history", || list(record(&[("id", Shape::Text), ("text", Shape::Text), ("selected", Shape::YesNo), ("picture", Shape::Image)], 1)), "clipboard.history: what was copied, newest first and 50 at most, or those with clipboard.typed in them: id, text (one line), selected, picture. Empty while the clipboard's panel is closed. Only for replaces clipboard", r#"[{"id":"3","text":"Design review moved to 10:30","selected":true},{"id":"2","text":"https://namios.dev","selected":false},{"id":"1","text":"12 Market Street, second floor","selected":false}]"#, "Reads your clipboard history: the text and pictures you copied. What a password manager marks as secret isn't in it."),
+    action("clipboard.pick", &[("id", Shape::Text)], "clipboard.pick id: copies one of clipboard.history again, and closes the panel. In a click", ""),
+    action("clipboard.remove", &[("id", Shape::Text)], "clipboard.remove id: removes one from clipboard.history. In a click", "Removes items from your clipboard history."),
+    value("clipboard.typed", words, "clipboard.typed: what is typed in the clipboard's panel", "", ""),
     value("dock.apps", || list(record(&[("id", Shape::Text), ("name", Shape::Text), ("icon", Shape::Image), ("open", Shape::YesNo), ("windows", Shape::Number), ("focused", Shape::YesNo), ("pinned", Shape::YesNo)], 0)), "dock.apps: the apps pinned to the Dock, then the others that are open: id, name, icon, open, windows (how many), focused, pinned", r#"[{"id":"org.gnome.Nautilus","name":"Files","icon":"app:org.gnome.Nautilus","open":true,"windows":1,"focused":true,"pinned":true},{"id":"firefox","name":"Firefox","icon":"app:firefox","open":true,"windows":2,"focused":false,"pinned":true},{"id":"org.gnome.Calendar","name":"Calendar","icon":"app:org.gnome.Calendar","open":false,"windows":0,"focused":false,"pinned":true},{"id":"org.gnome.TextEditor","name":"Text Editor","icon":"app:org.gnome.TextEditor","open":false,"windows":0,"focused":false,"pinned":true}]"#, "Sees which apps are open."),
     action("dock.open", &[("id", Shape::Text)], "dock.open id: opens the app, or its next window if it's open. In a click", "Opens apps."),
+    value("emoji.found", || list(record(&[("id", Shape::Text), ("name", Shape::Text), ("selected", Shape::YesNo)], 0)), "emoji.found: a page of the emoji, 64 at most, of the group shown or those found for emoji.typed: id (the emoji itself, for shape.text), name, selected. Empty while the emoji picker is closed", r#"[{"id":"😀","name":"Grinning Face","selected":true},{"id":"😃","name":"Grinning Face with Big Eyes","selected":false},{"id":"😄","name":"Grinning Face with Smiling Eyes","selected":false},{"id":"😊","name":"Smiling Face with Smiling Eyes","selected":false},{"id":"😍","name":"Smiling Face with Heart-Eyes","selected":false},{"id":"👍","name":"Thumbs Up","selected":false},{"id":"🎉","name":"Party Popper","selected":false},{"id":"❤️","name":"Red Heart","selected":false}]"#, ""),
+    value("emoji.groups", devices, "emoji.groups: the groups of the emoji: id, name, symbol (for shape.icon), selected (the one shown)", r#"[{"id":"r","name":"Recently Used","symbol":"clock","selected":false},{"id":"s","name":"Smileys","symbol":"smile","selected":true},{"id":"n","name":"Nature","symbol":"leaf","selected":false}]"#, ""),
+    action("emoji.move", &[("pages", Shape::Number)], "emoji.move pages: that many pages on, or back with a number below 0. In a click", ""),
+    action("emoji.pick", &[("id", Shape::Text)], "emoji.pick id: types one of emoji.found in the app in front, and closes the picker. In a click", ""),
+    action("emoji.show", &[("id", Shape::Text)], "emoji.show id: shows one of emoji.groups. In a click", ""),
+    value("emoji.typed", words, "emoji.typed: what is typed in the emoji picker", "", ""),
     value("island.activities", || list(record(&[("id", Shape::Text), ("kind", Shape::Text), ("title", Shape::Text), ("detail", Shape::Text), ("symbol", Shape::Text), ("brief", Shape::YesNo), ("time", Shape::Text), ("percent", Shape::Number), ("running", Shape::YesNo), ("picture", Shape::Image)], 4)), "island.activities: what goes on now, the most important first: id, kind (airpods, bluetooth, charging, component, do-not-disturb, event, file, level, media, notification, recording, screenshot, setup or timer), title, detail, symbol (for shape.icon), brief (it leaves by itself after a few seconds), and at times time (as 4:32), percent, running, picture. Empty with nothing going on", r#"[{"id":"timer","kind":"timer","title":"Timer","detail":"","symbol":"clock","brief":false,"time":"4:32","percent":46,"running":true},{"id":"media","kind":"media","title":"Clair de lune","detail":"Claude Debussy","symbol":"music","brief":false,"running":true}]"#, "Sees what the Island shows: what is playing, timers, recordings, notifications and the next event."),
     action("island.press", &[("id", Shape::Text)], "island.press id: does what a press on it does in namiOS's Island: stops a recording, and opens the others. In a click", ""),
     value("keyboard.layout", words, "keyboard.layout: the keyboard layout in use, as DK. Empty when there is only one", "DK", ""),
@@ -625,6 +680,8 @@ pub const DESKTOP: &[Desktop] = &[
     action("memory.show", &[], "memory.show: namiOS's memory panel. In a click", ""),
     value("network.kind", words, "network.kind: wired, wireless, or empty when offline", "wireless", ""),
     value("notifications.all", notes, "notifications.all: the notifications, newest first: id, app, title, text, urgent, buttons (key, label), time, icon", NOTES, "Reads your notifications."),
+    action("notifications.choose-mode", &[("id", Shape::Text)], "notifications.choose-mode id: turns on one of notifications.modes, or Do Not Disturb off if that one is on. In a click", "Turns Do Not Disturb on and off."),
+    value("notifications.modes", || list(record(&[("id", Shape::Text), ("name", Shape::Text), ("until", Shape::Text), ("selected", Shape::YesNo)], 0)), "notifications.modes: how long Do Not Disturb can be on, and Sleep, which makes the screen warmer too: id, name, until (as Until 19:00), selected", r#"[{"id":"on","name":"Do Not Disturb","until":"Until turned off","selected":true},{"id":"hour","name":"For 1 hour","until":"Until 10:41","selected":false},{"id":"evening","name":"Until this evening","until":"Until 19:00","selected":false},{"id":"tomorrow","name":"Until tomorrow morning","until":"Until tomorrow 08:00","selected":false},{"id":"sleep","name":"Sleep","until":"Until tomorrow 07:00","selected":false}]"#, ""),
     value("notifications.silent", yes_no, "notifications.silent: whether Do Not Disturb is on", "false", ""),
     action("notifications.silence", &[("on", Shape::YesNo)], "notifications.silence on: turns Do Not Disturb on, or off with false. In a click or a switch", "Turns Do Not Disturb on and off."),
     action("notifications.clear", &[], "notifications.clear: removes them all. In a click", "Removes notifications."),
@@ -638,10 +695,19 @@ pub const DESKTOP: &[Desktop] = &[
     action("search.open", &[("id", Shape::Text)], "search.open id: what Return does with a result: opens it. In a click", "Opens what Search finds."),
     value("search.results", results, "search.results: what Search finds for search.text, best first in each group: id, name, about, kind, group, symbol (for shape.icon), selected, icon (an app's). Empty while Search is closed", RESULTS, "Reads what Search finds: apps, files and window titles."),
     value("search.text", words, "search.text: what is typed in Search", "cal", "Reads what you type in Search."),
+    action("session.choose", &[("id", Shape::Text)], "session.choose id: does one of session.choices. namiOS asks first for the ones with asks. In a click", "Locks the screen and puts the computer to sleep. Restarts, shuts down and logs out after you confirm."),
+    value("session.choices", || list(record(&[("id", Shape::Text), ("name", Shape::Text), ("symbol", Shape::Text), ("asks", Shape::YesNo)], 0)), "session.choices: what the power menu has: id (sleep, restart, earlier, shut-down, lock or log-out), name, symbol (for shape.icon), asks (namiOS asks before it does it)", r#"[{"id":"sleep","name":"Sleep","symbol":"moon","asks":false},{"id":"restart","name":"Restart","symbol":"restart","asks":true},{"id":"shut-down","name":"Shut Down","symbol":"power","asks":true},{"id":"lock","name":"Lock Screen","symbol":"lock","asks":false},{"id":"log-out","name":"Log Out Ada Lovelace","symbol":"log-out","asks":true}]"#, ""),
     action("session.lock", &[], "session.lock: locks the screen. In a click", "Locks the screen."),
     action("session.show", &[], "session.show: namiOS's panel to sleep, restart, shut down or log out. In a click", ""),
     action("session.sleep", &[], "session.sleep: puts the computer to sleep. In a click", "Puts the computer to sleep."),
+    action("settings.show", &[("page", Shape::Text)], "settings.show page: opens a page of Settings: network, sound, notifications, power, bluetooth, keyboard or appearance. In a click", ""),
+    value("shortcuts.all", || list(record(&[("id", Shape::Text), ("name", Shape::Text), ("group", Shape::Text), ("keys", list(Shape::Text)), ("combo", Shape::Text), ("selected", Shape::YesNo)], 0)), "shortcuts.all: the keyboard shortcuts, or those found for shortcuts.typed: id, name, group, keys (a list, for a cap each), combo (the same as Super+Q), selected. Those of a group are beside each other. Empty while the shortcut list is closed", r#"[{"id":"1","name":"Close the window","group":"Windows","keys":["Super","Q"],"combo":"Super+Q","selected":true},{"id":"2","name":"Switch between windows","group":"Windows","keys":["Super","Tab"],"combo":"Super+Tab","selected":false},{"id":"3","name":"Open Search","group":"Apps","keys":["Super","Space"],"combo":"Super+Space","selected":false},{"id":"4","name":"Take a screenshot","group":"Screenshots","keys":["Super","Shift","4"],"combo":"Super+Shift+4","selected":false}]"#, ""),
+    action("shortcuts.run", &[("id", Shape::Text)], "shortcuts.run id: does what one of shortcuts.all does, and closes the list. In a click", "Does what a keyboard shortcut of namiOS does."),
+    value("shortcuts.typed", words, "shortcuts.typed: what is typed in the shortcut list", "", ""),
+    action("sound.choose", &[("id", Shape::Text)], "sound.choose id: uses one of sound.outputs or sound.inputs. In a click", "Changes where sound is played and which microphone is used."),
+    value("sound.inputs", devices, "sound.inputs: the microphones: id, name, symbol (for shape.icon), selected", r#"[{"id":"52","name":"Built-in Microphone","symbol":"mic","selected":true}]"#, ""),
     at_times("sound.level", number, "sound.level: the volume, in percent. Missing without a sound device", "45", ""),
+    value("sound.outputs", devices, "sound.outputs: where sound can be played: id, name, symbol (for shape.icon), selected", r#"[{"id":"47","name":"Speakers","symbol":"speaker","selected":true},{"id":"61","name":"Headphones","symbol":"headphones","selected":false},{"id":"70","name":"Studio Display","symbol":"speaker","selected":false}]"#, ""),
     value("sound.muted", yes_no, "sound.muted: whether the sound is off", "false", ""),
     action("sound.mute", &[("on", Shape::YesNo)], "sound.mute on: turns the sound off, or on with false. In a click or a switch", "Changes the volume."),
     action("sound.set", &[("percent", Shape::Number)], "sound.set percent: the volume, from 0 to 100. In a click or a slider", "Changes the volume."),
@@ -655,6 +721,8 @@ pub const DESKTOP: &[Desktop] = &[
     action("timer.stop", &[], "timer.stop: ends the timer. In a click", ""),
     at_times("wifi.network", words, "wifi.network: the Wi-Fi network it's on. Missing without one", "Home", "Sees the name of your Wi-Fi network."),
     value("wifi.available", yes_no, "wifi.available: whether the computer has Wi-Fi", "true", ""),
+    action("wifi.join", &[("id", Shape::Text)], "wifi.join id: joins one of wifi.networks, or leaves it if it's connected. namiOS asks for the password of a new one. In a click", "Joins and leaves Wi-Fi networks."),
+    value("wifi.networks", || list(record(&[("id", Shape::Text), ("name", Shape::Text), ("strength", Shape::Number), ("secured", Shape::YesNo), ("connected", Shape::YesNo), ("joining", Shape::YesNo), ("trouble", Shape::Text)], 1)), "wifi.networks: the Wi-Fi networks in reach, the one in use first, then the strongest: id, name, strength (in percent), secured, connected, joining, and at times trouble (why it couldn't be joined). Empty with Wi-Fi off", r#"[{"id":"Home","name":"Home","strength":88,"secured":true,"connected":true,"joining":false},{"id":"Studio","name":"Studio","strength":71,"secured":true,"connected":false,"joining":false},{"id":"Library","name":"Library","strength":40,"secured":false,"connected":false,"joining":false}]"#, "Sees the Wi-Fi networks around you."),
     value("wifi.on", yes_no, "wifi.on: whether Wi-Fi is on", "true", ""),
     action("wifi.show", &[], "wifi.show: namiOS's panel with the networks. In a click", ""),
     action("wifi.turn", &[("on", Shape::YesNo)], "wifi.turn on: turns Wi-Fi on, or off with false. In a click or a switch", "Turns Wi-Fi on and off."),

@@ -131,7 +131,7 @@ pub fn resolve(store: &Store, git: Option<&Path>, repo: &str, r: &GitRef) -> Res
     })
 }
 
-fn git_cmd(git: &Path, home: Option<&Path>) -> Command {
+pub(crate) fn git_cmd(git: &Path, home: Option<&Path>) -> Command {
     let mut c = Command::new(git);
     c.env_clear()
         .env("PATH", git.parent().map(|p| p.display().to_string()).unwrap_or_default())
@@ -350,7 +350,7 @@ pub fn submodules(git: &Path, bundle: &Path, repo: &str, commit: &str) -> Result
 
 /// A submodule's address made whole, as git makes a relative one (`../other.git`) from the
 /// repo's own.
-fn relative_to(repo: &str, url: &str) -> String {
+pub(crate) fn relative_to(repo: &str, url: &str) -> String {
     if !url.starts_with("./") && !url.starts_with("../") {
         return url.to_string();
     }

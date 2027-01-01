@@ -89,11 +89,11 @@ project cmatrix https://github.com/abishekvashok/cmatrix 2.0 "cmatrix -V" "CMatr
 project tio https://github.com/tio/tio 3.9 "tio --version" "tio 3.9"
 project ripgrep https://github.com/BurntSushi/ripgrep 16.0.0 "rg --version" "ripgrep 16.0.0"
 project hexyl https://github.com/sharkdp/hexyl 0.17.0 "hexyl --version" "hexyl 0.17.0"
-project fzf https://github.com/junegunn/fzf 0.75.0 "fzf --version" "0.75.0"
+project fzf https://github.com/junegunn/fzf 0.77.0 "fzf --version" "0.77.0"
 project shfmt https://github.com/mvdan/sh 3.14.1 "shfmt --version" "devel"
 project black https://github.com/psf/black 26.10.1 "black --version" "black, 26.10.1"
 project cowsay https://github.com/VaasuDevanS/cowsay-python 6.1 "cowsay --version" "6.1"
-project marked https://github.com/markedjs/marked 18.3.0 "marked --version" "18.3.0"
+project marked https://github.com/markedjs/marked 18.4.5 "marked --version" "18.4.5"
 
 if [ -z "$only" ]; then
   echo "== what it found"

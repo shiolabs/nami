@@ -108,6 +108,22 @@ fn entropy(s: &str) -> f64 {
     counts.values().map(|&c| { let p = c as f64 / n; -p * p.log2() }).sum()
 }
 
+/// Whether `text` has a secret in it that isn't sealed: a nami file's own, or one known by its name
+/// or a token's shape. (Not by looking random: nami files and locks are full of hashes.)
+pub fn plain_in(rel: &str, text: &str) -> bool {
+    // (A nami file that can't be read isn't known to have none.)
+    let own = match rel.ends_with(".nami") || rel.ends_with(".nami.yaml") {
+        true => crate::secrets::find(text),
+        false => Ok(Vec::new()),
+    };
+    let Ok(own) = own else { return true };
+    own.iter().any(|f| !f.sealed)
+        || find(rel, text).iter().any(|s| {
+            let sealed = own.iter().any(|f| f.start < s.end && s.start < f.end);
+            !sealed && (s.name.is_some() || PREFIXES.iter().any(|(p, _)| text[s.start..s.end].starts_with(p)))
+        })
+}
+
 /// A long value that looks random: 24 characters or more of a key's alphabet, upper and
 /// lower case and digits, and more random than a hex hash.
 pub fn looks_random(s: &str) -> bool {

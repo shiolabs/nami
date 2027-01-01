@@ -659,7 +659,7 @@ impl Editor<'_> {
             let short = |rows: &[Row]| kind == "package" && inner == ["provides"] && rows.iter().any(|x| x.line == r.line) && !one(want).is_some_and(|(k, _)| rows.iter().any(|x| text(&x.name) == Some(k)));
             let many = r.end > r.line && !matches!(node, Node::Rows(rows) if short(rows));
             match (node, want) {
-                (Node::Rows(rows), Value::Sequence(want)) if many && holds_set(path, k) => self.set(&inner, rows, want, r)?,
+                (Node::Rows(rows), Value::Sequence(want)) if many && holds_set(path, k) && !super::was_controls(path, k, node) => self.set(&inner, rows, want, r)?,
                 (Node::Rows(rows), Value::Mapping(want)) if many && !want.is_empty() && !holds_set(path, k) => self.rows(kind, &inner, rows, want, r.line, r.end)?,
                 (Node::List(items), Value::Sequence(want)) if many && !want.is_empty() => self.list(kind, path, items, want, r)?,
                 _ => {
@@ -703,6 +703,31 @@ impl Editor<'_> {
         let word = in_list(path);
         let (pairs, new) = matched(&had, want);
         let pad = rows.first().map(|r| self.indent(r.line)).unwrap_or_else(|| self.indent(of.line) + &self.step);
+        // Control Center's tiles stand in the order they're written: in another, each goes with its
+        // comments to where it stands now.
+        if path == ["namios", "controls"] && !pairs.iter().flatten().copied().chain(new.iter().copied()).eq(want) {
+            let called = |v: &Value| one(v).map(|(k, _)| k.to_string()).or_else(|| v.as_str().map(String::from));
+            let mut with = Vec::new();
+            for v in want {
+                match had.iter().position(|h| called(h) == called(v)) {
+                    Some(i) => {
+                        let (above, r) = (if i == 0 { of.line } else { rows[i - 1].end }, &rows[i]);
+                        with.extend(self.lines[above..r.line - 1].iter().map(|l| l.to_string()));
+                        if had[i] == *v {
+                            with.extend(self.lines[r.line - 1..r.end].iter().map(|l| l.to_string()));
+                        } else {
+                            let mut lines = self.member(path, v, &pad)?;
+                            lines[0].push_str(self.comments[r.end - 1]);
+                            with.extend(lines);
+                        }
+                    }
+                    None => with.extend(self.member(path, v, &pad)?),
+                }
+            }
+            let last = rows.last().map_or(of.line, |r| r.end);
+            self.change(of.line + 1, last, with);
+            return Ok(());
+        }
         for (r, to) in rows.iter().zip(pairs) {
             let Some(to) = to else {
                 self.change(r.line, r.end, Vec::new());

@@ -469,7 +469,7 @@ pub fn step_title(s: &Step, name: impl Fn(&str) -> String) -> (String, String) {
     }
 }
 
-fn glyph_of(s: &Step) -> &'static str {
+pub fn glyph_of(s: &Step) -> &'static str {
     if !s.added.is_empty() && s.removed.is_empty() {
         "plus"
     } else if !s.removed.is_empty() && s.added.is_empty() && s.changed.is_empty() {

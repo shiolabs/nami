@@ -17,6 +17,18 @@ pub fn set_cached(f: impl Fn(&str) -> bool + Send + Sync + 'static) {
     let _ = CACHED.set(Box::new(f));
 }
 
+type Git = dyn Fn() -> Option<PathBuf> + Send + Sync;
+static GIT: OnceLock<Box<Git>> = OnceLock::new();
+
+/// How nami gets Git's program, for a flake's inputs. Set by main, which has the store.
+pub fn set_git(f: impl Fn() -> Option<PathBuf> + Send + Sync + 'static) {
+    let _ = GIT.set(Box::new(f));
+}
+
+pub fn git() -> Option<PathBuf> {
+    GIT.get()?()
+}
+
 /// Those of `paths` a binary cache has: a package's.
 pub fn in_a_cache(paths: &BTreeSet<String>) -> BTreeSet<String> {
     let Some(has) = CACHED.get() else { return BTreeSet::new() };

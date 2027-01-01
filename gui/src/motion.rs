@@ -525,7 +525,7 @@ pub fn looking(id: impl Into<ElementId>, text: &'static str) -> AnyElement {
 
 /// Indeterminate (a moving segment) while `part` is None.
 pub fn bar(id: &str, part: Option<f32>, height: f32, tone: u32) -> AnyElement {
-    let track = div().h(px(height)).w_full().rounded_full().bg(rgb(color::soft())).relative().overflow_hidden();
+    let track = div().h(px(height)).w_full().rounded_full().bg(color::level_track()).relative().overflow_hidden();
     match part {
         Some(p) => track.child(fill(ElementId::Name(format!("{id}-fill").into()), p, div().h_full().rounded_full().bg(rgb(tone)))).into_any_element(),
         None => track

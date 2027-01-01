@@ -1,5 +1,5 @@
 // Tonal surfaces without lines or shadows, pill buttons, outlined switches.
-design "Material" {
+style "Material" {
 	surface solid
 	line none
 	shadow none

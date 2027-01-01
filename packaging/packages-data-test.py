@@ -141,6 +141,9 @@ class PackagesData(unittest.TestCase):
         self.assertNotIn("services", notes)
 
     def test_a_plugin_and_its_picture(self):
+        style = {"name": "Ri<b>so</b>", "corners": 0, "light": {"text": "#1d2f8f"}, "odd": ["x"]}
+        live, files = self.run_it("style", {"format": 1, "recipes": [recipe("riso", "ada/nami-packages", kinds=["design"], design=style)]})
+        self.assertEqual(json.loads(files[live["community"]])[0]["design"], {"name": "Ri so", "corners": 0, "light": {"text": "#1d2f8f"}})
         with_one = {"format": 1, "recipes": [recipe("rates", "ada/nami-packages", kinds=["plugin"], plugin={
             "id": "rates", "folder": "plugin", "name": "Rates", "about": "One <b>rate</b>.", "places": ["bar"], "hosts": ["api.example.com"], "commands": [], "files": False, "runs": []})]}
         want = {"id": "rates", "name": "Rates", "about": "One rate .", "places": ["bar"], "hosts": ["api.example.com"]}

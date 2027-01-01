@@ -17,6 +17,9 @@ mod editor;
 mod bar_items;
 #[path = "../../src/file_diff.rs"]
 mod file_diff;
+#[cfg(feature = "namios")]
+#[path = "../../src/redact.rs"]
+mod redact;
 // nami's strict reader of nami files (Developer mode writes out what it leaves out), and for
 // the tests its writer, as `nami config json` changes a file: what Settings writes is checked
 // with both.
@@ -147,19 +150,19 @@ fn dock_room(user: &Value) -> f32 {
 /// (`glass-in-apps`), as the desktop's settings.rs has it.
 fn glass_of(user: &Value) -> crate::look::Glass {
     let look = &user["namios"]["appearance"];
-    let glass = crate::look::Glass::read(look["glass"].as_str(), look["blur"].as_str(), designs::solid(look["design"].as_str(), look["reduce-transparency"].as_bool()), look["theme"].as_str() == Some(themes::HIGH_CONTRAST));
+    let glass = crate::look::Glass::read(look["glass"].as_str(), look["blur"].as_str(), designs::solid(designs::named(look), look["reduce-transparency"].as_bool()), look["theme"].as_str() == Some(themes::HIGH_CONTRAST));
     glass.in_apps(look["glass-in-apps"].as_bool())
 }
 
 fn follow_look(user: &Value, cx: &mut App) {
     let look = &user["namios"]["appearance"];
-    themes::apply(look["theme"].as_str(), look["accent"].as_str(), look["design"].as_str());
-    designs::apply(look["design"].as_str());
+    themes::apply(look["theme"].as_str(), look["accent"].as_str(), designs::named(look));
+    designs::apply(designs::named(look));
     #[cfg(feature = "namios")]
     component_run::follow_clock(user["namios"]["bar"]["clock"].as_str());
     crate::look::set_glass(glass_of(user));
     crate::look::set_scale(crate::look::scale_of(look["text-size"].as_str()));
-    cx.set_reduce_motion(crate::designs::still(look["design"].as_str(), look["animations"].as_bool() == Some(false)));
+    cx.set_reduce_motion(crate::designs::still(designs::named(look), look["animations"].as_bool() == Some(false)));
     crate::motion::set_reduced(look["reduce-motion"].as_bool() == Some(true));
 }
 

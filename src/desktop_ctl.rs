@@ -155,16 +155,33 @@ pub enum DesktopCommand {
     },
     /// Open Appearance: describe a look or a part of the desktop, and your agent writes it
     Build,
-    /// Put the component, design or theme you're writing on the desktop; it follows the file as it's saved
+    /// Put the component, style or theme you're writing on the desktop; it follows the file as it's saved
     ///
-    /// It takes a folder with component.nami, design.nami or theme.nami (a package's too), or a
-    /// design's or theme's file, links it in ~/.local/share/nami and turns it on in user.nami.
+    /// It takes a folder with component.nami, style.nami or theme.nami (a package's too), or a
+    /// style's or theme's file, links it in ~/.local/share/nami and turns it on in user.nami.
     Use {
         #[arg(default_value = ".", value_hint = clap::ValueHint::AnyPath)]
         what: PathBuf,
         /// Turn it off again, and remove the link
         #[arg(long)]
         off: bool,
+    },
+    /// Show a style, a theme, a component or a change of the look on the desktop, before anything is changed
+    ///
+    /// It takes the folders and files `nami desktop use` does, and edits to user.nami's look. They
+    /// stay on the desktop while the command runs, and each save is shown. Nothing is written.
+    /// With --ask the desktop shows who asks, Before and After, and Apply and Discard. Apply turns
+    /// them on; Discard exits with 1.
+    Preview {
+        #[arg(value_hint = clap::ValueHint::AnyPath)]
+        what: Vec<PathBuf>,
+        /// Edits to user.nami as `nami config json` takes them (- reads them from stdin), in namios:
+        /// appearance, bar, dock, widgets, windows and icons
+        #[arg(long, value_name = "JSON", allow_hyphen_values = true)]
+        edits: Option<String>,
+        /// Ask the person to apply it or not, with this as what it is ("A warmer look")
+        #[arg(long, value_name = "TITLE")]
+        ask: Option<String>,
     },
     /// Allow a component what it asks for (its folder's name); without one: those that ask, and for what
     ///
@@ -209,7 +226,7 @@ fn socket() -> PathBuf {
     dir.join("nami-desktop.sock")
 }
 
-fn connected() -> Result<UnixStream> {
+pub fn connected() -> Result<UnixStream> {
     let path = socket();
     let not_running = || coded_hint(Code::NotRunning, "The namiOS desktop isn't running in this session.", "nami desktop works in a namiOS session, as the person logged in (with XDG_RUNTIME_DIR set).");
     let stream = UnixStream::connect(&path).map_err(|_| not_running())?;
@@ -232,7 +249,7 @@ pub fn ask(request: Value, wait: Duration) -> Result<Value> {
 }
 
 /// An answer's `ok`, or its error.
-fn said(line: &str) -> Result<Value> {
+pub fn said(line: &str) -> Result<Value> {
     let answer: Value = serde_json::from_str(line.trim()).map_err(|_| coded(Code::Failed, "The desktop's answer wasn't JSON."))?;
     if let Some(e) = answer.get("error") {
         let code = e["code"].as_str().and_then(Code::of_str).unwrap_or(Code::Failed);
@@ -387,6 +404,8 @@ pub fn request_of(command: &DesktopCommand) -> Result<(Value, Duration)> {
         DesktopCommand::Build => (json!({ "do": "build" }), QUICK),
         // (Its files are linked first: crate::desktop_use.)
         DesktopCommand::Use { .. } => return Err(coded(Code::InvalidArgs, "nami desktop use takes a folder or a file")),
+        // (It holds its connection: crate::desktop_preview.)
+        DesktopCommand::Preview { .. } => return Err(coded(Code::InvalidArgs, "nami desktop preview takes folders, files or edits")),
         DesktopCommand::Allow { component } => {
             if let Some(c) = component {
                 crate::agents::may_allow_access(c)?;
@@ -526,6 +545,7 @@ fn find_window_id(wanted: &str) -> Result<u64> {
 pub fn cli(args: DesktopArgs) -> Result<()> {
     let answer = match &args.command {
         DesktopCommand::Use { what, off } => crate::desktop_use::run(what, *off, QUICK)?,
+        DesktopCommand::Preview { what, edits, ask } => return crate::desktop_preview::run(crate::desktop_preview::Asked { what, edits: edits.as_deref(), ask: ask.as_deref(), json: args.json }),
         command => {
             let (request, wait) = request_of(command)?;
             if request["live"] == true {
@@ -682,7 +702,7 @@ pub fn words(command: &DesktopCommand, a: &Value) -> Vec<String> {
             Some(all) => all.iter().flat_map(|c| std::iter::once(format!("{}  nami desktop allow {}", s(&c["name"]), s(&c["component"]))).chain(c["access"].as_array().into_iter().flatten().map(|l| format!("  {}", s(l)))).collect::<Vec<_>>()).collect(),
         },
         // (Its answer is printed as it is.)
-        DesktopCommand::Show { .. } => Vec::new(),
+        DesktopCommand::Show { .. } | DesktopCommand::Preview { .. } => Vec::new(),
         DesktopCommand::Lock => vec!["✓ Locked".into()],
     }
 }

@@ -1,5 +1,5 @@
 // Warm white, pale wood and a muted green, with room around each thing.
-design "Scandi" {
+style "Scandi" {
 	surface solid
 	line none
 	shadow soft

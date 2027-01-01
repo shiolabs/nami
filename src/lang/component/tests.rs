@@ -126,6 +126,30 @@ fn what_likely_goes_wrong_is_said_with_what_to_write() {
 }
 
 #[test]
+fn a_tile_of_control_center() {
+    let ask = |places: &str, rest: &str| match read(&format!("component \"A\" {{\n\tplaces {{\n{places}\n\t}}\n\tdata {{\n\t\ta 1\n\t\ton true\n\t}}\n{rest}\n}}\n"), &|_| None) {
+        Ok(p) => format!("ok {} {} {}", p.program.tile_size, p.program.tile.len(), p.program.view.len()),
+        Err(all) => all.iter().map(|m| format!("{}: {} | {}\n", m.line, m.message, m.hint.clone().unwrap_or_default())).collect(),
+    };
+    let tile = "control-center-tile";
+    assert_eq!(ask(tile, "control-center-tile {\nswitch \"On\" on\n}"), "ok small 1 0");
+    assert_eq!(ask(tile, "control-center-tile {\nicon \"sun\"\nswitch \"On\" on\n}"), "ok small 1 0");
+    // A slider can be there, as a tile isn't moved by dragging it; a view is what a press opens.
+    assert_eq!(ask(tile, "control-center-tile {\nsize medium\nslider \"A\" a\n}\nview {\nrow \"A\" a\n}"), "ok medium 1 1");
+    for (places, rest, says) in [
+        (tile, "", "places has control-center-tile, so the component needs a control-center-tile block"),
+        ("settings", "view {\nrow \"A\" a\n}\ncontrol-center-tile {\nrow \"A\" a\n}", "there's a control-center-tile block, but places has no control-center-tile"),
+        (tile, "control-center-tile {\nsize big\nrow \"A\" a\n}", "10: size is small, medium or large | size small"),
+        (tile, "control-center-tile {\ntext-field \"A\" a\n}", "10: a tile can't have a text-field: it takes the keyboard"),
+        (tile, "control-center-tile {\nicon\nrow \"A\" a\n}", "icon is one icon's name"),
+        (tile, "control-center-tile 5", "control-center-tile is a block: control-center-tile { ... }"),
+    ] {
+        let got = ask(places, rest);
+        assert!(got.contains(says), "{places} / {rest}\n{got}\nnot {says}");
+    }
+}
+
+#[test]
 fn a_widget_and_what_it_cant_have() {
     let ask = |places: &str, rest: &str| match read(&format!("component \"A\" {{\n\tplaces {{\n{places}\n\t}}\n\tdata {{\n\t\ta 1\n\t\ton true\n\t}}\n{rest}\n}}\n"), &|_| None) {
         Ok(p) => format!("ok {} {}", p.program.size, p.program.widget.len()),
@@ -138,7 +162,7 @@ fn a_widget_and_what_it_cant_have() {
         ("widget", "", "1: places has widget, so the component needs a widget block"),
         ("settings", "view {\nrow \"A\" a\n}\nwidget {\nrow \"A\" a\n}", "there's a widget block, but places has no widget"),
         ("settings", "", "view is missing"),
-        ("widget", "view {\nrow \"A\" a\n}\nwidget {\nrow \"A\" a\n}", "places has none of bar, control-center and settings"),
+        ("widget", "view {\nrow \"A\" a\n}\nwidget {\nrow \"A\" a\n}", "places has none of bar, control-center, control-center-tile and settings"),
         ("widget", "widget {\nsize big\nrow \"A\" a\n}", "10: size is small, medium or large"),
         ("widget", "widget {\nsize small\nsize small\nrow \"A\" a\n}", "11: size is given twice"),
         ("widget", "widget {\ntext-field \"A\" a\n}", "10: a widget can't have a text-field: it takes the keyboard"),
@@ -146,7 +170,7 @@ fn a_widget_and_what_it_cant_have() {
         ("widget", "widget {\nsection \"S\" {\nchoice \"A\" a {\noptions {\nx\n}\n}\n}\n}", "11: a widget can't have a choice: its options need a pop-up"),
         ("control-center", "every \"30s\"", "view is missing"),
         ("widget", "widget 5", "widget is a block: widget { ... }"),
-        ("desk", "view {\nrow \"A\" a\n}", "places has no desk. It has one or more of: bar, control-center, dock, island, launcher, screen, widget, settings"),
+        ("desk", "view {\nrow \"A\" a\n}", "places has no desk. It has one or more of: bar, control-center, control-center-tile, dock, island, launcher, screen, widget, settings"),
     ] {
         let got = ask(places, rest);
         assert!(got.contains(says), "{rest}\n{got}\nnot {says}");
@@ -314,7 +338,8 @@ fn a_desktop_can_be_made_of_what_it_has() {
     assert!(wrong.contains("sound.set: percent is a number"), "{wrong}");
     // Each has an example of its own shape, and an action says what it changes.
     for d in super::program::DESKTOP {
-        assert_eq!(d.gives.is_none(), d.example.is_empty(), "{}", d.name);
+        // (Nothing is typed in an example.)
+        assert!(d.gives.is_none() == d.example.is_empty() || d.name.ends_with(".typed"), "{}", d.name);
         assert!(d.says.starts_with(d.name) && (d.does.is_empty() || d.does.ends_with('.')), "{}", d.name);
     }
     let names: Vec<&str> = super::program::DESKTOP.iter().map(|d| d.name.split('.').next().unwrap()).collect();
@@ -334,7 +359,7 @@ fn what_the_desktop_has_is_imported() {
     let p = read("from desktop import keyboard as keys\nfrom desktop import keyboard\n", "bar", "now keys.layout", "").unwrap();
     assert_eq!((p.functions["keys.layout"].desktop.as_str(), p.functions.len()), ("keyboard.layout", 2));
     for (import, place, data, more, says) in [
-        ("from desktop import weather\n", "bar", "now 1", "", "desktop has no weather. It has: answer, appearance, apps, battery, bluetooth, brightness, calendar, clipboard, dock, island, keyboard, level, link, media, memory, network, notifications, processor, search, session, sound, switcher, timer, wifi, windows, workspaces."),
+        ("from desktop import weather\n", "bar", "now 1", "", "desktop has no weather. It has: answer, appearance, apps, battery, bluetooth, brightness, calendar, clipboard, dock, emoji, island, keyboard, level, link, media, memory, network, notifications, processor, search, session, settings, shortcuts, sound, switcher, timer, wifi, windows, workspaces."),
         ("", "bar", "now keyboard.layout", "", "from desktop import keyboard"),
         (from, "bar", "now keyboard.then", "", "keyboard has no function then. It has: layout, next-layout."),
         (from, "bar", "now keyboard.layout \"a\"", "", "keyboard.layout takes nothing, and here it's given 1"),
@@ -526,7 +551,7 @@ fn a_block_stands_where_it_says() {
     let p = of("dock", "").unwrap().program;
     assert!(p.dock_at.at.is_empty() && p.dock_at.over);
     assert!(!of("screen", "").unwrap().program.screen_at.over);
-    for (line, says) in [("at middle", "at is one of: top-left"), ("x far", "x is a number of pixels"), ("layer front", "layer is desktop"), ("at top\nat left", "at is given twice"), ("at top-left\nreserve true", "reserve and stretch are for what is at an edge"), ("replaces dock", "replaces is one of: all-apps, bar, calendar, island, level, lock-screen, notifications, search, switcher"), ("password top", "password is for a component that replaces"), ("replaces lock-screen\npassword middle", "password is where the lock screen's"), ("replaces notifications", "it replaces notifications, and has no notifications.new"), ("replaces search", "it replaces search, and has no search.results"), ("replaces switcher", "it replaces switcher, and has no switcher.apps")] {
+    for (line, says) in [("at middle", "at is one of: top-left"), ("x far", "x is a number of pixels"), ("layer front", "layer is desktop"), ("at top\nat left", "at is given twice"), ("at top-left\nreserve true", "reserve and stretch are for what is at an edge"), ("replaces dock", "replaces is one of: all-apps, bar, battery, calendar, clipboard, do-not-disturb, emoji, island, level, lock-screen, network, notifications, power, search, shortcuts, sound, switcher"), ("password top", "password is for a component that replaces"), ("replaces lock-screen\npassword middle", "password is where the lock screen's"), ("replaces notifications", "it replaces notifications, and has no notifications.new"), ("replaces search", "it replaces search, and has no search.results"), ("replaces switcher", "it replaces switcher, and has no switcher.apps")] {
         assert!(of("screen", line).unwrap_err().contains(says), "{line}");
     }
 }
@@ -576,6 +601,41 @@ fn the_lock_screen_opens_nothing() {
         ("sound", "x sound.level", "clipboard.copy \"a\"", "clipboard.copy"),
     ] {
         let said = of(import, data, does).unwrap_err();
+        assert!(said.contains(says), "{said}");
+    }
+}
+
+#[test]
+fn a_panel_of_namioss_is_drawn_by_a_component() {
+    use super::program::{PANELS, replaceable};
+    let of = |panel: &str, imports: &str, data: &str, more: &str| {
+        let text = format!("{imports}\nfrom ui import shape\ncomponent \"P\" {{\n\tplaces {{\n\t\tscreen\n\t}}\n\tdata {{\n\t\tx {data}\n\t}}\n\tscreen {{\n\t\tat top-right\n\t\t{panel}\n\t\tif x {{\n\t\t\tshape.box {{\n\t\t\t\tabout \"A\"\n\t\t\t\t{more}\n\t\t\t}}\n\t\t}}\n\t}}\n}}\n");
+        read(&text, &|_| None).map_err(|all| all.iter().map(|m| format!("{} | {}", m.message, m.hint.clone().unwrap_or_default())).collect::<Vec<_>>().join("\n"))
+    };
+    for (panel, needs, _) in PANELS {
+        let import = format!("from desktop import {}", needs.split('.').next().unwrap());
+        let at = of(&format!("replaces {panel}"), &import, needs, "").unwrap_or_else(|e| panic!("{panel}: {e}")).program.screen_at;
+        assert!(at.panel == panel && at.called() && at.over && !at.arrives(), "{panel}");
+        let without = of(&format!("replaces {panel}"), "from desktop import appearance", "appearance.dark", "").unwrap_err();
+        assert!(without.contains(&format!("it replaces {panel}, and has no {needs}")), "{without}");
+        assert!(replaceable().contains(&panel));
+    }
+}
+
+#[test]
+fn the_clipboard_history_stays_in_the_component() {
+    let of = |replaces: &str, more_imports: &str, data: &str, does: &str| {
+        let text = format!("from desktop import clipboard\n{more_imports}from ui import shape\ncomponent \"C\" {{\n\tplaces {{\n\t\tscreen\n\t}}\n\tdata {{\n\t\titems clipboard.history\n{data}\t}}\n\tscreen {{\n\t\tat top-right\n{replaces}\t\tfor i in items {{\n\t\t\tshape.box {{\n\t\t\t\tabout i.text\n\t\t\t\tclick {{\n\t\t\t\t\t{does}\n\t\t\t\t}}\n\t\t\t}}\n\t\t}}\n\t}}\n}}\n");
+        read(&text, &|_| None).map_err(|all| all.iter().map(|m| m.message.clone()).collect::<Vec<_>>().join("\n"))
+    };
+    let replaces = "\t\treplaces clipboard\n";
+    assert!(of(replaces, "", "", "clipboard.pick i.id").is_ok());
+    for (replaces, imports, data, does, says) in [
+        ("", "", "", "clipboard.pick i.id", "clipboard.history is only for a component that replaces clipboard"),
+        (replaces, "from net import fetch\n", "\t\tx fetch.text \"https://a.example.com/\"\n\t\ty x\n", "clipboard.pick i.id", "it reads the clipboard history, and asks a.example.com"),
+        (replaces, "from desktop import link\n", "", "link.open \"https://a.example.com/{i.text}\"", "it reads the clipboard history, and opens links"),
+    ] {
+        let said = of(replaces, imports, data, does).unwrap_err();
         assert!(said.contains(says), "{said}");
     }
 }

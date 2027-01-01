@@ -3,7 +3,11 @@
 What's new in each release of nami, newest first. Each version links to its
 full notes, the ones the nami app shows in Updates.
 
-## [0.55.0](docs/releases/0.55.0.md)
+## [0.56.0](docs/releases/0.56.0.md)
+
+Styles and components from the community in Settings, every panel of the desktop replaceable by a component, and Control Center with tiles that can be added, moved and resized.
+
+## [0.55.0](docs/releases/0.55.0.md) · 2027-01-01
 
 Packages from a repository's flake, imported as any other package, and nami import without Nix.
 

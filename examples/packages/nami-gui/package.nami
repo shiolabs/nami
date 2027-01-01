@@ -15,15 +15,15 @@ from nixpkgs import {
 }
 
 package nami-gui {
-	version 0.54.0
+	version 0.55.0
 	source {
 		x86_64-linux {
-			url "https://namios.dev/releases/0.54.0/nami-gui-0.54.0-x86_64-linux.tar.gz"
-			sha256 "24e3722858dd45f0d57c1882e38efa5546949e255f1cd918f4c7744aee212aa3"
+			url "https://namios.dev/releases/0.55.0/nami-gui-0.55.0-x86_64-linux.tar.gz"
+			sha256 "9e7370d620c27ad48c2b67720b489a3535a74231599c034941a0f1cd9d8dec7b"
 		}
 		aarch64-linux {
-			url "https://namios.dev/releases/0.54.0/nami-gui-0.54.0-aarch64-linux.tar.gz"
-			sha256 "a12c6bbc0b6190b7e81d7558774e5b6858bdb9af73dea8545a7c29c45c78beef"
+			url "https://namios.dev/releases/0.55.0/nami-gui-0.55.0-aarch64-linux.tar.gz"
+			sha256 "82c8a3ca49e0c5f6550ef6dc02635c6f62e74bd70cfd0cc804120cb506242e6d"
 		}
 	}
 	// gpui opens these as it starts: Vulkan to draw, Wayland or X11 to show it.

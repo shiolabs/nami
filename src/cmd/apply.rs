@@ -62,7 +62,7 @@ fn check_once(file: &std::path::Path, text: &str, base: Option<PathBuf>, index: 
     let service = file.parent().and_then(|p| p.file_name()).is_some_and(|d| d == "services");
     match crate::lang::kind(text) {
         Some("component") => return Vec::new(),
-        Some(kind @ ("theme" | "design")) => return crate::look_files::problems(kind, text),
+        Some(kind @ ("theme" | "style" | "design")) => return crate::look_files::problems(kind, text),
         kind if kind == Some("service") || kind.is_none() && service && file.is_file() => {
             let base = file.parent().and_then(std::path::Path::parent).unwrap_or(std::path::Path::new("."));
             let at = std::path::absolute(file).unwrap_or_else(|_| file.to_path_buf()).display().to_string();

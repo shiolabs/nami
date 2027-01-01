@@ -1139,9 +1139,7 @@ impl<'a> Aur<'a> {
 
     /// nixpkgs' git, for fetching git sources: its program.
     fn git(&self) -> Result<PathBuf> {
-        let path = self.index.get("git")?.outputs.get("out").cloned().flatten().context("git has no out output")?;
-        self.store.realise(std::slice::from_ref(&path))?;
-        Ok(self.store.phys(&path).join("bin/git"))
+        crate::flake_git::program(self.store, self.index)
     }
 
     fn nix(&self, attr: &str, tool: bool) -> Result<Dep> {

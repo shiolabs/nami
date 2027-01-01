@@ -1,5 +1,5 @@
 // Square grey panels, teal and hard edges.
-design "Workstation" {
+style "Workstation" {
 	surface solid
 	line strong
 	shadow hard

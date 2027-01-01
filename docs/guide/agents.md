@@ -109,6 +109,13 @@ Values of `allow`:
 | `access` | Allowing a namiOS desktop component its access, with `nami desktop allow <component>`. |
 | `propose` | Submitting requests to change `system.nami`, with [`nami propose`](#propose-a-system-change). |
 
+`nami agents allow` turns `install`, `remove`, `settings` or `files` on or off in your own file, which is created if there is none. Only a person can run it:
+
+```sh
+nami agents allow remove off
+```
+
+
 Values of `sources`: `nixpkgs`, `flathub`, `cask`, `formula`, `appstore`, `aur`, `github` (releases, and packages in a GitHub repository, including community packages), `gitlab`, `forgejo`, `conda`, `folder` (a local package folder), `bundle`, and each registry (`pypi`, `npm`, `crates`, `swift` and the others).
 
 | File | Owner | Applies to |

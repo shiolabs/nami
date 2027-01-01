@@ -10,10 +10,16 @@ use crate::profile::Profiles;
 use crate::store::Store;
 use crate::{catalog, daemon, import, index, push, recipe, store, style, tell};
 
-/// `nami import` asks whether a binary cache has a store path: then it's a package's.
+/// `nami import` asks whether a binary cache has a store path: then it's a package's. And
+/// for Git, for a flake's inputs.
 pub(crate) fn caches_for_import(root: &std::path::Path) {
     let (store, at) = (std::sync::OnceLock::new(), root.to_path_buf());
     import::set_cached(move |base| store.get_or_init(|| Store::open_direct_readonly(&at).ok()).as_ref().is_some_and(|s| s.in_a_cache(base).unwrap_or(false)));
+    let at = root.to_path_buf();
+    import::set_git(move || {
+        let store = Store::open(&at).ok()?;
+        crate::flake_git::program(&store, &Index::load(&store).ok()?).ok()
+    });
 }
 
 pub(crate) fn refresh(store: &Store) -> Result<()> {

@@ -228,6 +228,56 @@ thread_local! {
     static SCROLLER: RefCell<Option<ScrollHandle>> = const { RefCell::new(None) };
     /// Last stop scrolled into view: scroll only as focus arrives, so scrolling by hand still works.
     static SHOWN: RefCell<Option<FocusHandle>> = const { RefCell::new(None) };
+    /// What's made now only shows what it is: Tab goes past its controls.
+    static SHOWS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// `make`'s element with no Tab stop inside it, also in the views it holds.
+#[allow(dead_code)]
+pub fn no_stops(make: impl FnOnce() -> gpui::AnyElement) -> NoStops {
+    NoStops(passed(make))
+}
+
+fn passed<R>(f: impl FnOnce() -> R) -> R {
+    let was = SHOWS.replace(true);
+    let r = f();
+    SHOWS.set(was);
+    r
+}
+
+pub struct NoStops(gpui::AnyElement);
+
+impl gpui::IntoElement for NoStops {
+    type Element = Self;
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl gpui::Element for NoStops {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(&mut self, _: Option<&gpui::GlobalElementId>, _: Option<&gpui::InspectorElementId>, window: &mut gpui::Window, cx: &mut App) -> (gpui::LayoutId, ()) {
+        // (A view makes what it holds here.)
+        (passed(|| self.0.request_layout(window, cx)), ())
+    }
+
+    fn prepaint(&mut self, _: Option<&gpui::GlobalElementId>, _: Option<&gpui::InspectorElementId>, _: gpui::Bounds<Pixels>, _: &mut (), window: &mut gpui::Window, cx: &mut App) {
+        passed(|| self.0.prepaint(window, cx));
+    }
+
+    fn paint(&mut self, _: Option<&gpui::GlobalElementId>, _: Option<&gpui::InspectorElementId>, _: gpui::Bounds<Pixels>, _: &mut (), _: &mut (), window: &mut gpui::Window, cx: &mut App) {
+        self.0.paint(window, cx);
+    }
 }
 
 #[allow(dead_code)]
@@ -255,6 +305,9 @@ pub fn focus_stop(id: impl Into<ElementId>, window: &mut gpui::Window, cx: &mut 
 }
 
 fn stop_with(mut el: Stateful<Div>, scroller: Option<ScrollHandle>, cx: &App) -> Stateful<Div> {
+    if SHOWS.get() {
+        return el;
+    }
     let focus = stop_handle(&el.interactivity().element_id, cx);
     let radius = el.style().corner_radii.top_left.map_or(gpui::px(6.), |r| r.to_pixels(gpui::px(16.)));
     let (seen, ring) = (focus.clone(), focus.clone());

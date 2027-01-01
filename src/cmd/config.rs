@@ -198,6 +198,23 @@ pub(crate) fn config_command(root: &std::path::Path, command: ConfigCommand, fil
                     print!("{text}");
                     return Ok(());
                 }
+                // All of them or none: tried first on what the files say now.
+                let mut tried: std::collections::HashMap<std::path::PathBuf, String> = Default::default();
+                for one in &list {
+                    let op = config_edit::Op::from_json(&one.to_string())?;
+                    let file = file.clone().unwrap_or_else(if personal_path(op_path(&op)) { personal_config } else { default_config });
+                    let text = match tried.get(&file) {
+                        Some(t) => t.clone(),
+                        None => match std::fs::read_to_string(oldnames::find(&file)) {
+                            Ok(t) => t,
+                            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+                            // (Root's to read: each is checked as it's made.)
+                            Err(_) => break,
+                        },
+                    };
+                    let start = crate::convert::started(&file, &oldnames::keys_in_text(&text, op_path(&op)));
+                    tried.insert(file, config_edit::apply(&start, &op).map_err(|e| e.context("nothing was changed"))?);
+                }
                 for one in list {
                     config_command(root, ConfigCommand::Json { op: one.to_string() }, file.clone())?;
                 }
@@ -304,6 +321,26 @@ fn shown_file(file: &std::path::Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_list_of_edits_is_made_whole_or_not_at_all() {
+        let d = std::env::temp_dir().join(format!("nami-config-list-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let file = d.join("user.nami");
+        let was = "user ada {\n\tpackages {\n\t}\n}\n";
+        std::fs::write(&file, was).unwrap();
+        let edit = |op: &str| config_command(&d, ConfigCommand::Json { op: op.into() }, Some(file.clone()));
+        let good = r#"{"set": {"path": ["environment", "EDITOR"], "value": "nvim"}}"#;
+        assert!(edit(&format!(r#"[{good}, {{"replace": {{"path": ["packages"], "value": "a", "with": "b"}}}}]"#)).is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), was);
+        // By the language's words, as `nami config set` takes them.
+        edit(&format!(r#"[{good}, {{"set": {{"path": ["aliases", "ll"], "value": "ls -l"}}}}]"#)).unwrap();
+        let now = std::fs::read_to_string(&file).unwrap();
+        assert!(now.contains("EDITOR \"nvim\"") && now.contains("ll \"ls -l\""), "{now}");
+        edit(r#"{"unset": {"path": ["environment", "EDITOR"]}}"#).unwrap();
+        assert!(!std::fs::read_to_string(&file).unwrap().contains("EDITOR"));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
 
     /// Editing user.nami while it's still tray's user.tray renames the file and keeps its text;
     /// it once kept only the setting.

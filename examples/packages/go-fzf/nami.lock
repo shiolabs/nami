@@ -1,8 +1,8 @@
 {
   "version": 1,
   "sources": {
-    "https://github.com/junegunn/fzf/archive/refs/tags/v0.75.0.tar.gz": {
-      "sha256": "165f6e0c1b9ba082346233681e3f1d1374e37f9fd3c1d7b6dfe09659ab893faa"
+    "https://github.com/junegunn/fzf/archive/refs/tags/v0.77.0.tar.gz": {
+      "sha256": "80f2bf5b5f26ce39958de421f7c757a4ec1b42c365de037349b0acc101449f12"
     }
   }
 }

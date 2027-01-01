@@ -1,5 +1,5 @@
 // Clear glass that bends the picture behind it.
-design "Crystal" {
+style "Crystal" {
 	surface clear
 	shadow deep
 	corners 1.6

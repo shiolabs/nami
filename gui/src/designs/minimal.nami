@@ -1,5 +1,5 @@
 // Black and white, one font, no shadows, no motion.
-design "Minimal" {
+style "Minimal" {
 	surface solid
 	line none
 	shadow none

@@ -45,7 +45,7 @@ mod tree;
 mod units;
 mod windows;
 
-pub use stored::set_cached;
+pub use stored::{set_cached, set_git};
 
 /// What apt was asked for by hand here, each with its version and nami's match (crate::outside).
 pub fn apt_by_hand(root: &Path, apps: &moving::Apps) -> Vec<(String, String, moving::Match)> {

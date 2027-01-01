@@ -271,6 +271,7 @@ Do not run a locally built nami with `sudo` on your own computer. Use a containe
 
 - **Isolation:** packages are stored in `/nix`, nami's own files in `/nami`. Files owned by apt, dnf or the distribution are not modified.
 - **Version constraints:** `nodejs 22` or `python3@3.12` selects the newest matching release.
+- **Flakes:** `from github.com/owner/repo import name` installs a package that the repository defines in its `flake.nix`. nami evaluates the flake itself; Nix is not required ([Packages from a flake](docs/guide/packages.md#packages-from-a-flake)).
 - **Replication:** `user.nami` in git, or `nami sync`, applies one configuration to several computers.
 - **Offline search:** the catalog is stored locally.
 

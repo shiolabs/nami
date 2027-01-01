@@ -67,11 +67,12 @@ the search with the catalog's: a JSON list, the most starred first, of
    "committed", "stars", "license", "builds", "tested", ["icon"], ["kinds"],
    ["catalog_version"], ["systems"], ["services"], ["sets_up"], ["downloads"],
    ["effects"], ["effect_tags"], ["forked_from"], ["under"], ["forks"], ["text"],
-   ["tested_on"], ["plugin"]}
+   ["tested_on"], ["plugin"], ["design"]}
 (the bracketed ones only when there are some). "tested_on" is the day the index tested
 the commit. "plugin" is the plugin for namiOS's desktop it installs: {"id", "name", "about",
 ["places"], ["hosts"], ["commands"], ["files"], ["runs"], ["picture"], ["size"]}, its picture's files being
-menu/plugins/<picture>-light.png and -dark.png. "effects" is what the package
+menu/plugins/<picture>-light.png and -dark.png. "design" is the style it installs, as the index
+read it: its name and values. "effects" is what the package
 does besides installing its program (its services, files, shell lines,
 groups, builds, downloads), as the index works it out, and "effect_tags"
 its short tags (service, system files, shell init, builds). A package's
@@ -248,6 +249,12 @@ def plugin(r):
     return e
 
 
+def values(d):
+    """A style's values: words, numbers and its colors, {"light": {...}, "dark": {...}}."""
+    return {plain(k, 40): values(v) if isinstance(v, dict) else plain(v, 80) if isinstance(v, str) else v
+            for k, v in list(d.items())[:40] if isinstance(v, (dict, int, float, str))}
+
+
 def community():
     """The listed community packages, as the search shows them (above)."""
     try:
@@ -279,6 +286,8 @@ def community():
                 e[k] = [clean(x) for x in r[k]]
         if isinstance(r.get("plugin"), dict):
             e["plugin"] = plugin(r)
+        if isinstance(r.get("design"), dict):
+            e["design"] = values(r["design"])
         if r.get("forked_from"):
             e["forked_from"] = clean(r["forked_from"])
             if e["forked_from"] in listed:

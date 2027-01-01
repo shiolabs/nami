@@ -288,6 +288,8 @@ pub struct Shell {
     /// The package folders your file lists, and theirs (folders.rs): their apps are yours too.
     pub folders: Vec<crate::folders::Folder>,
     pub requests: pages::requests::Requests,
+    /// For the next apply: the agent that prepared its change, and what it was asked.
+    pub prepared_by: Option<(String, String)>,
     pub os: <Active as Os>::State,
 }
 
@@ -517,6 +519,7 @@ impl Shell {
             installed: pages::installed::Installed::new(cx),
             folders: Vec::new(),
             requests: Default::default(),
+            prepared_by: None,
             os,
         }
     }
@@ -556,6 +559,7 @@ impl Shell {
         if let Some(files) = files {
             self.reload_from(files, cx);
         }
+        self.go_on(cx);
         let failed: Vec<String> = self.jobs.iter().map(|j| j.attr.clone()).collect();
         self.learn_names(failed, cx);
         // Started for a page (or `--page <name>`): straight there.
@@ -1246,6 +1250,7 @@ impl Shell {
             if let Err(e) = done {
                 g.problem = Some(Problem::under("Couldn't change the setting.")(e));
                 g.apply_after_edits = false;
+                g.prepared_by = None;
             }
             if g.editing == 0 {
                 g.reload_later(cx);
@@ -1454,6 +1459,12 @@ impl Shell {
         let title = self.next_title.take().filter(|_| !self.dev.on).unwrap_or_else(|| MAKING.to_string());
         if cmds.is_empty() {
             return;
+        }
+        // (For the record: the agent that prepared it, and what it was asked.)
+        if let Some((agent, why)) = self.prepared_by.take() {
+            for (args, _) in &mut cmds {
+                args.extend(["--prepared-by".to_string(), agent.clone(), "--why".into(), why.clone()]);
+            }
         }
         self.start(&title, cmds, cx);
     }
