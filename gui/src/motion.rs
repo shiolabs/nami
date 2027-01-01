@@ -30,7 +30,7 @@ pub const THROWN: SpringConfig = response(0.35, 0.8);
 /// Reduce motion's fade lengths, in and out.
 pub const FADE_IN: u64 = 180;
 pub const FADE_OUT: u64 = 150;
-/// A panel from namiOS's bar comes in this fast, as a Mac's menus and Control Center: a fade alone.
+/// A menu fades in this fast.
 pub const PANEL_IN: u64 = 120;
 
 pub const GLIDE: SpringConfig = SpringConfig::new(170., 26., 1.);
@@ -203,7 +203,8 @@ pub enum Arrival {
 
 impl Arrival {
     pub fn of(clicked: bool, cx: &gpui::App) -> Arrival {
-        if !clicked || cx.reduce_motion() {
+        // (Slowed down it's to be looked at, whatever opened it.)
+        if !(clicked || slowdown() > 1.) || cx.reduce_motion() {
             Arrival::AtOnce
         } else if reduced() {
             Arrival::Fades

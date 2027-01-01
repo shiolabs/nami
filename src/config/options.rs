@@ -786,8 +786,8 @@ package my-tool {
     },
     Option_ {
         key: "compositor / shell / lock-screen / notifications (system.nami)",
-        kind: "the name of a package that provides it",
-        summary: "The package for one of the desktop's four roles, in place of the desktop's own, which is left out with all it brings. It needn't be listed as well. When the one left out filled other roles too, those need a package: the new one's, or one picked here (nami check says which). Unstable: a later nami may change the roles.",
+        kind: "the name of a package that provides it, in the desktop's block",
+        summary: "`desktop <package> { shell <package> }`: the package for one of the desktop's four roles, in place of the desktop's own, which is left out with all it brings. It needn't be listed as well. When the one left out filled other roles too, those need a package: the new one's, or one picked here (nami check says which). Unstable: a later nami may change the roles.",
         example: r#"from nami import {
 	namios-base
 	namios-desktop
@@ -798,8 +798,9 @@ system laptop {
 	packages {
 		namios-base
 	}
-	desktop namios-desktop
-	shell dux
+	desktop namios-desktop {
+		shell dux
+	}
 }"#,
     },
     Option_ {

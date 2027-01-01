@@ -367,10 +367,10 @@ pub mod color {
     #[allow(clippy::declare_interior_mutable_const)]
     const NOT_SET: AtomicU32 = AtomicU32::new(OWN);
     #[allow(clippy::declare_interior_mutable_const)]
-    const ROW: [AtomicU32; 13] = [NOT_SET; 13];
+    const ROW: [AtomicU32; 14] = [NOT_SET; 14];
     /// The accent is a design's own, which says what's on it in light and in dark.
     pub static BROUGHT: AtomicBool = AtomicBool::new(false);
-    static THEME: [[AtomicU32; 13]; 2] = [ROW; 2];
+    static THEME: [[AtomicU32; 14]; 2] = [ROW; 2];
 
     #[allow(dead_code)]
     pub fn set_slot(dark: bool, slot: usize, value: Option<u32>) {
@@ -379,7 +379,7 @@ pub mod color {
 
     /// Every color a theme or a design has set, to put back.
     #[allow(dead_code)]
-    pub struct Kept([[u32; 13]; 2], bool);
+    pub struct Kept([[u32; 14]; 2], bool);
 
     #[allow(dead_code)]
     pub fn keep() -> Kept {
@@ -411,10 +411,10 @@ pub mod color {
     pub fn text() -> u32 { themed(0, 0x18181b, 0xf2f3f6) }
     /// On frosted glass a flat light grey washes out over the blur, so use a stronger one.
     pub fn muted() -> u32 {
-        if ON_GLASS.load(Ordering::Relaxed) { muted_on_glass() } else { themed(1, 0x71717a, 0x9aa2b2) }
+        if ON_GLASS.load(Ordering::Relaxed) { muted_on_glass() } else { themed(1, 0x66666f, 0x9aa2b2) }
     }
     pub fn muted_on_glass() -> u32 {
-        if super::vibrant() { themed(1, 0x52525b, 0xbcc2ce) } else { themed(1, 0x71717a, 0x9aa2b2) }
+        if super::vibrant() { themed(1, 0x52525b, 0xbcc2ce) } else { themed(1, 0x66666f, 0x9aa2b2) }
     }
     pub fn faint() -> u32 { themed(2, 0xa1a1aa, 0x5d6476) }
     pub fn line() -> u32 { themed(3, 0xe4e4e7, 0x2a3040) }
@@ -425,7 +425,8 @@ pub mod color {
     pub fn panel() -> u32 { themed(8, 0xffffff, 0x191d26) }
     pub fn fill() -> u32 { themed(9, 0x18181b, 0xf2f3f6) }
     pub fn on_text() -> u32 { themed(10, 0xffffff, 0x13161d) }
-    pub fn bad() -> u32 { pick(0xb3443c, 0xe08a8a) }
+    pub fn bad() -> u32 { themed(13, BAD.0, BAD.1) }
+    pub const BAD: (u32, u32) = (0xb3443c, 0xe08a8a);
     pub fn bad_soft() -> u32 { pick(0xf8eeec, 0x3a2427) }
     pub fn on_bad() -> u32 { pick(0xffffff, 0x13161d) }
     pub fn good() -> u32 { pick(0x4f7a5a, 0x9cc4a4) }
@@ -433,11 +434,16 @@ pub mod color {
     /// The microphone in use: the bar's dot orange, as a Mac's (a camera's is `good()`'s green).
     #[allow(dead_code)]
     pub fn listening() -> u32 { pick(0xd9730d, 0xf5a142) }
-    /// Today on a calendar: red, as a Mac's; white on it, dark on dark's paler one (tests).
+    /// Today on a calendar: red, white on it, dark on dark's paler one (tests); with a theme's or a
+    /// design's colors, their accent.
     #[allow(dead_code)]
-    pub fn today() -> u32 { pick(0xd0342c, 0xf07c74) }
+    pub fn today() -> u32 { if others_panel() { accent() } else { pick(0xd0342c, 0xf07c74) } }
     #[allow(dead_code)]
-    pub fn on_today() -> u32 { pick(0xffffff, 0x13161d) }
+    pub fn on_today() -> u32 { if others_panel() { on_accent() } else { pick(0xffffff, 0x13161d) } }
+    /// The days around the month on a calendar: well apart from the month's in every design, whose
+    /// `faint()` can be close to its text.
+    #[allow(dead_code)]
+    pub fn day_outside() -> u32 { mix(text(), panel(), 0.4) }
     #[allow(dead_code)]
     pub fn deep() -> u32 { pick(0x2a3650, 0xc2cfe4) }
     // The accent, as a Mac has its one: slate unless another's picked (themes::DEFAULT_ACCENT).
@@ -526,8 +532,38 @@ pub mod color {
         };
         part(16) | part(8) | part(0)
     }
+    /// WCAG's: 1 to 21.
+    #[allow(dead_code)]
+    pub fn contrast(a: u32, b: u32) -> f32 {
+        let light = |c: u32| [(16, 0.2126), (8, 0.7152), (0, 0.0722)].iter().map(|(shift, share)| {
+            let v = (c >> shift & 0xff) as f32 / 255.;
+            share * if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        }).sum::<f32>() + 0.05;
+        let (a, b) = (light(a), light(b));
+        (a / b).max(b / a)
+    }
+
+    /// `c`, or as near to it on the way to `text` as reads (4.5:1) on all of `on`.
+    #[allow(dead_code)]
+    pub fn readable(c: u32, text: u32, on: &[u32]) -> u32 {
+        (0..=20).map(|step| mix(text, c, step as f32 / 20.)).find(|c| on.iter().all(|on| contrast(*c, *on) >= 4.5)).unwrap_or(text)
+    }
+
+    /// `c`, or as near to it as has `least` against `with`: darker under something light, else lighter.
+    #[allow(dead_code)]
+    pub fn under(c: u32, with: u32, least: f32) -> u32 {
+        let to = if contrast(with, 0) > contrast(with, 0xffffff) { 0 } else { 0xffffff };
+        (0..=20).map(|step| mix(to, c, step as f32 / 20.)).find(|c| contrast(*c, with) >= least).unwrap_or(to)
+    }
+
+    /// A line's ground while it's picked (`row_picked`), on `panel`.
+    #[allow(dead_code)]
+    pub fn picked_on(panel: u32, text: u32, dark: bool) -> u32 {
+        mix(text, panel, if dark { 0x12 } else { 0x1a } as f32 / 255.)
+    }
+
     pub fn ring() -> gpui::Rgba {
-        gpui::rgba((accent() << 8) | 0xb8)
+        gpui::rgba((accent() << 8) | 0xd0)
     }
     pub fn comment() -> u32 { pick(0x8b8b93, 0x6f7686) }
     /// A nami file's syntax colours, matching the website (site/src/data/hl.js).
@@ -662,7 +698,7 @@ pub mod color {
     /// In light, `muted()` is under AA on the grey (tests).
     #[allow(dead_code)]
     pub fn grouped_muted() -> u32 {
-        if DARK.load(Ordering::Relaxed) { muted() } else { 0x5f5f68 }
+        if DARK.load(Ordering::Relaxed) || others_panel() { muted() } else { 0x5f5f68 }
     }
     #[allow(dead_code)]
     pub fn segment_track() -> gpui::Rgba {
@@ -675,7 +711,7 @@ pub mod color {
         if super::kit().buttons == super::Buttons::Tonal {
             tonal()
         } else if others_panel() && DARK.load(Ordering::Relaxed) {
-            mix(text(), panel(), 0.28)
+            mix(text(), panel(), 0.24)
         } else {
             pick(0xffffff, 0x5a5e69)
         }
@@ -808,6 +844,13 @@ pub mod text {
     }
 }
 
+/// Digits of one width: a clock, a percentage or a size doesn't move what's beside it as it changes.
+#[allow(dead_code)]
+pub fn figures() -> gpui::FontFeatures {
+    static TABULAR: std::sync::LazyLock<std::sync::Arc<Vec<(String, u32)>>> = std::sync::LazyLock::new(|| std::sync::Arc::new(vec![("tnum".into(), 1)]));
+    gpui::FontFeatures(TABULAR.clone())
+}
+
 /// Installs `text::tracking` in the text system, before any window. Linux only: there gpui's
 /// text system is namiOS's (vendor/gpui-pre-wgpu).
 #[allow(dead_code)]
@@ -886,6 +929,12 @@ pub fn pick_shadow() -> Vec<gpui::BoxShadow> {
 pub fn knob_shadow() -> Vec<gpui::BoxShadow> {
     let one = |c: u32, down: f32, blur: f32, spread: f32| gpui::BoxShadow { color: gpui::rgba(c).into(), offset: gpui::point(gpui::px(0.), px(down)), blur_radius: px(blur), spread_radius: px(spread), inset: false };
     vec![one(0x0000001f, 0., 0., 0.5), one(0x00000038, 1., 3., 0.)]
+}
+
+/// What clips cards leaves this much at their right and bottom for the hard shadow of a design with one.
+#[allow(dead_code)]
+pub fn shadow_room() -> f32 {
+    if edge().1 == Shadow::Hard { 4. } else { 0. }
 }
 
 #[allow(dead_code)]
@@ -969,7 +1018,7 @@ pub fn segment(id: impl Into<ElementId>, label: impl Into<SharedString>, picked:
 
 #[allow(dead_code)]
 pub fn icon_segment(id: impl Into<ElementId>, icon: &str, label: impl Into<SharedString>, picked: bool) -> Stateful<Div> {
-    segment_base(id, picked).gap(px(5.)).child(crate::icons::glyph(icon, 14., if picked { color::text() } else { color::muted() })).child(label.into())
+    segment_base(id, picked).gap(px(6.)).child(crate::icons::glyph(icon, 14., if picked { color::text() } else { color::muted() })).child(label.into())
 }
 
 #[allow(dead_code)]
@@ -1071,6 +1120,19 @@ pub fn material(depth: Depth) -> Vec<gpui::BoxShadow> {
     };
     shadows.extend(lit_edge());
     shadows
+}
+
+/// Of what's black in every look and stands over the windows: the open Island, AirPods' card.
+#[allow(dead_code)]
+pub fn black_card_shadow() -> Vec<gpui::BoxShadow> {
+    shadow_of(0x00000030, 4., 0x00000052, 11., 30.)
+}
+
+/// The Dock's: the desktop is under it, so it has a shadow only in a design with hard ones.
+#[allow(dead_code)]
+pub fn dock_edge() -> Vec<gpui::BoxShadow> {
+    let hard = (edge().1 == Shadow::Hard).then(hard_shadow);
+    hard.into_iter().chain(lit_edge()).collect()
 }
 
 #[allow(dead_code)]
@@ -2106,7 +2168,7 @@ pub fn heading(title: &str, line: &str) -> Div {
         .flex()
         .flex_col()
         .gap(px(4.))
-        .child(div().type_size(text::TITLE).font_weight(FontWeight::BOLD).child(title.to_string()))
+        .child(div().type_size(text::TITLE).font_weight(FontWeight::SEMIBOLD).child(title.to_string()))
         .child(div().text_size(px(text::BODY)).text_color(rgb(color::muted())).child(line.to_string()))
 }
 
@@ -2184,6 +2246,29 @@ pub fn placed(name: &'static str) -> impl IntoElement {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Text is in one of `text`'s sizes: a number is only for what isn't words (an emoji, a key's
+    /// letter, a sample of a font), listed here.
+    #[test]
+    fn text_has_the_sizes_there_are() {
+        const NOT_WORDS: [(&str, usize); 6] = [("emoji.rs", 1), ("keys.rs", 1), ("accents.rs", 2), ("welcome.rs", 1), ("studio.rs", 1), ("explore.rs", 1)];
+        fn files(at: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for e in std::fs::read_dir(at).into_iter().flatten().flatten() {
+                let p = e.path();
+                if p.is_dir() { files(&p, out) } else if p.extension().is_some_and(|x| x == "rs") { out.push(p) }
+            }
+        }
+        let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut all = Vec::new();
+        files(&here.join("src"), &mut all);
+        let number = ["text_size(px(", ""].concat();
+        for f in all {
+            let n = std::fs::read_to_string(&f).unwrap().split(&number).skip(1).filter(|rest| rest.starts_with(|c: char| c.is_ascii_digit()) && !rest[..rest.find(')').unwrap_or(0)].contains('*')).count();
+            let name = f.file_name().unwrap().to_string_lossy().into_owned();
+            let most = NOT_WORDS.iter().find(|(f, _)| *f == name).map_or(0, |(_, n)| *n);
+            assert!(n <= most, "{}: {n} sizes of its own: use look::text's", f.display());
+        }
+    }
 
     #[test]
     fn as_other_linux_only_when_asked() {
@@ -2299,7 +2384,7 @@ mod tests {
 
     #[test]
     fn frosted_text_reads_over_anything() {
-        for (dark, panel, ground, text, muted, side_muted) in [(false, 0xffffff, 0xfafafa, 0x18181b, 0x71717a, 0x52525b), (true, 0x191d26, 0x13161d, 0xf2f3f6, 0x9aa2b2, 0xb4bac7)] {
+        for (dark, panel, ground, text, muted, side_muted) in [(false, 0xffffff, 0xfafafa, 0x18181b, 0x66666f, 0x52525b), (true, 0x191d26, 0x13161d, 0xf2f3f6, 0x9aa2b2, 0xb4bac7)] {
             for glass in Tint::all() {
                 // Blurred backgrounds are rarely pure black or white: 4.5:1 over greys, 3:1 over black or white.
                 for behind in [0., 64., 128., 192., 255.] {

@@ -72,7 +72,7 @@ pub enum Request {
     },
 }
 
-pub const ADMIN_COMMANDS: &[&str] = &["install", "remove", "apply", "layers", "upgrade", "undo", "rollback", "gc", "self-update", "os-update", "system-init", "system-use", "update", "config", "new", "start-once", "package", "recipe", "deploy-server"];
+pub const ADMIN_COMMANDS: &[&str] = &["install", "remove", "apply", "layers", "upgrade", "undo", "rollback", "gc", "self-update", "os-update", "system-init", "system-use", "update", "config", "new", "start-once", "package", "recipe", "deploy-server", "agents"];
 
 pub fn serve(root: &Path) -> Result<()> {
     let store = Store::open_direct(root, false)?;
@@ -444,6 +444,7 @@ pub fn asks_password(args: &[String]) -> Option<String> {
             "A copy of {} is being made on the system, for everyone on this computer.",
             args.get(2).map(|a| crate::community::folder_name(a).unwrap_or_else(|| a.clone())).unwrap_or_default()
         )),
+        "agents" => Some(if args.last().is_some_and(|a| a == "off") { "Agents are asked for a password again before they change this computer." } else { "Agents will be able to change everything on this computer without a password." }.into()),
         "remove" => Some(format!("{} {} being removed from the system, for everyone on this computer.", list(&named), if named.len() == 1 { "is" } else { "are" })),
         // (Each step of one: a server that asks for a password can't be deployed to without root.)
         "deploy-server" => Some("This server's settings are changing, for everyone on it (nami deploy).".into()),
@@ -460,6 +461,12 @@ pub fn asks_password(args: &[String]) -> Option<String> {
         "update" if !args[1..].iter().all(|a| a == "--refresh" || a == "--json") => Some("Where this computer gets its apps is changing, for everyone on it.".into()),
         _ => None,
     }
+}
+
+/// What asks for the password whatever the rules for agents skip: a person's password, where the
+/// catalog comes from and its keys, and those rules themselves.
+fn always_asks(args: &[String]) -> bool {
+    args.iter().any(|a| a == "--password-stdin") || matches!(args.first().map(String::as_str), Some("update" | "agents"))
 }
 
 /// For someone who isn't an admin: polkit asks for an admin's name and
@@ -644,6 +651,9 @@ fn run_for_admin(conn: &UnixStream, writer: &Arc<Mutex<UnixStream>>, args: Vec<S
         if args.first().is_some_and(|a| a == "new") {
             new_args_ok(&args)?;
         }
+        if args.first().is_some_and(|a| a == "agents") {
+            ensure!(args.len() == 3 && args[1] == crate::agents::SKIP && matches!(args[2].as_str(), "on" | "off"), "nami agents changes {} this way, nothing else", crate::agents::SKIP);
+        }
         if args.first().is_some_and(|a| a == "deploy-server") {
             crate::deploy::server::args_ok(&args)?;
         }
@@ -655,6 +665,10 @@ fn run_for_admin(conn: &UnixStream, writer: &Arc<Mutex<UnixStream>>, args: Vec<S
         let ask = if admin { asks_password(&args).map(|a| (a, true)) } else { Some(unlocked(&args)) };
         if let Some((about, interactive)) = ask {
             let (pid, uid) = peer(conn)?;
+            if admin && !always_asks(&args) && crate::agents::skips_password(&agent_env(pid)) {
+                eprintln!("nami daemon: no password asked: {} is on", crate::agents::SKIP);
+                return Ok((name, args));
+            }
             let interactive = interactive && !noninteractive_peer(pid);
             allowed(conn, asker(pid, uid), uid, &about, admin, interactive)?;
         }
@@ -920,6 +934,15 @@ mod tests {
         ] {
             assert_eq!(asks_password(&args(cmd)).as_deref(), Some("Where this computer gets its apps is changing, for everyone on it."), "{cmd}");
         }
+    }
+
+    #[test]
+    fn some_changes_ask_for_the_password_whatever_agents_may_skip() {
+        use super::{always_asks, asks_password};
+        for cmd in ["update --trust test-1:key", "update --from https://example.org", "agents dangerously-skip-permissions on", "agents dangerously-skip-permissions off", "apply --password-stdin"] {
+            assert!(always_asks(&args(cmd)) && asks_password(&args(cmd)).is_some(), "{cmd}");
+        }
+        assert!(!always_asks(&args("install gimp")) && !always_asks(&args("undo 3")));
     }
 
     // Any file but the computer's own, for `layers` too, takes the password:

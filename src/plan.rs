@@ -206,6 +206,9 @@ pub fn source_of(entry: &str) -> String {
 /// The heading over what a change sets up, in a plan and as it's applied.
 pub const SETS_UP: &str = "What it sets up";
 
+/// And over the packages of the desktop's roles.
+pub const DESKTOP: &str = "Desktop";
+
 /// What a package does besides installing its program: its package file's setup, from its
 /// folder here, from its community repo as fetched in this run, or nami's own.
 pub fn package_effects(entry: &str, base: &Path, system: bool) -> Vec<Effect> {

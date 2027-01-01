@@ -24,15 +24,15 @@ from nixpkgs import {
 }
 
 package niri {
-	version 26.04-nami.4
+	version 26.04-nami.5
 	source {
 		x86_64-linux {
-			url "https://namios.dev/releases/0.51.0/niri-26.04-nami.3-x86_64-linux.tar.gz"
-			sha256 "16dae109c3b4e16fcc0d8945927eb298ed0140a43b62d84dc5164a09c22db9f3"
+			url "https://namios.dev/releases/0.53.0/niri-26.04-nami.4-x86_64-linux.tar.gz"
+			sha256 "62a8665d4cf5195532998c8a054589143ff8de5a74f6fa9c4160804d74235149"
 		}
 		aarch64-linux {
-			url "https://namios.dev/releases/0.51.0/niri-26.04-nami.3-aarch64-linux.tar.gz"
-			sha256 "76f38fe0b6730c83ee1eaf27d565755b569db4209d2f118f6324cab688098171"
+			url "https://namios.dev/releases/0.53.0/niri-26.04-nami.4-aarch64-linux.tar.gz"
+			sha256 "137fd0dba58a785b68f2e00581a1134418d1826458661819d45f0d0f419d1974"
 		}
 	}
 	// It opens these as it starts (not named in the program, so they'd be dropped).

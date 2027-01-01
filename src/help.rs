@@ -22,7 +22,7 @@ pub const GROUPS: &[(&str, &[&str])] = &[
     ("Ship your apps", &["bundle", "image", "build", "package", "push"]),
     ("Apps from other distributions", &["start", "libraries", "add-to-launcher", "package-info", "file-apps"]),
     ("namiOS", &["desktop"]),
-    ("Agents", &["skill", "propose", "proposals"]),
+    ("Agents", &["skill", "agents", "propose", "proposals"]),
     ("nami itself", &["status", "state", "doctor", "report", "self-update", "storage", "gc", "migrate", "completions", "self-uninstall"]),
 ];
 

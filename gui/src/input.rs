@@ -808,13 +808,13 @@ impl Render for TextInput {
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .w_full()
-            .when(self.plain, |d| d.h(px(44.)).px(px(6.)).text_size(px(19.)).line_height(px(26.)))
+            .when(self.plain, |d| d.h(px(44.)).px(px(6.)).text_size(px(text::HEADLINE)).line_height(px(26.)))
             .when(self.bare, |d| d.h(px(40.)).text_size(px(text::SECTION)).line_height(px(20.)))
             .when(self.pill, |d| d.h(px(30.)).text_size(px(text::SECTION)).line_height(px(20.)))
             .when(self.small, |d| d.h(px(26.)).text_size(px(text::BODY)).line_height(px(20.)))
             .when(self.tiny, |d| d.h(px(18.)).text_size(px(text::META)).line_height(px(15.)))
             .when(boxed && !inset, |d| d.h(px(crate::look::shape::BUTTON)).px(px(10.)).text_size(px(text::BODY)).line_height(px(20.)).rounded(crate::look::round(crate::look::shape::CONTROL)).border_1())
-            .when(boxed && inset, |d| d.h(px(crate::look::shape::PUSH + 2.)).px(px(9.)).text_size(px(text::BODY)).line_height(px(20.)).rounded(crate::look::round(crate::look::shape::ROW)).border_1())
+            .when(boxed && inset, |d| d.h(px(crate::look::shape::PUSH + 2.)).px(px(10.)).text_size(px(text::BODY)).line_height(px(20.)).rounded(crate::look::round(crate::look::shape::ROW)).border_1())
             .items_center()
             .border_color(match (self.focus_handle.is_focused(window), inset) {
                 (true, _) => rgb(crate::ui::color::accent()),

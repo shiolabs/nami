@@ -12,6 +12,7 @@ design "Cupertino" {
 	lists grouped
 	spacing roomy
 	motion springy
+	wallpaper "/etc/backgrounds/cupertino.jpg"
 	colors {
 		light {
 			panel "#ffffff"
@@ -22,7 +23,7 @@ design "Cupertino" {
 			muted "#636368"
 			fill "#0062d1"
 			on-text "#ffffff"
-			switch "#34c759"
+			switch "#28a745"
 		}
 		dark {
 			panel "#1c1c1e"
@@ -33,7 +34,7 @@ design "Cupertino" {
 			muted "#98989f"
 			fill "#1272ec"
 			on-text "#ffffff"
-			switch "#30d158"
+			switch "#28a745"
 		}
 	}
 }

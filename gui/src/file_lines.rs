@@ -186,7 +186,7 @@ pub fn toast(g: &Shell, in_row: bool, cx: &mut Context<Shell>) -> Option<Div> {
             .right(px(crate::look::shape::GUTTER))
             .max_w(px(520.))
             .px(px(14.))
-            .py(px(9.))
+            .py(px(10.))
             .rounded(crate::look::round(crate::look::shape::CONTROL))
             .border_1()
             .border_color(color::hairline())

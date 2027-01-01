@@ -12,6 +12,7 @@ design "Material" {
 	lists separate
 	spacing roomy
 	motion springy
+	wallpaper "/etc/backgrounds/material.svg"
 	colors {
 		light {
 			panel "#fffbff"

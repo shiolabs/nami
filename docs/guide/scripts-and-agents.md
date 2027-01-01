@@ -340,7 +340,7 @@ Codes are stable across versions:
 | `invalid_file` | A nami file has an error in it. `nami check` lists them by line. |
 | `needs_admin` | It changes the computer for everyone: an administrator's password is needed. |
 | `needs_input` | It would ask a question and nobody can answer. Pass the answer as a flag. |
-| `needs_person` | An agent may not make this change without a person ([agents.nami](agents.md#what-an-agent-may-change)). Nothing was changed. Propose it, or ask the person. |
+| `needs_person` | An agent may not make this change without a person ([agents.nami](agents.md#what-an-agent-may-change)). Nothing was changed. Ask the person, or propose it where [requests are on](agents.md#propose-a-system-change). |
 | `network` | No connection, or a download failed. Trying again later may work. |
 | `conflict` | Something else is changing it, it changed meanwhile, or it already exists. |
 | `denied` | Refused: a wrong password, or not allowed. |
@@ -360,8 +360,8 @@ Reasons are stable across versions:
 | `program_not_listed` | `failed` | `nami package publish`: from GitHub the package installs the program of its name, and from its folder it doesn't. `lines` are the ones to add. | None. Add the lines, or rename the folder. |
 | `test_failed` | `failed` | `nami package publish`: the package fails the test of nami's daily run. `step` is `read`, `build` or `checks`, `output` its last lines. | None. Fix the package, then publish again. |
 | `plan_changed` | `conflict` | The plan isn't the one with that hash any more. | `--plan-hash` with the new hash. Read the new plan first. |
-| `not_admin` | `needs_admin` | It changes system.nami, which only an administrator changes. | The `nami propose` that asks an administrator for it. |
-| `agent_not_allowed` | `needs_person` | The rules for agents don't allow this change without a person. | For system.nami, the `nami propose` that asks an administrator. Else `ask`: what to ask the person. Never run it alone. |
+| `not_admin` | `needs_admin` | It changes system.nami, which only an administrator changes. | With [requests on](agents.md#propose-a-system-change), the `nami propose` that asks an administrator for it. |
+| `agent_not_allowed` | `needs_person` | The rules for agents don't allow this change without a person. | For system.nami with requests on, the `nami propose` that asks an administrator. Else `ask`: what to ask the person. Never run it alone. |
 | `unknown_key` | `invalid_file` | A key nami doesn't know. | The edit that renames it to the closest key. |
 | `unfree_blocked` | `denied` | A package that isn't free software, where the file says `unfree false`. | The edit that takes it out, or the one that takes out `unfree false`. |
 | `invalid_file` | `invalid_file` | A nami file has problems. | The first problem's fix. |

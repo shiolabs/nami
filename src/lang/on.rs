@@ -280,7 +280,7 @@ fn add(kind: &str, path: &[&str], into: &mut Vec<Row>, from: &[Row]) -> Result<(
             // (A person's one key, `ssh-key "..."`, is a set of one.)
             let all = |r: &Row| match r.values.as_slice() {
                 [Node::Rows(of)] => of.clone(),
-                [v] => vec![Row { name: v.clone(), values: Vec::new(), line: r.line, end: r.end, name_to: 0, value_from: 0 }],
+                [v] => vec![Row { name: v.clone(), values: Vec::new(), line: r.line, end: r.end, name_to: 0, value_from: 0, of_desktop: None }],
                 _ => Vec::new(),
             };
             if is(had) == is(r) {
@@ -314,7 +314,7 @@ fn join(path: &[&str], into: &mut Vec<Row>, m: &Row) -> Result<(), Clash> {
         into.push(m.clone());
         return Ok(());
     };
-    let at = |r: &Row, v: &Node| Row { name: Node::Word("version".into()), values: vec![v.clone()], line: r.line, end: r.end, name_to: 0, value_from: 0 };
+    let at = |r: &Row, v: &Node| Row { name: Node::Word("version".into()), values: vec![v.clone()], line: r.line, end: r.end, name_to: 0, value_from: 0, of_desktop: None };
     let inner: Vec<&str> = path.iter().copied().chain([name]).collect();
     let (h, w) = (had.values.first().cloned(), m.values.first().cloned());
     match (h, w) {

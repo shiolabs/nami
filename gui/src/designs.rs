@@ -48,6 +48,16 @@ pub struct Design {
 pub const DEFAULT: &str = "nami";
 const FONT: &str = "Geist";
 
+/// One of these, other than namiOS's own.
+#[allow(dead_code)]
+pub fn is_built_in(id: &str) -> bool {
+    BUILT_IN.iter().any(|d| d.0 == id && id != DEFAULT)
+}
+
+/// The ones Settings shows first; the others are under More Designs.
+#[allow(dead_code)]
+pub const FIRST: [&str; 5] = [DEFAULT, "cupertino", "material", "minimal", "poster"];
+
 /// Its fonts are in fonts/ (`FONTS`).
 fn built_in() -> Vec<Design> {
     BUILT_IN.iter().filter_map(|(id, text)| from_text(id, text)).collect()
@@ -316,6 +326,24 @@ impl Design {
 mod tests {
     use super::*;
 
+    /// A design's wallpaper is one namios-wallpapers installs, a drawing's own for Light too.
+    #[test]
+    fn the_wallpapers_designs_name_are_there() {
+        let package = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../namios/packages/namios-wallpapers/package.nami")).unwrap();
+        for d in built_in() {
+            let Some(w) = d.wallpaper else { continue };
+            let name = w.strip_prefix("/etc/backgrounds/").unwrap_or_else(|| panic!("{}: {w}", d.id));
+            let stem = name.rsplit_once('.').unwrap().0;
+            if name.ends_with(".svg") {
+                let drawings = package.lines().find(|l| l.trim().starts_with("for f in ")).unwrap();
+                assert!(drawings.split([' ', ';']).any(|f| f == stem), "{}: {name}", d.id);
+            } else {
+                assert!(package.contains(&format!("/{name}")) && package.contains(&format!("/{stem}-light.")), "{}: {name}", d.id);
+            }
+        }
+        assert!(FIRST.iter().all(|id| BUILT_IN.iter().any(|d| d.0 == *id)));
+    }
+
     #[test]
     fn a_circle_stays_one_in_each_design() {
         for d in built_in() {
@@ -325,7 +353,21 @@ mod tests {
         assert_eq!((of("nami"), of("terminal")), (18., 0.));
     }
 
+    /// (The look is one for the whole program, and the other tests have it: these have one of their own.)
+    fn alone(test: &str) {
+        let out = std::process::Command::new(std::env::current_exe().unwrap()).args([test, "--ignored", "--nocapture"]).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success() && said.contains("1 passed"), "{said}");
+    }
+
     #[test]
+    fn a_look_is_put_back_and_seen() {
+        alone("another_design_is_put_back");
+        alone("every_control_can_be_seen_in_every_design");
+    }
+
+    #[test]
+    #[ignore = "a_look_is_put_back_and_seen runs it"]
     fn another_design_is_put_back() {
         let had = (crate::look::kit(), crate::look::color::accent_fill());
         {
@@ -368,6 +410,65 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Words 4.5:1 (WCAG 2.2, 1.4.3), and what tells a control and its state apart 3:1 (1.4.11), with the
+    /// colors as the controls take them, over the ground they're drawn on.
+    #[test]
+    #[ignore = "a_look_is_put_back_and_seen runs it"]
+    fn every_control_can_be_seen_in_every_design() {
+        use crate::look::color as c;
+        use std::sync::atomic::Ordering::Relaxed;
+        type Three = [f64; 3];
+        let solid = |c: u32| [c >> 16, c >> 8 & 0xff, c & 0xff].map(|v| f64::from(v) / 255.);
+        // (Laid on the ground, where it's see-through.)
+        let laid = |c: gpui::Rgba, on: Three| { let a = f64::from(c.a); [(c.r, on[0]), (c.g, on[1]), (c.b, on[2])].map(|(v, on)| f64::from(v) * a + on * (1. - a)) };
+        let light = |c: Three| c.iter().zip([0.2126, 0.7152, 0.0722]).map(|(v, w)| w * if *v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }).sum::<f64>() + 0.05;
+        let apart = |a: Three, b: Three| (light(a) / light(b)).max(light(b) / light(a));
+        let mut short = Vec::new();
+        let _kept = as_if(&built_in()[0]);
+        // Each design, and namiOS's own with each theme and each accent.
+        let own = |name: String, theme: Option<&str>, accent: Option<&str>| (name, built_in()[0].clone(), theme.map(String::from), accent.map(String::from));
+        let looks = built_in().into_iter().map(|d| (d.name.clone(), d, None, None))
+            .chain(crate::themes::built_in_ids().map(|t| own(format!("theme {t}"), Some(t), None)))
+            // (On a Mac the default accent is the one picked in macOS, whose contrast is macOS's.)
+            .chain(crate::themes::ACCENTS.iter().filter(|a| !crate::look::MAC || a.0 != "slate").map(|a| own(format!("accent {}", a.0), None, Some(a.0))));
+        for (name, d, theme, accent) in looks {
+            let _as = as_if(&d);
+            if theme.is_some() || accent.is_some() {
+                crate::themes::apply(theme.as_deref(), accent.as_deref(), None);
+            }
+            for dark in [false, true] {
+                c::DARK.store(dark, Relaxed);
+                let (panel, ground) = (solid(c::panel()), solid(c::grouped()));
+                let knob = [1.; 3];
+                let mut all = vec![
+                    ("a button's word", 4.5, solid(c::text()), laid(c::push(), panel)),
+                    ("the default button's word", 4.5, solid(c::on_default()), solid(c::default_fill())),
+                    ("a picked line's word", 4.5, solid(c::text()), laid(c::row_picked(), panel)),
+                    ("a picked line's detail", 4.5, solid(c::muted()), laid(c::row_picked(), panel)),
+                    ("the sidebar's picked word", 4.5, solid(c::text()), laid(c::side_picked(true), ground)),
+                    ("a segment's word", 4.5, solid(c::text()), solid(c::segment_on())),
+                    ("a menu's lit word", 4.5, solid(c::on_accent()), solid(c::accent_fill())),
+                    ("a hint under a group", 4.5, solid(c::grouped_muted()), ground),
+                    ("a link", 4.5, solid(c::accent()), panel),
+                    ("an error", 4.5, solid(c::bad()), panel),
+                    ("a switch that's on", 3., solid(c::switch_on()), panel),
+                    ("a ticked box", 3., solid(c::accent_fill()), panel),
+                    ("a tick", 3., solid(c::on_accent()), solid(c::accent_fill())),
+                    ("the focus ring", 3., laid(c::ring(), panel), panel),
+                ];
+                if matches!(d.kit.switches, Switches::Compact | Switches::Wide) {
+                    all.push(("a switch's knob", 3., knob, solid(c::switch_on())));
+                }
+                // (Where it stands: its filled part, or the knob at its end.)
+                let track = laid(c::level_track(), panel);
+                let filled = solid(c::accent_fill());
+                all.push(("a slider's place", 3., if d.kit.sliders == Sliders::Knob && apart(knob, track) > apart(filled, track) { knob } else { filled }, track));
+                short.extend(all.into_iter().filter(|(_, least, a, b)| apart(*a, *b) < *least).map(|(what, least, a, b)| format!("{name} {}: {what} {:.2} of {least}", if dark { "dark" } else { "light" }, apart(a, b))));
+            }
+        }
+        assert!(short.is_empty(), "{}", short.join("\n"));
     }
 
     /// (With the text system namiOS has: a Mac's is its own.)

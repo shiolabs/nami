@@ -91,6 +91,7 @@ agents {
 | `sources` | Permitted package sources. | `nixpkgs`, `flathub`, `cask`, `formula`, `appstore` |
 | `max-download` | The maximum download from binary caches per change, measured unpacked. `none` removes the limit. | `4 GB` |
 | `try-first` | Requires a passing [try](scripts-and-agents.md#try-a-plan) of the same plan before an agent's apply. | `false` |
+| `dangerously-skip-permissions` | Permits [every change](#skip-permissions). | `false` |
 
 Values of `allow`:
 
@@ -106,6 +107,7 @@ Values of `allow`:
 | `setuid` | Adding a program that runs as root for any user who starts it. |
 | `login` | Changing login (PAM) rules. |
 | `access` | Allowing a namiOS desktop component its access, with `nami desktop allow <component>`. |
+| `propose` | Submitting requests to change `system.nami`, with [`nami propose`](#propose-a-system-change). |
 
 Values of `sources`: `nixpkgs`, `flathub`, `cask`, `formula`, `appstore`, `aur`, `github` (releases, and packages in a GitHub repository, including community packages), `gitlab`, `forgejo`, `conda`, `folder` (a local package folder), `bundle`, and each registry (`pypi`, `npm`, `crates`, `swift` and the others).
 
@@ -188,9 +190,35 @@ nami why ripgrep --json      # {"what", "found": [{"kind", "file", "line", "text
 
 It searches your `user.nami` and `system.nami`. `--user` or `--system` limits it to one.
 
+## Skip permissions
+
+`dangerously-skip-permissions true` permits an agent every action, from every source, with no download limit and no required try:
+
+```sh
+nami agents dangerously-skip-permissions on
+```
+
+The command writes the setting to `/etc/nami/agents.nami` and requires an administrator's password.
+The setting applies to every account on the computer:
+
+- An agent may change `system.nami`.
+- For an administrator's agent, nami does not ask for the password. Changing a person's password, the package catalog or its keys, and this setting still require it.
+
+**Risk.** nami identifies an agent by the environment variables of its process. Any program that runs as an administrator can set them, change `system.nami` and run code as root. Use the setting only on a computer where that is acceptable, such as a virtual machine.
+
+In `~/.config/nami/agents.nami`, the setting applies to your `user.nami` only. `nami agents dangerously-skip-permissions off` removes it from the computer's rules.
+
 ## Propose a system change
 
-Apps for all users, services, drivers, the firewall and accounts are defined in `system.nami`. `nami propose` submits a change to it, with a reason:
+Apps for all users, services, drivers, the firewall and accounts are defined in `system.nami`. `nami propose` submits a change to it for an administrator's approval. Requests are off by default. To turn them on for your account:
+
+```sh
+nami agents requests on
+```
+
+This adds `propose` to `allow` in `~/.config/nami/agents.nami`. While requests are off, `nami propose` is refused. An agent cannot change the setting.
+
+`nami propose` takes the change and a reason:
 
 ```sh
 nami propose '[

@@ -258,7 +258,7 @@ fn main() {
                 eprintln!("{}", style::err().line(l));
             }
         } else {
-            let (text, hint) = errors::plain(&text, errors::classify(&e).1);
+            let (text, hint) = errors::plain(&text, errors::hint_now(errors::classify(&e).1, agents::asking()));
             eprintln!("{}", style::err().line(&format!("error: {text}")));
             if let Some(h) = hint.filter(|_| !json) {
                 eprintln!("{}", style::err().line(&format!("hint: {h}")));
@@ -541,6 +541,7 @@ fn run(cli: Parsed) -> Result<()> {
         Command::Config { command, file, system, .. } => return config_command(&root, command, file.or_else(|| system.then(cmd::files::system_config))),
         Command::Propose { edit, reason, by, wait, timeout, json, quiet } => return propose_command(&root, &edit, &reason, by.as_deref(), Waiting { wait, timeout, json, quiet }),
         Command::Proposals { command } => return proposals_command(&root, command),
+        Command::Agents { command } => return cmd::propose::agents_command(&root, command),
         Command::Check { file, base, for_kind, for_host, json } => return cmd::apply::check(&root, file, base, cmd::plan_for::computer(for_kind.as_deref(), for_host)?, json),
         // For another computer: nothing here is looked at but the file and nami.lock.
         Command::Apply { file, plan: true, for_kind, for_host, system, .. } if for_kind.is_some() || for_host.is_some() => {
@@ -701,7 +702,7 @@ fn run(cli: Parsed) -> Result<()> {
         Command::SystemInit { from } => cmd::setup::system_init(&store, &profiles, from)?,
         Command::Doctor { json, .. } => cmd::misc::doctor(&store, &profiles, json)?,
         Command::Gc { old, keep, older_than, now, .. } => cmd::generations::gc(&store, &profiles, old, keep, older_than, now)?,
-        Command::AttachBundleRuntime { .. } | Command::Completions { .. } | Command::Backup { .. } | Command::Sync { .. } | Command::Desktop(_) | Command::Skill { .. } | Command::Mcp | Command::Proposals { .. } | Command::Propose { .. } | Command::Daemon | Command::OsGoLive | Command::StoreLock { .. } | Command::Secret { .. } | Command::Config { .. } | Command::Check { .. } | Command::Options { .. } | Command::Show { .. } | Command::Import { .. } | Command::Libraries { .. } | Command::Start { .. } | Command::AddToLauncher { .. } | Command::PackageInfo { .. } | Command::OpenPackage { .. } | Command::FileApps { .. } | Command::Search { .. } | Command::Info { .. } | Command::Versions { .. } | Command::Project { .. } | Command::Hook { .. } | Command::Try { .. } | Command::HookEnv { .. } | Command::Allow { .. } | Command::Up { .. } | Command::Down { .. } | Command::Logs { .. } | Command::Storage { .. } | Command::Keep { .. } | Command::Why { .. } | Command::State { .. } | Command::Adopt { .. } | Command::Deploy { .. } | Command::DeployServer { .. } => unreachable!(),
+        Command::AttachBundleRuntime { .. } | Command::Completions { .. } | Command::Backup { .. } | Command::Sync { .. } | Command::Desktop(_) | Command::Skill { .. } | Command::Mcp | Command::Proposals { .. } | Command::Propose { .. } | Command::Agents { .. } | Command::Daemon | Command::OsGoLive | Command::StoreLock { .. } | Command::Secret { .. } | Command::Config { .. } | Command::Check { .. } | Command::Options { .. } | Command::Show { .. } | Command::Import { .. } | Command::Libraries { .. } | Command::Start { .. } | Command::AddToLauncher { .. } | Command::PackageInfo { .. } | Command::OpenPackage { .. } | Command::FileApps { .. } | Command::Search { .. } | Command::Info { .. } | Command::Versions { .. } | Command::Project { .. } | Command::Hook { .. } | Command::Try { .. } | Command::HookEnv { .. } | Command::Allow { .. } | Command::Up { .. } | Command::Down { .. } | Command::Logs { .. } | Command::Storage { .. } | Command::Keep { .. } | Command::Why { .. } | Command::State { .. } | Command::Adopt { .. } | Command::Deploy { .. } | Command::DeployServer { .. } => unreachable!(),
     }
     Ok(())
 }

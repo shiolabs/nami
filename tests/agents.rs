@@ -53,6 +53,13 @@ impl Scratch {
     fn run(&self, args: &[&str]) -> Output {
         self.nami().args(args).output().unwrap()
     }
+
+    /// Requests turned on, as the person does (they're off at first).
+    fn asking(self) -> Scratch {
+        let out = self.run(&["agents", "requests", "on"]);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        self
+    }
 }
 
 impl Drop for Scratch {
@@ -106,7 +113,7 @@ fn the_skill_goes_where_claude_code_reads_it_once_and_nami_mcp_points_to_it() {
 
 #[test]
 fn an_agent_reads_changes_its_own_file_and_proposes_the_computers() {
-    let s = Scratch::new("agent");
+    let s = Scratch::new("agent").asking();
     // Reading the person's own file, and the computer's.
     let got = s.run(&["config", "--user", "get", "packages", "--json"]);
     assert_eq!(json_of(&got), json!(["ripgrep"]));
@@ -158,7 +165,7 @@ fn an_agent_reads_changes_its_own_file_and_proposes_the_computers() {
 
 #[test]
 fn propose_waits_for_the_decision() {
-    let s = Scratch::new("wait");
+    let s = Scratch::new("wait").asking();
     let mut waiting = s.nami().args(["propose", r#"{"add": {"path": ["packages"], "value": "vlc"}}"#, "--reason", "A video player.", "--by", "Claude", "--wait", "--timeout", "60"]).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
     // Its proposal, once it's there (on a busy computer that takes a while: as long as it waits
     // itself); then Don't Allow.
@@ -186,7 +193,7 @@ fn propose_waits_for_the_decision() {
 
 #[test]
 fn a_stale_proposal_is_refused_with_a_clear_message() {
-    let s = Scratch::new("stale");
+    let s = Scratch::new("stale").asking();
     let out = s.nami().args(["propose", r#"{"add": {"path": ["packages"], "value": "vlc"}}"#, "--reason", "A video player.", "--by", "Claude", "--json", "--quiet"]).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let r: Value = serde_json::from_slice(&out.stdout).unwrap();
@@ -209,4 +216,42 @@ fn a_stale_proposal_is_refused_with_a_clear_message() {
     let out = s.nami().args(["propose", r#"{"add": {"path": ["packages"], "value": "firefox"}}"#, "--reason", "Again.", "--quiet"]).output().unwrap();
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("already"));
+}
+
+#[test]
+fn requests_are_off_until_the_person_turns_them_on() {
+    let s = Scratch::new("requests-off");
+    let ask = ["propose", r#"{"add": {"path": ["packages"], "value": "vlc"}}"#, "--reason", "A video player.", "--by", "Claude", "--json", "--quiet"];
+    let refused = |out: Output| {
+        assert_eq!(out.status.code(), Some(77), "{}", String::from_utf8_lossy(&out.stderr));
+        let e = json_of(&out);
+        assert_eq!(e["error"]["code"], "needs_person", "{e}");
+        assert!(e["error"]["hint"].as_str().unwrap().contains("nami agents requests on"), "{e}");
+    };
+    refused(s.run(&ask));
+    assert!(proposals_in(&s.spool()).is_empty());
+    // An error doesn't send an agent to a request that would be refused.
+    let out = s.run(&["install", "--user", "--json", "docker"]);
+    assert_eq!(out.status.code(), Some(77));
+    assert!(!String::from_utf8_lossy(&out.stdout).contains("nami propose"), "{}", String::from_utf8_lossy(&out.stdout));
+    // An agent can't turn on either.
+    for what in ["requests", "dangerously-skip-permissions"] {
+        let out = s.nami().args(["agents", what, "on"]).env("NAMI_AGENT", "test").output().unwrap();
+        assert_eq!(out.status.code(), Some(77), "{what}");
+    }
+    let rules = s.0.join("home/.config/nami/agents.nami");
+    assert!(!rules.exists());
+
+    // On: asked for, and listed. The other defaults stay.
+    let s = s.asking();
+    let now = json_of(&s.run(&["agents", "show", "--json"]));
+    assert_eq!((&now["requests"], &now["dangerously-skip-permissions"]), (&json!(true), &json!(false)));
+    assert_eq!(now["allow"], json!(["install", "remove", "settings", "files", "propose"]));
+    assert!(s.run(&ask).status.success());
+    assert_eq!(json_of(&s.run(&["proposals", "list", "--json"])).as_array().unwrap().len(), 1);
+
+    // Off again: refused, and what was asked isn't shown as waiting.
+    assert!(s.run(&["agents", "requests", "off"]).status.success());
+    refused(s.run(&ask));
+    assert_eq!(json_of(&s.run(&["proposals", "list", "--json"])), json!([]));
 }

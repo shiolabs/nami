@@ -35,6 +35,67 @@
     "long_about": "Bring in programs installed outside nami\n\nWhat apt was asked for by hand, pip --user's, pipx's and uv's tools, npm -g's, cargo install's, and Homebrew's on a Mac: each is installed with nami from the matching source and listed in your user.nami, as `nami install` does (with sudo: in the system's system.nami). The copy from outside stays until you remove it; the command for that is printed",
     "subcommands": {}
   },
+  "agents": {
+    "about": "Show or change what agents may do",
+    "after_help": null,
+    "aliases": [],
+    "args": [
+      "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
+      "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
+    ],
+    "hidden": false,
+    "long_about": "Show or change what agents may do\n\nPrints the rules for agents (agents.nami). `requests` lets agents ask to change system.nami; `dangerously-skip-permissions` lets them change it without asking. Both are off by default, and only a person can turn them on.",
+    "subcommands": {
+      "dangerously-skip-permissions": {
+        "about": "Every change without asking, and without an administrator's password: on or off, in /etc/nami/agents.nami",
+        "after_help": null,
+        "aliases": [],
+        "args": [
+          "Arg { id: \"state\", action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(1), val_names: [\"STATE\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
+        ],
+        "hidden": false,
+        "long_about": "Every change without asking, and without an administrator's password: on or off, in /etc/nami/agents.nami\n\nAny program that runs as an administrator can then become root. nami asks for an administrator's password to turn it on or off.",
+        "subcommands": {}
+      },
+      "help": {
+        "about": "Print this message or the help of the given subcommand(s)",
+        "after_help": null,
+        "aliases": [],
+        "args": [],
+        "hidden": false,
+        "long_about": null,
+        "subcommands": {}
+      },
+      "requests": {
+        "about": "Requests to change system.nami (`nami propose`): on or off, in your agents.nami",
+        "after_help": null,
+        "aliases": [],
+        "args": [
+          "Arg { id: \"state\", action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(1), val_names: [\"STATE\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
+        ],
+        "hidden": false,
+        "long_about": null,
+        "subcommands": {}
+      },
+      "show": {
+        "about": "Print the rules that hold for you (the default)",
+        "after_help": null,
+        "aliases": [],
+        "args": [
+          "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"json\"), disp_ord: Some(0), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
+        ],
+        "hidden": false,
+        "long_about": null,
+        "subcommands": {}
+      }
+    }
+  },
   "allow": {
     "about": "Let the cd hook load this project",
     "after_help": "Examples:\n  # Let the cd hook load the project here\n  $ nami allow\n\n  # Take the permission back\n  $ nami allow --remove",
@@ -971,13 +1032,14 @@
         "aliases": [],
         "args": [
           "Arg { id: \"view\", help: Some(StyledStr(\"The file; - or none: stdin\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(0), val_names: [\"VIEW\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"app\", help: Some(StyledStr(\"Who it's from (default: Terminal)\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"app\"), disp_ord: Some(0), val_names: [\"APP\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"live\", help: Some(StyledStr(\"Keep it open and read new values for its state from stdin\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), requires: [(IsPresent, \"view\")], long: Some(\"live\"), disp_ord: Some(0), val_names: [\"LIVE\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"app\", help: Some(StyledStr(\"Who it's from (default: Terminal)\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), long: Some(\"app\"), disp_ord: Some(1), val_names: [\"APP\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
           "Arg { id: \"json\", help: Some(StyledStr(\"Print JSON (errors too: {\\\"error\\\": {\\\"code\\\", \\\"message\\\", \\\"hint\\\"}})\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(2), long: Some(\"json\"), disp_ord: Some(22), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help (see more with '--help')\")), long_help: Some(StyledStr(\"Print help (see a summary with '-h')\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
         "hidden": false,
-        "long_about": "Show a view and print the person's answer: a component's file, from a file or stdin\n\nIt ends when the person answers (answer.send in a click) or closes the view: then nothing is printed and the exit code is 1 (--json: {\"answer\": null}). The view has no access to files, programs or the network.",
+        "long_about": "Show a view and print the person's answer: a component's file, from a file or stdin\n\nIt ends when the person answers (answer.send in a click) or closes the view: then nothing is printed and the exit code is 1 (--json: {\"answer\": null}). The view has no access to files, programs or the network.\n\nWith --live the view stays and stdin gives it new values, a JSON object to a line: {\"percent\": 40}. The names are those in the view's state. Every answer is printed, a line each. The end of stdin closes the view (exit code 0).",
         "subcommands": {}
       },
       "status": {

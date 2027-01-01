@@ -12,6 +12,7 @@ design "Minimal" {
 	lists plain
 	spacing roomy
 	motion none
+	wallpaper "/etc/backgrounds/minimal.svg"
 	colors {
 		light {
 			panel "#ffffff"

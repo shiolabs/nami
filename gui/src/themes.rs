@@ -17,7 +17,7 @@ pub struct Theme {
 }
 
 const BUILT_IN: &[(&str, &str, Eight, Eight)] = &[
-    ("nami", "namiOS", [0xffffff, 0xfafafa, 0xf4f4f5, 0xe4e4e7, 0x18181b, 0x71717a, 0x18181b, 0xffffff], [0x191d26, 0x13161d, 0x212634, 0x2a3040, 0xf2f3f6, 0x9aa2b2, 0xf2f3f6, 0x13161d]),
+    ("nami", "namiOS", [0xffffff, 0xfafafa, 0xf4f4f5, 0xe4e4e7, 0x18181b, 0x66666f, 0x18181b, 0xffffff], [0x191d26, 0x13161d, 0x212634, 0x2a3040, 0xf2f3f6, 0x9aa2b2, 0xf2f3f6, 0x13161d]),
     ("graphite", "Graphite", [0xffffff, 0xf5f5f5, 0xeeeeee, 0xdddddd, 0x111111, 0x666666, 0x222222, 0xffffff], [0x1c1c1c, 0x111111, 0x2a2a2a, 0x3a3a3a, 0xeeeeee, 0x999999, 0xeeeeee, 0x111111]),
     ("nord", "Nord", [0xeceff4, 0xe5e9f0, 0xd8dee9, 0xd0d6e2, 0x2e3440, 0x4c566a, 0x5e81ac, 0xffffff], [0x3b4252, 0x2e3440, 0x434c5e, 0x4c566a, 0xeceff4, 0xd8dee9, 0x88c0d0, 0x2e3440]),
     ("solarized", "Solarized", [0xfdf6e3, 0xeee8d5, 0xe9e2cb, 0xd9d2bc, 0x073642, 0x657b83, 0x268bd2, 0xfdf6e3], [0x073642, 0x002b36, 0x0f4552, 0x1c5361, 0xeee8d5, 0x93a1a1, 0x2aa198, 0x002b36]),
@@ -79,6 +79,11 @@ pub fn from_text(id: &str, text: &str) -> Option<Theme> {
     Some(Theme { id: id.to_string(), name: top["name"].as_str().unwrap_or(id).to_string(), light: eight(&top["light"])?, dark: eight(&top["dark"])?, own: true })
 }
 
+#[cfg(test)]
+pub fn built_in_ids() -> impl Iterator<Item = &'static str> {
+    BUILT_IN.iter().map(|t| t.0)
+}
+
 pub fn all() -> Vec<Theme> {
     let mut themes: Vec<Theme> = BUILT_IN.iter().map(|(id, name, light, dark)| Theme { id: id.to_string(), name: name.to_string(), light: *light, dark: *dark, own: false }).collect();
     let mut own: Vec<Theme> = std::fs::read_dir(own_folder())
@@ -119,14 +124,15 @@ pub fn chosen(theme: Option<&str>, accent: Option<&str>, design: Option<&str>) -
 pub fn apply(theme: Option<&str>, accent: Option<&str>, design: Option<&str>) {
     color::HIGH_CONTRAST.store(theme == Some(HIGH_CONTRAST), std::sync::atomic::Ordering::Relaxed);
     if let Some(d) = DRAFT.read().ok().and_then(|d| *d) {
-        bring(None);
-        return colour(Some(d), false);
+        colour(Some(d), false);
+        return bring(Some(crate::designs::Colors { light: d.0, dark: d.1, switch: None }), false);
     }
     let accent = accent.filter(|a| *a != DEFAULT_ACCENT);
     let colours = chosen(theme, accent, design);
-    let brought = if theme.is_none() { crate::designs::of(design).colors } else { None };
-    colour(colours, theme.is_none_or(|t| t == "nami") && brought.is_none());
-    bring(brought.filter(|_| accent.is_none()));
+    let own = theme.is_none_or(|t| t == "nami");
+    let brought = if theme.is_none() { crate::designs::of(design).colors } else { colours.filter(|_| !own).map(|(light, dark)| crate::designs::Colors { light, dark, switch: None }) };
+    colour(colours, own && brought.is_none());
+    bring(brought, accent.is_some());
     // On a Mac, use the system accent colour unless a theme or accent was picked.
     if crate::look::MAC && theme.is_none() && accent.is_none() && brought.is_none() {
         let (light, dark) = mac_accent(mac_accent_setting().as_deref());
@@ -135,20 +141,38 @@ pub fn apply(theme: Option<&str>, accent: Option<&str>, design: Option<&str>) {
     }
 }
 
-/// Whether the accent is a design's, and its switches' color. (An accent that's picked is the
-/// switches' too.)
-fn bring(colors: Option<crate::designs::Colors>) {
-    color::BROUGHT.store(colors.is_some(), std::sync::atomic::Ordering::Relaxed);
-    let switch = colors.and_then(|c| c.switch);
-    color::set_slot(false, 12, switch.map(|s| s.0));
-    color::set_slot(true, 12, switch.map(|s| s.1));
+/// A design's colors, or a theme's: the accent is theirs, unless one's `picked`. What's read on them
+/// and what tells a control apart is a shade nearer to where it can be, if it isn't there.
+fn bring(colors: Option<crate::designs::Colors>, picked: bool) {
+    color::BROUGHT.store(colors.is_some() && !picked, std::sync::atomic::Ordering::Relaxed);
+    let switch = colors.and_then(|c| c.switch).filter(|_| !picked);
+    for (dark, of, switch, bad) in [(false, colors.map(|c| c.light), switch.map(|s| s.0), color::BAD.0), (true, colors.map(|c| c.dark), switch.map(|s| s.1), color::BAD.1)] {
+        let Some([panel, ground, _, _, text, muted, fill, on_text]) = of else {
+            color::set_slot(dark, 12, None);
+            color::set_slot(dark, 13, None);
+            continue;
+        };
+        let quiet = color::readable(muted, text, &[panel, ground, color::picked_on(panel, text, dark)]);
+        color::set_slot(dark, 1, Some(quiet));
+        color::set_slot(dark, 2, Some(quiet));
+        color::set_slot(dark, 13, Some(color::readable(bad, text, &[panel, ground])));
+        if picked {
+            color::set_slot(dark, 12, None);
+            continue;
+        }
+        let fill = color::under(fill, on_text, 4.5);
+        color::set_slot(dark, 9, Some(fill));
+        color::set_slot(dark, 11, Some(color::readable(fill, text, &[panel])));
+        // (Its knob is white.)
+        color::set_slot(dark, 12, Some(color::under(switch.unwrap_or(fill), 0xffffff, 3.)));
+    }
 }
 
 /// Only the design's own colors, or namiOS's.
 #[allow(dead_code)]
 pub fn only(design: &crate::designs::Design) {
     colour(design.colors.map(|c| (c.light, c.dark)), design.colors.is_none());
-    bring(design.colors);
+    bring(design.colors, false);
 }
 
 static DRAFT: std::sync::RwLock<Option<(Eight, Eight)>> = std::sync::RwLock::new(None);

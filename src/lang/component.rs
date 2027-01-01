@@ -416,7 +416,7 @@ fn checked(mut o: Opened, package: Option<&dyn Fn(&str) -> Option<String>>, show
     if places("screen") && screen.is_empty() {
         c.say(hinted(o.line, "places has screen, so the component needs a screen block", "screen { at top-right and text \"{name}\", one to a line }"));
     }
-    for (is, what) in [(out.program.dock_at.notifications, "notifications"), (out.program.dock_at.search, "search"), (out.program.dock_at.switcher, "switcher"), (out.program.dock_at.all_apps, "all-apps"), (out.program.dock_at.calendar, "calendar"), (out.program.dock_at.level, "level"), (out.program.dock_at.lock, "lock-screen")] {
+    for (is, what) in [(out.program.dock_at.notifications, "notifications"), (out.program.dock_at.search, "search"), (out.program.dock_at.switcher, "switcher"), (out.program.dock_at.all_apps, "all-apps"), (out.program.dock_at.calendar, "calendar"), (out.program.dock_at.level, "level"), (out.program.dock_at.island, "island"), (out.program.dock_at.lock, "lock-screen")] {
         if is {
             c.say(hinted(o.line, format!("replaces {what} is for a screen block"), "places { screen }"));
         }
@@ -462,6 +462,7 @@ fn checked(mut o: Opened, package: Option<&dyn Fn(&str) -> Option<String>>, show
         (stands.all_apps, "all-apps", "apps.found", "typed apps.typed and found apps.found in data, with from desktop import apps, and for a in found { ... } in screen."),
         (stands.calendar, "calendar", "calendar.days", "days calendar.days in data, with from desktop import calendar, and for d in days { ... } in screen."),
         (stands.level, "level", "level.now", "now level.now in data, with from desktop import level, and if now { ... } in screen."),
+        (stands.island, "island", "island.activities", "live island.activities in data, with from desktop import island, and for a in live { ... } in screen."),
     ] {
         if is && !out.program.functions.values().any(|f| f.desktop == needs) {
             c.say(hinted(o.line, format!("it replaces {what}, and has no {needs}"), hint));
@@ -1453,10 +1454,11 @@ impl Checker<'_> {
                 "replaces" if said == "all-apps" => (out.all_apps, out.over) = (true, true),
                 "replaces" if said == "calendar" => (out.calendar, out.over) = (true, true),
                 "replaces" if said == "level" => (out.level, out.over) = (true, true),
+                "replaces" if said == "island" => (out.island, out.over) = (true, true),
                 "replaces" if said == "lock-screen" => (out.lock, out.over) = (true, true),
                 "password" if STANDS.contains(&said) => (out.password, line_of_password) = (said.into(), r.line),
                 "password" => self.say(mistake(r.line, format!("password is where the lock screen's password field is, one of: {}", STANDS.join(", ")))),
-                "replaces" => self.say(hinted(r.line, "replaces is one of: all-apps, bar, calendar, level, lock-screen, notifications, search, switcher. It is what of namiOS's it stands in place of", "For the Dock, the component has a dock block, and dock in places.")),
+                "replaces" => self.say(hinted(r.line, "replaces is one of: all-apps, bar, calendar, island, level, lock-screen, notifications, search, switcher. It is what of namiOS's it stands in place of", "For the Dock, the component has a dock block, and dock in places.")),
                 "layer" => self.say(mistake(r.line, "layer is desktop, under the windows, or top, over them")),
                 axis => match said.parse::<f64>().ok().filter(|n| n.abs() <= 4000.) {
                     Some(n) if axis == "x" => out.x = n,

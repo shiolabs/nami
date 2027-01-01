@@ -428,7 +428,7 @@ fn detail(g: &Shell, i: usize, p: &Project, cx: &mut Context<Shell>) -> Div {
             .flex()
             .items_center()
             .gap(px(8.))
-            .px(px(11.))
+            .px(px(12.))
             .h(px(30.))
             .rounded(crate::look::round(9.))
             .bg(ink(0x0c))

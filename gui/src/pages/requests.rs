@@ -226,7 +226,7 @@ fn card(g: &Shell, r: &Request, running: bool, cx: &mut Context<Shell>) -> Div {
             let id = id.clone();
             b.on_click(cx.listener(move |g, _, _, cx| decline(g, id.clone(), cx)))
         }))
-        .child(main_button(ElementId::Name(format!("request-yes-{id}").into()), "Apply", can_apply).when(can_apply, |b| {
+        .child(main_button(ElementId::Name(format!("request-yes-{id}").into()), "Apply", can_apply).relative().child(crate::look::placed("request-apply")).when(can_apply, |b| {
             let r = r.clone();
             b.on_click(cx.listener(move |g, _, _, cx| approve(g, &r, cx)))
         }));

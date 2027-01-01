@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 
 use crate::index::Index;
 use crate::store::Store;
-use crate::cli::ProposalsCommand;
+use crate::cli::{AgentsCommand, OnOff, ProposalsCommand};
 use crate::cmd::files::{is_system_config, system_config};
 use crate::cmd::apply::check_text;
 use crate::cmd::config::through_daemon;
@@ -43,6 +43,7 @@ fn has_session_bus() -> bool {
 }
 
 pub(crate) fn propose_command(root: &std::path::Path, edit: &str, reason: &str, by: Option<&str>, w: Waiting) -> Result<()> {
+    crate::agents::may_propose()?;
     let edit = if edit == "-" {
         let mut t = String::new();
         std::io::Read::read_to_string(&mut std::io::stdin(), &mut t)?;
@@ -108,13 +109,64 @@ fn print_review(r: &proposals::Review) {
     }
 }
 
+/// `nami agents`: the rules, and the two things only a person turns on.
+pub(crate) fn agents_command(root: &std::path::Path, command: Option<AgentsCommand>) -> Result<()> {
+    use crate::agents;
+    let paint = style::out();
+    match command.unwrap_or(AgentsCommand::Show { json: false }) {
+        AgentsCommand::Show { json } => {
+            let (yours, computer) = (agents::policy_for(false)?, agents::policy_for(true)?);
+            let words = |p: &agents::Policy| p.allow.iter().map(|k| k.word()).collect::<Vec<_>>();
+            if json {
+                let shown = serde_json::json!({
+                    "requests": yours.allow.contains(&agents::Kind::Propose),
+                    agents::SKIP: computer.skip,
+                    "allow": words(&yours), "sources": yours.sources, "max-download": yours.max_download, "try-first": yours.try_first, "file": yours.from,
+                });
+                println!("{shown}");
+                return Ok(());
+            }
+            let on = |b: bool| if b { "on" } else { "off" };
+            println!("allow         {}", words(&yours).join(", "));
+            println!("sources       {}", yours.sources.iter().cloned().collect::<Vec<_>>().join(", "));
+            println!("max-download  {}", yours.max_download.map_or("none".into(), agents::size_text));
+            println!("try-first     {}", yours.try_first);
+            println!("requests      {}", on(yours.allow.contains(&agents::Kind::Propose)));
+            println!("{}  {}", agents::SKIP, on(computer.skip));
+            println!("{}", paint.dim(&yours.from.map_or("the defaults: there's no agents.nami".into(), |f| f.display().to_string())));
+        }
+        AgentsCommand::Requests { state } => {
+            let file = agents::set_requests(state == OnOff::On)?;
+            println!("{}", paint.line(&format!("✓ Requests are {} · {}", if state == OnOff::On { "on" } else { "off" }, file.display())));
+        }
+        AgentsCommand::DangerouslySkipPermissions { state } => {
+            let state = if state == OnOff::On { "on" } else { "off" };
+            if !profile::is_root() {
+                agents::only_a_person()?;
+                let code = daemon::client::run_with(&store::daemon_socket(root), &["agents".to_string(), agents::SKIP.to_string(), state.to_string()], std::path::Path::new("/"), None)?;
+                anyhow::ensure!(code == 0, "the rules for agents weren't changed");
+                return Ok(());
+            }
+            let file = agents::set_skip(state == "on")?;
+            println!("{}", paint.line(&format!("✓ {} is {state} · {}", agents::SKIP, file.display())));
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn proposals_command(root: &std::path::Path, command: ProposalsCommand) -> Result<()> {
     let dir = proposals::dir();
     // With no file, nothing is applicable and all are shown as stale.
     let current = || system_text().map(|(_, t)| t).unwrap_or_default();
     match command {
         ProposalsCommand::List { all, json } => {
-            let list: Vec<proposals::Proposal> = proposals::list(&dir).into_iter().filter(|p| all || p.status == proposals::Status::Pending).collect();
+            // Off: what was asked for before isn't shown as waiting.
+            let asking = crate::agents::asking();
+            if !asking && !json && !all {
+                println!("Requests are off. To take them: nami agents requests on");
+                return Ok(());
+            }
+            let list: Vec<proposals::Proposal> = proposals::list(&dir).into_iter().filter(|p| all || asking && p.status == proposals::Status::Pending).collect();
             let text = current();
             let check = system_check(root);
             let reviews: Vec<proposals::Review> = list.into_iter().map(|p| proposals::review(p, &text, &check)).collect();

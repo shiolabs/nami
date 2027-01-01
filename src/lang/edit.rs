@@ -472,6 +472,9 @@ impl Editor<'_> {
 
     /// The lines of a block's settings, and a package's tests, written out from `pad` in.
     fn lines_of(&self, kind: &str, want: &Mapping, pad: &str) -> Result<Vec<String>, Mistake> {
+        if kind != "package" {
+            return self.new_settings(kind, want, pad);
+        }
         let mut out = Vec::new();
         for (k, v) in want {
             match (k.as_str().unwrap_or_default(), v) {
@@ -522,16 +525,122 @@ impl Editor<'_> {
             return Ok(());
         }
         let mut with = vec![format!("{} {{", line[..line.find('{').unwrap_or(line.len())].trim_end())];
-        for (k, v) in want {
-            with.extend(self.setting(&s.kind, &[], k.as_str().unwrap_or_default(), v, &self.step.clone(), None)?);
-        }
+        with.extend(self.new_settings(&s.kind, want, &self.step)?);
         with.push("}".into());
         self.change(s.line, s.line, with);
         Ok(())
     }
 
+    /// A computer's desktop and the roles it has other packages for, where they're written as one
+    /// block or are to be: what's left of `rows` and `want` for the lines beside it.
+    fn desktop(&mut self, rows: &[Row], want: &Mapping) -> Result<(Vec<Row>, Mapping), Mistake> {
+        let is_role = |r: &Row| text(&r.name).is_some_and(|k| ROLES.contains(&k));
+        let as_it_was = || (rows.to_vec(), want.clone());
+        let Some(d) = rows.iter().find(|r| text(&r.name) == Some("desktop")) else { return Ok(as_it_was()) };
+        let roles: Vec<(&str, &Value)> = ROLES.iter().filter_map(|k| Some((*k, want.get(*k)?))).collect();
+        let one = match want.get("desktop") {
+            Some(Value::String(s)) => Some(s.as_str()),
+            Some(Value::Sequence(l)) => match l.as_slice() {
+                [Value::String(s)] => Some(s.as_str()),
+                _ => None,
+            },
+            _ => None,
+        };
+        let pad = self.indent(d.line);
+        let Some((from, to)) = d.of_desktop else {
+            // (With a role on a line of its own, from before 0.53, one more is another such line.)
+            let (Some(desktop), [_, ..], false, true) = (one, roles.as_slice(), rows.iter().any(is_role), matches!(d.values.as_slice(), [Node::Word(_) | Node::Text(_)])) else { return Ok(as_it_was()) };
+            let mut with = self.desktop_block(desktop, &roles, &pad)?;
+            with[0].push_str(self.comments[d.line - 1]);
+            self.change(d.line, d.end, with);
+            return Ok(without_desktop(rows, want));
+        };
+        let its: Vec<&Row> = rows.iter().filter(|r| is_role(r) && r.of_desktop.is_some()).collect();
+        let said = |r: &Row| r.values.first().and_then(text).map(String::from);
+        if one.map(String::from) == said(d) && roles.len() == its.len() && its.iter().all(|r| roles.iter().any(|(k, v)| text(&r.name) == Some(*k) && v.as_str().map(String::from) == said(r))) {
+            return Ok(without_desktop(rows, want));
+        }
+        let (Some(desktop), [_, ..], true) = (one, roles.as_slice(), to > from) else {
+            let comment = self.comments[from - 1];
+            let mut with = match (one, roles.as_slice()) {
+                (Some(desktop), [_, ..]) => self.desktop_block(desktop, &roles, &pad)?,
+                _ => {
+                    let mut with = match want.get("desktop") {
+                        Some(v) => self.setting("system", &[], "desktop", v, &pad, None)?,
+                        None => Vec::new(),
+                    };
+                    for (k, v) in &roles {
+                        with.extend(self.setting("system", &[], k, v, &pad, None)?);
+                    }
+                    with
+                }
+            };
+            if let Some(l) = with.first_mut().filter(|_| want.contains_key("desktop")) {
+                l.push_str(comment);
+            }
+            self.change(from, to, with);
+            return Ok(without_desktop(rows, want));
+        };
+        if d.values.first().and_then(text) != Some(desktop) {
+            let l = format!("{pad}desktop {} {{{}", name(&self.here("desktop", desktop)), self.comments[from - 1]);
+            self.change(from, from, vec![l]);
+        }
+        for r in &its {
+            let v = roles.iter().find(|(k, _)| text(&r.name) == Some(*k)).map(|(_, v)| *v);
+            match v {
+                None => self.change(r.line, r.end, Vec::new()),
+                Some(v) if v.as_str() == r.values.first().and_then(text) => {}
+                Some(v) => {
+                    let mut with = self.setting("system", &[], text(&r.name).unwrap_or_default(), v, &self.indent(r.line), Some(r))?;
+                    with[0].push_str(self.comments[r.end - 1]);
+                    self.change(r.line, r.end, with);
+                }
+            }
+        }
+        let inner = its.last().map_or_else(|| format!("{pad}{}", self.step), |r| self.indent(r.line));
+        let mut with = Vec::new();
+        for (k, v) in roles.iter().filter(|(k, _)| !its.iter().any(|r| text(&r.name) == Some(*k))) {
+            with.extend(self.setting("system", &[], k, v, &inner, None)?);
+        }
+        if !with.is_empty() {
+            self.changes.push(Change { from: to - 1, to: to - 1, with });
+        }
+        Ok(without_desktop(rows, want))
+    }
+
+    /// `desktop namios-desktop { shell dux }`, from `pad` in.
+    fn desktop_block(&self, desktop: &str, roles: &[(&str, &Value)], pad: &str) -> Result<Vec<String>, Mistake> {
+        let mut out = vec![format!("{pad}desktop {} {{", name(&self.here("desktop", desktop)))];
+        for (k, v) in roles {
+            out.extend(self.setting("system", &[], k, v, &format!("{pad}{}", self.step), None)?);
+        }
+        out.push(format!("{pad}}}"));
+        Ok(out)
+    }
+
+    /// The settings of a `kind` block, each new, from `pad` in.
+    fn new_settings(&self, kind: &str, want: &Mapping, pad: &str) -> Result<Vec<String>, Mistake> {
+        let roles: Vec<(&str, &Value)> = ROLES.iter().filter_map(|k| Some((*k, want.get(*k)?))).filter(|_| kind == "system").collect();
+        let one = want.get("desktop").and_then(|d| match d {
+            Value::Sequence(l) if l.len() == 1 => l[0].as_str(),
+            d => d.as_str(),
+        });
+        let mut out = Vec::new();
+        for (k, v) in want {
+            let k = k.as_str().unwrap_or_default();
+            match one.filter(|_| !roles.is_empty()) {
+                Some(d) if k == "desktop" => out.extend(self.desktop_block(d, &roles, pad)?),
+                Some(_) if ROLES.contains(&k) => {}
+                _ => out.extend(self.setting(kind, &[], k, v, pad, None)?),
+            }
+        }
+        Ok(out)
+    }
+
     /// The settings of the block on lines `opened..=closed`, at `path` in its section.
     fn rows(&mut self, kind: &str, path: &[&str], rows: &[Row], want: &Mapping, opened: usize, closed: usize) -> Result<(), Mistake> {
+        let (rest, want) = if kind == "system" && path.is_empty() { self.desktop(rows, want)? } else { (rows.to_vec(), want.clone()) };
+        let (rows, want) = (&rest, &want);
         let mut had = std::collections::HashSet::new();
         for r in rows {
             let k = text(&r.name).unwrap_or_default();
@@ -567,8 +676,13 @@ impl Editor<'_> {
         }
         let pad = rows.last().map(|r| self.indent(r.line)).unwrap_or_else(|| self.indent(opened) + &self.step);
         let mut with = Vec::new();
-        for (k, v) in want.iter().filter(|(k, _)| k.as_str().is_some_and(|k| !had.contains(k))) {
-            with.extend(self.setting(kind, path, k.as_str().unwrap_or_default(), v, &pad, None)?);
+        let new: Mapping = want.iter().filter(|(k, _)| k.as_str().is_some_and(|k| !had.contains(k))).map(|(k, v)| (k.clone(), v.clone())).collect();
+        if path.is_empty() {
+            with = self.new_settings(kind, &new, &pad)?;
+        } else {
+            for (k, v) in &new {
+                with.extend(self.setting(kind, path, k.as_str().unwrap_or_default(), v, &pad, None)?);
+            }
         }
         // A new line's value starts where the line's before it does, when it can.
         if let (Some(last), [one]) = (rows.last().filter(|r| r.line == r.end && r.values.len() == 1 && r.end + 1 == closed), with.as_mut_slice()) {
@@ -1033,7 +1147,12 @@ impl Editor<'_> {
     }
 }
 
-/// The word for the packages in `k` at `path`: `tools`, for those a file is made with.
+/// `rows` and `want` without the desktop and its roles.
+fn without_desktop(rows: &[Row], want: &Mapping) -> (Vec<Row>, Mapping) {
+    let ours = |k: &str| k == "desktop" || ROLES.contains(&k);
+    (rows.iter().filter(|r| !text(&r.name).is_some_and(ours)).cloned().collect(), want.iter().filter(|(k, _)| !k.as_str().is_some_and(ours)).map(|(k, v)| (k.clone(), v.clone())).collect())
+}
+
 /// The word whose imports the set at `path` has.
 fn in_list<'a>(path: &[&'a str]) -> &'a str {
     match path {

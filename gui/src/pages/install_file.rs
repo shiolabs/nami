@@ -333,7 +333,7 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                 div().flex().items_start().gap(px(16.))
                     .child(icon(None, &file_name, 72.))
                     .child(div().flex_1().min_w_0().flex().flex_col().gap(px(6.))
-                        .child(div().type_size(text::TITLE).font_weight(FontWeight::BOLD).child(crate::tip::cut(file_name)))
+                        .child(div().type_size(text::TITLE).font_weight(FontWeight::SEMIBOLD).child(crate::tip::cut(file_name)))
                         .child(div().flex().items_center().gap(px(8.)).text_size(px(text::BODY)).text_color(rgb(color::muted())).child(crate::motion::spinner("file-looking", 13., color::muted(), true)).child("Checking the file…"))),
             );
         }
@@ -342,7 +342,7 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                 div().flex().items_start().gap(px(16.))
                     .child(icon(None, &file_name, 72.))
                     .child(div().flex_1().min_w_0().flex().flex_col().gap(px(6.))
-                        .child(div().type_size(text::TITLE).font_weight(FontWeight::BOLD).child(crate::tip::cut(file_name)))
+                        .child(div().type_size(text::TITLE).font_weight(FontWeight::SEMIBOLD).child(crate::tip::cut(file_name)))
                         .child(div().text_size(px(text::BODY)).text_color(rgb(color::bad())).child(format!("This file can't be installed: {}", first_upper(e))))),
             );
         }
@@ -415,7 +415,7 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
             .child(icon(info.icon.as_deref().map(Path::new), &info.name, 72.))
             .child(
                 div().flex_1().min_w_0().flex().flex_col().gap(px(6.))
-                    .child(div().type_size(text::TITLE).font_weight(FontWeight::BOLD).child(info.name.clone()))
+                    .child(div().type_size(text::TITLE).font_weight(FontWeight::SEMIBOLD).child(info.name.clone()))
                     .child(div().text_size(px(text::BODY)).text_color(rgb(color::muted())).child(line)),
             )
             .child(div().flex_none().flex().items_center().gap(px(10.)).child(main).children(open.map(|e| {
@@ -496,7 +496,7 @@ pub fn render(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
     let by_hand = info.bundle.as_ref().is_some_and(|b| b.updates == "none");
     what.extend(info.notes.iter().filter(|n| !(by_hand && n.starts_with("It doesn't update itself"))).cloned());
     if !what.is_empty() {
-        page = page.child(div().flex().flex_col().gap(px(6.)).children(what.into_iter().map(|w| div().flex().items_start().gap(px(8.)).text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).child(div().mt(px(7.)).size(px(4.)).flex_none().rounded_full().bg(rgb(color::faint()))).child(div().flex_1().min_w_0().child(w)))));
+        page = page.child(div().flex().flex_col().gap(px(6.)).children(what.into_iter().map(|w| div().flex().items_start().gap(px(8.)).text_size(px(text::CALLOUT)).text_color(rgb(color::muted())).child(div().mt(px(8.)).size(px(4.)).flex_none().rounded_full().bg(rgb(color::faint()))).child(div().flex_1().min_w_0().child(w)))));
     }
     if let Some(about) = info.description.clone() {
         page = page.child(div().text_size(px(text::BODY)).line_height(px(22.)).max_w(px(680.)).child(about));
@@ -526,7 +526,7 @@ fn note_box(id: impl Into<ElementId>, title: &str, text: &str, bad: bool) -> gpu
         .py(px(12.))
         .rounded(crate::look::round(crate::look::shape::CONTROL))
         .bg(rgb(bg))
-        .child(div().mt(px(5.)).size(px(8.)).flex_none().rounded_full().bg(rgb(fg)))
+        .child(div().mt(px(6.)).size(px(8.)).flex_none().rounded_full().bg(rgb(fg)))
         .child(
             div().flex_1().min_w_0().flex().flex_col().gap(px(3.))
                 .child(div().text_size(px(text::BODY)).font_weight(FontWeight::SEMIBOLD).child(title.to_string()))

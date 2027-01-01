@@ -30,7 +30,7 @@ pub const CODES: &[(Code, &str)] = &[
     (Code::InvalidFile, "A nami file has an error in it."),
     (Code::NeedsAdmin, "It changes the computer for everyone: an administrator's password is needed."),
     (Code::NeedsInput, "It would ask a question and nobody can answer: pass the answer as a flag (--yes, --password-stdin)."),
-    (Code::NeedsPerson, "An agent may not do it without a person (agents.nami): nothing was changed. Propose it, or ask the person."),
+    (Code::NeedsPerson, "An agent may not do it without a person (agents.nami): nothing was changed. Ask the person, or propose it if requests are on."),
     (Code::Network, "No connection, or a download failed. Trying again later may work."),
     (Code::Conflict, "Something else is changing it, it changed meanwhile, or it already exists."),
     (Code::Denied, "Refused: a wrong password, or not allowed."),
@@ -295,12 +295,22 @@ fn file_line(text: &str) -> bool {
 
 pub fn json_of(e: &anyhow::Error) -> serde_json::Value {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    json_with_args(e, &args)
+    json_said(e, &args, crate::agents::asking())
+}
+
+/// A hint that names `nami propose`, while requests are off: what to do instead.
+pub fn hint_now(hint: Option<String>, asking: bool) -> Option<String> {
+    if !asking && hint.as_ref().is_some_and(|h| h.contains("nami propose")) { Some(crate::agents::REQUESTS_OFF.into()) } else { hint }
 }
 
 /// The error as JSON, its fixes made from the command line it came from (`args`, without the program).
 pub fn json_with_args(e: &anyhow::Error, args: &[String]) -> serde_json::Value {
+    json_said(e, args, true)
+}
+
+fn json_said(e: &anyhow::Error, args: &[String], asking: bool) -> serde_json::Value {
     let (code, hint) = classify(e);
+    let hint = hint_now(hint, asking);
     let message = crate::config::plain_message(&format!("{e:#}"));
     let mut v = shape(code, &message, hint.as_deref());
     let coded = e.chain().find_map(|c| c.downcast_ref::<Coded>());
@@ -458,7 +468,9 @@ fn fixes_by_words(reason: &str, message: &str, hint: Option<&str>, args: &[Strin
                 "description": if what.starts_with("upgrade the computer") { "Ask an administrator to run it, or to allow `system` in /etc/nami/agents.nami" } else if system { "Ask an administrator with `nami propose`, or ask the person to make the change" } else { "Ask the person to make the change, or to allow it in their agents.nami" },
                 "ask": format!("May I {what}?"),
             });
-            if system && !verb.is_empty() && !names.is_empty() {
+            if system && !hint.contains("nami propose") {
+                fix["description"] = json!("Ask the person to make the change");
+            } else if system && !verb.is_empty() && !names.is_empty() {
                 let edits: Vec<serde_json::Value> = names.iter().map(|n| json!({ op: { "path": ["packages"], "value": n } })).collect();
                 let edit = if edits.len() == 1 { edits[0].to_string() } else { serde_json::Value::Array(edits).to_string() };
                 fix["command"] = json!(format!("nami propose {} --reason \"<why, in a sentence>\"", crate::fixes::shell_word(&edit)));

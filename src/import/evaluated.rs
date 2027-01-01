@@ -619,6 +619,12 @@ impl<'a> Conv<'a> {
             let end = after.find(|c: char| c.is_whitespace() || "\"'`;:,)(|&<>$".contains(c)).unwrap_or(after.len());
             let full = &after[..end];
             let (base, inner) = full.split_once('/').unwrap_or((full, ""));
+            // (A pattern in a script, `/nix/store/[0-9a-z]{32}-`, is no path.)
+            if base.contains(['[', ']', '{', '}', '*', '\\', '^']) {
+                out += &format!("{STORE}{full}");
+                rest = &after[end..];
+                continue;
+            }
             let name = if base.len() > 33 && base.as_bytes()[32] == b'-' { &base[33..] } else { base };
             match self.attr(name, "", &format!("{STORE}{base}")) {
                 Some(attr) => {
@@ -1299,6 +1305,15 @@ mod tests {
         assert!(matches!(conv_val(&mut c, &s, &[]), Val::Str(_, false)));
         assert!(matches!(conv_val(&mut c, r#"{"__unknown":"a function"}"#, &[]), Val::Unknown(_)));
         assert!(matches!(conv_val(&mut c, r#"{"__path":"/home/x/y"}"#, &[]), Val::Path(_)));
+    }
+
+    #[test]
+    fn a_pattern_for_store_paths_is_no_package() {
+        // (Without a catalog any name counts.)
+        let mut c = Conv::new(None, Tier::System);
+        let s = r#""grep -o '/nix/store/[0-9a-z]{32}-[^ ]*' log""#;
+        assert!(matches!(conv_val(&mut c, s, &[]), Val::Str(t, true) if t.contains("/nix/store/[0-9a-z]{32}-")));
+        assert!(c.used.is_empty(), "{:?}", c.used);
     }
 
     /// tests/fixtures/import/evaluated has several computers, an input nobody can fetch, and an

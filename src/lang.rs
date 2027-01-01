@@ -93,6 +93,8 @@ const FILE_SETS: [&str; 2] = ["tools", "packages"];
 /// An agents file's: what they may do, and from where they may install.
 const AGENT_SETS: [&str; 2] = ["allow", "sources"];
 const PACKAGES: [&str; 12] = ["packages", "exclude", "requires", "runtime-requires", "desktop", "login-screen", "kernel", "compositor", "lock-screen", "notifications", "extends", "tools"];
+/// What a desktop is made of, each from one package.
+const ROLES: [&str; 4] = ["compositor", "shell", "lock-screen", "notifications"];
 /// Where a package can come from besides a folder and a repository, by the name it's imported
 /// from: nami's own, nixpkgs, and the others, which YAML has in front (`flathub:org.gimp.GIMP`).
 const SOURCES: [&str; 20] = ["nami", "nixpkgs", "flathub", "aur", "cask", "formula", "appstore", "pypi", "npm", "crates", "go", "gem", "dotnet", "hackage", "luarocks", "swift", "conda", "github", "gitlab", "forgejo"];
@@ -425,6 +427,8 @@ struct Row {
     end: usize,
     name_to: usize,
     value_from: usize,
+    /// The lines of the `desktop <name> { ... }` it's from, on that row and on each role in it.
+    of_desktop: Option<(usize, usize)>,
 }
 
 #[derive(Debug, Clone)]
@@ -524,7 +528,7 @@ impl Reader {
                 return Err(hinted(line, "one thing to a line", "Several names go in { }, one to a line."));
             }
             let end = self.ended();
-            out.push(Row { name, values, line, end, name_to, value_from });
+            out.push(Row { name, values, line, end, name_to, value_from, of_desktop: None });
         }
     }
     fn list(&mut self, opened: usize) -> Result<Vec<Item>, Mistake> {
@@ -895,8 +899,12 @@ fn file(src: &str) -> Result<File, Mistake> {
                 return Err(hinted(r.line, format!("a {kind} has no {}", text(&r.name).unwrap_or_default()), "Only a component has data, view, if, else and for. nami's other files say how things are, and nothing is worked out in them."));
             }
             rows.iter_mut().for_each(|r| by_name(&kind, r));
+            its_roles(&kind, rows)?;
         }
-        on.iter_mut().for_each(|b| b.rows.iter_mut().for_each(|r| by_name(&kind, r)));
+        for b in &mut on {
+            b.rows.iter_mut().for_each(|r| by_name(&kind, r));
+            its_roles(&kind, &mut b.rows)?;
+        }
         if kind != "test" && !matches!(body, Node::Rows(_)) {
             return Err(mistake(line, format!("{kind} {title} needs a {{ on its line")));
         }
@@ -933,9 +941,44 @@ fn by_name(kind: &str, r: &mut Row) {
         let name = r.values.pop();
         if let (Some(name), Some(block)) = (name, block) {
             let (line, end) = (r.line, r.end);
-            r.values.push(Node::Rows(vec![Row { name, values: vec![block], line, end, name_to: 0, value_from: 0 }]));
+            r.values.push(Node::Rows(vec![Row { name, values: vec![block], line, end, name_to: 0, value_from: 0, of_desktop: None }]));
         }
     }
+}
+
+/// A computer's desktop with a package of its own for a role: `desktop namios-desktop { shell dux }`
+/// is `desktop namios-desktop` and `shell dux`, as they were written before 0.53 and YAML has them.
+fn its_roles(kind: &str, rows: &mut Vec<Row>) -> Result<(), Mistake> {
+    if kind != "system" {
+        return Ok(());
+    }
+    let mut roles = Vec::new();
+    for r in rows.iter_mut().filter(|r| text(&r.name) == Some("desktop")) {
+        if let [Node::Rows(several)] = r.values.as_slice() {
+            if let Some(d) = several.iter().find(|d| matches!(d.values.last(), Some(Node::Rows(_)))) {
+                let d_name = text(&d.name).unwrap_or_default();
+                return Err(hinted(d.line, format!("{d_name} has a block, among several desktops"), format!("A role is replaced on a computer with one desktop: desktop {d_name} {{ ... }}.")));
+            }
+        }
+        if !matches!(r.values.as_slice(), [Node::Word(_) | Node::Text(_), Node::Rows(_)]) {
+            continue;
+        }
+        let Some(Node::Rows(its)) = r.values.pop() else { continue };
+        r.of_desktop = Some((r.line, r.end));
+        for mut role in its {
+            let word = text(&role.name).unwrap_or_default();
+            if !ROLES.contains(&word) {
+                return Err(hinted(role.line, format!("{word} isn't a role of a desktop"), format!("Its roles are {}, each with a package: shell dux.", ROLES.join(", "))));
+            }
+            if !matches!(role.values.as_slice(), [Node::Word(_) | Node::Text(_)]) {
+                return Err(hinted(role.line, format!("{word} takes one package"), format!("Write {word} and the package's name.")));
+            }
+            role.of_desktop = r.of_desktop;
+            roles.push(role);
+        }
+    }
+    rows.extend(roles);
+    Ok(())
 }
 
 /// The file as the value its YAML would be, on the computer it's read for ([`Facts::now`]). What's
@@ -1444,6 +1487,10 @@ system laptop {
         let t = "from nami import namios-desktop\nfrom ./packages import dux\n\nsystem x {\n\tdesktop namios-desktop\n\tshell dux\n\tlock-screen dux\n}\n";
         let v = from_str(t).unwrap();
         assert_eq!((v["shell"].as_str(), v["lock-screen"].as_str()), (Some("./packages/dux"), Some("./packages/dux")));
+        // In the desktop's block it's the same.
+        let within = "from nami import namios-desktop\nfrom ./packages import dux\n\nsystem x {\n\tdesktop namios-desktop {\n\t\tshell dux\n\t\tlock-screen dux\n\t}\n}\n";
+        assert_eq!(from_str(within).unwrap(), v);
+        assert_eq!((edit::put(within, &v).unwrap(), edit::put(t, &v).unwrap()), (within.to_string(), t.to_string()), "each stays as it's written");
         // A person's shell is their lines.
         let mine = "user ada {\n\tshell {\n\t\tzsh \"echo\"\n\t}\n}\n";
         assert_eq!(from_str(mine).unwrap(), yaml("shell:\n  zsh: echo\n"));
@@ -1453,6 +1500,69 @@ system laptop {
         w.as_mapping_mut().unwrap().insert("shell".into(), "./packages/dux".into());
         let got = edit::put("from nixpkgs import firefox\n\nsystem x {\n\tpackages {\n\t\tfirefox\n\t}\n}\n", &w).unwrap();
         assert!(got.contains("from ./packages import dux\n") && got.contains("shell") && got.lines().any(|l| l.split_whitespace().eq(["shell", "dux"])), "{got}");
+    }
+
+    #[test]
+    fn a_desktops_block_is_edited_in_place() {
+        let head = "from nami import {\n\tnamios-base\n\tnamios-desktop\n}\nfrom ./packages import {\n\tdux\n\ttoasts\n}\n\n";
+        let t = format!("{head}system x {{\n\tpackages {{\n\t\tnamios-base\n\t}}\n\tdesktop namios-desktop {{ // mine\n\t\t// the bar\n\t\tshell dux // Dux\n\t\tnotifications toasts\n\t}}\n\ttimezone UTC\n}}\n");
+        let v = from_str(&t).unwrap();
+        let with = |f: &dyn Fn(&mut Mapping)| {
+            let mut w = v.clone();
+            f(w.as_mapping_mut().unwrap());
+            let got = edit::put(&t, &w).unwrap();
+            assert_eq!(from_str(&got).unwrap(), w, "{got}");
+            assert_eq!(edit::put(&got, &w).unwrap(), got, "once");
+            got
+        };
+        // One changed, one more, one less, and all of them gone: the rest and its comments stay.
+        let got = with(&|m| drop(m.insert("notifications".into(), "./packages/dux".into())));
+        assert!(got.contains("\tdesktop namios-desktop { // mine\n\t\t// the bar\n\t\tshell dux // Dux\n\t\tnotifications dux\n\t}\n"), "{got}");
+        let got = with(&|m| drop(m.insert("lock-screen".into(), "./packages/dux".into())));
+        assert!(got.contains("\t\tnotifications toasts\n\t\tlock-screen dux\n\t}\n\ttimezone UTC\n"), "{got}");
+        let got = with(&|m| drop(m.shift_remove("notifications")));
+        assert!(got.contains("{ // mine\n\t\t// the bar\n\t\tshell dux // Dux\n\t}\n") && !got.contains("toasts"), "{got}");
+        let got = with(&|m| ["shell", "notifications"].iter().for_each(|k| drop(m.shift_remove(*k))));
+        assert!(got.contains("\n\tdesktop namios-desktop // mine\n\ttimezone UTC\n") && !got.contains("dux"), "{got}");
+        let got = with(&|m| drop(m.insert("desktop".into(), "niri-desktop".into())));
+        assert!(got.contains("\tdesktop niri-desktop { // mine\n\t\t// the bar\n"), "{got}");
+        let got = with(&|m| ["desktop", "shell", "notifications"].iter().for_each(|k| drop(m.shift_remove(*k))));
+        assert!(!got.contains("desktop") && !got.contains("mine"), "{got}");
+        // Several desktops have no block: each role is a line of the computer's.
+        let got = with(&|m| drop(m.insert("desktop".into(), yaml("- namios-desktop\n- niri-desktop\n"))));
+        assert!(got.contains("\n\tshell dux\n"), "{got}");
+        // The first role of a desktop without any opens the block, and a new file has it so.
+        let bare = "from nami import namios-desktop\n\nsystem x {\n\tdesktop namios-desktop // mine\n\ttimezone UTC\n}\n";
+        let mut w = from_str(bare).unwrap();
+        w.as_mapping_mut().unwrap().insert("shell".into(), "./packages/dux".into());
+        let got = edit::put(bare, &w).unwrap();
+        assert_eq!(from_str(&got).unwrap(), w, "{got}");
+        assert!(got.contains("\tdesktop namios-desktop { // mine\n\t\tshell dux\n\t}\n\ttimezone UTC\n"), "{got}");
+        let got = edit::put("system x {\n}\n", &w).unwrap();
+        assert!(got.contains("\tdesktop namios-desktop {\n\t\tshell dux\n\t}\n"), "{got}");
+        // On one line, or with nothing in it, it stays as it is too.
+        for t in ["{ shell dux }", "{\n\t}"] {
+            let from = if t.contains("dux") { "from ./packages import dux\n" } else { "" };
+            let t = format!("from nami import namios-desktop\n{from}\nsystem x {{\n\tdesktop namios-desktop {t}\n}}\n");
+            let mut w = from_str(&t).unwrap();
+            assert_eq!(edit::put(&t, &w).unwrap(), t);
+            w.as_mapping_mut().unwrap().insert("lock-screen".into(), "./packages/dux".into());
+            let got = edit::put(&t, &w).unwrap();
+            assert!(from_str(&got).unwrap() == w && got.contains("\t\tlock-screen dux\n\t}\n"), "{got}");
+        }
+        // And in an `on` block.
+        let on = "from nami import namios-desktop\nfrom ./packages import dux\n\nsystem x {\n\ttimezone UTC\n\ton linux {\n\t\tdesktop namios-desktop {\n\t\t\tshell dux\n\t\t}\n\t}\n}\n";
+        let v = raw(on).unwrap();
+        assert_eq!(edit::put_raw(on, &v).unwrap(), on);
+        for (t, says) in [
+            ("desktop namios-desktop {\n\t\tpackages dux\n\t}", "packages isn't a role of a desktop"),
+            ("desktop namios-desktop {\n\t\tshell {\n\t\t\tdux\n\t\t}\n\t}", "shell takes one package"),
+            ("desktop namios-desktop {\n\t\tshell dux\n\t}\n\tshell dux", "shell is given twice"),
+            ("desktop {\n\t\tnamios-desktop {\n\t\t\tshell dux\n\t\t}\n\t\tniri-desktop\n\t}", "among several desktops"),
+        ] {
+            let e = from_str(&format!("from nami import namios-desktop\nfrom ./packages import dux\n\nsystem x {{\n\t{t}\n}}\n")).unwrap_err().to_string();
+            assert!(e.contains(says), "{e}");
+        }
     }
 
     #[test]

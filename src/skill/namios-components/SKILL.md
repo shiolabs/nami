@@ -599,6 +599,7 @@ screen {
 | `replaces switcher` | it draws the window switcher (`Super+Tab`) while it is open |
 | `replaces all-apps` | it draws All Apps while it is open |
 | `replaces calendar` | it draws the calendar that opens from the bar's clock |
+| `replaces island` | it draws the Island, in the middle of the bar |
 | `replaces level` | it draws the level after a volume or brightness key |
 | `replaces lock-screen` | it draws the lock screen, but for the password field |
 | `password` | with `replaces lock-screen`: where the password field is, a place as in `at`. `bottom` if not said |
@@ -666,6 +667,23 @@ screen {
 ### Calendar
 
 `replaces calendar` needs `calendar.days` in `data`: 42 days, to draw in rows of 7 with `wrap true`. namiOS opens it under the clock and closes it, and goes through the months with Left and Right. `calendar.pick d.id` picks a day, and `calendar.events` has that day's events. `calendar.move 1` is the next month and `calendar.move -1` the one before.
+
+### Island
+
+`replaces island` needs `island.activities` in `data`: what goes on now, the most important first. namiOS's Island and the bar's clock aren't drawn while it runs, so show `time.now` too. It takes no space from the windows, and stands with the bar where `at top` or `at bottom` is said.
+
+- Each has `a.id`, `a.kind`, `a.title`, `a.detail` and `a.symbol`, for `shape.icon`. `a.time`, `a.percent`, `a.running` and `a.picture` are there at times: put each in an `if`.
+- `a.brief` is true for one that leaves by itself after a few seconds: a notification, a level, a device that connects.
+- A press is `island.press a.id`: it stops a recording and opens the others.
+- `timer.start 5`, `timer.add 1`, `timer.pause true` and `timer.stop` are for the timer, and `timer.now` has it while one runs.
+
+```nami
+data {
+	clock time.now
+	live island.activities
+	first list.first live 1
+}
+```
 
 ### Level
 
@@ -829,6 +847,44 @@ They count as `watch`: a bar item with one keeps running and can have a `click`.
 ## Shown once
 
 `nami desktop show form.nami` (or on stdin) opens a view at once and prints what the person answers. Use it to ask something, or to show a result with controls, without installing a component. The file is a component's without `places`; it can import only std and ui, and what it shows goes in `data`. `answer.send value` in a click prints the value and closes the view. Several values go in one text: `answer.send "{where}: {note}"`. A view closed without an answer exits with code 1. A picture is a file beside the view, `image.show "cover.png"`, and the command sends it along. Say who you are with `--app`.
+
+`nami desktop show --live view.nami` keeps the view open and reads new values for its `state` from stdin, a JSON object to a line. Use it for a task that takes a while, or for a view that changes with every answer:
+
+```nami
+from desktop import answer
+
+component "Copy" {
+	state {
+		percent 0
+		step "Starting"
+		done []
+	}
+	view {
+		progress step percent
+		for f in done {
+			row f.name f.size
+		}
+		button "Stop" {
+			click {
+				answer.send "stop"
+			}
+		}
+	}
+}
+```
+
+```sh
+mkfifo to-view
+nami desktop show --live copy.nami < to-view > answers &
+exec 3> to-view
+echo '{"percent": 40, "step": "Copying", "done": [{"name": "a.iso", "size": "1.2 GB"}]}' >&3
+exec 3>&-
+```
+
+- Only names in `state` can be given, with the same kind of value as there. A line that is wrong is said on stderr, and the view stays as it is.
+- Each `answer.send` prints a line, and the view stays open.
+- The end of stdin closes the view, with exit code 0. When the person closes it, the exit code is 1.
+- Lines that come faster than 20 a second are joined: the last value of each name counts.
 
 ## Test data
 

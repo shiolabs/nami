@@ -148,6 +148,33 @@ pub struct Roles {
     pub shell: DesktopShell,
     pub lock_screen: LockScreen,
     pub notifications: Notifications,
+    /// By role, the desktop's own package that another one is in place of.
+    #[serde(default)]
+    pub was: BTreeMap<String, String>,
+}
+
+impl Os {
+    /// Each role of the desktop and its package, when one isn't the desktop's own.
+    pub fn replaced(&self) -> Vec<String> {
+        self.roles.values().map(Roles::shown).find(|l| !l.is_empty()).unwrap_or_default()
+    }
+}
+
+impl Roles {
+    /// Each role and its package, a line each, when any isn't the desktop's own:
+    /// `lock-screen    dux (was namios-shell)`.
+    pub fn shown(&self) -> Vec<String> {
+        if self.was.is_empty() {
+            return Vec::new();
+        }
+        [("compositor", &self.compositor.package), ("shell", &self.shell.package), ("lock-screen", &self.lock_screen.package), ("notifications", &self.notifications.package)]
+            .iter()
+            .map(|(role, package)| match self.was.get(*role) {
+                Some(was) => format!("{role:<14} {package} (was {was})"),
+                None => format!("{role:<14} {package}"),
+            })
+            .collect()
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]

@@ -367,7 +367,7 @@ fn names_in(v: &Value, key: &str) -> Vec<String> {
 /// `desktop: ./desktops/mine` (or a repo's, by its address) lists that package and picks it by
 /// its name; one picked by name alone that nothing lists is listed too, once that's known. As
 /// `login-screen:` and `kernel:`.
-fn picks(own: &mut Value) {
+pub(super) fn picks(own: &mut Value) {
     let by_place = |p: &str| crate::community::is_recipe_address(p) || crate::build::Builder::is_recipe(p) && !is_set_file(p);
     let mut bring: Vec<String> = Vec::new();
     for part in super::provides::PARTS {
@@ -376,7 +376,9 @@ fn picks(own: &mut Value) {
             continue;
         }
         bring.extend(written.iter().filter(|p| by_place(p)).cloned());
-        let named: Vec<String> = written.iter().map(|p| if by_place(p) { entry_name(p.split_once('@').map_or(p, |(p, _)| p)).to_string() } else { p.clone() }).collect();
+        // (A repo's package goes by its folder's name, as a path's does.)
+        let known_as = |p: &str| crate::community::folder_name(p).filter(|_| crate::community::is_recipe_address(p)).unwrap_or_else(|| entry_name(p).to_string());
+        let named: Vec<String> = written.iter().map(|p| if by_place(p) { known_as(p.split_once('@').map_or(p, |(p, _)| p)) } else { p.clone() }).collect();
         let Some(m) = own.as_mapping_mut() else { return };
         match part {
             "desktop" => {

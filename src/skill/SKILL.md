@@ -11,7 +11,7 @@ metadata:
 nami sets this computer up from files in its own small language. A change goes into a file, `nami apply` makes the computer match it, and every apply is a change in history that `nami undo` goes back from. There are three kinds of file:
 
 - **user.nami**, the person's own (`nami config path` prints where it is): their apps, shell, environment, aliases, dotfiles and desktop settings. You may change it as them; nobody else has to approve.
-- **system.nami**, the computer's (`/etc/nami/system.nami`): apps for everyone, services, drivers, hardware, the firewall, the people on the computer. It belongs to an administrator. You never change it: you propose a change, and an administrator decides.
+- **system.nami**, the computer's (`/etc/nami/system.nami`): apps for everyone, services, drivers, hardware, the firewall, the people on the computer. It belongs to an administrator. Unless the person skipped permissions, you don't change it: you tell the person, or propose the change where they take requests.
 - **project.nami**, a project's, in its folder: the tools that folder needs, for it alone.
 
 A file looks like this. Every package is imported at the top from where it is; the block below says what's wanted, one thing to a line, indented with tabs:
@@ -39,13 +39,13 @@ It describes, and has no variables or loops. Its one condition is `on`, directly
 
 ## Rules
 
-1. Run nami as the person. Never use `sudo`, `pkexec` or `--system`, and never run `nami proposals apply` or `nami proposals reject`: deciding on a proposal is the person's, not yours.
+1. Run nami as the person. Never use `sudo` or `pkexec`, use `--system` only where permissions are skipped (below), and never run `nami proposals apply` or `nami proposals reject`: deciding on a proposal is the person's, not yours.
 2. Put `NAMI_NONINTERACTIVE=1` in front of every nami command. Then nothing waits for an answer and no password box comes up: a command that would ask fails with the code `needs_input` (its hint names the flag that answers), and one that needs an administrator fails with `needs_admin` (exit code 77).
 3. Say who you are: set `NAMI_AGENT` to your name (`claude-code`) and `NAMI_AGENT_SESSION` to this conversation's id or URL, if you have one. Each change in `nami history` then says it was you. Give a change its reason with `--why "<a sentence>"` on `nami install`, `remove` and `apply`.
 4. Add `--json` wherever a command takes it. Output is one JSON value on stdout. A failure is `{"error": {"code", "reason", "message", "hint", "fix"}}`. Act on `code`: `invalid_args`, `not_found`, `invalid_file`, `needs_admin`, `needs_input`, `needs_person`, `network` (try again later), `conflict`, `denied`, `unsupported`, `failed`. `reason` names the failure (`unknown_package`, `plan_changed`, ...). `fix.command` fixes it: run it when it does what the person asked for. With `choices`, pick one or ask the person. A `needs_person` fix is never yours to run alone: its `ask` is what to ask the person.
-5. `needs_person`: the person's rules for agents (`~/.config/nami/agents.nami`, or the computer's `/etc/nami/agents.nami`) don't let you make this change alone. Nothing was changed. Don't work around it. For the computer's file, propose the change (below). Otherwise tell the person what you wanted to change and why, and ask them to make it or to allow it.
+5. `needs_person`: the person's rules for agents (`~/.config/nami/agents.nami`, or the computer's `/etc/nami/agents.nami`) don't let you make this change alone. Nothing was changed. Don't work around it. For the computer's file, propose the change if requests are on (below). Otherwise tell the person what you wanted to change and why, and ask them to make it or to allow it.
 6. Look before you change anything, and say what you're about to change.
-7. Pass `--user` to everything that changes the person's setup (`install`, `remove`, `config`, `apply`, `undo`), so only their user.nami is touched. `nami install --user` refuses what would go in system.nami, and says the `nami propose` to use instead.
+7. Pass `--user` to everything that changes the person's setup (`install`, `remove`, `config`, `apply`, `undo`), so only their user.nami is touched. `nami install --user` refuses what would go in system.nami, and says what to do instead.
 8. Don't install software another way (apt, dnf, pacman, brew, flatpak, pip --user, npm -g, curl | sh) when nami has it, and don't edit files nami manages: the dotfiles it writes are read-only. Change the nami file instead, or the file in the home/ folder next to it (it mirrors the home: home/.gitconfig is ~/.gitconfig). To keep a program's existing settings file there, `nami home adopt <file>` (a folder too; without a file it lists what's worth keeping).
 9. Never put a password, token or key in a nami file or a proposal (a proposal with a secret is refused). Ask the person to add it themselves with `nami secret`.
 10. `nami package publish` makes a package public, which only a person may do. Run it with `--dry-run`, show them what becomes public, and ask them to run it. `nami package status <name> --json` says whether it's listed, and why not.
@@ -84,7 +84,7 @@ NAMI_NONINTERACTIVE=1 nami remove --user --json gimp
 
 Names are what `nami search` gives (`ripgrep`), a version (`nodejs@22`), or one from another source with that in front (`flathub:org.gimp.GIMP`, `npm:prettier`, `github:sharkdp/bat` for a repository's newest release, `conda:ffmpeg` from conda-forge, `swift:github.com/nicklockwood/SwiftFormat` for a Swift package). Each goes into their user.nami, with its import, and is installed at once.
 
-- `needs_admin`: it sets up the computer for everyone (a service, files in /etc, a driver: docker, steam, tailscale), or it's one of the system's apps. Propose it instead (below); the error's hint has the edit.
+- `needs_admin`: it sets up the computer for everyone (a service, files in /etc, a driver: docker, steam, tailscale), or it's one of the system's apps. With requests on, the error's hint has the `nami propose` for it. With requests off, tell the person.
 - `needs_person`: the person's rules for agents don't allow it (a source, a size, software that isn't free). Ask the person.
 - `needs_input`: the package does more than install its program, or it's from someone's repo (a community package, the AUR, a Homebrew tap). Show the person what it does (on stderr, or `nami package show <name>`), and only if they agree, run the error's `fix.command`. For the AUR that's `nami install --yes aur:<name>#approved=<commit>`. For a cask that runs its file or steps as it's installed (from a tap, or Homebrew's own like Zoom), it's `nami install --yes cask:<token>#approved=<commit>-<digest>`: `--yes` alone is refused. Show the person the whole file or steps first.
 
@@ -163,9 +163,19 @@ nami try --package cowsay cowsay hi                          # once, installing 
 
 Commit project.nami together with the nami.lock beside it.
 
-## Changes to the whole computer: propose them
+## Changes to the whole computer
 
-Apps for everyone, services, drivers, the firewall and the people on the computer are in system.nami. Ask for a change with `nami propose`: one edit or a list of them, in the same JSON as `nami config json`, with a reason.
+Apps for everyone, services, drivers, the firewall and the people on the computer are in system.nami. What you may do about them is the person's to set:
+
+```sh
+nami agents show --json   # "requests" and "dangerously-skip-permissions"
+```
+
+- Both `false`, the default: tell the person the change and why. Never turn either on yourself.
+- `"requests": true`: ask for the change with `nami propose` (below).
+- `"dangerously-skip-permissions": true`: you may change system.nami yourself, without a password. Use `--system` where rule 7 says `--user`. Plan and try first, and say what you're about to change.
+
+Ask for a change with `nami propose`: one edit or a list of them, in the same JSON as `nami config json`, with a reason.
 
 ```sh
 NAMI_NONINTERACTIVE=1 nami propose '[

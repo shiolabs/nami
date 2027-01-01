@@ -405,7 +405,7 @@ impl Render for Card {
             .p(px(MARGIN))
             .flex()
             .justify_center()
-            .child(card.with_animation("tip-in", Animation::new(Duration::from_millis(120)).with_easing(gpui::ease_out_quint()), |el, t| el.opacity(t)))
+            .child(card.with_animation("tip-in", Animation::new(crate::motion::ms(crate::motion::PANEL_IN)).with_easing(gpui::ease_out_quint()), |el, t| el.opacity(t)))
     }
 }
 
