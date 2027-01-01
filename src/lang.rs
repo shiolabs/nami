@@ -54,7 +54,7 @@ const LISTS: [&[&str]; 17] = [
 ];
 /// And further in, by where they are (`*`: whichever name): every list of nami's own. A list in
 /// another program's settings is in `[ ]`.
-const INNER_SETS: [&[&str]; 32] = [
+const INNER_SETS: [&[&str]; 33] = [
     &["packages", "*", "with"],
     &["services", "*", "packages"],
     &["services", "*", "after"],
@@ -87,6 +87,9 @@ const INNER_SETS: [&[&str]; 32] = [
     &["namios", "plugins"],
     &["namios", "notifications", "off"],
     &["namios", "backups", "leave-out"],
+    // Control Center's tiles, in the order they stand.
+    &["namios", "controls"],
+    // (What was in it until 0.55, beside `order`: `was_controls`.)
     &["namios", "controls", "off"],
 ];
 const FILE_SETS: [&str; 2] = ["tools", "packages"];
@@ -834,13 +837,18 @@ fn under(path: &[&str], k: &str, n: &Node, line: usize) -> Result<Value, Mistake
         _ => {
             let inner: Vec<&str> = path.iter().copied().chain([k]).collect();
             match n {
-                _ if holds_set(path, k) => set(&inner, n, line),
+                _ if holds_set(path, k) && !was_controls(path, k, n) => set(&inner, n, line),
                 _ if holds_list(path, k) => ordered(k, n, line),
                 Node::Rows(rows) => settings(rows, &|k, n, l| under(&inner, k, n, l)),
                 _ => data(n),
             }
         }
     }
+}
+
+/// Whether `n` is `controls` as it was until 0.55: `order [...]` and `off { ... }`.
+fn was_controls(path: &[&str], k: &str, n: &Node) -> bool {
+    path == ["namios"] && k == "controls" && matches!(n, Node::Rows(rows) if rows.iter().any(|r| matches!((text(&r.name), r.values.as_slice()), (Some("order"), [Node::List(_)]) | (Some("off"), [Node::Rows(_)]))))
 }
 
 /// A block of the file: `system laptop { ... }`, or a test and what it says.
@@ -1783,6 +1791,29 @@ system laptop {
         let v = yaml("services:\n  - worker:\n      run: node w.js\n      packages: [nodejs]\n");
         assert_eq!(from_str(own).unwrap(), v);
         assert_eq!(put("project shop {\n}\n", &v).unwrap(), own);
+    }
+
+    /// Control Center's tiles, in their order, some with a size; and the form before it.
+    #[test]
+    fn control_centers_tiles() {
+        let file = |body: &str| format!("user ada {{\n\tnamios {{\n\t\tcontrols {{\n{body}\t\t}}\n\t}}\n}}\n");
+        let text = file("\t\t\twifi\n\t\t\tsound medium\n\t\t\tdesk-lamp\n\t\t\tdark\n");
+        let v = yaml("namios:\n  controls: [wifi, sound: medium, desk-lamp, dark]\n");
+        assert_eq!(from_str(&text).unwrap(), v);
+        assert_eq!(put("user ada {\n}\n", &v).unwrap(), text);
+        // One moved, one sized and one gone.
+        let next = yaml("namios:\n  controls: [dark, wifi, sound: medium, desk-lamp: large]\n");
+        assert_eq!(put(&text, &next).unwrap(), file("\t\t\tdark\n\t\t\twifi\n\t\t\tsound medium\n\t\t\tdesk-lamp large\n"));
+        assert_eq!(put(&text, &yaml("namios:\n  controls: [wifi, dark]\n")).unwrap(), file("\t\t\twifi\n\t\t\tdark\n"));
+        assert_eq!(wrong(&file("\t\t\twifi\n\t\t\twifi\n")), (5, "wifi is in controls twice".into()));
+        // A comment goes with its tile.
+        let said = file("\t\t\twifi  // first\n\t\t\t// The desk's.\n\t\t\tdesk-lamp\n");
+        assert_eq!(put(&said, &yaml("namios:\n  controls: [desk-lamp, wifi: medium]\n")).unwrap(), file("\t\t\t// The desk's.\n\t\t\tdesk-lamp\n\t\t\twifi medium  // first\n"));
+        let was = file("\t\t\torder [timer vpn]\n\t\t\toff {\n\t\t\t\tvpn\n\t\t\t}\n");
+        let old = yaml("namios:\n  controls: { order: [timer, vpn], off: [vpn] }\n");
+        assert_eq!(from_str(&was).unwrap(), old);
+        assert_eq!(put(&was, &old).unwrap(), was);
+        assert_eq!(put(&was, &v).unwrap(), text);
     }
 
     /// One word for variables, in a service too.

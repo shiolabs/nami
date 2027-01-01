@@ -820,6 +820,16 @@ fn check_namios(text: &str, out: &mut Vec<Diagnostic>) {
     for (name, said) in crate::bar_items::problems(&lists, &switched) {
         out.push(diag(find_line(text, Some("namios"), &name).max(line), Severity::Error, format!("namios: bar: {said}"), Some("take it out".into())));
     }
+    let tiles: Vec<(String, Option<String>)> = namios["controls"].as_sequence().into_iter().flatten().filter_map(|t| match t {
+        Value::Mapping(m) => m.iter().next().and_then(|(k, v)| Some((k.as_str()?.to_string(), Some(v.as_str().map_or_else(|| "this".to_string(), String::from))))),
+        _ => t.as_str().map(|n| (n.to_string(), None)),
+    }).collect();
+    let words: Vec<&str> = crate::control_words::TILES.iter().map(|t| t.0).collect();
+    let folder = std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/share/nami/components"));
+    let theirs = |name: &str| folder.as_ref().is_some_and(|f| f.join(name).is_dir());
+    for (name, said, hint) in crate::control_words::problems(&tiles, theirs, |n| closest(n, &words).map(String::from)) {
+        out.push(diag(find_line(text, Some("controls"), &name).max(line), Severity::Error, format!("namios: controls: {said}"), Some(hint)));
+    }
     if !crate::nami_os::here() {
         let here = if crate::index::MAC { "on a Mac" } else { "on this distribution" };
         out.push(diag(line, Severity::Note, format!("namios: is namiOS's desktop; {here} it does nothing"), None));

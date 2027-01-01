@@ -383,6 +383,8 @@ pub struct Place {
     pub state: PathBuf,
     /// Your home: where a file's version that lost a clash is kept.
     pub home: PathBuf,
+    /// The system's configuration: /etc/nami.
+    pub system: PathBuf,
     /// The age key to seal and open home/'s secrets with, instead of yours (tests).
     pub key: Option<PathBuf>,
 }
@@ -391,7 +393,7 @@ impl Place {
     pub fn mine() -> Place {
         let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
         let state = std::env::var_os("XDG_STATE_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| home.join(".local/state"));
-        Place { user_file: crate::config::user_file(), state: state.join("nami/setup-sync"), home, key: None }
+        Place { user_file: crate::config::user_file(), state: state.join("nami/setup-sync"), home, system: PathBuf::from(std::env::var_os("NAMI_ROOT").unwrap_or_else(|| "/".into())).join("etc/nami"), key: None }
     }
     fn settings(&self) -> PathBuf {
         self.state.join("settings.json")
@@ -424,6 +426,9 @@ pub struct Settings {
     /// Its hostname; the file's is its machine ID.
     pub computer: String,
     pub id: String,
+    /// Whether the repo has a copy of this computer's system configuration (`--system`).
+    #[serde(default)]
+    pub system: bool,
     /// The last commit synced with: computers are "new" since it.
     #[serde(default)]
     pub synced: Option<String>,
@@ -476,6 +481,9 @@ pub struct Computer {
     pub last: u64,
     #[serde(default)]
     pub this: bool,
+    /// Whether its system configuration is in the repo.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub saved: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -836,7 +844,7 @@ pub fn settings(place: &Place) -> Option<Settings> {
     read_json(&place.settings())
 }
 
-pub fn on(place: &Place, git: &Git, repo: &str, computer: (&str, &str, &str), apply: &dyn Fn(&Path) -> Result<()>) -> Result<Done> {
+pub fn on(place: &Place, git: &Git, repo: &str, computer: (&str, &str, &str), system: bool, apply: &dyn Fn(&Path) -> Result<()>) -> Result<Done> {
     let url = url_of(repo)?;
     let _l = lock(place)?;
     let dir = place.clone_dir();
@@ -850,7 +858,7 @@ pub fn on(place: &Place, git: &Git, repo: &str, computer: (&str, &str, &str), ap
         bail!("couldn't reach {repo}: {}", String::from_utf8_lossy(&out.stderr).trim());
     }
     let branch = remote_branch(git, &dir);
-    let s = Settings { repo: repo.to_string(), url, branch, computer: computer.0.to_string(), id: computer.1.to_string(), synced: None };
+    let s = Settings { repo: repo.to_string(), url, branch, computer: computer.0.to_string(), id: computer.1.to_string(), system, synced: None };
     write_json(&place.settings(), &s)?;
     sync_locked(place, git, computer.2, apply)
 }
@@ -976,7 +984,8 @@ fn once(place: &Place, git: &Git, system: &str, apply: &dyn Fn(&Path) -> Result<
     let theirs_now = theirs_text.as_deref().map(doc).transpose()?;
     let heartbeat_due = computer_line(git, &dir, &remote, &s.id).is_none_or(|c| c.last + 24 * 3600 < epoch() || c.name != s.computer || c.system != system);
     let file_differs = theirs_now.as_ref().is_none_or(|t| !same(&strip_local(t), &strip_local(&merged)));
-    let differs = file_differs || !home.send.is_empty();
+    let copies = if s.system { system_copy(place, git, &dir, &remote, &s.id, &merged_text, &mut done.notes) } else { Vec::new() };
+    let differs = file_differs || !home.send.is_empty() || !copies.is_empty();
     let shared_text = rewrite(&merged_text, &strip_local(&merged));
     if differs || heartbeat_due {
         if file_differs {
@@ -1001,8 +1010,9 @@ fn once(place: &Place, git: &Git, system: &str, apply: &dyn Fn(&Path) -> Result<
                 let _ = std::fs::remove_file(old);
             }
         }
-        for (rel, bytes) in &home.send {
-            let at = dir.join(crate::dotfiles::HOME).join(rel);
+        let to_home = home.send.iter().map(|(rel, b)| (Path::new(crate::dotfiles::HOME).join(rel), b));
+        for (rel, bytes) in to_home.chain(copies.iter().map(|(rel, b)| (PathBuf::from(rel), b))) {
+            let at = dir.join(rel);
             match bytes {
                 Some(b) => {
                     std::fs::create_dir_all(at.parent().unwrap())?;
@@ -1016,7 +1026,7 @@ fn once(place: &Place, git: &Git, system: &str, apply: &dyn Fn(&Path) -> Result<
         if !dir.join("README.md").exists() {
             std::fs::write(dir.join("README.md"), README)?;
         }
-        let line = Computer { name: s.computer.clone(), system: system.to_string(), last: epoch(), this: false };
+        let line = Computer { name: s.computer.clone(), system: system.to_string(), last: epoch(), this: false, saved: false };
         std::fs::create_dir_all(dir.join("computers"))?;
         std::fs::write(dir.join("computers").join(format!("{}.yaml", s.id)), format!("name: {}\nsystem: {}\nlast: {}\n", yaml_word(&line.name), yaml_word(&line.system), line.last))?;
         git.run(&dir, &["add", "-A"])?;
@@ -1034,6 +1044,9 @@ fn once(place: &Place, git: &Git, system: &str, apply: &dyn Fn(&Path) -> Result<
             let said = format!("changed {}", crate::cmd::files::and_list(&files));
             what = if what.is_empty() { said } else { format!("{what}; {said}") };
         }
+        if !copies.is_empty() {
+            what = if what.is_empty() { "its system configuration".into() } else { format!("{what}; its system configuration") };
+        }
         let message = format!("{}: {what}\n\nComputer: {}\n", s.computer, s.computer);
         let ident = format!("user.name={}", s.computer);
         let mail = format!("user.email=nami@{}.invalid", s.id);
@@ -1048,6 +1061,88 @@ fn once(place: &Place, git: &Git, system: &str, apply: &dyn Fn(&Path) -> Result<
     }
     write_file(&place.base(), merged_text.as_bytes())?;
     Ok((done, apply_error))
+}
+
+/// The most one file of a system's configuration may be to be kept in the repo.
+const COPIED: u64 = 1 << 20;
+
+/// This computer's system configuration, for the repo's computers/<id>/: what of it changed since
+/// the copy there. /etc/nami's files as they are, and the whole user.nami, with the settings that
+/// are this computer's alone. Never read back by a sync: `nami sync system` writes it out.
+fn system_copy(place: &Place, git: &Git, dir: &Path, remote: &str, id: &str, user: &str, notes: &mut Vec<String>) -> Vec<(String, Option<Vec<u8>>)> {
+    let at = format!("computers/{id}");
+    let notes = std::cell::RefCell::new(notes);
+    let mut now = std::collections::BTreeMap::new();
+    // (What can't be sent: the copy from before stays.)
+    let mut kept = Vec::new();
+    let mut take = |rel: String, bytes: Vec<u8>, from: &str| {
+        let text = String::from_utf8_lossy(&bytes);
+        match crate::home_secrets::plain_in(&rel, &text) {
+            true => {
+                notes.borrow_mut().push(format!("{from} isn't copied: it has a secret that isn't sealed, or can't be read (`nami secret seal`)"));
+                kept.push(format!("{at}/{rel}"));
+            }
+            false => {
+                now.insert(format!("{at}/{rel}"), bytes);
+            }
+        }
+    };
+    take(crate::config::USER_FILE.to_string(), user.as_bytes().to_vec(), "your user.nami");
+    let mut todo = vec![(place.system.clone(), String::new())];
+    while let Some((folder, rel)) = todo.pop() {
+        let mut names: Vec<_> = std::fs::read_dir(&folder).into_iter().flatten().flatten().collect();
+        names.sort_by_key(|e| e.file_name());
+        for e in names {
+            let Ok(name) = e.file_name().into_string() else { continue };
+            let (path, rel) = (e.path(), format!("{rel}{name}"));
+            let Ok(m) = path.symlink_metadata() else { continue };
+            // (Its files and packages/, not backups and what else is kept there.)
+            let wanted = rel.starts_with("packages/") || name == "nami.lock" || name.ends_with(".nami") || name.ends_with(".nami.yaml");
+            if m.is_dir() && (rel == crate::config::PACKAGES_DIR || rel.starts_with("packages/")) && name != ".git" {
+                todo.push((path, format!("{rel}/")));
+            } else if m.is_file() && wanted {
+                match std::fs::read(&path) {
+                    Ok(b) if m.len() <= COPIED => take(format!("system/{rel}"), b, &path.display().to_string()),
+                    Ok(_) => notes.borrow_mut().push(format!("{} isn't copied: it's over 1 MB", path.display())),
+                    Err(e) => notes.borrow_mut().push(format!("{} isn't copied: {e}", path.display())),
+                }
+            }
+        }
+    }
+    let there = git.out(dir, &["ls-tree", "-r", "--name-only", remote, &format!("{at}/")]).unwrap_or_default();
+    let mut out: Vec<(String, Option<Vec<u8>>)> = there.lines().filter(|l| !now.contains_key(*l) && !kept.iter().any(|k| k == l)).map(|l| (l.to_string(), None)).collect();
+    out.extend(now.into_iter().filter(|(rel, b)| git.bytes(dir, &["show", &format!("{remote}:{rel}")]).as_ref() != Some(b)).map(|(rel, b)| (rel, Some(b))));
+    out
+}
+
+/// Writes the copy of `computer`'s system configuration to `to`, a folder that isn't there yet.
+pub fn system_to(place: &Place, git: &Git, computer: &str, to: &Path) -> Result<()> {
+    let s = settings(place).context("syncing your setup isn't on here: `nami sync on <repo>` turns it on")?;
+    let (dir, remote) = (place.clone_dir(), format!("origin/{}", s.branch));
+    git.run(&dir, &["fetch", "--quiet", "origin"]).with_context(|| format!("couldn't reach {}", s.repo))?;
+    let all = status(place, Some(git)).computers;
+    let names = || crate::tell::and_list(&all.iter().filter(|c| c.saved).map(|c| c.name.clone()).collect::<Vec<_>>());
+    let ids = git.out(&dir, &["ls-tree", "-d", "--name-only", &format!("{remote}:computers")]).unwrap_or_default();
+    // (Two of one name, as after a new installation: the last that synced.)
+    let id = ids.lines().filter_map(|id| Some((computer_line(git, &dir, &remote, id)?, id))).filter(|(c, id)| c.name == computer || *id == computer).max_by_key(|(c, _)| c.last).map(|(_, id)| id.to_string());
+    let Some(id) = id else {
+        match all.iter().any(|c| c.saved) {
+            true => bail!("no system configuration of {computer} is in {}: it has {}'s", s.repo, names()),
+            false => bail!("no system configuration is in {}: `nami sync on --system`, on the computer it is of, puts it there", s.repo),
+        }
+    };
+    ensure!(to.symlink_metadata().is_err(), "{} is there already: name another folder with --to", to.display());
+    let at = format!("computers/{id}/");
+    let files = git.out(&dir, &["ls-tree", "-r", "-z", "--name-only", &remote, &at]).unwrap_or_default();
+    for f in files.split('\0').filter(|f| !f.is_empty()) {
+        let rel = Path::new(f.strip_prefix(&at).unwrap_or(f));
+        ensure!(rel.components().all(|c| matches!(c, std::path::Component::Normal(_))), "{f:?} isn't a path in a folder");
+        let bytes = git.bytes(&dir, &["show", &format!("{remote}:{f}")]).with_context(|| format!("reading {f}"))?;
+        let at = to.join(rel);
+        std::fs::create_dir_all(at.parent().unwrap())?;
+        std::fs::write(&at, bytes)?;
+    }
+    Ok(())
 }
 
 const README: &str = "# Your setup\n\nYour apps and settings (user.nami) and your settings files (home/), kept the same on each of\nyour computers by nami (Settings › Sync › Keep This Setup on All Your Computers, or `nami sync`).\nKeep this repository private. Secrets in it are sealed (`nami secret seal`; in home/, `nami-sealed:`).\n";
@@ -1213,10 +1308,12 @@ pub fn status(place: &Place, git: Option<&Git>) -> Status {
         let remote = format!("origin/{}", s.branch);
         if let Some(git) = git {
             let names = git.out(&dir, &["ls-tree", "--name-only", &format!("{remote}:computers")]).unwrap_or_default();
+            let folders = git.out(&dir, &["ls-tree", "-d", "--name-only", &format!("{remote}:computers")]).unwrap_or_default();
             for n in names.lines().filter(|n| n.ends_with(".yaml")) {
                 let id = n.trim_end_matches(".yaml");
                 if let Some(mut c) = computer_line(git, &dir, &remote, id) {
                     c.this = id == s.id;
+                    c.saved = folders.lines().any(|f| f == id);
                     st.computers.push(c);
                 }
             }
@@ -1383,6 +1480,11 @@ pub enum SyncCommand {
     On {
         /// github:you/repo, a git URL (https://..., git@host:path), or a folder
         repo: Option<String>,
+        /// Keep a copy of this computer's system configuration in the repo too: /etc/nami, and the
+        /// settings of your user.nami that are this computer's alone (displays, graphics card,
+        /// sound). It isn't applied to other computers: `nami sync system` writes it to a folder
+        #[arg(long)]
+        system: bool,
         /// Don't apply what comes in (tests)
         #[arg(long, hide = true)]
         no_apply: bool,
@@ -1408,6 +1510,14 @@ pub enum SyncCommand {
     Status {
         #[arg(long)]
         json: bool,
+    },
+    /// Write a computer's saved system configuration to a folder (`nami sync on --system` saves it)
+    System {
+        /// Its name, as `nami sync status` has it
+        computer: String,
+        /// The folder to make [default: one of the computer's name, here]
+        #[arg(long)]
+        to: Option<PathBuf>,
     },
     /// Undo what one sync changed here (`nami sync status` numbers them); the undoing is synced too
     Undo {
@@ -1462,7 +1572,7 @@ pub fn cli(command: SyncCommand) -> Result<()> {
     let place = Place::mine();
     let (name, id, system) = this_computer();
     match command {
-        SyncCommand::On { repo, no_apply, json } => {
+        SyncCommand::On { repo, system: copy, no_apply, json } => {
             let repo = match repo {
                 Some(r) => r,
                 None => {
@@ -1481,7 +1591,7 @@ pub fn cli(command: SyncCommand) -> Result<()> {
             };
             step(json, "syncing", &format!("Bringing your setup together with {repo}…"));
             let git = git_here(&root, repo.starts_with("github:") || repo.contains("github.com"))?;
-            let done = on(&place, &git, &repo, (&name, &id, &system), &applier(no_apply))?;
+            let done = on(&place, &git, &repo, (&name, &id, &system), copy, &applier(no_apply))?;
             units_on(&nami_exe())?;
             let said = match (&done.came_in, done.sent) {
                 (Some(_), _) => format!("On. Your setup from {repo} is on this computer now; it's kept the same from here on."),
@@ -1530,6 +1640,12 @@ pub fn cli(command: SyncCommand) -> Result<()> {
             }
             Ok(())
         }
+        SyncCommand::System { computer, to } => {
+            let to = to.unwrap_or_else(|| PathBuf::from(computer.replace('/', "-")));
+            system_to(&place, &git_here(&root, false)?, &computer, &to)?;
+            println!("{}: its system configuration is in {}, and its user.nami", to.display(), to.join("system").display());
+            Ok(())
+        }
         SyncCommand::Status { json } => {
             let git = git_here(&root, false).ok();
             let mut st = status(&place, git.as_ref());
@@ -1555,7 +1671,7 @@ pub fn cli(command: SyncCommand) -> Result<()> {
                 println!("\n{}", paint.bold("Computers"));
             }
             for c in &st.computers {
-                println!("  {}{} {}", paint.bold(&c.name), if c.this { " (this one)" } else { "" }, paint.dim(&format!("· {} · last synced {}", c.system, crate::tell::ago(c.last, now))));
+                println!("  {}{} {}", paint.bold(&c.name), if c.this { " (this one)" } else { "" }, paint.dim(&format!("· {} · last synced {}{}", c.system, crate::tell::ago(c.last, now), if c.saved { " · system configuration saved" } else { "" })));
             }
             if !st.entries.is_empty() {
                 println!("\n{}", paint.bold("Lately"));
@@ -1760,7 +1876,7 @@ mod tests {
         fn home(&self, name: &str) -> Place {
             let home = self.tmp.join(name);
             std::fs::create_dir_all(&home).unwrap();
-            Place { user_file: home.join("user.nami"), state: home.join(".local/state/nami/setup-sync"), home: home.clone(), key: Some(self.tmp.join("age.key")) }
+            Place { user_file: home.join("user.nami"), state: home.join(".local/state/nami/setup-sync"), home: home.clone(), system: home.join("etc-nami"), key: Some(self.tmp.join("age.key")) }
         }
     }
 
@@ -1776,6 +1892,57 @@ mod tests {
 
     fn read(p: &Place) -> Value {
         doc(&std::fs::read_to_string(&p.user_file).unwrap()).unwrap()
+    }
+
+    #[test]
+    #[cfg_attr(not(target_os = "linux"), ignore = "nami sync is Linux's for now")]
+    fn a_copy_of_the_system_configuration() {
+        let Some(w) = World::new("system") else { return };
+        let apply = |_: &Path| -> Result<()> { Ok(()) };
+        let (laptop, desktop) = (w.home("laptop"), w.home("desktop"));
+        write(&laptop, "packages: [jq]\nnamios:\n  displays: { DP-1: { scale: 1.25 } }\n");
+        write(&desktop, "packages: [jq]\n");
+        let etc = |rel: &str, text: &str| {
+            let at = laptop.system.join(rel);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::write(at, text).unwrap();
+        };
+        etc("system.nami", "system laptop {\n\ttimezone \"Europe/Copenhagen\"\n}\n");
+        etc("packages/fan/package.nami", "package fan {\n}\n");
+        etc("packages/fan/curve.conf", "1 2 3\n");
+        etc("nami.lock", "{\"version\": 1, \"hash\": \"sha256-K7gNU3sdo1OL0wNhqoVWhr3g6s1xYv72ol9pe2Unols8\"}\n");
+        etc("system.nami.before", "old\n");
+        etc("keys/host", "x\n");
+        on(&laptop, &w.git, &w.repo, ("laptop", "aaa", "namiOS"), true, &apply).unwrap();
+        on(&desktop, &w.git, &w.repo, ("desktop", "bbb", "namiOS"), false, &apply).unwrap();
+        let saved = |p: &Place| status(p, Some(&w.git)).computers.iter().map(|c| (c.name.clone(), c.saved)).collect::<Vec<_>>();
+        assert_eq!(saved(&desktop), [("desktop".to_string(), false), ("laptop".to_string(), true)]);
+        // Nothing of it reaches the other computer but by asking.
+        assert!(!desktop.system.exists() && get_path(&read(&desktop), &["namios", "displays"]).is_none());
+        let to = desktop.home.join("old-laptop");
+        system_to(&desktop, &w.git, "laptop", &to).unwrap();
+        let got = |rel: &str| std::fs::read_to_string(to.join(rel)).unwrap();
+        assert!(got("system/system.nami").contains("Copenhagen") && got("system/packages/fan/curve.conf") == "1 2 3\n" && got("user.nami").contains("1.25"));
+        assert!(got("system/nami.lock").contains("sha256-"), "a hash is no secret");
+        assert!(!to.join("system/keys").exists() && !to.join("system/system.nami.before").exists());
+        assert!(system_to(&desktop, &w.git, "laptop", &to).is_err(), "never over what's there");
+        assert!(format!("{:#}", system_to(&desktop, &w.git, "desktop", &to.join("x")).unwrap_err()).contains("laptop's"));
+        // A change is sent, a file gone is gone, and the same again sends nothing.
+        assert!(!now(&laptop, &w.git, "namiOS", &apply).unwrap().sent);
+        etc("system.nami", "system laptop {\n\ttimezone \"Asia/Tokyo\"\n}\n");
+        std::fs::remove_dir_all(laptop.system.join("packages")).unwrap();
+        assert!(now(&laptop, &w.git, "namiOS", &apply).unwrap().sent);
+        let to = desktop.home.join("again");
+        system_to(&desktop, &w.git, "laptop", &to).unwrap();
+        assert!(std::fs::read_to_string(to.join("system/system.nami")).unwrap().contains("Tokyo") && !to.join("system/packages").exists());
+        // A secret that isn't sealed stays here, and it's said; the copy from before stays.
+        let token = format!("ghp_{}", "0123456789".repeat(4));
+        etc("system.nami", &format!("system laptop {{\n\tenvironment {{\n\t\tNOTE \"{token}\"\n\t}}\n}}\n"));
+        let d = now(&laptop, &w.git, "namiOS", &apply).unwrap();
+        assert!(d.notes.iter().any(|n| n.contains("system.nami isn't copied")), "{:?}", d.notes);
+        let to = desktop.home.join("third");
+        system_to(&desktop, &w.git, "laptop", &to).unwrap();
+        assert!(std::fs::read_to_string(to.join("system/system.nami")).unwrap().contains("Tokyo"));
     }
 
     /// Two homes and a bare repo: the first one's file goes there, the second joins, changes
@@ -1794,10 +1961,10 @@ mod tests {
         write(&laptop, "# Ada's setup\npackages:\n  - jq\n  - git:\n      ~/.gitconfig: { user: { name: Ada } }\n");
         write(&desktop, "packages: [htop]\nnamios:\n  dock: { size: large }\n  displays: { DP-1: { scale: 1.25 } }\n");
 
-        let d = on(&laptop, &w.git, &w.repo, ("laptop", "aaa", "Ubuntu 24.04"), &apply).unwrap();
+        let d = on(&laptop, &w.git, &w.repo, ("laptop", "aaa", "Ubuntu 24.04"), false, &apply).unwrap();
         assert!(d.sent && d.came_in.is_none());
 
-        let d = on(&desktop, &w.git, &w.repo, ("desktop", "bbb", "namiOS"), &apply).unwrap();
+        let d = on(&desktop, &w.git, &w.repo, ("desktop", "bbb", "namiOS"), false, &apply).unwrap();
         assert!(d.came_in.is_some() && d.sent);
         let joined = read(&desktop);
         assert_eq!(joined["packages"].as_sequence().unwrap().len(), 3);
@@ -1874,7 +2041,7 @@ mod tests {
         let Some(w) = World::new("secret") else { return };
         let p = w.home("one");
         write(&p, "env:\n  TOKEN: !secret hunter2\n");
-        let err = on(&p, &w.git, &w.repo, ("one", "111", "Linux"), &|_| Ok(())).unwrap_err();
+        let err = on(&p, &w.git, &w.repo, ("one", "111", "Linux"), false, &|_| Ok(())).unwrap_err();
         assert!(format!("{err:#}").contains("isn't sealed"), "{err:#}");
     }
 
@@ -1914,7 +2081,7 @@ mod tests {
         put(&laptop, ".config/zed/settings.json", "{\n  \"vim_mode\": true,\n  \"theme\": \"One Dark\"\n}\n");
         put(&laptop, ".config/gh/hosts.yml", "github.com:\n    oauth_token: gh\x6f_16C7e42F292c6912E7710c838347Ae178B4a\n    user: ada\n");
         put(&laptop, ".vimrc", "set number\n");
-        let d = on(&laptop, &w.git, &w.repo, ("laptop", "aaa", "Linux"), &apply).unwrap();
+        let d = on(&laptop, &w.git, &w.repo, ("laptop", "aaa", "Linux"), false, &apply).unwrap();
         assert!(d.sent && d.home_out.len() == 3, "{d:?}");
         assert!(d.notes.iter().any(|n| n.contains("~/.config/gh/hosts.yml: a secret is sealed")), "{:?}", d.notes);
         // The token never left: not in any commit, in any form git keeps.
@@ -1922,7 +2089,7 @@ mod tests {
         assert!(sent.contains("oauth_token: nami-sealed:") && !sent.contains("gho_16C7e42F") && sent.contains("user: ada"), "{sent}");
 
         // The desktop joins: the files come in, opened, and it's applied to link them.
-        on(&desktop, &w.git, &w.repo, ("desktop", "bbb", "Linux"), &apply).unwrap();
+        on(&desktop, &w.git, &w.repo, ("desktop", "bbb", "Linux"), false, &apply).unwrap();
         assert_eq!(get(&desktop, ".config/gh/hosts.yml").unwrap(), "github.com:\n    oauth_token: gh\x6f_16C7e42F292c6912E7710c838347Ae178B4a\n    user: ada\n");
         assert_eq!(get(&desktop, ".vimrc").as_deref(), Some("set number\n"));
         assert!(*applied.borrow() >= 1);
@@ -2002,8 +2169,8 @@ mod tests {
         write(&laptop, "packages: [jq]\n");
         put(&laptop, ".vimrc", "set number\n");
         put(&laptop, ".config/zed/settings.json", "{\n  \"theme\": \"One Dark\",\n  \"vim_mode\": true\n}\n");
-        on(&laptop, &w.git, &w.repo, ("laptop", "aaa", "Linux"), &apply).unwrap();
-        on(&desktop, &w.git, &w.repo, ("desktop", "bbb", "Linux"), &apply).unwrap();
+        on(&laptop, &w.git, &w.repo, ("laptop", "aaa", "Linux"), false, &apply).unwrap();
+        on(&desktop, &w.git, &w.repo, ("desktop", "bbb", "Linux"), false, &apply).unwrap();
 
         // The laptop changes .vimrc and settings.json, adds niri's config and gimp.
         put(&laptop, ".vimrc", "set number\nset mouse=a\n");
@@ -2060,8 +2227,8 @@ mod tests {
         write(&laptop, "packages: []\n");
         let base = "// Ada's niri\nlayout {\n    gaps 16\n}\nbinds {\n    Mod+T { spawn \"alacritty\"; }\n}\n";
         put(&laptop, ".config/niri/config.kdl", base);
-        on(&laptop, &w.git, &w.repo, ("laptop", "aaa", "Linux"), &apply).unwrap();
-        on(&desktop, &w.git, &w.repo, ("desktop", "bbb", "Linux"), &apply).unwrap();
+        on(&laptop, &w.git, &w.repo, ("laptop", "aaa", "Linux"), false, &apply).unwrap();
+        on(&desktop, &w.git, &w.repo, ("desktop", "bbb", "Linux"), false, &apply).unwrap();
         put(&laptop, ".config/niri/config.kdl", &base.replace("gaps 16", "gaps 24"));
         now(&laptop, &w.git, "Linux", &apply).unwrap();
         put(&desktop, ".config/niri/config.kdl", &base.replace("    Mod+T", "    Mod+Q { close-window; }\n    Mod+T"));
@@ -2093,8 +2260,8 @@ mod tests {
         b.key = Some(w.tmp.join("other.key"));
         write(&a, "packages: [jq]\n");
         put(&a, ".config/gh/hosts.yml", "github.com:\n    oauth_token: gh\x6f_16C7e42F292c6912E7710c838347Ae178B4a\n");
-        on(&a, &w.git, &w.repo, ("a", "aa", "Linux"), &|_| Ok(())).unwrap();
-        let d = on(&b, &w.git, &w.repo, ("b", "bb", "Linux"), &|_| Ok(())).unwrap();
+        on(&a, &w.git, &w.repo, ("a", "aa", "Linux"), false, &|_| Ok(())).unwrap();
+        let d = on(&b, &w.git, &w.repo, ("b", "bb", "Linux"), false, &|_| Ok(())).unwrap();
         assert!(get(&b, ".config/gh/hosts.yml").is_none());
         assert!(d.notes.iter().any(|n| n.contains("can't open its secret")), "{:?}", d.notes);
         // Nor does it send anything in its place.
@@ -2108,8 +2275,8 @@ mod tests {
         let a = w.home("a");
         let b = w.home("b");
         write(&a, "packages: [jq]\n");
-        on(&a, &w.git, &w.repo, ("a", "aa", "Linux"), &|_| Ok(())).unwrap();
-        on(&b, &w.git, &w.repo, ("b", "bb", "Linux"), &|_| Ok(())).unwrap();
+        on(&a, &w.git, &w.repo, ("a", "aa", "Linux"), false, &|_| Ok(())).unwrap();
+        on(&b, &w.git, &w.repo, ("b", "bb", "Linux"), false, &|_| Ok(())).unwrap();
         write(&a, "packages: [jq, gimp]\n");
         write(&b, "packages: [jq, vlc]\n");
         now(&a, &w.git, "Linux", &|_| Ok(())).unwrap();

@@ -99,6 +99,10 @@ pub struct Lock {
     pub layers: BTreeMap<String, crate::layers::Pin>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub sources: BTreeMap<String, SourcePin>,
+    /// Repositories' packages that `nami layers --update` took out of `packages`, until the next
+    /// apply has them there again: not package folders, as an import alone doesn't say.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moving: Vec<String>,
     /// Next to a package.nami with `version: latest`: the release it's at, for each kind of
     /// computer (crate::follow).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -400,6 +404,8 @@ pub fn text_for(lock: &Lock, system: &str) -> Result<String> {
         layers: &'a BTreeMap<String, crate::layers::Pin>,
         #[serde(skip_serializing_if = "BTreeMap::is_empty")]
         sources: &'a BTreeMap<String, SourcePin>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        moving: &'a Vec<String>,
         #[serde(skip_serializing_if = "BTreeMap::is_empty")]
         latest: &'a BTreeMap<String, crate::follow::Pin>,
         #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -438,6 +444,7 @@ pub fn text_for(lock: &Lock, system: &str) -> Result<String> {
         runtime: &top.runtime,
         layers: &lock.layers,
         sources: &lock.sources,
+        moving: &lock.moving,
         latest: &lock.latest,
         followed: &lock.followed,
         releases: &lock.releases,

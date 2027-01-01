@@ -487,7 +487,7 @@ mod tests {
         assert!(shell.contains("\"spotlight\"") && !shell.contains("nami-desktop"), "{shell}");
         // Only what any desktop here has: its lock, Settings and the browser.
         assert!(niri.lines().filter(|l| l.contains("nami-desktop\"")).all(|l| ["\"lock\"", "\"settings\"", "\"browser\""].iter().any(|w| l.contains(w))) && !niri.contains("hold-at-start"), "{niri}");
-        assert!(file("/etc/systemd/user/namios-shell.service").is_none() && file("/etc/niri/shell-mac.kdl").is_none());
+        assert!(file("/etc/systemd/user/namios-shell.service").is_none() && file("/etc/niri/shell-mac.kdl").is_some_and(|m| m.contains("Mod+Alt+A") && !m.contains("nami-desktop")));
         // Beside ours, it's said.
         let e = crate::config::check(&text.replace("\tdesktop dux-desktop\n", "\tdesktop namios-desktop\n").replace("\t\tnamios-desktop\n\t}", "\t\tnamios-desktop\n\t\tdux-desktop\n\t}"), "system.nami", &d, None);
         assert!(e.is_empty(), "one that's a desktop itself is left out, as ever: {e:?}");

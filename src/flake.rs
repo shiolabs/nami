@@ -1,6 +1,6 @@
 //! A tool from a repo's flake.nix, when the repo has no nami recipe for it. An evaluator only works
-//! out its derivations (flake_read.rs); nami builds what the binary cache doesn't have, in its own sandbox, at the
-//! paths Nix gives them.
+//! out its derivations (flake_read.rs); nami builds what the binary cache doesn't have, in its own
+//! sandbox, at the paths Nix gives them: the package, and what the flake reads to say what it is.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -10,7 +10,8 @@ use serde_json::Value;
 
 use crate::build::{Builder, Closure};
 use crate::import::stored;
-use crate::store::base_name;
+use crate::flake_read::{Made, Object, Output};
+use crate::store::{base_name, STORE_DIR};
 
 /// Its paths: `bin`, else `out`.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
@@ -97,7 +98,7 @@ pub fn asked(store: &crate::store::Store, entry: &str) -> Result<Option<Asked>> 
         return Ok(None);
     }
     let said = format!(
-        "{} · a package of the flake in github.com/{label}\nAt commit {}, not reviewed by nami.\nEffects\n  reads flake.nix as an account of its own: no files of yours, no builds while it reads\n  downloads the flake's inputs, each at the commit its flake.lock has\n  builds what no binary cache of this computer has, in nami's build sandbox\n  source https://github.com/{}/tree/{commit}\n",
+        "{} · a package of the flake in github.com/{label}\nAt commit {}, not reviewed by nami.\nEffects\n  reads flake.nix as an account of its own, without your files\n  downloads the flake's inputs, each at the commit its flake.lock has\n  builds what no binary cache of this computer has, in nami's build sandbox\n  source https://github.com/{}/tree/{commit}\n",
         name.as_deref().unwrap_or("default"),
         &commit[..12],
         label.splitn(3, '/').take(2).collect::<Vec<_>>().join("/"),
@@ -215,11 +216,59 @@ fn read(builder: &Builder, name: Option<&str>, label: &str, rev: &str) -> Result
         cache: at,
         archive: std::env::var_os("NAMI_GITHUB_MIRROR").map(|m| Path::new(&m).join(owner).join(repo).join(format!("{rev}.tar.gz"))),
     };
-    let mut read = crate::flake_read::read(&request, apart).with_context(|| format!("reading github:{label}'s flake"))?;
-    let (all, top) = (std::mem::take(&mut read.derivations), read.top.clone());
-    let (mut c, sources) = closure(builder, &all, &top)?;
-    c.srcs = read.take(&sources)?.into_iter().map(|(n, nar)| (n, base64(&nar))).collect();
-    Ok((all, top, c))
+    let mut c = Closure::default();
+    let (made, nars) = crate::flake_read::read(&request, apart, &Helping { builder, label }, |made| {
+        let sources;
+        (c, sources) = closure(builder, &made.derivations, &made.top)?;
+        Ok(sources)
+    })
+    .with_context(|| format!("reading github:{label}'s flake"))?;
+    c.srcs = encoded(nars);
+    Ok((made.derivations, made.top, c))
+}
+
+fn encoded(nars: crate::flake_read::Nars) -> BTreeMap<String, String> {
+    nars.into_iter().map(|(n, nar)| (n, base64(&nar))).collect()
+}
+
+/// What nami does for the process that reads a flake.
+struct Helping<'a> {
+    builder: &'a Builder<'a>,
+    label: &'a str,
+}
+
+impl crate::flake_read::Helps for Helping<'_> {
+    fn git(&self) -> Result<std::path::PathBuf> {
+        crate::flake_git::program(self.builder.store(), self.builder.index())
+    }
+
+    /// Import from derivation: the flake reads a file of a package, which is taken from a binary
+    /// cache or built, in nami's sandbox, as the package itself is.
+    fn build(&self, made: Made, sources: &mut dyn FnMut(&[String]) -> Result<crate::flake_read::Nars>) -> Result<Output> {
+        let store = self.builder.store();
+        let drv = made.derivations.get(&made.top).context("the flake doesn't say what it builds")?;
+        let name = drv["name"].as_str().unwrap_or(&made.top);
+        let output = made.output.as_deref().unwrap_or("out");
+        let path = crate::build::drv_outputs(drv)?.remove(output).with_context(|| format!("{name} has no output {output}"))?;
+        let mut built = || -> Result<()> {
+            if store.is_valid(base_name(&path)) || store.in_a_cache(base_name(&path))? && store.realise(std::slice::from_ref(&path)).is_ok() {
+                return Ok(());
+            }
+            crate::say!("github:{}: its flake reads {name}, which is built first", self.label);
+            let (mut c, wanted) = closure(self.builder, &made.derivations, &made.top)?;
+            c.srcs = encoded(sources(&wanted)?);
+            self.builder.build_closure(&c, name)
+        };
+        built().with_context(|| format!("{name}, which the flake reads, wasn't built"))?;
+        let mut all = BTreeMap::new();
+        for base in store.closure(std::slice::from_ref(&path))? {
+            let info = store.path_info(&base)?;
+            let logical = format!("{STORE_DIR}/{base}");
+            let references = info.references.iter().map(|r| format!("{STORE_DIR}/{}", base_name(r))).collect();
+            all.insert(logical.clone(), Object { at: store.phys(&logical), nar_hash: info.nar_hash, references });
+        }
+        Ok(Output { path, closure: all })
+    }
 }
 
 fn base64(nar: &[u8]) -> String {

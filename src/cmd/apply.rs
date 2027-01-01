@@ -128,6 +128,7 @@ pub(crate) fn layers_command(file: Option<PathBuf>, update: bool, json: bool) ->
         moved = l.packages.iter().filter(|(n, p)| ops::is_remote(n) && p.rev.is_some() && !crate::releases::is_release(n)).map(|(n, _)| n.clone()).collect();
         if !moved.is_empty() {
             l.packages.retain(|n, _| !moved.contains(n));
+            l.moving = moved.iter().filter(|n| crate::flake::imported(n).is_some()).cloned().collect();
             lock::save(&at, &l)?;
         }
     }
@@ -1133,6 +1134,7 @@ fn apply_config_as(store: &Store, profiles: &Profiles, file: &std::path::Path, l
     let now = lock::load(&lock_path)?;
     let opened_now = if mine { crate::keep::opened_now(&now.opened, &foreign::records(&foreign::Places::here())) } else { old_lock.opened.clone() };
     let mut new_lock = lock::Lock {
+        moving: Vec::new(),
         version: 1,
         catalog: if upgrade || old_lock.catalog.is_none() { lock::catalog(&store.var_dir()) } else { old_lock.catalog.clone() },
         packages: locked_now,

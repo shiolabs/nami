@@ -480,7 +480,7 @@ impl Session {
         if self.pins.is_none() {
             let lock = self.lock.as_ref().map(|l| crate::lock::load(l)).transpose()?;
             let lock = lock.unwrap_or_default();
-            self.built = lock.packages.into_keys().collect();
+            self.built = lock.packages.into_keys().chain(lock.moving).collect();
             self.was = lock.layers;
             self.pins = Some(self.was.clone());
         }
@@ -772,6 +772,12 @@ mod tests {
         set_mode(Mode::Offline);
         assert_eq!(kind(x).unwrap().as_deref(), Some("github:eve/kinds#x"));
         assert_eq!(kind(y).unwrap(), None);
+        // (`nami layers --update` takes it out of the lock for the next apply, not what it is.)
+        lock.moving = lock.packages.keys().cloned().collect();
+        lock.packages.clear();
+        crate::lock::save(&crate::lock::path_for(&d.join("x")), &lock).unwrap();
+        assert_eq!(kind(x).unwrap().as_deref(), Some("github:eve/kinds#x"));
+        lock.moving.clear();
         set_mode(Mode::Pin);
         // A folder the repository has no more isn't swapped for the flake's package.
         let new = "b".repeat(40);

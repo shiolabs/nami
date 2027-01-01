@@ -47,6 +47,30 @@ Changes are merged by key and by app: apps added on two computers are both kept.
 
 `on` blocks are merged like the other settings, also those for other computers ([Conditions](language.md#conditions)).
 
+## Save the system configuration
+
+```sh
+nami sync on --system
+```
+
+With `--system`, the repository also has a copy of this computer's system configuration, in `computers/`:
+
+- `/etc/nami`: `system.nami`, `nami.lock` and the folder `packages/`
+- your whole `user.nami`, including displays, graphics card, backup drive and sound
+
+Each sync updates the copy. nami never applies it to another computer. A file with a secret that isn't sealed is not copied, and `nami sync now` names it. Run `nami sync on` without `--system` to stop updating the copy.
+
+To use it, for example after a new installation, write it to a folder:
+
+```sh
+nami sync status                       # which computers have a saved configuration
+nami sync system laptop                # writes it to ./laptop
+sudo cp -r laptop/system/. /etc/nami/
+nami apply --system
+```
+
+The disk layout is not part of `/etc/nami`. The installer creates it.
+
 ## Settings files
 
 Files in `home/` next to `user.nami` ([Dotfiles and program settings](program-settings.md)) are synchronized and linked on each computer.

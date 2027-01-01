@@ -431,6 +431,10 @@ impl<'a> Builder<'a> {
         self.store
     }
 
+    pub fn index(&self) -> &'a Index {
+        self.index
+    }
+
     pub fn is_recipe(reference: &str) -> bool {
         reference.starts_with("./") || reference.starts_with("../") || reference.starts_with('/')
     }

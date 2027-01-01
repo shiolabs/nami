@@ -2575,8 +2575,9 @@
         "aliases": [],
         "args": [
           "Arg { id: \"repo\", help: Some(StyledStr(\"github:you/repo, a git URL (https://..., git@host:path), or a folder\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(0), val_names: [\"REPO\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
-          "Arg { id: \"no_apply\", help: Some(StyledStr(\"Don't apply what comes in (tests)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(4), long: Some(\"no-apply\"), disp_ord: Some(0), val_names: [\"NO_APPLY\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
-          "Arg { id: \"json\", help: Some(StyledStr(\"Each step as a JSON line (for Settings)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"json\"), disp_ord: Some(1), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"system\", help: Some(StyledStr(\"Keep a copy of this computer's system configuration in the repo too: /etc/nami, and the settings of your user.nami that are this computer's alone (displays, graphics card, sound). It isn't applied to other computers: `nami sync system` writes it to a folder\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"system\"), disp_ord: Some(0), val_names: [\"SYSTEM\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"no_apply\", help: Some(StyledStr(\"Don't apply what comes in (tests)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(4), long: Some(\"no-apply\"), disp_ord: Some(1), val_names: [\"NO_APPLY\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"json\", help: Some(StyledStr(\"Each step as a JSON line (for Settings)\")), action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"json\"), disp_ord: Some(2), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],
@@ -2603,6 +2604,20 @@
         "aliases": [],
         "args": [
           "Arg { id: \"json\", action: Some(SetTrue), value_parser: Some(ValueParser::bool), settings: ArgFlags(0), long: Some(\"json\"), disp_ord: Some(0), val_names: [\"JSON\"], num_vals: Some(0), default_vals: [\"false\"], help_heading: Some(None), default_missing_vals: [\"true\"] } conflicts: []",
+          "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
+        ],
+        "hidden": false,
+        "long_about": null,
+        "subcommands": {}
+      },
+      "system": {
+        "about": "Write a computer's saved system configuration to a folder (`nami sync on --system` saves it)",
+        "after_help": null,
+        "aliases": [],
+        "args": [
+          "Arg { id: \"computer\", help: Some(StyledStr(\"Its name, as `nami sync status` has it\")), action: Some(Set), value_parser: Some(ValueParser::string), settings: ArgFlags(1), val_names: [\"COMPUTER\"], num_vals: Some(1), index: Some(1), help_heading: Some(None) } conflicts: []",
+          "Arg { id: \"to\", help: Some(StyledStr(\"The folder to make [default: one of the computer's name, here]\")), action: Some(Set), value_parser: Some(ValueParser::path_buf), settings: ArgFlags(0), long: Some(\"to\"), disp_ord: Some(0), val_names: [\"TO\"], num_vals: Some(1), help_heading: Some(None) } conflicts: []",
           "Arg { id: \"color\", help: Some(StyledStr(\"When to use colour: auto, always or never (auto: in a terminal, unless NO_COLOR is set)\")), action: Some(Set), value_parser: Some(ValueParser::other), settings: ArgFlags(18), long: Some(\"color\"), val_names: [\"WHEN\"], num_vals: Some(1), default_vals: [\"auto\"], help_heading: Some(None) } conflicts: []",
           "Arg { id: \"help\", help: Some(StyledStr(\"Print help\")), action: Some(Help), value_parser: Some(ValueParser::string), settings: ArgFlags(0), short: Some('h'), long: Some(\"help\"), val_names: [], num_vals: Some(0), help_heading: None } conflicts: []"
         ],

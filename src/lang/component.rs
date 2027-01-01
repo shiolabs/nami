@@ -24,8 +24,8 @@ use program::*;
 pub const FROM: [&str; 4] = ["std", "net", "desktop", "ui"];
 
 /// The words of a block of the component, for a line that starts with one it hasn't.
-const TOP: [&str; 14] = ["about", "places", "every", "state", "data", "view", "bar", "dock", "screen", "island", "launcher", "at", "widget", "share"];
-const PLACES: [&str; 8] = ["bar", "control-center", "dock", "island", "launcher", "screen", "widget", "settings"];
+const TOP: [&str; 15] = ["about", "places", "every", "state", "data", "view", "bar", "control-center-tile", "dock", "screen", "island", "launcher", "at", "widget", "share"];
+const PLACES: [&str; 9] = ["bar", "control-center", "control-center-tile", "dock", "island", "launcher", "screen", "widget", "settings"];
 /// The room beside the clock.
 const ISLAND_BUTTONS: usize = 2;
 const SIZES: [&str; 3] = ["small", "medium", "large"];
@@ -271,7 +271,7 @@ fn checked(mut o: Opened, package: Option<&dyn Fn(&str) -> Option<String>>, show
                 for r in rows {
                     let place = text(&r.name).unwrap_or_default();
                     if !PLACES.contains(&place) || !r.values.is_empty() {
-                        c.say(mistake(r.line, format!("places has no {place}. It has one or more of: bar, control-center, dock, island, launcher, screen, widget, settings, one to a line.")));
+                        c.say(mistake(r.line, format!("places has no {place}. It has one or more of: bar, control-center, control-center-tile, dock, island, launcher, screen, widget, settings, one to a line.")));
                     }
                     out.places.push(place.to_string());
                 }
@@ -285,10 +285,10 @@ fn checked(mut o: Opened, package: Option<&dyn Fn(&str) -> Option<String>>, show
             ("every", _) => c.say(hinted(r.line, "every is how often what it shows is read again", "every \"60s\"")),
             ("state", [Node::Rows(rows)]) => state = rows,
             ("data", [Node::Rows(rows)]) => data = rows,
-            ("view" | "bar" | "dock" | "screen" | "island" | "launcher" | "widget" | "share", [Node::Rows(_)]) => {}
+            ("view" | "bar" | "control-center-tile" | "dock" | "screen" | "island" | "launcher" | "widget" | "share", [Node::Rows(_)]) => {}
             ("at", [Node::Word(n), Node::Rows(_)]) => at.push((r, n.clone())),
             ("at", _) => c.say(hinted(r.line, "at takes a time's name and what to do then", "at ends { ... }, with ends a line in state")),
-            ("places" | "state" | "data" | "view" | "bar" | "dock" | "screen" | "island" | "launcher" | "widget" | "share", _) => c.say(mistake(r.line, format!("{name} is a block: {name} {{ ... }}"))),
+            ("places" | "state" | "data" | "view" | "bar" | "control-center-tile" | "dock" | "screen" | "island" | "launcher" | "widget" | "share", _) => c.say(mistake(r.line, format!("{name} is a block: {name} {{ ... }}"))),
             ("access", _) => c.say(hinted(r.line, "a component has no access of its own", "namiOS reads the hosts from its addresses, and a package's function names its commands.")),
             _ => c.say(mistake(r.line, format!("a component has no {name}. It has: {}.", TOP.join(", ")))),
         }
@@ -301,11 +301,13 @@ fn checked(mut o: Opened, package: Option<&dyn Fn(&str) -> Option<String>>, show
     let (view, dock, bar, island) = (rows("view").unwrap_or_default(), &rest(rows("dock")), rows("bar").unwrap_or_default(), rows("island").unwrap_or_default());
     // Its size, and what it shows.
     let (sizes, widget): (Vec<Row>, Vec<Row>) = rows("widget").unwrap_or_default().iter().cloned().partition(|r| text(&r.name) == Some("size"));
+    let (tile_sizes, tile): (Vec<Row>, Vec<Row>) = rows("control-center-tile").unwrap_or_default().iter().cloned().partition(|r| text(&r.name) == Some("size"));
+    let (tile_icons, tile): (Vec<Row>, Vec<Row>) = tile.into_iter().partition(|r| text(&r.name) == Some("icon"));
     let (queries, launcher): (Vec<Row>, Vec<Row>) = rows("launcher").unwrap_or_default().iter().cloned().partition(|r| text(&r.name) == Some("query"));
     // Every name first, then what sets a `none`, and with those the shapes.
     let mut scope = c.names(state, data);
     let data: &[Row] = &[state, data].concat();
-    let steps: Vec<&[Row]> = [view, dock, screen, &widget, island, &launcher].into_iter().chain(at.iter().filter_map(|(r, _)| match &r.values[1] { Node::Rows(rows) => Some(rows.as_slice()), _ => None })).collect();
+    let steps: Vec<&[Row]> = [view, dock, screen, &widget, &tile, island, &launcher].into_iter().chain(at.iter().filter_map(|(r, _)| match &r.values[1] { Node::Rows(rows) => Some(rows.as_slice()), _ => None })).collect();
     for _ in 0..3 {
         let (wrong, notes, hosts) = (c.wrong.clone(), c.notes.clone(), c.hosts.clone());
         c.computed(data, &mut scope);
@@ -315,7 +317,14 @@ fn checked(mut o: Opened, package: Option<&dyn Fn(&str) -> Option<String>>, show
     out.program.data = c.computed(data, &mut scope);
     out.program.view = c.items(view, &mut scope, &["view"]);
     out.program.widget = c.items(&widget, &mut scope, &["widget"]);
-    out.program.size = c.size(&sizes);
+    out.program.size = c.size(&sizes, "medium");
+    out.program.tile = c.items(&tile, &mut scope, &["control-center-tile"]);
+    out.program.tile_size = c.size(&tile_sizes, "small");
+    match tile_icons.as_slice() {
+        [] => {}
+        [r] if let [v] = r.values.as_slice() && text(v).is_some() => out.program.tile_icon = text(v).unwrap_or_default().into(),
+        [.., r] => c.say(hinted(r.line, "icon is one icon's name", "icon \"sun\"")),
+    }
     out.program.dock = c.items(dock, &mut scope, &["dock"]);
     out.program.dock_at = c.standing(rows("dock").unwrap_or_default().iter().filter(|r| stands(r)), Standing { over: true, ..Default::default() });
     out.program.screen = c.items(screen, &mut scope, &["screen"]);
@@ -386,7 +395,7 @@ fn checked(mut o: Opened, package: Option<&dyn Fn(&str) -> Option<String>>, show
     if out.places.is_empty() && !shown {
         c.say(mistake(o.line, "places is missing. It has one or more of: bar, dock, island, launcher, screen, widget, settings, one to a line."));
     }
-    let opens = places("bar") || places("settings") || places("control-center") || !["dock", "screen", "widget", "island", "launcher"].iter().any(|p| places(p));
+    let opens = places("bar") || places("settings") || places("control-center") || !["control-center-tile", "dock", "screen", "widget", "island", "launcher"].iter().any(|p| places(p));
     // A press on the bar's item does something itself, so there's no panel to have a view.
     let pressed = has_click(&out.program.bar);
     if pressed && !view.is_empty() && !places("settings") {
@@ -395,8 +404,9 @@ fn checked(mut o: Opened, package: Option<&dyn Fn(&str) -> Option<String>>, show
     if view.is_empty() && opens && !(pressed && !places("settings")) {
         c.say(mistake(o.line, "view is missing. It's what the panel or the page shows."));
     }
-    if !view.is_empty() && !opens && rows("share").is_none() {
-        c.say(mistake(o.line, "there's a view, but places has none of bar, control-center and settings, where it would be shown"));
+    // (A press on a tile opens the view, when there is one.)
+    if !view.is_empty() && !opens && !places("control-center-tile") && rows("share").is_none() {
+        c.say(mistake(o.line, "there's a view, but places has none of bar, control-center, control-center-tile and settings, where it would be shown"));
     }
     if view.is_empty() && !opens && rows("share").is_some() {
         c.say(mistake(o.line, "view is missing. It's what's shown when something is shared with the component."));
@@ -406,6 +416,12 @@ fn checked(mut o: Opened, package: Option<&dyn Fn(&str) -> Option<String>>, show
     }
     if !places("widget") && !widget.is_empty() && !out.places.is_empty() {
         c.say(mistake(o.line, "there's a widget block, but places has no widget"));
+    }
+    if places("control-center-tile") && tile.is_empty() {
+        c.say(hinted(o.line, "places has control-center-tile, so the component needs a control-center-tile block", "control-center-tile { size small and switch \"Lamp\" on, one to a line }"));
+    }
+    if !places("control-center-tile") && !tile.is_empty() && !out.places.is_empty() {
+        c.say(mistake(o.line, "there's a control-center-tile block, but places has no control-center-tile"));
     }
     if places("dock") && dock.is_empty() {
         c.say(hinted(o.line, "places has dock, so the component needs a dock block", "dock { for app in apps { ... } }, with apps dock.apps in data"));
@@ -1416,16 +1432,17 @@ impl Checker<'_> {
     }
 
     /// A widget's: medium if it doesn't say.
-    fn size(&mut self, rows: &[Row]) -> String {
+    /// `first`: what it is when it isn't said.
+    fn size(&mut self, rows: &[Row], first: &str) -> String {
         if let Some(r) = rows.get(1) {
             self.say(hinted(r.line, "size is given twice", "Keep one."));
         }
-        let Some(r) = rows.first() else { return "medium".into() };
+        let Some(r) = rows.first() else { return first.into() };
         match r.values.as_slice() {
             [v] if text(v).is_some_and(|s| SIZES.contains(&s)) => text(v).unwrap_or_default().into(),
             _ => {
-                self.say(hinted(r.line, "size is small, medium or large", "size medium"));
-                "medium".into()
+                self.say(hinted(r.line, "size is small, medium or large", format!("size {first}")));
+                first.into()
             }
         }
     }
@@ -1584,7 +1601,7 @@ impl Checker<'_> {
                 "data" => "data is a block of the component, or in a for.".into(),
                 "text_field" | "input" | "field" => "Is it text-field?".into(),
                 _ if self.is_call(name) => "A function is a line in data, and the view has its name.".into(),
-                "size" if within.contains(&"widget") => "size is a line of the widget block itself.".into(),
+                "size" if let Some(block) = ["widget", "control-center-tile"].iter().find(|p| within.contains(p)) => format!("size is a line of the {block} block itself."),
                 _ => format!("There are: {}, and if, else and for.", KINDS.iter().map(|k| k.name).collect::<Vec<_>>().join(", ")),
             };
             self.say(hinted(r.line, format!("there's no element {name}"), hint));
@@ -1592,6 +1609,10 @@ impl Checker<'_> {
         };
         if within.contains(&"widget") && let Some((_, why)) = NOT_ON_A_WIDGET.iter().find(|n| n.0 == name) {
             self.say(hinted(r.line, format!("a widget can't have a {name}: {why}"), "Put it in view. A press on the widget opens that."));
+            return None;
+        }
+        if within.contains(&"control-center-tile") && let Some((_, why)) = NO_KEYBOARD.iter().find(|n| n.0 == name) {
+            self.say(hinted(r.line, format!("a tile can't have a {name}: {why}"), "Put it in view. A press on the tile opens that."));
             return None;
         }
         if let Some(place) = ["dock", "screen"].iter().find(|p| within.contains(p)) && let Some((_, why)) = NO_KEYBOARD.iter().find(|n| n.0 == name) {

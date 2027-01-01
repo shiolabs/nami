@@ -637,6 +637,7 @@ fn prepare_for(store: &Store, profiles: &Profiles, file: &Path, locked: bool, up
     };
 
     let mut new_lock = lock::Lock {
+        moving: Vec::new(),
         version: 1,
         catalog: if pinned_catalog.is_none() { lock::catalog(&store.var_dir()) } else { old_lock.catalog.clone() },
         packages: locked_now,

@@ -433,10 +433,11 @@ nami shows the repository and its commit, and asks before it builds. `nami.lock`
 - `nami upgrade` shows a newer commit and asks before it moves the package. Without a terminal, as in the daily update, the package stays at its commit and nami prints the command that moves it.
 - On namiOS, `nami layers --update` moves the packages in `system.nami` to the newest commits at the next `nami apply`.
 
-Limits:
+How a flake is evaluated, and its limits:
 
-- **Evaluation:** runs as a separate user without access to your files, with at most 6 GB of memory. A flake that builds packages during evaluation (import from derivation) is refused.
-- **Inputs:** `flake.lock` must pin every input. Git repositories are downloaded from GitHub, GitLab.com, Codeberg and SourceHut. One with submodules is refused.
+- **Evaluation:** runs as a separate user without access to your files, with at most 6 GB of memory.
+- **Import from derivation:** if the flake reads a file of a package, nami takes that package from a binary cache or builds it in its sandbox, then continues the evaluation.
+- **Inputs:** `flake.lock` must pin every input. Git repositories are fetched from GitHub, GitLab.com, Codeberg and SourceHut, with their submodules where the flake asks for them. A submodule's address must be HTTPS. Git LFS files are not downloaded.
 - **Binary caches:** nami uses the caches this computer trusts. A cache in the flake's `nixConfig` is ignored, so its packages can be compiled locally.
 - **Disk space:** a flake has its own version of nixpkgs. Its packages often need a second set of libraries, and the build tools stay in the store until `nami gc`.
 

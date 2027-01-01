@@ -27,12 +27,12 @@ package niri {
 	version 26.04-nami.5
 	source {
 		x86_64-linux {
-			url "https://namios.dev/releases/0.53.0/niri-26.04-nami.4-x86_64-linux.tar.gz"
-			sha256 "62a8665d4cf5195532998c8a054589143ff8de5a74f6fa9c4160804d74235149"
+			url "https://namios.dev/releases/0.55.0/niri-26.04-nami.5-x86_64-linux.tar.gz"
+			sha256 "c8393c74141d13025913015a38d79c7b5b742cf01ee0c1b76dbe5bfe387e5a48"
 		}
 		aarch64-linux {
-			url "https://namios.dev/releases/0.53.0/niri-26.04-nami.4-aarch64-linux.tar.gz"
-			sha256 "137fd0dba58a785b68f2e00581a1134418d1826458661819d45f0d0f419d1974"
+			url "https://namios.dev/releases/0.55.0/niri-26.04-nami.5-aarch64-linux.tar.gz"
+			sha256 "7643c20f600a4e7c64c0500abbfd4e187e3a1a55aa2c395ffc9f098bdebea910"
 		}
 	}
 	// It opens these as it starts (not named in the program, so they'd be dropped).

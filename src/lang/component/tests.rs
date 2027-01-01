@@ -126,6 +126,30 @@ fn what_likely_goes_wrong_is_said_with_what_to_write() {
 }
 
 #[test]
+fn a_tile_of_control_center() {
+    let ask = |places: &str, rest: &str| match read(&format!("component \"A\" {{\n\tplaces {{\n{places}\n\t}}\n\tdata {{\n\t\ta 1\n\t\ton true\n\t}}\n{rest}\n}}\n"), &|_| None) {
+        Ok(p) => format!("ok {} {} {}", p.program.tile_size, p.program.tile.len(), p.program.view.len()),
+        Err(all) => all.iter().map(|m| format!("{}: {} | {}\n", m.line, m.message, m.hint.clone().unwrap_or_default())).collect(),
+    };
+    let tile = "control-center-tile";
+    assert_eq!(ask(tile, "control-center-tile {\nswitch \"On\" on\n}"), "ok small 1 0");
+    assert_eq!(ask(tile, "control-center-tile {\nicon \"sun\"\nswitch \"On\" on\n}"), "ok small 1 0");
+    // A slider can be there, as a tile isn't moved by dragging it; a view is what a press opens.
+    assert_eq!(ask(tile, "control-center-tile {\nsize medium\nslider \"A\" a\n}\nview {\nrow \"A\" a\n}"), "ok medium 1 1");
+    for (places, rest, says) in [
+        (tile, "", "places has control-center-tile, so the component needs a control-center-tile block"),
+        ("settings", "view {\nrow \"A\" a\n}\ncontrol-center-tile {\nrow \"A\" a\n}", "there's a control-center-tile block, but places has no control-center-tile"),
+        (tile, "control-center-tile {\nsize big\nrow \"A\" a\n}", "10: size is small, medium or large | size small"),
+        (tile, "control-center-tile {\ntext-field \"A\" a\n}", "10: a tile can't have a text-field: it takes the keyboard"),
+        (tile, "control-center-tile {\nicon\nrow \"A\" a\n}", "icon is one icon's name"),
+        (tile, "control-center-tile 5", "control-center-tile is a block: control-center-tile { ... }"),
+    ] {
+        let got = ask(places, rest);
+        assert!(got.contains(says), "{places} / {rest}\n{got}\nnot {says}");
+    }
+}
+
+#[test]
 fn a_widget_and_what_it_cant_have() {
     let ask = |places: &str, rest: &str| match read(&format!("component \"A\" {{\n\tplaces {{\n{places}\n\t}}\n\tdata {{\n\t\ta 1\n\t\ton true\n\t}}\n{rest}\n}}\n"), &|_| None) {
         Ok(p) => format!("ok {} {}", p.program.size, p.program.widget.len()),
@@ -138,7 +162,7 @@ fn a_widget_and_what_it_cant_have() {
         ("widget", "", "1: places has widget, so the component needs a widget block"),
         ("settings", "view {\nrow \"A\" a\n}\nwidget {\nrow \"A\" a\n}", "there's a widget block, but places has no widget"),
         ("settings", "", "view is missing"),
-        ("widget", "view {\nrow \"A\" a\n}\nwidget {\nrow \"A\" a\n}", "places has none of bar, control-center and settings"),
+        ("widget", "view {\nrow \"A\" a\n}\nwidget {\nrow \"A\" a\n}", "places has none of bar, control-center, control-center-tile and settings"),
         ("widget", "widget {\nsize big\nrow \"A\" a\n}", "10: size is small, medium or large"),
         ("widget", "widget {\nsize small\nsize small\nrow \"A\" a\n}", "11: size is given twice"),
         ("widget", "widget {\ntext-field \"A\" a\n}", "10: a widget can't have a text-field: it takes the keyboard"),
@@ -146,7 +170,7 @@ fn a_widget_and_what_it_cant_have() {
         ("widget", "widget {\nsection \"S\" {\nchoice \"A\" a {\noptions {\nx\n}\n}\n}\n}", "11: a widget can't have a choice: its options need a pop-up"),
         ("control-center", "every \"30s\"", "view is missing"),
         ("widget", "widget 5", "widget is a block: widget { ... }"),
-        ("desk", "view {\nrow \"A\" a\n}", "places has no desk. It has one or more of: bar, control-center, dock, island, launcher, screen, widget, settings"),
+        ("desk", "view {\nrow \"A\" a\n}", "places has no desk. It has one or more of: bar, control-center, control-center-tile, dock, island, launcher, screen, widget, settings"),
     ] {
         let got = ask(places, rest);
         assert!(got.contains(says), "{rest}\n{got}\nnot {says}");

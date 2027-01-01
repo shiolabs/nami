@@ -189,6 +189,15 @@ pub struct Program {
     pub widget: Vec<Item>,
     #[serde(default)]
     pub size: String,
+    /// A tile of Control Center, and its size: small is half its width, medium all of it, large
+    /// that and twice as high.
+    #[serde(default)]
+    pub tile: Vec<Item>,
+    #[serde(default)]
+    pub tile_size: String,
+    /// On its round button while it's small.
+    #[serde(default)]
+    pub tile_icon: String,
     /// What stands where namiOS's Dock would.
     #[serde(default)]
     pub dock: Vec<Item>,

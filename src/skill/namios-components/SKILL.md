@@ -89,7 +89,7 @@ component "Next departures" {
 ```
 
 - One thing to a line: a name, then its values, then maybe a block `{ }`. Quotes around text, none around names and numbers. Indent with tabs. `//` starts a comment.
-- `places`: `bar` is an item in the bar, whose panel shows the view. `control-center` opens the view where Control Center would, from its icon in the bar and its shortcut. `dock` stands in place of the Dock. `screen` stands anywhere on the screen, or in place of the bar. `widget` is a widget on the desktop. `settings` is a page in Settings with the view. `island` is the clock in the middle of the bar, which expands while something is going on. `launcher` is results in Search. One or more of them. A component with only a Dock, a part on the screen, a widget, the island or the launcher needs no `view`.
+- `places`: `bar` is an item in the bar, whose panel shows the view. `control-center` opens the view where Control Center would, from its icon in the bar and its shortcut. `control-center-tile` is a tile in Control Center. `dock` stands in place of the Dock. `screen` stands anywhere on the screen, or in place of the bar. `widget` is a widget on the desktop. `settings` is a page in Settings with the view. `island` is the clock in the middle of the bar, which expands while something is going on. `launcher` is results in Search. One or more of them. A component with only a Dock, a part on the screen, a widget, the island or the launcher needs no `view`.
 - `every`: how often the data is read again, from `"30s"` to a day. `"60s"` if not said. Nothing runs between two readings while the view is closed. A widget covered by windows isn't read.
 
 ## state
@@ -732,6 +732,43 @@ widget {
 - Nothing scrolls. `check` says what doesn't fit, with the recorded data. Take the first ones with `list.first`: 5 rows with a `detail` fit in `large` under a headline.
 - A small one has room for a line, a headline and a line or a button. Make the headline short: a number and its unit.
 - A press beside the controls opens the panel if the component has `bar`, else its page in Settings.
+
+## control-center-tile
+
+```
+control-center-tile {
+	icon "lightbulb"
+	switch "Desk Lamp" on
+}
+view {
+	switch "Lamp" on
+	slider "Brightness" level {
+		min 0
+		max 100
+	}
+}
+```
+
+- `size`: `small` is half of Control Center's width, `medium` is all of it, `large` is all of it and twice as high. `small` if not said. The person can change it there, so all three must work: `check` tries each one.
+- A small tile is drawn as namiOS's own: a round button with `icon`, the title, and what it says now. It is made from one element: the first `switch`, else a `text` with `headline true`, else the first element. Its `detail` or value is the line under the title. A press on the round button is that element's `change` or `click`.
+- A medium or large one has the elements of `view`, without `text-field`. A medium one has room for two rows. Shapes and layouts from `ui` fill the tile to its edge.
+- A press beside the controls opens `view` inside Control Center, if the component has one.
+- The tile runs only while Control Center is open.
+- Look at it with `nami component preview --place control-center-tile --screenshot out.png`.
+
+The person arranges the tiles with Edit Controls, which writes them in user.nami: each on a line in its order, with a size where it isn't the tile's own. `components` stands for every component's tile that isn't named.
+
+```
+namios {
+	controls {
+		wifi
+		bluetooth
+		sound
+		desk-lamp medium
+		components
+	}
+}
+```
 
 ## share
 
