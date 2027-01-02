@@ -1460,7 +1460,7 @@ pub fn app_page(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
             }
         }
     }
-    let mono = |t: String| div().font_family("Geist Mono").text_size(px(text::META)).child(t);
+    let mono = |t: String| div().max_w_full().min_w_0().font_family("Geist Mono").text_size(px(text::META)).child(crate::tip::cut(t));
     let command = command_for(&line, kept.as_deref(), for_system && !f.flathub());
     let in_file = sheet().when(!narrow, |d| d.flex_1()).min_w_0().p(px(18.)).flex().flex_col().gap(px(10.))
         .child(div().text_size(px(text::SECTION)).font_weight(FontWeight::SEMIBOLD).child("In Your File"))

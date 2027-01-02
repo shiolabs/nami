@@ -176,6 +176,45 @@ pub fn item(attr: &str, pkg: Option<&Package>, name: &str, installed: &[Entry], 
     }
 }
 
+/// A package from someone's repository (a package folder, a flake): what the installed one says
+/// of itself. Its name is nothing to go by, nixpkgs can have another program called that.
+pub fn from_repository(asked: &str, installed: &[Entry], bins: &[PathBuf]) -> Option<Item> {
+    let same = |e: &&Entry| {
+        let attr = crate::flake::split_approved(&e.attr).0;
+        attr == asked || crate::community::without_ref(attr) == asked && !attr.contains('#') || crate::flake::imported(attr).as_deref() == Some(asked)
+    };
+    let entry = installed.iter().find(same)?;
+    let name = crate::flake::name_in_repo(asked).unwrap_or(&entry.name);
+    // (A flake's is kept without its version; its path has it: /nix/store/<hash>-orca-1.2.)
+    let of_path = || entry.paths.first().and_then(|p| p.rsplit('/').next()?.split_once('-')).map(|(_, n)| version_of(n)).unwrap_or_default();
+    let (desktop, said) = own_entry(&entry.paths);
+    let mut it = item(asked, None, name, &[], bins, None);
+    it.version = Some(version_of(&entry.name)).filter(|v| !v.is_empty()).unwrap_or_else(of_path);
+    it.installed = true;
+    it.app = !desktop.is_empty();
+    it.icon = own_icon(&entry.paths).map(|p| p.display().to_string());
+    it.title = said("Name");
+    it.description = said("Comment");
+    it.program = bins.iter().map(|b| b.join(name)).find(|p| p.exists()).map(|p| p.display().to_string());
+    it.desktop = desktop;
+    Some(it)
+}
+
+/// The .desktop files an installed app ships, and what the first says under a key.
+fn own_entry(paths: &[String]) -> (Vec<String>, impl Fn(&str) -> Option<String>) {
+    let mut files: Vec<(String, String)> = paths
+        .iter()
+        .filter_map(|p| std::fs::read_dir(format!("{p}/share/applications")).ok())
+        .flatten()
+        .flatten()
+        .filter_map(|f| Some((f.file_name().into_string().ok().filter(|n| n.ends_with(".desktop"))?, std::fs::read_to_string(f.path()).ok()?)))
+        .filter(|(_, text)| !text.lines().any(|l| l.trim() == "NoDisplay=true"))
+        .collect();
+    files.sort();
+    let text = files.first().map(|(_, t)| t.clone()).unwrap_or_default();
+    (files.into_iter().map(|(n, _)| n).collect(), move |key: &str| text.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix('=')).map(|v| v.trim().to_string()).filter(|v| !v.is_empty()))
+}
+
 /// Ranked search: how well it matches, then how many use it; apps first. Without `all`, only
 /// apps; `category` narrows to one kind. An empty `q` lists them, most used first.
 pub fn search(index: &Index, q: &str, all: bool, category: Option<&str>, installed: &[Entry], bins: &[PathBuf]) -> Result<Vec<Item>> {
@@ -462,6 +501,22 @@ mod tests {
         assert_eq!(flat_packages(&shown), flat_packages(yaml).into_iter().map(|(n, f)| (n.replace(": ", "@"), f)).collect::<Vec<_>>());
         let flat = "packages:\n  - nixpkgs:go  # dev/go/package.nami\n  - github:ada/pkgs/packages/bat  # shell/package.nami\n";
         assert_eq!(flat_packages(flat), vec![("go".into(), "dev/go/package.nami".into()), ("bat".into(), "shell/package.nami".into())]);
+    }
+
+    #[test]
+    fn a_repositorys_package_says_what_it_is_itself() {
+        let root = std::env::temp_dir().join(format!("nami-from-repository-{}", std::process::id()));
+        let path = root.join("nix/store/0123456789abcdfghijklmnpqrsvwxyz-orca-1.4.2");
+        std::fs::create_dir_all(path.join("share/applications")).unwrap();
+        std::fs::write(path.join("share/applications/orca.desktop"), "[Desktop Entry]\nName=Orca\nComment=Runs coding agents side by side\n").unwrap();
+        let installed = [Entry { attr: "github:numtide/llm-agents.nix#orca".into(), name: "orca".into(), paths: vec![path.display().to_string()] }];
+        for asked in ["github:numtide/llm-agents.nix/packages/orca", "github:numtide/llm-agents.nix#orca"] {
+            let it = from_repository(asked, &installed, &[]).unwrap();
+            assert_eq!((it.attr.as_str(), it.name.as_str(), it.version.as_str(), it.title.as_deref(), it.app), (asked, "orca", "1.4.2", Some("Orca"), true));
+            assert_eq!(it.description.as_deref(), Some("Runs coding agents side by side"));
+        }
+        assert!(from_repository("github:ada/r/packages/orca", &installed, &[]).is_none(), "another repository's");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

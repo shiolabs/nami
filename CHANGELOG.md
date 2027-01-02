@@ -3,7 +3,11 @@
 What's new in each release of nami, newest first. Each version links to its
 full notes, the ones the nami app shows in Updates.
 
-## [0.56.0](docs/releases/0.56.0.md)
+## [0.57.0](docs/releases/0.57.0.md) · 2027-01-02
+
+nami uses the newest published catalog for every install and upgrade. In namiOS, menus, the share sheet, the screenshot tools and the login screen are drawn in the chosen style.
+
+## [0.56.0](docs/releases/0.56.0.md) · 2027-01-01
 
 Styles and components from the community in Settings, every panel of the desktop replaceable by a component, and Control Center with tiles that can be added, moved and resized.
 

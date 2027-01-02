@@ -1350,10 +1350,14 @@ pub fn github_user(gh: &Path) -> Option<String> {
     Some(String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|u| o.status.success() && !u.is_empty())
 }
 
+/// In what gh says: "First copy your one-time code: 1A2B-3C4D", or, with a clipboard to copy it to
+/// itself, "One-time code (1A2B-3C4D) copied to clipboard".
 pub fn device_code(line: &str) -> Option<String> {
-    let rest = line.split("code:").nth(1)?.trim();
-    let code: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
-    (code.len() >= 8 && code.contains('-')).then_some(code)
+    let part = |p: &str| p.len() == 4 && p.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit());
+    line.contains("code")
+        .then(|| line.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-')).find(|w| w.split_once('-').is_some_and(|(a, b)| part(a) && part(b))))
+        .flatten()
+        .map(String::from)
 }
 
 /// GitHub's device sign-in, through gh: `told` hears the code to enter.
@@ -1849,7 +1853,26 @@ mod tests {
     #[test]
     fn device_codes() {
         assert_eq!(device_code("! First copy your one-time code: 1A2B-3C4D\n").as_deref(), Some("1A2B-3C4D"));
+        assert_eq!(device_code("! One-time code (1A2B-3C4D) copied to clipboard\n").as_deref(), Some("1A2B-3C4D"));
+        assert_eq!(device_code("! Failed to copy one-time code to clipboard"), None);
         assert_eq!(device_code("Press Enter to open github.com in your browser..."), None);
+    }
+
+    /// Both ways gh words it: the code is told before the sign-in ends.
+    #[test]
+    fn signing_in_tells_the_code() {
+        use std::os::unix::fs::PermissionsExt;
+        for words in ["! First copy your one-time code: 1A2B-3C4D", "! One-time code (1A2B-3C4D) copied to clipboard"] {
+            let tmp = std::env::temp_dir().join(format!("nami-sign-in-{}-{}", std::process::id(), words.len()));
+            std::fs::create_dir_all(&tmp).unwrap();
+            let (gh, done) = (tmp.join("gh"), tmp.join("done"));
+            std::fs::write(&gh, format!("#!/bin/sh\ncase $1 in\n  api) [ -e '{0}' ] && echo ada ;;\n  auth) echo '{words}' >&2; : > '{0}' ;;\nesac\n", done.display())).unwrap();
+            std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let mut told = Vec::new();
+            assert_eq!(sign_in(&gh, &mut |c| told.push(c.to_string())).unwrap(), "ada");
+            assert_eq!(told, ["1A2B-3C4D"], "{words}");
+            let _ = std::fs::remove_dir_all(&tmp);
+        }
     }
 
     fn git_bin() -> Option<PathBuf> {

@@ -1376,7 +1376,10 @@ impl<'a> Builder<'a> {
                 let text = match pooled {
                     Some(t) => t,
                     None => {
-                        let data = self.catalog_file(&source, file)?.ok_or_else(|| anyhow!("no build definition for {attr:?} in {source}"))?;
+                        let data = self.catalog_file(&source, file)?.ok_or_else(|| {
+                            // (Old catalogs are taken offline: packaging/r2-prune.sh.)
+                            crate::errors::coded_hint(crate::errors::Code::NotFound, format!("no build definition for {attr:?} in {source}"), "The catalog on this computer may be too old. `nami update` gets the newest one.")
+                        })?;
                         String::from_utf8(data).map_err(|_| anyhow!("the build definition for {attr} isn't text"))?
                     }
                 };

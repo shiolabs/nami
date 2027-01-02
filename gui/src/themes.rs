@@ -256,6 +256,38 @@ pub fn gtk3_css(c: Eight) -> String {
     css
 }
 
+/// The menus of GTK's apps, in the style's corners, line, shadow and spacing. Nothing for
+/// namiOS's own style: GNOME's menus are as they come. `four`: GTK 4's names, or GTK 3's.
+pub fn menu_css(design: &crate::designs::Design, four: bool) -> String {
+    use crate::look::{Line, Shadow, Spacing};
+    if design.id == crate::designs::DEFAULT {
+        return String::new();
+    }
+    let round = |n: f32| (n * design.corners).round().max(0.) as u32;
+    let row = match design.kit.spacing {
+        Spacing::Compact => 26,
+        Spacing::Normal => 32,
+        Spacing::Roomy => 38,
+    };
+    let ink = if four { "var(--window-fg-color)" } else { "@window_fg_color" };
+    let line = match design.line {
+        Line::None => "border-color: transparent;".to_string(),
+        Line::Fine => String::new(),
+        Line::Strong => format!("border: 1px solid {ink};"),
+    };
+    let shadow = match design.shadow {
+        Shadow::None => "box-shadow: none;".to_string(),
+        Shadow::Hard => format!("box-shadow: 3px 3px 0 {ink};"),
+        _ => String::new(),
+    };
+    let (card, item) = if four {
+        ("popover.menu > contents", "popover.menu modelbutton")
+    } else {
+        ("menu, .menu, .context-menu, popover.background.menu", "menu menuitem, .menu menuitem, .context-menu menuitem, popover.menu modelbutton.flat")
+    };
+    format!("{card} {{ border-radius: {}px; {line} {shadow} }}\n{item} {{ border-radius: {}px; min-height: {row}px; }}\n", round(12.), round(7.))
+}
+
 pub fn gtk_css(light: Eight, dark: Eight, glass: crate::look::Glass) -> String {
     // With Frosted glass the window chrome is see-through per step (look::Glass::gtk), content
     // stays solid. Apps switch between the two with prefers-color-scheme.
@@ -304,6 +336,17 @@ mod tests {
         };
         let (a, b) = (lum(a), lum(b));
         (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn apps_menus_are_in_the_style() {
+        let of = |id: &str| crate::designs::of(Some(id));
+        for four in [true, false] {
+            assert_eq!(menu_css(&of("nami"), four), "");
+            let square = menu_css(&of("terminal"), four);
+            assert!(square.contains("border-radius: 0px") && square.contains("border: 1px solid"), "{square}");
+            assert_eq!(square.matches('{').count(), square.matches('}').count());
+        }
     }
 
     #[test]

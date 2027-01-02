@@ -14,6 +14,7 @@ use crate::ui::{button, color, pill};
 use crate::Shell;
 
 const CONF: &str = "~/.config/nami-sync.conf";
+const GITHUB_CODE: &str = "https://github.com/login/device";
 
 #[derive(Default)]
 pub struct Sync {
@@ -97,7 +98,11 @@ fn turn_on(g: &mut Shell, repo: Option<String>, cx: &mut Context<Shell>) {
                 .update(cx, |g, cx| {
                     let Some(t) = &mut g.sync.turning_on else { return };
                     match e {
-                        nami::Event::Step { step, message, .. } if step == "code" => t.code = Some(message),
+                        nami::Event::Step { step, message, .. } if step == "code" => {
+                            // (gh opens no browser without a terminal.)
+                            t.code = Some(message);
+                            cx.open_url(GITHUB_CODE);
+                        }
                         nami::Event::Step { step, .. } if step == "done" => {}
                         nami::Event::Step { message, .. } => {
                             t.code = None;
@@ -167,7 +172,7 @@ fn setup_part(g: &mut Shell, cx: &mut Context<Shell>) -> Div {
                             g.sync.code_copied = true;
                             cx.notify();
                         })))
-                        .child(button("setup-code-open", "Open GitHub", false, true).on_click(|_, _, cx| cx.open_url("https://github.com/login/device"))));
+                        .child(button("setup-code-open", "Open GitHub", false, true).on_click(|_, _, cx| cx.open_url(GITHUB_CODE))));
             }
             None => card = card.child(div().flex().items_center().gap(px(10.)).child(crate::motion::looking("setup-turning", "")).child(muted(t.said.clone()))),
         }

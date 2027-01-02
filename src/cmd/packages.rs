@@ -414,6 +414,17 @@ pub(crate) fn info(root: &std::path::Path, packages: Vec<String>, json: bool, sc
             }
             continue;
         }
+        // Someone's repository's: what the community list has of it, else what's installed says.
+        if crate::ops::is_remote(a) {
+            let listed: Vec<String> = installed.iter().map(|e| e.attr.clone()).collect();
+            let found = community::only(&store, Some(&index), "", &listed).into_iter().find(|i| community::without_ref(&i.attr) == community::without_ref(a) && !a.contains('#'));
+            match found.or_else(|| query::from_repository(a, &installed, &bins)) {
+                Some(i) => items.push(i),
+                None if !json => eprintln!("{a} isn't installed. `nami install {a}` shows what it is before it asks."),
+                None => {}
+            }
+            continue;
+        }
         if let Some(id) = flathub::id(a) {
             items.extend(flathub::info(id));
             continue;
