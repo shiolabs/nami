@@ -198,6 +198,16 @@ pub fn line_as(line: Line, fine: gpui::Rgba) -> gpui::Rgba {
     }
 }
 
+/// The line between a menu's groups: strong where the style's lines are, and there in a style
+/// without lines too, since nothing else parts them.
+#[allow(dead_code)]
+pub fn divider() -> gpui::Rgba {
+    match edge().0 {
+        Line::Strong => rgb(color::text()),
+        Line::None | Line::Fine => color::hairline(),
+    }
+}
+
 /// `soft`, as the design has shadows.
 pub fn shadow_as(shadow: Shadow, soft: Vec<gpui::BoxShadow>) -> Vec<gpui::BoxShadow> {
     match shadow {

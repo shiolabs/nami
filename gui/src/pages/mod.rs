@@ -214,14 +214,13 @@ fn told(id: &'static str, said: gpui::SharedString, detail: gpui::SharedString, 
 }
 
 /// The name of a `packages:` entry: `gimp` (also for `nixpkgs:gimp`), `zsh` for
-/// `- zsh: {...}`, a package folder's name for `../packages/tailscale`.
+/// `- zsh: {...}`, a package folder's name for `../packages/tailscale`. One from a repository is
+/// its address, without the commit: nixpkgs can have another program of the same name.
 pub fn entry_name(entry: &Value) -> String {
-    let name = match entry {
-        Value::String(s) => s.clone(),
-        Value::Object(m) => m.keys().next().cloned().unwrap_or_default(),
-        _ => String::new(),
-    };
-    let name = without_nixpkgs(&name);
+    let name = without_nixpkgs(entry_key(entry));
+    if ["github:", "gitlab:", "forgejo:"].iter().any(|s| name.starts_with(s)) {
+        return community::address(name).to_string();
+    }
     name.rsplit('/').next().unwrap_or(name).to_string()
 }
 
@@ -268,6 +267,15 @@ pub fn written_value(value: &Value, nami_s: bool) -> Value {
 mod written_tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_repositorys_package_isnt_nixpkgs_of_that_name() {
+        assert_eq!(entry_name(&json!("github:numtide/llm-agents.nix/packages/orca")), "github:numtide/llm-agents.nix/packages/orca");
+        assert_eq!(entry_name(&json!("github:ada/r/packages/atuin@v2")), "github:ada/r/packages/atuin");
+        assert_eq!(entry_name(&json!({ "gitlab:gitlab-org/cli": {} })), "gitlab:gitlab-org/cli");
+        assert_eq!(entry_name(&json!("nixpkgs:orca")), "orca");
+        assert_eq!(entry_name(&json!("../packages/tailscale")), "tailscale");
+    }
 
     /// Each source's line, `nixpkgs:` by default; nami's own packages and paths bare.
     #[test]

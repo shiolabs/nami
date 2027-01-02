@@ -59,6 +59,7 @@ mod appstore;
 mod formulae;
 mod fixes;
 mod flathub;
+mod newest;
 mod gitref;
 mod foreign;
 mod globs;
@@ -532,7 +533,10 @@ fn run(cli: Parsed) -> Result<()> {
         }
         Command::Secret { command } => return secret_command(command),
         Command::Try { update_table: true, .. } => return run_once::update_cli(&root),
-        Command::Try { package, not_found, command, .. } => return cmd::misc::run_once(&root, package, not_found, command),
+        Command::Try { package, not_found, command, .. } => {
+            newest::ensure_to_look(&root);
+            return cmd::misc::run_once(&root, package, not_found, command);
+        }
         Command::Hook { shell } => {
             print!("{}", project::hook_script(&shell)?);
             return Ok(());
@@ -585,12 +589,21 @@ fn run(cli: Parsed) -> Result<()> {
         Command::AddToLauncher { file } => return other_linux::add_to_launcher(&file).map(|_| ()),
         Command::Doctor { json, about: true, .. } => return cmd::misc::doctor_about(json),
         Command::Doctor { json, hardware: true, .. } => return cmd::misc::doctor_hardware(json),
-        Command::Info { packages, json, versions: true, all, .. } | Command::Versions { packages, json, all } => return cmd::packages::versions(&root, packages, json, all),
-        Command::Info { packages, json, screenshots, all, .. } => return cmd::packages::info(&root, packages, json, screenshots, all),
+        Command::Info { packages, json, versions: true, all, .. } | Command::Versions { packages, json, all } => {
+            newest::ensure_to_look(&root);
+            return cmd::packages::versions(&root, packages, json, all);
+        }
+        Command::Info { packages, json, screenshots, all, .. } => {
+            newest::ensure_to_look(&root);
+            return cmd::packages::info(&root, packages, json, screenshots, all);
+        }
         Command::Gc { old, keep, older_than, now, dry_run: true, mine, json, .. } => return cmd::generations::gc_dry_run(&root, old, keep, older_than, now, mine, json),
         Command::Storage { json } => return cmd::generations::storage(&root, json),
         Command::Search { term, json, community, source, .. } if community || source.as_deref() == Some("community") => return cmd::packages::search_community(&root, term, json),
-        Command::Search { term, all, category, json, flathub: with_flathub, source, .. } => return cmd::packages::search(&root, term, all, category, json, with_flathub, source),
+        Command::Search { term, all, category, json, flathub: with_flathub, source, .. } => {
+            newest::ensure_to_look(&root);
+            return cmd::packages::search(&root, term, all, category, json, with_flathub, source);
+        }
         // Without nami's lock: it runs nami doctor and nami history.
         Command::Report { message, yes, no_files, show, json } => return cmd::misc::send_report(&root, message, yes, no_files, show, json),
         // Not under the lock: the new release's setup.sh runs nami commands that take it.
@@ -638,6 +651,9 @@ fn run(cli: Parsed) -> Result<()> {
         anyhow::bail!("{CHILD_APPS}");
     }
     let store = Store::open(&root)?;
+    if newest::chooses(&cli.command) {
+        newest::ensure(&store);
+    }
     let flathub_only = matches!(&cli.command, Command::Install { packages, .. } | Command::Remove { packages, .. } if !packages.is_empty() && packages.iter().all(|p| flathub::is_flathub(p)));
     // Sudo or --system makes it the system's; otherwise it's the person's own.
     let own_app = matches!(&cli.command, Command::Gc { mine: true, .. } | Command::Install { system: false, .. } | Command::Remove { system: false, .. } | Command::Rollback { system: false, .. } | Command::Generations { system: false, .. } | Command::Diff { system: false, .. } | Command::Upgrade { system: false, .. });
@@ -657,7 +673,7 @@ fn run(cli: Parsed) -> Result<()> {
             anyhow::ensure!(profile::is_root() && !nami_os::here(), "nami let-go is for uninstall.sh, as root (on a computer nami didn't make)");
             Profiles::system(&store).let_go()?;
         }
-        Command::Update { from: None, refresh: true, .. } => cmd::catalog::refresh(&store)?,
+        Command::Update { from: None, drvs: None, icons: None, trust: None, unsigned: false, .. } => cmd::catalog::refresh(&store)?,
         Command::Update { from, drvs, icons, trust, unsigned, .. } => cmd::catalog::update(&store, &profiles, from, drvs, icons, trust, unsigned)?,
         Command::Export => cmd::apply::export(&profiles)?,
         Command::Apply { file, locked, upgrade, dry_run, plan, plan_hash, try_plan, tried, password_stdin, .. } => {

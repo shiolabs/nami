@@ -46,7 +46,7 @@ nami install gimp · nami info gimp
 100 command-line tools and libraries too: nami search --all photo
 ```
 
-Results contain only apps. Tools and libraries are shown if no app matches, or with `--all`. `nami update --refresh` downloads the newest catalog.
+Results contain only apps. Tools and libraries are shown if no app matches, or with `--all`. If a newer catalog is published, nami downloads it first.
 
 `nami info` prints a package's description, its install state and its number of versions.
 

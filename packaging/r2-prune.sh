@@ -4,9 +4,12 @@
 # downloads its nami-gui, and a Homebrew not updated yet its nami), the newest with namiOS's ISO (gigabytes,
 # and not in every release), the ones releases/latest-iso and latest-iso-aarch64 name, and the one
 # releases/latest-image names (the image older namiOS Installers write:
-# kept until they're let go). catalogs: the newest two (a project's
+# kept until they're let go). catalogs: the ones uploaded in the last 14 days, the newest four
+# however old, and the ones a channel names. A computer follows a new catalog with its daily
+# update, or days later if it was off: until then it reads versions and build definitions
+# from its own. (A project's
 # nami.lock pinned to an older one still works where it's been used: nami keeps
-# a copy; a fresh clone needs `nami update`). objects: the catalogs' files
+# a copy; a fresh clone needs `nami update`.) objects: the catalogs' files
 # kept by content (menu/objects/, packaging/catalog-objects.py) that no
 # catalog in the bucket names in its files.json (or a Mac's files-<system>.json, its icons of
 # Homebrew's casks) any more, nor a kept package search's Flathub file (its apps' icons,
@@ -54,7 +57,8 @@ case ${1:?releases or catalogs} in
       current="$current $(rclone cat "r2:$BUCKET/menu/$f" | tr -d '[:space:]')"
     done
     rclone lsf "r2:$BUCKET/menu" -R --files-only --include '/*/git-revision' --format tp --fast-list --use-server-modtime |
-      sort -r | sed -n '3,$p' | sed 's/.*;\(.*\)\/git-revision$/\1/' | while read -r rev; do
+      sort -r | sed -n '5,$p' | awk -F';' -v from="$(date -u -d '14 days ago' '+%Y-%m-%d %H:%M:%S')" '$1 < from' |
+      sed 's/.*;\(.*\)\/git-revision$/\1/' | while read -r rev; do
         case " $current " in *" $rev "*) ;; *) purge "menu/$rev" ;; esac
       done ;;
   objects)

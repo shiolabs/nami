@@ -80,7 +80,7 @@ impl Picker {
         let anchor = crate::ui::popup_at(&self.id, at);
         let width = (f32::from(anchor.size.width) / crate::look::scale()).max(MIN_WIDTH);
         let rows = self.options.len().clamp(1, SHOWN_ROWS);
-        let height = menu::PADDING * 2. + SEARCH + 6. + rows as f32 * menu::ROW;
+        let height = menu::PADDING * 2. + SEARCH + 6. + rows as f32 * menu::row();
         let (picker, options, current, hint) = (cx.entity().downgrade(), self.options.clone(), if self.action.is_some() { String::new() } else { self.value.clone() }, self.hint.clone());
         let parent = window.window_handle();
         menu::opening(cx);
@@ -280,7 +280,7 @@ impl Render for Choices {
                         div()
                             .id(("choice", at))
                             .w_full()
-                            .h(px(menu::ROW))
+                            .h(px(menu::row()))
                             .flex()
                             .items_center()
                             .gap(px(8.))

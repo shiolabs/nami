@@ -179,7 +179,19 @@ pub(crate) fn send_report(root: &std::path::Path, message: Option<String>, yes: 
 pub(crate) fn self_update(root: &std::path::Path, check: bool, json: bool) -> Result<()> {
     let store = if profile::is_root() { Store::open_direct(&root, false)? } else { Store::open_direct_readonly(&root)? };
     if !check {
-        return selfupdate::run(&store);
+        let newer = selfupdate::check(&store)?.newer;
+        selfupdate::run(&store)?;
+        drop(store);
+        // The catalog with it, by the nami that's here now.
+        let nami = match newer {
+            true => crate::migrate::var_dir(root).join("bin/nami"),
+            false => std::env::current_exe()?,
+        };
+        let refreshed = std::process::Command::new(nami).args(["update", "--refresh"]).stdin(std::process::Stdio::null()).status();
+        if !refreshed.is_ok_and(|s| s.success()) {
+            eprintln!("The catalog wasn't updated; nami update gets the newest one.");
+        }
+        return Ok(());
     }
     let c = selfupdate::check(&store)?;
     if json {

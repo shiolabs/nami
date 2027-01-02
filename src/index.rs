@@ -538,35 +538,74 @@ impl Index {
     /// `from` is an index, or a channel file naming the current release folder.
     /// The exact release is recorded (`index-resolved`) for projects' locks.
     fn fetch_resolved(store: &Store, from: &str, unsigned: bool) -> Result<usize> {
-        let index = match Self::channel_release(store, from)? {
-            Some(dir) => {
-                write_atomic(&crate::layout::catalog(&store.var_dir()).join("drvs-source"), format!("{dir}/{}", beside("drvs")).as_bytes())?;
-                let _ = fs::remove_dir_all(crate::layout::cache(&store.var_dir()).join("drvs")); // cached definitions are per index
-                format!("{dir}/index-{}.json.xz", crate::index::SYSTEM)
-            }
-            None => from.to_string(),
-        };
+        let release = Self::channel_release(store, from, false)?;
+        let index = release.as_deref().map_or_else(|| from.to_string(), Self::index_in);
         let n = Self::fetch(store, &index, unsigned)?;
+        // Only once the new catalog is here: an older one's builds aren't in the new release.
+        if let Some(dir) = release {
+            write_atomic(&crate::layout::catalog(&store.var_dir()).join("drvs-source"), format!("{dir}/{}", beside("drvs")).as_bytes())?;
+            let _ = fs::remove_dir_all(crate::layout::cache(&store.var_dir()).join("drvs")); // cached definitions are per index
+        }
         write_atomic(&crate::layout::catalog(&store.var_dir()).join("index-resolved"), index.as_bytes())?;
         let dir = index.rsplit_once('/').map(|(d, _)| d).unwrap_or(".");
         write_atomic(&crate::layout::catalog(&store.var_dir()).join("versions-source"), format!("{dir}/{}", beside("versions")).as_bytes())?;
         Ok(n)
     }
 
-    fn channel_release(store: &Store, from: &str) -> Result<Option<String>> {
+    fn index_in(release: &str) -> String {
+        format!("{release}/index-{}.json.xz", crate::index::SYSTEM)
+    }
+
+    /// The exact release the catalog here is from.
+    pub fn resolved(store: &Store) -> Option<String> {
+        fs::read_to_string(crate::layout::catalog(&store.var_dir()).join("index-resolved")).ok().map(|s| s.trim().to_string())
+    }
+
+    /// When the newest catalog taken here was made, as its signature says.
+    pub fn made(store: &Store) -> Option<u64> {
+        read_seen(store).made
+    }
+
+    /// The channel's release, when it isn't the one here. None for a catalog that isn't a
+    /// channel's (a file, or one exact release).
+    pub fn newer_release(store: &Store) -> Result<Option<String>> {
+        let Ok(from) = fs::read_to_string(crate::layout::catalog(&store.var_dir()).join("index-source")) else { return Ok(None) };
+        let Some(dir) = Self::channel_release(store, from.trim(), true)? else { return Ok(None) };
+        Ok((Self::resolved(store) != Some(Self::index_in(&dir))).then_some(dir))
+    }
+
+    /// `checking`: only whether there's a newer one. It waits a few seconds at most, and the
+    /// site doesn't count it as the day's update check (`via=fresh`, site/worker.js).
+    fn channel_release(store: &Store, from: &str, checking: bool) -> Result<Option<String>> {
         let name = from.rsplit('/').next().unwrap_or(from);
         if name.ends_with(".json") || name.ends_with(".json.xz") || name.ends_with(".xz") {
             return Ok(None);
         }
         // This platform's own channel file first. The update check counts
         // test computers by it (site::counted).
+        let read = |url: &str| -> Result<Option<Vec<u8>>> {
+            let url = crate::site::counted(store, url);
+            if !checking || !url.starts_with("http") {
+                return Self::read_source(store, &url);
+            }
+            let url = format!("{url}{}via=fresh", if url.contains('?') { '&' } else { '?' });
+            match store.http().get(&url).timeout(std::time::Duration::from_secs(4)).call() {
+                Ok(r) => {
+                    let mut data = Vec::new();
+                    r.into_reader().take(4096).read_to_end(&mut data)?;
+                    Ok(Some(data))
+                }
+                Err(crate::net::Error::Status(404, _)) => Ok(None),
+                Err(e) => Err(e).with_context(|| format!("fetching {from}")),
+            }
+        };
         let own = match channel_for_system(from) {
-            Some(own) => Self::read_source(store, &crate::site::counted(store, &own))?,
+            Some(own) => read(&own)?,
             None => None,
         };
         let text = match own {
             Some(t) => t,
-            None => Self::read_source(store, &crate::site::counted(store, from))?.ok_or_else(|| anyhow!("{from} doesn't exist"))?,
+            None => read(from)?.ok_or_else(|| anyhow!("{from} doesn't exist"))?,
         };
         let release = String::from_utf8_lossy(&text).trim().to_string();
         anyhow::ensure!(
@@ -1465,6 +1504,18 @@ mod tests {
         fs::remove_dir_all(site.join("menu/r2/patches")).unwrap();
         assert_eq!(Index::refresh(&store).unwrap(), 4);
         assert_eq!(installed(), two);
+
+        // The channel moves on: seen from its file alone. A release that can't be fetched
+        // leaves the catalog here with the builds and versions that are its own.
+        assert_eq!(Index::newer_release(&store).unwrap(), None);
+        let (named, kept) = (fs::read(chan).unwrap(), crate::layout::catalog(&store.var_dir()));
+        let sources = || ["drvs-source", "versions-source", "index-resolved"].map(|f| fs::read_to_string(kept.join(f)).unwrap());
+        let before = sources();
+        fs::write(chan, "missing").unwrap();
+        assert!(Index::newer_release(&store).unwrap().unwrap().ends_with("/missing"));
+        assert!(Index::refresh(&store).is_err());
+        assert_eq!((sources(), installed()), (before, two.clone()));
+        fs::write(chan, named).unwrap();
 
         // A patch that doesn't match the signature: the whole catalog; a new
         // icon without its object: the tar.

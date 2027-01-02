@@ -24,8 +24,10 @@ pub(crate) enum Command {
     /// Download a package index (URL or file, .json or .json.xz); with
     /// --refresh, fetch it again from where root last got it (any user)
     Update {
-        #[arg(long, required_unless_present = "refresh")]
+        /// Where the catalog comes from, from now on: a channel's address, or a catalog's own (root)
+        #[arg(long)]
         from: Option<String>,
+        /// Get the newest catalog, as without it
         #[arg(long)]
         refresh: bool,
         /// Trust this catalog signing key (name:base64, from `nami keygen`)

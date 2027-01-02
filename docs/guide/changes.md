@@ -147,10 +147,9 @@ Use `--locked` in CI, or on a second computer that must match. To archive packag
 
 ## Upgrade
 
-Refreshing the catalog does not change installed packages. `nami upgrade` does.
+A newer catalog does not change installed packages. `nami upgrade` does. It checks for a newer catalog first, as `nami install` and `nami apply` do.
 
 ```sh
-nami update --refresh     # get the newest catalog
 nami upgrade --dry-run    # see what would move
 nami upgrade              # move, and rewrite the lock
 ```

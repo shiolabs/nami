@@ -438,7 +438,8 @@ pub fn undriven(sys: &Path, kernel: Option<&str>) -> Vec<Undriven> {
         let (Some(vendor), Some(device)) = (hex16(p.join("vendor")), hex16(p.join("device"))) else { continue };
         let class = read(p.join("class")).and_then(|s| u32::from_str_radix(&s, 16).ok()).unwrap_or(0);
         // Memory controllers, bridges, system peripherals, signal processing: the chipset's.
-        if bound(&p) || matches!(class >> 16, 0x05 | 0x06 | 0x08 | 0x11 | 0xff) {
+        // (0x13: AMD's "Dummy Function"s, which do nothing.)
+        if bound(&p) || matches!(class >> 16, 0x05 | 0x06 | 0x08 | 0x11 | 0x13 | 0xff) {
             continue;
         }
         let d = Device { bus: "pci", id: Id { vendor, device }, class };
@@ -632,6 +633,7 @@ mod tests {
                 ("0000:00:12.0", "8086", "7a78", "118000", None),
                 ("0000:01:00.0", "10de", "2520", "030200", None),
                 ("0000:02:00.0", "10de", "1180", "030000", None),
+                ("0000:c4:00.1", "1022", "14ec", "130000", None),
             ],
             &[("1-1", "046d", "c52b", "03", Some("usbhid")), ("1-2", "04f2", "b6dd", "0e", None), ("1-3", "06cb", "00fc", "ff", None)],
         );

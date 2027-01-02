@@ -47,18 +47,28 @@ fn edits_of(text: &str) -> Result<Vec<Value>> {
     Ok(list)
 }
 
-/// The edits in a few words, for the card: `dock.on true`.
+/// The edits in a few words, for the card: `look light`, `dock off`, `bar position bottom`.
 fn said(edits: &[Value]) -> Vec<String> {
     edits.iter().filter_map(|e| {
         let (op, b) = e.as_object()?.iter().next()?;
-        let path = b["path"].as_array()?.iter().skip(1).filter_map(Value::as_str).collect::<Vec<_>>().join(".");
+        let mut path: Vec<&str> = b["path"].as_array()?.iter().skip(1).filter_map(Value::as_str).collect();
+        if path.len() > 1 && path[0] == "appearance" {
+            path.remove(0);
+        }
         let value = match &b["value"] {
-            Value::String(s) => s.clone(),
-            Value::Null | Value::Object(_) | Value::Array(_) => String::new(),
-            v => v.to_string(),
+            Value::Bool(on) => {
+                if path.last() == Some(&"on") {
+                    path.pop();
+                }
+                if *on { "on".into() } else { "off".into() }
+            }
+            // (A file's path says nothing here.)
+            Value::String(s) if !s.contains('/') => s.clone(),
+            Value::Number(n) => n.to_string(),
+            _ => String::new(),
         };
-        let verb = match op.as_str() { "unset" | "remove" => "without ", _ => "" };
-        Some(format!("{verb}{path} {value}").trim().to_string())
+        let verb = if matches!(op.as_str(), "unset" | "remove") { "without " } else { "" };
+        Some(format!("{verb}{} {value}", path.join(" ").replace('-', " ")).trim().to_string())
     }).collect()
 }
 
@@ -258,7 +268,9 @@ mod tests {
     #[test]
     fn only_what_is_seen_can_be_asked_about() {
         let e = edits_of(r#"[{"set": {"path": ["namios", "dock", "on"], "value": true}}, {"unset": {"path": ["namios", "appearance", "accent"]}}]"#).unwrap();
-        assert_eq!(said(&e), ["dock.on true", "without appearance.accent"]);
+        assert_eq!(said(&e), ["dock on", "without accent"]);
+        let e = edits_of(r#"[{"set": {"path": ["namios", "appearance", "wallpaper"], "value": "/home/ada/a.jpg"}}, {"set": {"path": ["namios", "dock", "on"], "value": false}}, {"set": {"path": ["namios", "bar", "position"], "value": "bottom"}}]"#).unwrap();
+        assert_eq!(said(&e), ["wallpaper", "dock off", "bar position bottom"]);
         assert_eq!(edits_of(r#"{"set": {"path": ["namios", "bar", "position"], "value": "bottom"}}"#).unwrap().len(), 1);
         for hidden in [
             r#"{"add": {"path": ["packages"], "value": "ripgrep"}}"#,

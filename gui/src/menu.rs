@@ -19,7 +19,20 @@ use crate::icons::glyph;
 use crate::look::{Press, color, px};
 
 pub const WIDTH: f32 = 260.;
-pub const ROW: f32 = 26.;
+/// A row's height, as the style's spacing has it.
+pub fn row() -> f32 {
+    row_as(crate::look::kit().spacing)
+}
+
+fn row_as(spacing: crate::look::Spacing) -> f32 {
+    use crate::look::Spacing;
+    match spacing {
+        Spacing::Compact => 23.,
+        Spacing::Normal => 26.,
+        Spacing::Roomy => 30.,
+    }
+}
+
 pub const GAP: f32 = 9.;
 pub const PADDING: f32 = 5.;
 pub const TEXT: f32 = crate::look::text::CALLOUT;
@@ -98,11 +111,11 @@ pub fn tidy(mut entries: Vec<Entry>) -> Vec<Entry> {
 }
 
 pub fn height(entries: &[Entry]) -> f32 {
-    PADDING * 2. + entries.iter().map(|e| if e.separator { GAP } else { ROW }).sum::<f32>()
+    PADDING * 2. + entries.iter().map(|e| if e.separator { GAP } else { row() }).sum::<f32>()
 }
 
 pub fn top_of(entries: &[Entry], i: usize) -> f32 {
-    PADDING + entries[..i].iter().map(|e| if e.separator { GAP } else { ROW }).sum::<f32>()
+    PADDING + entries[..i].iter().map(|e| if e.separator { GAP } else { row() }).sum::<f32>()
 }
 
 pub fn under(entries: &[Entry], x: f32, y: f32) -> Under {
@@ -111,7 +124,7 @@ pub fn under(entries: &[Entry], x: f32, y: f32) -> Under {
     }
     let mut top = PADDING;
     for (i, entry) in entries.iter().enumerate() {
-        let tall = if entry.separator { GAP } else { ROW };
+        let tall = if entry.separator { GAP } else { row() };
         if (top..top + tall).contains(&y) {
             return match entry {
                 e if !e.can_light() => Under::Nothing,
@@ -315,7 +328,7 @@ impl List {
             .enumerate()
             .map(|(i, entry)| {
                 if entry.separator {
-                    return div().flex_none().h(px(GAP)).flex().items_center().child(div().w_full().h(px(1.)).mx(px(8.)).bg(color::hairline())).into_any_element();
+                    return div().flex_none().h(px(GAP)).flex().items_center().child(div().w_full().h(px(1.)).mx(px(8.)).bg(crate::look::divider())).into_any_element();
                 }
                 // Lit, the accent with white words, as a Mac's menus.
                 let lit = self.lit == Some(i);
@@ -325,7 +338,7 @@ impl List {
                 let (chosen, hovered) = (chosen.clone(), hovered.clone());
                 div()
                     .id(("menu-row", i))
-                    .h(px(ROW))
+                    .h(px(row()))
                     .flex()
                     .flex_none()
                     .items_center()
@@ -576,7 +589,7 @@ impl Menu {
         let entry = &self.list.entries[i];
         self.list.lit = Some(i);
         self.open_child = Some(i);
-        let anchor = Bounds::new(point(px(MARGIN), px(MARGIN + top_of(&self.list.entries, i))), size(px(WIDTH), px(ROW)));
+        let anchor = Bounds::new(point(px(MARGIN), px(MARGIN + top_of(&self.list.entries, i))), size(px(WIDTH), px(row())));
         let (children, chosen, me) = (entry.children.clone(), self.chosen.clone(), window.window_handle());
         cx.defer(move |cx| open_with(me, anchor, Place::Beside, children, chosen, by_keys, cx));
         cx.notify();
@@ -796,10 +809,10 @@ mod tests {
         // Open, Options (more), a line, Hide (greyed), Quit; 5 px of padding first.
         assert_eq!(under(&l.entries, 10., 2.), Under::Nothing);
         assert_eq!(under(&l.entries, 10., PADDING + 1.), Under::Row(0));
-        assert_eq!(under(&l.entries, 10., PADDING + ROW + 1.), Under::More(1));
-        assert_eq!(under(&l.entries, 10., PADDING + 2. * ROW + 1.), Under::Nothing);
-        assert_eq!(under(&l.entries, 10., PADDING + 2. * ROW + GAP + 1.), Under::Nothing);
-        assert_eq!(under(&l.entries, 10., PADDING + 3. * ROW + GAP + 1.), Under::Row(4));
+        assert_eq!(under(&l.entries, 10., PADDING + row() + 1.), Under::More(1));
+        assert_eq!(under(&l.entries, 10., PADDING + 2. * row() + 1.), Under::Nothing);
+        assert_eq!(under(&l.entries, 10., PADDING + 2. * row() + GAP + 1.), Under::Nothing);
+        assert_eq!(under(&l.entries, 10., PADDING + 3. * row() + GAP + 1.), Under::Row(4));
         assert_eq!(under(&l.entries, 10., height(&l.entries)), Under::Nothing);
         assert_eq!(under(&l.entries, -3., PADDING + 1.), Under::Nothing);
         assert_eq!(under(&l.entries, WIDTH + 3., PADDING + 1.), Under::Nothing);
